@@ -530,8 +530,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Poses::fingers` (`None` without trigger and grip), `interact` (right B; Vive right trackpad click; simple select)
   ORed into `Input::interact`. `vr::curled` (thumb touch, index touch or pull ≥ 0.5, grip ≥ 0.5 for the other three)
   and `vr::gesture` (curled fingers to legacy 0..7) set `Input::gestures`; `Input::weights` = the trigger pulls in VR
-  (`None` on the desktop: 1 for a fist key). Finger muscles only through the Gesture layer; tracked fingers are
-  #169. The viewer rewrites `Input::forward/right` each frame and `vr_system` adds onto
+  (`None` on the desktop: 1 for a fist key). Hand tracking (#169, ADR 0129): XR_EXT_hand_tracking when offered
+  (`Xr::hands`), `Poses::hands` (26 joints); `hands::muscles` to Unity's 20 finger muscles per hand (default ranges;
+  thumb base zeros are guesses), `hands::curled`/`pull` make the gesture and weight when joints exist (the trigger
+  still the weight when a controller reports one), `hands::grip` places a hand without a valid grip by its palm.
+  `Trackers::fingers` -> `ik::Targets::fingers` (every frame, no calibration) -> `Island::step` writes them over the
+  animated fingers with `Rig::write_fingers` where `LeftFingers`/`RightFingers` are tracked. The viewer rewrites `Input::forward/right` each frame and `vr_system` adds onto
   them: runtime tests reset them per frame. Bench (`reach` in `bench.rs` sets all three goals and the pitch on every island):
   IK 4.5 µs per avatar on 1 worker (lean and bloated alike), bloated 100 avatars 6.96 to 7.74 ms/frame on 1 worker,
   unchanged at 13 workers (0.81 ms).
