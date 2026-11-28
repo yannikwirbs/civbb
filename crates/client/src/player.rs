@@ -51,6 +51,9 @@ pub struct Input {
     pub prone: bool,
     /// Left and right hand gestures, 0 (neutral) to 7 (thumbs up), as the legacy `GestureLeft` and `GestureRight`.
     pub gestures: [u8; 2],
+    /// `GestureLeftWeight` and `GestureRightWeight` from analog triggers (ADR 0126); `None` on the desktop, where a
+    /// fist is closed all the way.
+    pub weights: Option<[f32; 2]>,
     /// Away from keyboard: the window lost focus.
     pub afk: bool,
     /// Multiply the eye height by this once (ADR 0114).
@@ -366,6 +369,8 @@ impl Player {
         let v = scale(self.velocity, 1.0 / self.scale);
         let eye = own * self.scale;
         let [left, right] = input.gestures;
+        // A key press closes the fist all the way.
+        let [left_weight, right_weight] = input.weights.unwrap_or([flag(left == 1), flag(right == 1)]);
         [
             (VelocityX, dot(v, self.right())),
             (VelocityY, v[1]),
@@ -379,9 +384,8 @@ impl Player {
             (VrMode, flag(self.vr.is_some())),
             (GestureLeft, f32::from(left)),
             (GestureRight, f32::from(right)),
-            // A key press closes the fist all the way.
-            (GestureLeftWeight, flag(left == 1)),
-            (GestureRightWeight, flag(right == 1)),
+            (GestureLeftWeight, left_weight),
+            (GestureRightWeight, right_weight),
             (InStation, flag(self.station.is_some())),
             (Seated, flag(self.station.is_some_and(|s| s.seated))),
             (ScaleFactor, self.scale),
