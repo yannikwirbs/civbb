@@ -193,3 +193,146 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
     press(&mut runtime, 3, 2);
     assert_eq!(runtime.world.resource::<Player>().floor_pose, Some(FloorPose::Lying));
 }
+
+/// A play-space pose at `pos` turned by `rot`.
+fn posef(pos: [f32; 3], rot: [f32; 4]) -> civbb_xr::xr::Posef {
+    use civbb_xr::xr;
+    xr::Posef {
+        orientation: xr::Quaternionf {
+            x: rot[0],
+            y: rot[1],
+            z: rot[2],
+            w: rot[3],
+        },
+        position: xr::Vector3f {
+            x: pos[0],
+            y: pos[1],
+            z: pos[2],
+        },
+    }
+}
+
+#[test]
+fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
+    use civbb_client::menu::{PANEL, PANEL_DISTANCE};
+    use civbb_client::vr::{HeadsetPoses, Vr};
+    use civbb_core::math::{from_to, length, mul, normalize, rotate, sub};
+    use civbb_xr::{Fingers, Poses};
+
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let root = &package.avatar.avatar().unwrap().expressions.as_ref().unwrap().menu;
+    let ControlKind::SubMenu(page) = &root.controls[0].kind else {
+        panic!("the root holds pages of toggles")
+    };
+    let (pages, toggles) = (root.controls.len(), page.controls.len());
+    let entry = page.controls[0].parameter.unwrap() as usize;
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_headset(Vr::default());
+    runtime.extract_to_snapshot();
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime.step(DT);
+    let before = runtime.islands()[0].params()[entry];
+
+    // The head turned left and looking down a little; the right controller lower and to the right.
+    let (yaw, pitch) = (0.6f32, -0.3f32);
+    let turn = mul(
+        [0.0, (yaw / 2.0).sin(), 0.0, (yaw / 2.0).cos()],
+        [(pitch / 2.0).sin(), 0.0, 0.0, (pitch / 2.0).cos()],
+    );
+    let head = posef([0.1, 1.6, 0.2], turn);
+    let hand = [0.3, 1.2, 0.0];
+    let frame = |runtime: &mut Runtime, menu: bool, at: Option<[f32; 2]>, trigger: f32| {
+        let panel = runtime.world.resource::<ExpressionMenu>().panel();
+        let aim = match (panel, at) {
+            (Some(p), Some(px)) => from_to([0.0, 0.0, -1.0], normalize(sub(p.point(px), hand))),
+            _ => [0.0, 0.0, 0.0, 1.0],
+        };
+        let fingers = Fingers {
+            trigger,
+            ..Fingers::default()
+        };
+        runtime.world.insert_resource(HeadsetPoses(Poses {
+            head: Some(head),
+            aims: [None, Some(posef(hand, aim))],
+            fingers: [None, Some(fingers)],
+            menu,
+            ..Poses::default()
+        }));
+        runtime.step(DT);
+    };
+    let ring = Ring::new([PANEL; 2]);
+    let sector = |n, i| ring.at((ring.inner + ring.outer) / 2.0, Ring::middle(n, i));
+
+    frame(&mut runtime, true, None, 0.0);
+    let menu = runtime.world.resource::<ExpressionMenu>();
+    assert!(menu.radial.is_open());
+    let panel = menu.panel().expect("placed in VR");
+    // Its centre is where the head looks, at the panel's distance, and it faces the head.
+    let look = rotate(turn, [0.0, 0.0, -1.0]);
+    let centre = panel.point([PANEL / 2.0; 2]);
+    let ahead = sub(centre, [0.1, 1.6, 0.2]);
+    assert!((length(ahead) - PANEL_DISTANCE).abs() < 1e-4, "{ahead:?}");
+    assert!(length(sub(normalize(ahead), look)) < 1e-4, "{ahead:?} {look:?}");
+    let hit = panel.hit(&head).expect("the head's look meets the panel");
+    assert!(
+        (hit[0] - PANEL / 2.0).abs() < 0.01 && (hit[1] - PANEL / 2.0).abs() < 0.01,
+        "{hit:?}"
+    );
+    // A ray from the hand through a point off the centre hits it, and a ray pointing away misses.
+    let px = [300.0, 200.0];
+    let aim = from_to([0.0, 0.0, -1.0], normalize(sub(panel.point(px), hand)));
+    let got = panel.hit(&posef(hand, aim)).expect("aimed at the panel");
+    assert!(
+        (got[0] - px[0]).abs() < 0.05 && (got[1] - px[1]).abs() < 0.05,
+        "{got:?}"
+    );
+    let away = from_to([0.0, 0.0, -1.0], normalize(sub(hand, panel.point(px))));
+    assert_eq!(panel.hit(&posef(hand, away)), None);
+    // The renderer's matrix takes a pixel where the play space, placed by a stage, puts the panel's point.
+    let stage = Pose {
+        pos: [2.0, 0.5, -1.0],
+        rot: [0.0, (1.0f32).sin(), 0.0, (1.0f32).cos()],
+        scale: 1.3,
+    };
+    let m = panel.matrix(&stage);
+    let world: [f32; 3] = std::array::from_fn(|r| m[r] * px[0] + m[4 + r] * px[1] + m[12 + r]);
+    assert!(length(sub(world, stage.point(panel.point(px)))) < 1e-4, "{world:?}");
+    // Upright: the panel's top edge is level.
+    let (left, right) = (panel.point([0.0, 0.0]), panel.point([PANEL, 0.0]));
+    assert!((left[1] - right[1]).abs() < 1e-5, "{left:?} {right:?}");
+    let overlay = &runtime.world.resource::<Snapshot>().overlay;
+    assert_eq!(overlay.panel, Some(panel));
+    assert!(!overlay.list.vertices.is_empty(), "the ring is drawn");
+
+    // The ray on the first page's sector, the trigger pulled: the page opens.
+    frame(&mut runtime, false, Some(sector(pages, 0)), 0.0);
+    frame(&mut runtime, false, Some(sector(pages, 0)), 0.9);
+    frame(&mut runtime, false, Some(sector(toggles, 0)), 0.1);
+    assert_eq!(
+        runtime.islands()[0].params()[entry],
+        before,
+        "pointing alone flips nothing"
+    );
+    frame(&mut runtime, false, Some(sector(toggles, 0)), 0.9);
+    assert_eq!(runtime.islands()[0].params()[entry], 1.0 - before);
+    // Held, the trigger presses once.
+    frame(&mut runtime, false, Some(sector(toggles, 0)), 1.0);
+    assert_eq!(runtime.islands()[0].params()[entry], 1.0 - before);
+
+    // The menu button goes back to the root, then closes the menu.
+    frame(&mut runtime, true, None, 0.0);
+    assert!(runtime.world.resource::<ExpressionMenu>().radial.is_open());
+    frame(&mut runtime, true, None, 0.0);
+    let menu = runtime.world.resource::<ExpressionMenu>();
+    assert!(!menu.radial.is_open() && menu.panel().is_none());
+    let overlay = &runtime.world.resource::<Snapshot>().overlay;
+    assert!(overlay.panel.is_none() && overlay.list.vertices.is_empty());
+    assert_eq!(
+        runtime.islands()[0].params()[entry],
+        1.0 - before,
+        "toggles outlast the menu"
+    );
+}

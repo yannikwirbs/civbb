@@ -1,13 +1,16 @@
-//! The desktop expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158),
-//! writing the player island's parameters and drawn into the [`Overlay`] that the extract step hands to the
-//! renderer. The client appends its own locomotion page (ADR 0121): floor poses and flight, set on the [`Player`].
+//! The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
+//! on a panel in the play space by a controller's ray (ADR 0130), writing the player island's parameters and drawn
+//! into the [`Overlay`] that the extract step hands to the renderer. The client appends its own locomotion page (ADR
+//! 0121): floor poses and flight, set on the [`Player`].
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use bevy_ecs::prelude::*;
 use civbb_anim::defaults::POSE;
+use civbb_core::math::{Pose, add, conj, dot, mul, rotate, scale, sub};
 use civbb_format::expressions::{Control, ControlKind, Menu};
+use civbb_format::math::{Mat4, Quat, Vec3};
 use civbb_format::state::EntryIndex;
 use civbb_ui::draw::DrawList;
 use civbb_ui::radial::{Pointer, Radial, Ring, Writes};
@@ -16,6 +19,14 @@ use civbb_ui::text::{Atlas, Text};
 use crate::frame::Shows;
 use crate::island::Island;
 use crate::player::{FloorPose, Player, WorldRules};
+use crate::vr::{CURLED, HeadsetPoses};
+
+/// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
+pub const PANEL: f32 = 1024.0;
+/// The panel's width in the play space's metres.
+pub const PANEL_WIDTH: f32 = 0.5;
+/// How far in front of the head the panel opens, in metres.
+pub const PANEL_DISTANCE: f32 = 0.45;
 
 /// The menu's state and this frame's input.
 #[derive(Resource, Default)]
@@ -31,6 +42,10 @@ pub struct ExpressionMenu {
     pub screen: [f32; 2],
     /// Open or close at the next frame (Tab, a pad's Start).
     pub toggle: bool,
+    /// Where the open menu is in VR; `None` on the desktop or while closed.
+    panel: Option<Panel>,
+    /// The pointing hand's trigger was down at the last frame.
+    trigger: bool,
     /// Labels; without fonts until [`ExpressionMenu::load_fonts`] is done.
     text: Option<Text>,
     fonts: Option<JoinHandle<Text>>,
@@ -47,6 +62,97 @@ impl ExpressionMenu {
     pub fn load_fonts(&mut self) {
         self.fonts = Some(std::thread::spawn(Text::new));
     }
+
+    /// Where the open menu is in VR.
+    pub fn panel(&self) -> Option<Panel> {
+        self.panel
+    }
+
+    /// This frame's pointer from the headset (ADR 0130): the menu button opens the panel in front of the head or
+    /// goes back, the right controller's ray (else the left's) points, its trigger presses. Returns the pointer and
+    /// whether to open.
+    fn headset(&mut self, poses: &civbb_xr::Poses) -> (Pointer, bool) {
+        let open = poses.menu && !self.radial.is_open();
+        if open {
+            self.panel = poses.head.as_ref().map(Panel::facing);
+        }
+        let hand = usize::from(poses.aims[1].is_some());
+        let down = poses.fingers[hand].is_some_and(|f| f.trigger >= CURLED);
+        let hit = (self.panel.zip(poses.aims[hand])).and_then(|(panel, aim)| panel.hit(&aim));
+        let pointer = Pointer {
+            pos: hit.unwrap_or(self.pointer.pos),
+            press: down && !self.trigger,
+            release: !down && self.trigger,
+            back: poses.menu && !open,
+        };
+        self.trigger = down;
+        (pointer, open && self.panel.is_some())
+    }
+}
+
+/// Where the VR menu's panel is (ADR 0130): a pose in the play space, its centre on the pose, facing +Z (the head it
+/// opened for), +Y up; [`PANEL`] pixels across [`PANEL_WIDTH`] metres, origin top left as in a window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Panel(pub Pose);
+
+/// Metres per pixel of the panel.
+const METRES: f32 = PANEL_WIDTH / PANEL;
+
+fn position(p: &civbb_xr::xr::Posef) -> (Vec3, Quat) {
+    let (o, q) = (p.position, p.orientation);
+    ([o.x, o.y, o.z], [q.x, q.y, q.z, q.w])
+}
+
+impl Panel {
+    /// [`PANEL_DISTANCE`] in front of `head` along its look, upright (no roll), facing it.
+    pub fn facing(head: &civbb_xr::xr::Posef) -> Self {
+        let (h, q) = position(head);
+        let f = rotate(q, [0.0, 0.0, -1.0]);
+        // A turn by `yaw` about +Y takes -Z to (-sin, 0, -cos); one by `pitch` about +X lifts it to (0, sin, -cos).
+        let (yaw, pitch) = ((-f[0]).atan2(-f[2]), f[1].clamp(-1.0, 1.0).asin());
+        let (y, x) = ((yaw / 2.0).sin_cos(), (pitch / 2.0).sin_cos());
+        Panel(Pose {
+            pos: add(h, scale(f, PANEL_DISTANCE)),
+            rot: mul([0.0, y.0, 0.0, y.1], [x.0, 0.0, 0.0, x.1]),
+            scale: 1.0,
+        })
+    }
+
+    /// The point at `pixel` in the play space.
+    pub fn point(&self, pixel: [f32; 2]) -> Vec3 {
+        let half = PANEL / 2.0;
+        self.0
+            .point([(pixel[0] - half) * METRES, (half - pixel[1]) * METRES, 0.0])
+    }
+
+    /// Where a ray from `aim` along its -Z meets the panel's front, in pixels; `None` pointing away or from behind.
+    pub fn hit(&self, aim: &civbb_xr::xr::Posef) -> Option<[f32; 2]> {
+        let (o, q) = position(aim);
+        let (d, n) = (rotate(q, [0.0, 0.0, -1.0]), rotate(self.0.rot, [0.0, 0.0, 1.0]));
+        let (towards, from) = (dot(d, n), dot(sub(o, self.0.pos), n));
+        if towards >= -1e-6 || from <= 0.0 {
+            return None;
+        }
+        let at = add(o, scale(d, -from / towards));
+        let [x, y, _] = rotate(conj(self.0.rot), sub(at, self.0.pos));
+        let half = PANEL / 2.0;
+        Some([half + x / METRES, half - y / METRES])
+    }
+
+    /// Pixels to the world as a column-major matrix, the play space placed by `stage`.
+    pub fn matrix(&self, stage: &Pose) -> Mat4 {
+        let world = Pose {
+            pos: stage.point(self.0.pos),
+            rot: mul(stage.rot, self.0.rot),
+            scale: stage.scale * self.0.scale,
+        };
+        let k = world.scale * METRES;
+        let [x, y, z] = [[k, 0.0, 0.0], [0.0, -k, 0.0], [0.0, 0.0, k]].map(|a| rotate(world.rot, a));
+        let o = world.point([-PANEL / 2.0 * METRES, PANEL / 2.0 * METRES, 0.0]);
+        [
+            x[0], x[1], x[2], 0.0, y[0], y[1], y[2], 0.0, z[0], z[1], z[2], 0.0, o[0], o[1], o[2], 1.0,
+        ]
+    }
 }
 
 /// What the overlay pass draws, copied into the snapshot by the extract step.
@@ -58,14 +164,17 @@ pub struct Overlay {
     pub atlas: Option<Arc<Atlas>>,
     /// The island (by key) whose package's textures [`civbb_ui::draw::Texture::Icon`] indexes.
     pub icons: Option<u64>,
+    /// Where the list's pixels are in VR; `None`: in window pixels.
+    pub panel: Option<Panel>,
 }
 
-/// The menu system of [`civbb_core::schedule::Step::PosesIn`]: opens, closes and drives the player avatar's menu,
-/// applies its writes to the player's island before it steps, and draws it into the [`Overlay`].
+/// The menu system of [`civbb_core::schedule::Step::PosesIn`]: opens, closes and drives the player avatar's menu
+/// from the window's input, or the headset's where there is one, applies its writes to the player's island before it
+/// steps, and draws it into the [`Overlay`].
 pub(crate) fn menu_system(
     mut menu: ResMut<ExpressionMenu>,
     mut player: ResMut<Player>,
-    rules: Res<WorldRules>,
+    (rules, headset): (Res<WorldRules>, Option<Res<HeadsetPoses>>),
     mut q: Query<(&Shows, &mut Island)>,
     mut overlay: ResMut<Overlay>,
 ) {
@@ -82,7 +191,12 @@ pub(crate) fn menu_system(
     if let Some(s) = m.stick {
         pointer.pos = Ring::new(m.screen).stick(s);
     }
-    let toggle = std::mem::take(&mut m.toggle);
+    let mut toggle = std::mem::take(&mut m.toggle);
+    let mut screen = m.screen;
+    if let Some(h) = &headset {
+        (pointer, toggle) = m.headset(&h.0);
+        (m.pointer.pos, screen) = (pointer.pos, [PANEL; 2]);
+    }
     let Some((e, (shows, mut island))) = player.island.and_then(|e| Some((e, q.get_mut(e).ok()?))) else {
         return;
     };
@@ -103,7 +217,10 @@ pub(crate) fn menu_system(
     if toggle {
         m.radial.toggle(page, &mut m.writes);
     }
-    m.radial.update(page, &m.params, &pointer, m.screen, &mut m.writes);
+    m.radial.update(page, &m.params, &pointer, screen, &mut m.writes);
+    if !m.radial.is_open() {
+        m.panel = None;
+    }
     for &(p, v) in &m.writes {
         match p.checked_sub(first) {
             None => island.set_param(p, v),
@@ -122,9 +239,10 @@ pub(crate) fn menu_system(
     let text = m.text.get_or_insert_with(Text::without_fonts);
     text.begin();
     fill(&mut m.params, &island, &player);
-    m.radial.draw(page, &m.params, text, &mut overlay.list, m.screen);
+    m.radial.draw(page, &m.params, text, &mut overlay.list, screen);
     overlay.atlas = Some(Arc::clone(text.atlas()));
     overlay.icons = Some(e.to_bits());
+    overlay.panel = m.panel;
 }
 
 /// The parameters the menu reads: the island's, then the locomotion page's floor pose and flight.

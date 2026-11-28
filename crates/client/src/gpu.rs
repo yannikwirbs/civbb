@@ -3,9 +3,10 @@
 
 use std::collections::HashMap;
 
+use civbb_core::math::mat4_mul;
 use civbb_format::material::ColorSpace;
 use civbb_render::material::{MATERIAL_WORDS, pack};
-use civbb_render::overlay::{NO_TEXTURE, Vertex};
+use civbb_render::overlay::{NO_TEXTURE, Vertex, pixels};
 use civbb_render::skin::{Job, SkinnedMesh, Skinning};
 use civbb_render::{
     Access, Batches, Capacity, Context, Draw, External, Forward, FrameStatus, Graph, ImageId, MaterialId, MeshData,
@@ -195,7 +196,7 @@ impl Gpu {
         };
         self.built = Some(Built {
             forward: Forward::new(ctx, &scene, output, max_draws)?,
-            overlay: Overlay::new(ctx, &scene, renderer.color_format()?, MAX_OVERLAY)?,
+            overlay: Overlay::new(ctx, &scene, renderer.color_format()?, self.views, MAX_OVERLAY)?,
             atlas: None,
             scene,
             capacity,
@@ -343,7 +344,8 @@ pub(crate) fn draw(
 }
 
 /// As [`draw`] from `views`, one per layer of the target by multiview (the eyes of a headset), into `into` or the
-/// renderer's own target. A mesh is drawn when any view sees it; the screen-space overlay only with one view.
+/// renderer's own target. A mesh is drawn when any view sees it; the overlay on its VR panel in every view (ADR 0130),
+/// in window pixels only with one view.
 pub(crate) fn draw_views(
     renderer: &mut Renderer,
     gpu: &mut Gpu,
@@ -375,6 +377,10 @@ pub(crate) fn draw_views(
         }
     }
     overlay(renderer.context(), b, snapshot, &mut s.overlay)?;
+    let camera = &snapshot.camera;
+    let panel = (snapshot.overlay.panel)
+        .map(|p| p.matrix(&camera.stage.unwrap_or_else(|| crate::xr::stage(camera))))
+        .map(|m| views.iter().map(|v| mat4_mul(&v.view_proj, &m)).collect::<Vec<_>>());
     let b = &*b;
     let mut jobs = Vec::new();
     for island in &snapshot.islands {
@@ -411,8 +417,14 @@ pub(crate) fn draw_views(
         );
         b.forward
             .add(graph, &b.scene, target, skinned, views, batches, updates, clear);
-        if views.len() == 1 {
-            b.overlay.add(graph, &b.scene, target, overlay);
+        match &panel {
+            Some(matrices) => b.overlay.add(graph, &b.scene, target, matrices, overlay),
+            None if views.len() == 1 => {
+                let extent = graph.extent(target);
+                let matrices = [pixels(extent.width, extent.height)];
+                b.overlay.add(graph, &b.scene, target, &matrices, overlay);
+            }
+            None => {}
         }
     });
     let status = match into {

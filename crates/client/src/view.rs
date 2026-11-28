@@ -414,7 +414,7 @@ pub(crate) struct Viewer {
     render: Option<RenderThread>,
     window: Option<winit::window::Window>,
     /// The snapshot not in the world or on the render thread, if any: the next frame's extract target.
-    free: Option<Snapshot>,
+    free: Option<Box<Snapshot>>,
     device: String,
     /// Package loads not done yet.
     loads: Vec<Task<Result<Handle, String>>>,
@@ -614,7 +614,7 @@ impl Viewer {
         self.device = renderer.context().device_name();
         let gpu = Gpu::new(&renderer, self.msaa, views)?;
         self.render = Some(RenderThread::spawn(renderer, gpu, present));
-        self.free = Some(Snapshot::default());
+        self.free = Some(Box::default());
         Ok(())
     }
 
@@ -740,7 +740,7 @@ impl Viewer {
                 s
             }
         };
-        std::mem::swap(&mut snapshot, &mut *self.runtime.world.resource_mut::<Snapshot>());
+        std::mem::swap(&mut *snapshot, &mut *self.runtime.world.resource_mut::<Snapshot>());
         let pace = self.pace.take();
         self.render.as_mut().expect("checked above").draw(snapshot, pace);
         let main = start.elapsed().as_secs_f32() * 1000.0 - waited;

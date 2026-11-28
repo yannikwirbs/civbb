@@ -1,7 +1,9 @@
-//! The overlay pass: screen-space UI triangles drawn over the frame after the forward pass, vertices pulled by
-//! address, textures from the bindless array (ADR 0117).
+//! The overlay pass: UI triangles in pixels drawn over the frame after the forward pass, placed by a matrix per view
+//! (the window, or a panel in the world: ADR 0130), vertices pulled by address, textures from the bindless array (ADR
+//! 0117).
 
 use ash::vk;
+use civbb_format::math::Mat4;
 
 use crate::graph::{Access, Graph, ImageId, Load, Pass};
 use crate::memory::{bytes, update};
@@ -9,19 +11,21 @@ use crate::scene::Scene;
 use crate::{Buffer, Context, MemoryLocation, Result};
 
 const SPIRV: &[u8] = include_bytes!("../shaders/spv/overlay.spv");
-/// Push constants: the vertex buffer's address and 2 / extent.
+/// Push constants: the addresses of the matrices and the vertices.
 const PUSH_SIZE: u32 = 16;
+/// Bytes per matrix.
+const MATRIX_BYTES: u64 = 64;
 /// Words per vertex (`Vertex` in `overlay.slang`).
 const VERTEX_WORDS: usize = 12;
 
 /// No texture: the vertex colour alone.
 pub const NO_TEXTURE: u32 = u32::MAX;
 
-/// One vertex: window pixels (origin top left), texture coordinates, linear colour with straight alpha, and a
+/// One vertex: pixels (origin top left, y down), texture coordinates, linear colour with straight alpha, and a
 /// bindless texture index or [`NO_TEXTURE`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
-    /// Position in window pixels.
+    /// Position in pixels.
     pub pos: [f32; 2],
     /// Texture coordinates.
     pub uv: [f32; 2],
@@ -31,31 +35,41 @@ pub struct Vertex {
     pub texture: u32,
 }
 
-/// The overlay pipeline and its vertex buffer.
+/// The matrix that maps pixels of a `width` by `height` target onto it, origin top left.
+pub fn pixels(width: u32, height: u32) -> Mat4 {
+    let (x, y) = (2.0 / width.max(1) as f32, 2.0 / height.max(1) as f32);
+    [
+        x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0,
+    ]
+}
+
+/// The overlay pipeline and its buffer: a matrix per view, then the vertices.
 pub struct Overlay {
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
-    vertices: Buffer,
+    buffer: Buffer,
     max_vertices: u32,
+    views: u32,
 }
 
 impl Overlay {
-    /// Creates the pipeline for drawing over `color` images with `scene`'s textures, and room for `max_vertices`
-    /// vertices a frame.
-    pub fn new(ctx: &Context, scene: &Scene, color: vk::Format, max_vertices: u32) -> Result<Self> {
+    /// Creates the pipeline for drawing over `color` images of `views` layers (by multiview past 1, as
+    /// [`crate::Output::views`]) with `scene`'s textures, and room for `max_vertices` vertices a frame.
+    pub fn new(ctx: &Context, scene: &Scene, color: vk::Format, views: u32, max_vertices: u32) -> Result<Self> {
         use vk::BufferUsageFlags as U;
         let d = ctx.device();
-        let size = u64::from(max_vertices) * VERTEX_WORDS as u64 * 4;
+        let size = u64::from(views) * MATRIX_BYTES + u64::from(max_vertices) * VERTEX_WORDS as u64 * 4;
         let mut o = Overlay {
             layout: vk::PipelineLayout::null(),
             pipeline: vk::Pipeline::null(),
-            vertices: ctx.create_buffer(
-                "overlay vertices",
+            buffer: ctx.create_buffer(
+                "overlay",
                 size,
                 U::STORAGE_BUFFER | U::TRANSFER_DST,
                 MemoryLocation::GpuOnly,
             )?,
             max_vertices,
+            views,
         };
         let code: Vec<u32> = SPIRV.as_chunks().0.iter().map(|&c| u32::from_le_bytes(c)).collect();
         let range = vk::PushConstantRange {
@@ -74,7 +88,7 @@ impl Overlay {
                     None,
                 )?;
                 let module = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)?;
-                let pipeline = create_pipeline(d, o.layout, module, color);
+                let pipeline = create_pipeline(d, o.layout, module, color, views);
                 d.destroy_shader_module(module, None);
                 o.pipeline = pipeline?;
                 Ok(())
@@ -91,37 +105,50 @@ impl Overlay {
     }
 
     /// Adds the frame's upload and overlay passes to `graph`, drawing `vertices` (three per triangle, beyond
-    /// `max_vertices` dropped) over `target`. Nothing is added for no triangles.
-    pub fn add<'a>(&'a self, graph: &mut Graph<'a>, scene: &'a Scene, target: ImageId, vertices: &[Vertex]) {
+    /// `max_vertices` dropped) over `target`, view `i` placed by `matrices[i]` (pixels to clip space, column-major;
+    /// [`pixels`] for the window). Nothing is added for no triangles.
+    ///
+    /// # Panics
+    ///
+    /// If `matrices` is not one per view of the overlay.
+    pub fn add<'a>(
+        &'a self,
+        graph: &mut Graph<'a>,
+        scene: &'a Scene,
+        target: ImageId,
+        matrices: &[Mat4],
+        vertices: &[Vertex],
+    ) {
+        assert_eq!(matrices.len(), self.views as usize, "one matrix per view");
         let n = vertices.len().min(self.max_vertices as usize) / 3 * 3;
         if n == 0 {
             return;
         }
-        let words: Vec<u32> = (vertices[..n].iter())
-            .flat_map(|v| {
+        let words: Vec<u32> = (matrices.iter().flatten().map(|m| m.to_bits()))
+            .chain(vertices[..n].iter().flat_map(|v| {
                 let [x, y] = v.pos.map(f32::to_bits);
                 let [u, w] = v.uv.map(f32::to_bits);
                 let [r, g, b, a] = v.color.map(f32::to_bits);
                 [x, y, u, w, r, g, b, a, v.texture, 0, 0, 0]
-            })
+            }))
             .collect();
         let data = bytes(&words);
-        let buf = graph.import_buffer(self.vertices.handle, &[Access::VertexRead]);
+        let buf = graph.import_buffer(self.buffer.handle, &[Access::VertexRead]);
         graph.add(
             Pass::new("overlay upload")
                 .buffer(buf, Access::TransferWrite)
                 .record(move |d, cmd| {
                     // SAFETY: outside a rendering scope; `n` vertices fit the buffer.
-                    unsafe { update(d, cmd, &self.vertices, 0, &data) };
+                    unsafe { update(d, cmd, &self.buffer, 0, &data) };
                 }),
         );
         let extent = graph.extent(target);
         let mut push = Vec::with_capacity(PUSH_SIZE as usize);
-        push.extend(self.vertices.address.to_le_bytes());
-        push.extend((2.0 / extent.width.max(1) as f32).to_le_bytes());
-        push.extend((2.0 / extent.height.max(1) as f32).to_le_bytes());
+        push.extend(self.buffer.address.to_le_bytes());
+        push.extend((self.buffer.address + u64::from(self.views) * MATRIX_BYTES).to_le_bytes());
         graph.add(
             Pass::new("overlay")
+                .views(self.views)
                 .color(target, Load::Load)
                 .buffer(buf, Access::VertexRead)
                 .record(move |d, cmd| {
@@ -162,12 +189,12 @@ impl Overlay {
         unsafe {
             d.destroy_pipeline(self.pipeline, None);
             d.destroy_pipeline_layout(self.layout, None);
-            ctx.destroy_buffer(self.vertices);
+            ctx.destroy_buffer(self.buffer);
         }
     }
 }
 
-/// The one overlay pipeline: no culling, no depth, straight alpha blending.
+/// The one overlay pipeline: no culling, no depth, straight alpha blending, `views` views by multiview past 1.
 ///
 /// # Safety
 ///
@@ -177,6 +204,7 @@ unsafe fn create_pipeline(
     layout: vk::PipelineLayout,
     module: vk::ShaderModule,
     color: vk::Format,
+    views: u32,
 ) -> Result<vk::Pipeline> {
     let stages = [
         vk::PipelineShaderStageCreateInfo::default()
@@ -213,7 +241,10 @@ unsafe fn create_pipeline(
     let dynamic_states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
     let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
     let formats = [color];
-    let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
+    let view_mask = if views > 1 { (1 << views) - 1 } else { 0 };
+    let mut rendering = vk::PipelineRenderingCreateInfo::default()
+        .view_mask(view_mask)
+        .color_attachment_formats(&formats);
     let info = vk::GraphicsPipelineCreateInfo::default()
         .stages(&stages)
         .vertex_input_state(&vertex_input)
