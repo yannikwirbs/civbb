@@ -7,16 +7,15 @@ exists in `STATE.md`, the full session log in `SESSIONS.md`, superseded ADRs in 
 
 ## Next
 
-#168 (body trackers by role). Pieces in place: `civbb_xr::Xr::new` (`crates/xr/src/lib.rs`) enables only
-XR_KHR_vulkan_enable2: add XR_HTCX_vive_tracker_interaction when `enumerate_extensions` offers it (optional, so a
-runtime without it still runs); actions and spaces live in `crates/xr/src/input.rs` (`Profile` table, `Poses`
-located on the simulation thread after each wait); `vr_system` (`crates/client/src/vr.rs`) writes the head and grips
-into `Trackers` devices and ORs the calibrate button; roles, offsets, `Calibration` and `tracking_type` (6 with hips
-and feet, 4 with hips) are ADR 0113's in `tracking.rs`. The test can drive the XR path the way `tests/vr.rs` does
-(`HeadsetPoses` inserted per frame), so it needs tracker poses in `Poses` (by role) rather than a runtime. No
-trackers or headset here: owner check optional, steps on #174. The floor poses (ADR 0119) and the locomotion page
-(ADR 0121) were checked by tests only, never looked at in a window: worth a capture (`view --world`, X, Tab) when
-the viewer is next run.
+#169 (OpenXR hand tracking to finger poses). Pattern from #168 (ADR 0128): an optional extension enabled in
+`Xr::new` (`crates/xr/src/lib.rs`) when `enumerate_extensions` offers it (`ext_hand_tracking`), a flag on `Xr`
+handed to `Input::new` (`crates/xr/src/input.rs`), results in `Poses` located on the simulation thread; the client
+side in `vr_system` (`crates/client/src/vr.rs`). Controller gestures are `vr::curled`/`vr::gesture` (ADR 0126);
+finger muscles so far only through the Gesture layer, so per-finger curl and spread need a way to write finger
+muscles from the client (look at how `Island` takes IK targets and animated muscles in `civbb-anim`). The test can
+feed recorded joint poses through `HeadsetPoses` as `tests/vr.rs` does. No headset here: owner steps on #174. The
+floor poses (ADR 0119) and the locomotion page (ADR 0121) were checked by tests only, never looked at in a window:
+worth a capture (`view --world`, X, Tab) when the viewer is next run.
 
 ## Now
 
@@ -27,7 +26,8 @@ the viewer is next run.
   head and grip poses at the predicted display time into `Trackers`, calibrate button (ADR 0124), #165 VR player:
   sticks, snap or smooth turning, room scale through the world, posture from head height, VR platform values (ADR
   0125), #166 and #176 gestures from trigger, grip and thumb touch, trigger as weight, VR use button (ADR 0126), #167
-  late latching: eyes located after the swapchain wait, latency measured (ADR 0127).
+  late latching: eyes located after the swapchain wait, latency measured (ADR 0127), #168 body trackers by role
+  through XR_HTCX_vive_tracker_interaction (ADR 0128).
 - **M1.3 code done** (open for #157 only): #141 desktop player (ADR 0106), #142 its platform values (ADR 0107), #143 built-in locomotion
   (ADR 0108: generated muscle-space clips grounded per avatar, proxy substitutes, default Base and Action layers
   merged at load by the viewer only), #152 default Gesture layer (ADR 0109). Emotes are #151 (M1.8).
@@ -67,7 +67,7 @@ the viewer is next run.
 
 ## Blockers and needs-user
 
-- #174 (needs-user): headset check; its last four comments are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button). No headset on this
+- #174 (needs-user): headset check; its last five comments are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional). No headset on this
   PC as far as SteamVR sees.
 - An untracked `tracy/` folder of Tracy executables sits in the repo root (the owner's, for #136?): not committed;
   delete it or add it to `.gitignore`.
@@ -82,10 +82,6 @@ the viewer is next run.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-28 (32): #165 closed (ADR 0125): `vr.rs` (`Vr::play` moves the play space relative to the avatar: head
-  recentred into `Input::step` through the world, body follows the head past 45°, seats hold it), sticks through a
-  `Pad`, `--steer head|hand`, posture from head height, `Player::vr`, `Camera::stage` to the render thread; stick,
-  run and jump actions. `tests/vr.rs` (6 tests). Filed #176. Owner steps on #174. Next: #166.
 - 2026-11-28 (33): #166 and #176 closed (ADR 0126): per-hand trigger, trigger touch, grip and thumb-touch actions;
   `vr::curled`/`vr::gesture` to the legacy gestures, trigger pull as `Input::weights`; right-hand use button into
   `Input::interact`. Finger muscles stay with the Gesture layer (per-finger data is #169). Owner steps on #174.
@@ -94,3 +90,7 @@ The newest three; `SESSIONS.md` has them all.
   poses drawn with; `render_thread::Pace` carries the head's sample time; `Summary::latency_ms`, printed by
   `view --xr`. Fake-swapchain test; measured sampled-to-submit 0.35/0.67 ms against located-to-submit 0.21/0.41 ms
   (1/100 copies, STATE.md). Owner steps on #174. Next: #168.
+- 2026-11-28 (35): #168 closed (ADR 0128): XR_HTCX_vive_tracker_interaction enabled when offered (`Xr::trackers`),
+  a `tracker` pose action per role (`civbb_xr::TRACKERS`) into `Poses::trackers`, mapped by `vr_system` to Hips to
+  RightKnee. Test: 6 and 10 points through `HeadsetPoses` calibrate and the hips and feet reach their goals. Owner
+  steps on #174 (optional). Next: #169.
