@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use civbb_anim::action::{PoseSources, coerce};
+use civbb_anim::action::{PoseSources, coerce, part_index};
 use civbb_anim::ik::{Solver, Targets};
 use civbb_anim::material;
 use civbb_anim::{Constraints, Controller, Instance, Slot, Target};
@@ -11,7 +11,7 @@ use civbb_core::{Counters, System};
 use civbb_dynamics::contact::Participant;
 use civbb_dynamics::{ContactRig, ContactState, State};
 use civbb_format::Document;
-use civbb_format::animator::PoseSource;
+use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
 use civbb_format::math::Transform;
@@ -373,6 +373,15 @@ impl Island {
                 }
                 a.update(c, dt);
                 a.write_nodes(c, locals, own_active);
+                // Tracked fingers replace the animated ones unless a state hands them to the animation (ADR 0129).
+                if let Some(rig) = &c.bound.rig {
+                    let parts = [PosePart::LeftFingers, PosePart::RightFingers];
+                    for (right, (fingers, part)) in targets.fingers.iter().zip(parts).enumerate() {
+                        if let Some(f) = fingers.filter(|_| a.pose_sources[part_index(part)] == PoseSource::Tracking) {
+                            rig.write_fingers(right == 1, &f, locals);
+                        }
+                    }
+                }
                 a.write_constraints(c, &m.constraints, constraint_scratch);
             }
         });

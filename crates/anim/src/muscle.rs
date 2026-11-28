@@ -2,7 +2,7 @@
 
 use civbb_format::animator::HumanoidProperty;
 use civbb_format::hierarchy::{HumanBone, Humanoid, MuscleFrame, NodeIndex};
-use civbb_format::math::Quat;
+use civbb_format::math::{Quat, Transform};
 
 use civbb_core::math::{conj, mul, qnormalize};
 
@@ -23,6 +23,13 @@ pub struct Muscle {
 
 /// Number of muscles.
 pub const COUNT: usize = 95;
+
+/// Muscles per hand: thumb, index, middle, ring and little, each `1 Stretched`, `Spread`, `2 Stretched` and
+/// `3 Stretched`, in [`MUSCLES`] order.
+pub const HAND: usize = 20;
+
+/// The first of each hand's [`HAND`] muscles in [`MUSCLES`] (left, right).
+pub const HANDS: [usize; 2] = [55, 75];
 
 const fn m(name: &'static str, bone: HumanBone, axis: u8, min: f32, max: f32) -> Muscle {
     Muscle {
@@ -271,23 +278,27 @@ impl Rig {
         let mut twist = vec![0.0; self.joints.len()];
         let mut out = Vec::with_capacity(self.joints.len());
         for (j, joint) in self.joints.iter().enumerate() {
-            let f = &joint.frame;
-            let mut a = [0.0; 3];
-            for (k, m) in joint.muscles.iter().enumerate() {
-                if let Some(m) = m {
-                    let v = muscles[*m as usize];
-                    a[k] = f.sign[k] * v * if v < 0.0 { -f.min[k] } else { f.max[k] };
-                }
-            }
-            twist[j] = a[0];
-            a[0] *= f.twist;
-            let mut q = mul(mul(f.pre, zyroll(a)), conj(f.post));
+            let (mut q, t) = joint.rotation(|m| muscles[m]);
+            twist[j] = t;
             if let Some(p) = joint.twist_from {
                 q = mul(self.passed_twist(p, twist[p]), q);
             }
             out.push((joint.node, q));
         }
         out
+    }
+
+    /// Writes the local rotations of one hand's framed finger bones (`right` or left) for its [`HAND`] muscles into
+    /// `locals`, leaving every other node as it is. Allocates nothing.
+    pub fn write_fingers(&self, right: bool, muscles: &[f32; HAND], locals: &mut [Transform]) {
+        let first = HANDS[usize::from(right)];
+        let hand = first..first + HAND;
+        // No finger bone takes or passes on twist.
+        for joint in &self.joints {
+            if joint.muscles.iter().flatten().any(|&m| hand.contains(&(m as usize))) {
+                locals[joint.node as usize].rotation = joint.rotation(|m| muscles[m - first]).0;
+            }
+        }
     }
 
     /// The muscle values that give the framed bones these local rotations: the inverse of [`Rig::rotations`].
@@ -325,6 +336,24 @@ impl Rig {
         let f = &self.joints[p].frame;
         let rest = (1.0 - f.twist) * total;
         mul(mul(f.post, zyroll([rest, 0.0, 0.0])), conj(f.post))
+    }
+}
+
+impl Joint {
+    /// The joint's local rotation for muscle values by index, before any twist passed on from its parent, and its
+    /// whole twist angle in degrees.
+    fn rotation(&self, value: impl Fn(usize) -> f32) -> (Quat, f32) {
+        let f = &self.frame;
+        let mut a = [0.0; 3];
+        for (k, m) in self.muscles.iter().enumerate() {
+            if let Some(m) = m {
+                let v = value(*m as usize);
+                a[k] = f.sign[k] * v * if v < 0.0 { -f.min[k] } else { f.max[k] };
+            }
+        }
+        let twist = a[0];
+        a[0] *= f.twist;
+        (mul(mul(f.pre, zyroll(a)), conj(f.post)), twist)
     }
 }
 

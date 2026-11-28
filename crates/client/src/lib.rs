@@ -9,6 +9,7 @@ pub mod extract;
 pub mod frame;
 pub mod gamepad;
 mod gpu;
+pub mod hands;
 pub mod island;
 pub mod menu;
 pub mod package;

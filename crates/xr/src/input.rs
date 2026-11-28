@@ -1,7 +1,7 @@
 //! Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
 //! touch per hand, jump, run, use and calibrate buttons, its suggested bindings for the common controllers, body
-//! trackers by role (ADR 0128), and each frame's head, hand and tracker poses in the session's space with the controls'
-//! state.
+//! trackers by role (ADR 0128), hand joints (ADR 0129), and each frame's head, hand, joint and tracker poses in the
+//! session's space with the controls' state.
 
 use crate::{Result, xr};
 
@@ -114,6 +114,11 @@ pub struct Fingers {
     pub thumb: bool,
 }
 
+/// One hand's 26 joints as XR_EXT_hand_tracking orders them (`xr::HandJoint`: palm, wrist, then thumb metacarpal to
+/// tip and each finger's metacarpal to tip); each joint looks along its bone towards the fingertip (-Z), +Y out of the
+/// back of the hand.
+pub type Joints = [xr::Posef; xr::HAND_JOINT_COUNT];
+
 /// One frame's tracked poses in the session's space and the controls' state; a pose is `None` where the runtime has
 /// no valid position and orientation (tracking lost, or the controller is off).
 #[derive(Clone, Copy, Debug, Default)]
@@ -128,6 +133,9 @@ pub struct Poses {
     pub sticks: [[f32; 2]; 2],
     /// Each hand's fingers (left, right); `None` on controllers without a trigger or grip.
     pub fingers: [Option<Fingers>; 2],
+    /// Each hand's joints (left, right); `None` without XR_EXT_hand_tracking, while the runtime tracks no hand, or
+    /// while any joint lacks a valid position and orientation.
+    pub hands: [Option<Joints>; 2],
     /// Each body tracker by role ([`TRACKERS`] order); all `None` without XR_HTCX_vive_tracker_interaction.
     pub trackers: [Option<xr::Posef>; 8],
     /// The jump button went down since the last frame.
@@ -147,6 +155,8 @@ pub(crate) struct Input {
     aim_spaces: [xr::Space; 2],
     /// One per [`TRACKERS`] role; empty without the extension.
     tracker_spaces: Vec<xr::Space>,
+    /// Left and right; `None` without XR_EXT_hand_tracking.
+    hand_trackers: Option<[xr::HandTracker; 2]>,
     head: xr::Space,
     space: xr::Space,
     hands: [xr::Path; 2],
@@ -167,11 +177,13 @@ pub(crate) struct Input {
 
 impl Input {
     /// Creates the actions, suggests their bindings and attaches them to `session` (once per session, before any
-    /// sync); poses are located in `space`. `trackers`: XR_HTCX_vive_tracker_interaction is enabled.
+    /// sync); poses are located in `space`. `trackers`: XR_HTCX_vive_tracker_interaction is enabled; `hands`:
+    /// XR_EXT_hand_tracking is and the system tracks hands.
     pub(crate) fn new(
         instance: &xr::Instance,
         session: &xr::Session<xr::Vulkan>,
         trackers: bool,
+        hands_tracked: bool,
         space: xr::Space,
     ) -> Result<Self> {
         let set = instance.create_action_set("player", "Player", 0)?;
@@ -256,6 +268,14 @@ impl Input {
                     .collect::<std::result::Result<_, _>>()?,
                 None => Vec::new(),
             },
+            hand_trackers: if hands_tracked {
+                Some([
+                    session.create_hand_tracker(xr::Hand::LEFT)?,
+                    session.create_hand_tracker(xr::Hand::RIGHT)?,
+                ])
+            } else {
+                None
+            },
             head: session.create_reference_space(xr::ReferenceSpaceType::VIEW, xr::Posef::IDENTITY)?,
             space,
             hands,
@@ -305,6 +325,17 @@ impl Input {
                 thumb: self.thumb.state(session, hand)?.current_state,
             }))
         };
+        let valid = xr::SpaceLocationFlags::ORIENTATION_VALID | xr::SpaceLocationFlags::POSITION_VALID;
+        let joints = |tracker: &xr::HandTracker| -> Result<Option<Joints>> {
+            let Some(at) = self.space.locate_hand_joints(tracker, time)? else {
+                return Ok(None);
+            };
+            Ok((at.iter().all(|j| j.location_flags.contains(valid))).then(|| at.map(|j| j.pose)))
+        };
+        let hands = match &self.hand_trackers {
+            Some([l, r]) => [joints(l)?, joints(r)?],
+            None => [None; 2],
+        };
         let mut trackers = [None; TRACKERS.len()];
         for (t, space) in trackers.iter_mut().zip(&self.tracker_spaces) {
             *t = locate(space)?;
@@ -315,6 +346,7 @@ impl Input {
             aims: [locate(&self.aim_spaces[0])?, locate(&self.aim_spaces[1])?],
             sticks: [stick(self.hands[0])?, stick(self.hands[1])?],
             fingers: [fingers(self.hands[0])?, fingers(self.hands[1])?],
+            hands,
             trackers,
             jump: pressed(&self.jump)?,
             run: pressed(&self.run)?,

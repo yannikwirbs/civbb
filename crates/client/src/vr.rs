@@ -1,5 +1,5 @@
-//! The VR player (design doc §18, ADRs 0125, 0126, 0128): the controllers' sticks move and turn the player as a gamepad's
-//! do, their touches and pulls make the hands' gestures, the head's room-scale motion carries the capsule through the
+//! The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129): the controllers' sticks move and turn the player as a
+//! gamepad's do, their touches and pulls or the tracked hands make the hands' gestures, the head's room-scale motion carries the capsule through the
 //! world, its height sets the posture, and the play space follows the avatar, which the headset's eyes are drawn from.
 
 use std::f32::consts::FRAC_PI_4;
@@ -16,6 +16,7 @@ use gilrs::{Axis, Button};
 use crate::extract::Camera;
 use crate::frame::Shows;
 use crate::gamepad::{Pad, Turning};
+use crate::hands;
 use crate::player::{Input, Player, View};
 use crate::tracking::Trackers;
 
@@ -155,7 +156,8 @@ pub fn tracking_type(calibration: &Calibration) -> f32 {
 
 /// The VR system of `PosesIn`, before the player's: sets the player's [`Input`] from the headset (sticks, jump,
 /// run, use, hand gestures, the body turning after the head, room-scale motion, the head's height), keeps the play space on the
-/// avatar, and writes the head, grips and body trackers as the [`Trackers`]' devices, asking to calibrate on the button.
+/// avatar, and writes the head, grips (or tracked palms), body trackers and tracked fingers into the [`Trackers`],
+/// asking to calibrate on the button.
 pub(crate) fn vr_system(
     dt: Res<Dt>,
     poses: Res<HeadsetPoses>,
@@ -206,21 +208,29 @@ pub(crate) fn vr_system(
         vr.pad.button(Button::LeftThumb, &mut input);
     }
     input.jump |= poses.jump;
-    // The trigger's pull closes the fist (ADR 0109); a hand without a controller is neutral.
-    let hands = poses
-        .fingers
-        .map(|f| f.map_or((0, 0.0), |f| (gesture(curled(&f)), f.trigger)));
+    // Tracked joints make the gesture where the runtime has them (ADR 0129), else the controller's touches; the
+    // trigger's pull closes the fist (ADR 0109), else the tracked index finger's bend. A hand with neither is neutral.
+    let tracked = [0, 1].map(|h| poses.hands[h].as_ref().map(|j| hands::muscles(j, h == 1)));
+    let hands = [0, 1].map(|h| match (&tracked[h], poses.fingers[h]) {
+        (Some(m), f) => (gesture(hands::curled(m)), f.map_or(hands::pull(m), |f| f.trigger)),
+        (None, Some(f)) => (gesture(curled(&f)), f.trigger),
+        (None, None) => (0, 0.0),
+    });
     input.gestures = hands.map(|h| h.0);
     input.weights = Some(hands.map(|h| h.1));
     vr.pad.apply(&mut input, dt.0, true);
     let mut devices = [None; ROLES];
     devices[Role::Head as usize] = poses.head.as_ref().map(|p| from_play_space(&vr.play, p));
-    devices[Role::LeftHand as usize] = poses.grips[0].as_ref().map(|p| from_play_space(&vr.play, p));
-    devices[Role::RightHand as usize] = poses.grips[1].as_ref().map(|p| from_play_space(&vr.play, p));
+    // A hand without its controller is placed by its tracked palm.
+    for (h, role) in [Role::LeftHand, Role::RightHand].into_iter().enumerate() {
+        let grip = poses.grips[h].or_else(|| poses.hands[h].as_ref().map(|j| hands::grip(j, h == 1)));
+        devices[role as usize] = grip.as_ref().map(|p| from_play_space(&vr.play, p));
+    }
     for (role, pose) in TRACKED.into_iter().zip(&poses.trackers) {
         devices[role as usize] = pose.as_ref().map(|p| from_play_space(&vr.play, p));
     }
     trackers.devices = devices;
+    trackers.fingers = tracked;
     trackers.calibrate |= poses.calibrate;
 }
 

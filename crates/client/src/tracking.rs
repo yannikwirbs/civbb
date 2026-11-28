@@ -7,6 +7,7 @@ use std::f32::consts::TAU;
 
 use bevy_ecs::prelude::*;
 use civbb_anim::ik::Goal;
+use civbb_anim::muscle::HAND;
 use civbb_anim::tracking::{self, Calibration, Devices, ROLES, Role};
 use civbb_core::math::{add, euler_to_quat, mul, scale};
 use civbb_core::schedule::Dt;
@@ -25,10 +26,12 @@ pub struct Trackers {
     pub calibrate: bool,
     /// The user's calibration per avatar, by package id; the player island's targets come from its avatar's.
     pub calibrations: HashMap<u64, Calibration>,
+    /// This frame's tracked finger muscles per hand (ADR 0129); they need no calibration.
+    pub fingers: [Option<[f32; HAND]>; 2],
 }
 
 /// The tracker system of `PosesIn`, after the player's: calibrates the player's avatar if asked, then sets its
-/// island's IK targets from the devices once that avatar is calibrated.
+/// island's IK targets from the devices once that avatar is calibrated, and its tracked fingers.
 pub(crate) fn trackers_system(
     mut trackers: ResMut<Trackers>,
     player: Res<Player>,
@@ -46,6 +49,7 @@ pub(crate) fn trackers_system(
     if let Some(c) = trackers.calibrations.get(&shows.0.id) {
         island.targets = c.targets(&trackers.devices);
     }
+    island.targets.fingers = trackers.fingers;
 }
 
 /// The scripted wearer is this many times the avatar's size.
