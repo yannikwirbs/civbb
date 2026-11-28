@@ -63,3 +63,6 @@ run that takes minutes.
   executor wake chains from OS wake latency, rerun with an idle-priority busy loop on every core
   (`cmd //c "start /low /b spin.exe 16 40"`, a scratch program that exits by itself): if prompt starts jump, the OS
   is the cause. Vsync-paced viewer and back-to-back bench differ exactly here; measure both.
+- A timing run of the viewer must print its draw counts: the VR player is the grid's front copy facing +Z, away
+  from the other copies, so a headset at identity orientation saw 4 of 100 avatars and the first latency numbers
+  (#167) measured an empty view. Turn the head round (quaternion y = 1) to face the crowd.
