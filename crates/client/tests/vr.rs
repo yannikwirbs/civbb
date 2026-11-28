@@ -1,7 +1,8 @@
 //! The VR player on the frame schedule (ADR 0125), driven by simulated headset input: the left stick walks where the
 //! head looks (or the left hand points), the right stick snap-turns 30° per push about the head, the head's room-scale
 //! walk carries the capsule until a wall stops it while the view stays on the capsule, the head's height over the
-//! calibrated one sets the posture, the platform values say VR, and a seat holds the play space.
+//! calibrated one sets the posture, the platform values say VR, a seat holds the play space and the use button sits
+//! and stands up, and the controllers' touches and pulls make the hands' gestures (ADR 0126).
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, TAU};
 
@@ -13,10 +14,10 @@ use civbb_client::package::Package;
 use civbb_client::player::{Input, Player, Posture, WALK};
 use civbb_client::station::Station;
 use civbb_client::tracking::Trackers;
-use civbb_client::vr::{HeadsetPoses, Steer, Vr};
+use civbb_client::vr::{self, HeadsetPoses, Steer, Vr};
 use civbb_core::math::{Pose, length, rotate, sub};
 use civbb_format::state::{Entry, Platform};
-use civbb_xr::{Poses, xr};
+use civbb_xr::{Fingers, Poses, xr};
 
 const DT: f32 = 1.0 / 60.0;
 /// The user's eyes over the floor of the play space.
@@ -57,7 +58,15 @@ fn standing() -> Poses {
 fn vr_player(world: WorldMesh, vr: Vr) -> (Runtime, usize) {
     let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
     let upright = avatar.state.entries.len();
-    let entries = [Platform::Upright, Platform::VrMode, Platform::TrackingType];
+    let entries = [
+        Platform::Upright,
+        Platform::VrMode,
+        Platform::TrackingType,
+        Platform::GestureLeft,
+        Platform::GestureRight,
+        Platform::GestureLeftWeight,
+        Platform::GestureRightWeight,
+    ];
     avatar
         .state
         .entries
@@ -253,4 +262,63 @@ fn a_seat_holds_the_play_space_while_the_head_moves_freely() {
     assert_eq!(runtime.world.resource::<Player>().pos, seat.seat);
     let moved = sub(eye(&runtime, &poses), at);
     assert!(close(moved, [0.0, 0.0, 0.2], 1e-4), "{moved:?}");
+}
+
+#[test]
+fn the_use_button_sits_down_and_stands_up() {
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+    let seat = Station {
+        seat: [0.5, 0.0, 0.5],
+        yaw: FRAC_PI_2,
+        exit: [0.5, 0.0, 1.5],
+        seated: true,
+    };
+    runtime.world.spawn(seat);
+    let press = Poses {
+        interact: true,
+        ..standing()
+    };
+    frame(&mut runtime, standing());
+    frame(&mut runtime, press);
+    assert_eq!(runtime.world.resource::<Player>().pos, seat.seat);
+    frame(&mut runtime, standing());
+    frame(&mut runtime, press);
+    let player = runtime.world.resource::<Player>();
+    assert!(player.station.is_none());
+    assert!(close(player.pos, seat.exit, 1e-4), "{:?}", player.pos);
+}
+
+#[test]
+fn touches_and_pulls_make_the_legacy_gestures_and_the_trigger_their_weight() {
+    let (mut runtime, upright) = vr_player(WorldMesh::plane(), Vr::default());
+    let fingers = |thumb, trigger_touch, trigger, squeeze| Fingers {
+        trigger,
+        trigger_touch,
+        squeeze,
+        thumb,
+    };
+    // Thumb resting, index on the trigger, trigger pull, grip; the gesture and its weight.
+    let table: [(Fingers, u8, f32); 9] = [
+        (fingers(true, true, 1.0, 1.0), 1, 1.0),
+        (fingers(true, true, 0.0, 1.0), 1, 0.0),
+        (fingers(true, false, 0.6, 1.0), 1, 0.6),
+        (fingers(false, false, 0.0, 0.0), 2, 0.0),
+        (fingers(true, false, 0.0, 1.0), 3, 0.0),
+        (fingers(true, false, 0.0, 0.4), 0, 0.0),
+        (fingers(false, false, 0.0, 0.5), 6, 0.0),
+        (fingers(false, true, 0.3, 0.9), 7, 0.3),
+        (fingers(true, true, 0.2, 0.0), 0, 0.2),
+    ];
+    for (f, gesture, weight) in table {
+        let poses = Poses {
+            fingers: [Some(f), None],
+            ..standing()
+        };
+        frame(&mut runtime, poses);
+        let got = runtime.island_mut(0).animator_mut().expect("an animator").params[upright + 3..upright + 7].to_vec();
+        assert_eq!(got, [f32::from(gesture), 0.0, weight, 0.0], "{f:?}");
+    }
+    // Peace and rock'n'roll need fingers apart, which hand tracking gives (#169), not a grip.
+    assert_eq!(vr::gesture([true, false, false, true, true]), 4);
+    assert_eq!(vr::gesture([false, false, true, true, false]), 5);
 }

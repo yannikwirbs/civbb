@@ -1,6 +1,6 @@
-//! Controller input (ADRs 0124, 0125): the action set with a grip and an aim pose and a stick per hand, jump, run and
-//! calibrate buttons, its suggested bindings for the common controllers, and each frame's head and hand poses in the
-//! session's space with the controls' state.
+//! Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
+//! touch per hand, jump, run, use and calibrate buttons, its suggested bindings for the common controllers, and each
+//! frame's head and hand poses in the session's space with the controls' state.
 
 use crate::{Result, xr};
 
@@ -16,9 +16,18 @@ struct Profile {
     run: Option<&'static str>,
     /// The right hand's jump button.
     jump: Option<&'static str>,
+    /// The right hand's use button: sit down or stand up (ADR 0126).
+    interact: Option<&'static str>,
     /// The left hand's button that asks for calibration: the menu button, or B on the Index (its menu button is
     /// the system's).
     calibrate: &'static str,
+    /// Each hand's trigger: its pull, and whether the index finger touches it.
+    trigger: Option<&'static str>,
+    trigger_touch: Option<&'static str>,
+    /// Each hand's grip, the middle, ring and little fingers' (a button reads 0 or 1).
+    squeeze: Option<&'static str>,
+    /// Where the thumb rests, per hand (left, right): touching any of them curls it.
+    thumb: [&'static [&'static str]; 2],
 }
 
 const PROFILES: [Profile; 4] = [
@@ -27,30 +36,69 @@ const PROFILES: [Profile; 4] = [
         stick: None,
         run: None,
         jump: None,
+        interact: Some("select/click"),
         calibrate: "menu/click",
+        trigger: None,
+        trigger_touch: None,
+        squeeze: None,
+        thumb: [&[], &[]],
     },
     Profile {
         path: "/interaction_profiles/oculus/touch_controller",
         stick: Some("thumbstick"),
         run: Some("thumbstick/click"),
         jump: Some("a/click"),
+        interact: Some("b/click"),
         calibrate: "menu/click",
+        trigger: Some("trigger/value"),
+        trigger_touch: Some("trigger/touch"),
+        squeeze: Some("squeeze/value"),
+        thumb: [
+            &["x/touch", "y/touch", "thumbstick/touch", "thumbrest/touch"],
+            &["a/touch", "b/touch", "thumbstick/touch", "thumbrest/touch"],
+        ],
     },
     Profile {
         path: "/interaction_profiles/htc/vive_controller",
         stick: Some("trackpad"),
         run: Some("trackpad/click"),
         jump: Some("menu/click"),
+        interact: Some("trackpad/click"),
         calibrate: "menu/click",
+        trigger: Some("trigger/value"),
+        trigger_touch: None,
+        squeeze: Some("squeeze/click"),
+        thumb: [&["trackpad/touch"], &["trackpad/touch"]],
     },
     Profile {
         path: "/interaction_profiles/valve/index_controller",
         stick: Some("thumbstick"),
         run: Some("thumbstick/click"),
         jump: Some("a/click"),
+        interact: Some("b/click"),
         calibrate: "b/click",
+        trigger: Some("trigger/value"),
+        trigger_touch: Some("trigger/touch"),
+        squeeze: Some("squeeze/value"),
+        thumb: [
+            &["a/touch", "b/touch", "thumbstick/touch", "trackpad/touch"],
+            &["a/touch", "b/touch", "thumbstick/touch", "trackpad/touch"],
+        ],
     },
 ];
+
+/// One hand's finger controls; the gesture they make is the client's (ADR 0126).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fingers {
+    /// The trigger's pull, 0 to 1.
+    pub trigger: f32,
+    /// The index finger touches the trigger (controllers without the sensor report only the pull).
+    pub trigger_touch: bool,
+    /// The grip, 0 to 1: the middle, ring and little fingers.
+    pub squeeze: f32,
+    /// The thumb rests on a button, stick, trackpad or thumb rest.
+    pub thumb: bool,
+}
 
 /// One frame's tracked poses in the session's space and the controls' state; a pose is `None` where the runtime has
 /// no valid position and orientation (tracking lost, or the controller is off).
@@ -64,10 +112,14 @@ pub struct Poses {
     pub aims: [Option<xr::Posef>; 2],
     /// Each hand's stick (left, right), x right and y up, -1 to 1; centred on controllers without one.
     pub sticks: [[f32; 2]; 2],
+    /// Each hand's fingers (left, right); `None` on controllers without a trigger or grip.
+    pub fingers: [Option<Fingers>; 2],
     /// The jump button went down since the last frame.
     pub jump: bool,
     /// The left stick was clicked since the last frame.
     pub run: bool,
+    /// The use button went down since the last frame.
+    pub interact: bool,
     /// The calibrate button went down since the last frame.
     pub calibrate: bool,
 }
@@ -81,8 +133,13 @@ pub(crate) struct Input {
     space: xr::Space,
     hands: [xr::Path; 2],
     stick: xr::Action<xr::Vector2f>,
+    trigger: xr::Action<f32>,
+    trigger_touch: xr::Action<bool>,
+    squeeze: xr::Action<f32>,
+    thumb: xr::Action<bool>,
     jump: xr::Action<bool>,
     run: xr::Action<bool>,
+    interact: xr::Action<bool>,
     calibrate: xr::Action<bool>,
     _grip: xr::Action<xr::Posef>,
     _aim: xr::Action<xr::Posef>,
@@ -99,18 +156,35 @@ impl Input {
         let grip = set.create_action::<xr::Posef>("grip", "Hand grip", &hands)?;
         let aim = set.create_action::<xr::Posef>("aim", "Hand aim", &hands)?;
         let stick = set.create_action::<xr::Vector2f>("stick", "Move and turn", &hands)?;
+        let trigger = set.create_action::<f32>("trigger", "Trigger", &hands)?;
+        let trigger_touch = set.create_action::<bool>("trigger_touch", "Index finger on the trigger", &hands)?;
+        let squeeze = set.create_action::<f32>("squeeze", "Grip", &hands)?;
+        let thumb = set.create_action::<bool>("thumb", "Thumb down", &hands)?;
         let jump = set.create_action::<bool>("jump", "Jump", &[])?;
         let run = set.create_action::<bool>("run", "Run", &[])?;
+        let interact = set.create_action::<bool>("interact", "Sit or stand up", &[])?;
         let calibrate = set.create_action::<bool>("calibrate", "Calibrate", &[])?;
         for profile in PROFILES {
             let path = |p: &str| instance.string_to_path(p);
             let [left, right] = HANDS;
             let mut bindings = Vec::new();
-            for hand in HANDS {
+            for (hand, thumbs) in HANDS.into_iter().zip(profile.thumb) {
                 bindings.push(xr::Binding::new(&grip, path(&format!("{hand}/input/grip/pose"))?));
                 bindings.push(xr::Binding::new(&aim, path(&format!("{hand}/input/aim/pose"))?));
                 if let Some(s) = profile.stick {
                     bindings.push(xr::Binding::new(&stick, path(&format!("{hand}/input/{s}"))?));
+                }
+                if let Some(t) = profile.trigger {
+                    bindings.push(xr::Binding::new(&trigger, path(&format!("{hand}/input/{t}"))?));
+                }
+                if let Some(t) = profile.trigger_touch {
+                    bindings.push(xr::Binding::new(&trigger_touch, path(&format!("{hand}/input/{t}"))?));
+                }
+                if let Some(s) = profile.squeeze {
+                    bindings.push(xr::Binding::new(&squeeze, path(&format!("{hand}/input/{s}"))?));
+                }
+                for t in thumbs {
+                    bindings.push(xr::Binding::new(&thumb, path(&format!("{hand}/input/{t}"))?));
                 }
             }
             if let Some(r) = profile.run {
@@ -118,6 +192,9 @@ impl Input {
             }
             if let Some(j) = profile.jump {
                 bindings.push(xr::Binding::new(&jump, path(&format!("{right}/input/{j}"))?));
+            }
+            if let Some(i) = profile.interact {
+                bindings.push(xr::Binding::new(&interact, path(&format!("{right}/input/{i}"))?));
             }
             let c = profile.calibrate;
             bindings.push(xr::Binding::new(&calibrate, path(&format!("{left}/input/{c}"))?));
@@ -135,8 +212,13 @@ impl Input {
             space,
             hands,
             stick,
+            trigger,
+            trigger_touch,
+            squeeze,
+            thumb,
             jump,
             run,
+            interact,
             calibrate,
             _grip: grip,
             _aim: aim,
@@ -164,13 +246,25 @@ impl Input {
                 [0.0; 2]
             })
         };
+        // Inactive actions read 0 and false.
+        let fingers = |hand: xr::Path| -> Result<Option<Fingers>> {
+            let (trigger, squeeze) = (self.trigger.state(session, hand)?, self.squeeze.state(session, hand)?);
+            Ok((trigger.is_active || squeeze.is_active).then_some(Fingers {
+                trigger: trigger.current_state,
+                trigger_touch: self.trigger_touch.state(session, hand)?.current_state,
+                squeeze: squeeze.current_state,
+                thumb: self.thumb.state(session, hand)?.current_state,
+            }))
+        };
         Ok(Poses {
             head: locate(&self.head)?,
             grips: [locate(&self.grip_spaces[0])?, locate(&self.grip_spaces[1])?],
             aims: [locate(&self.aim_spaces[0])?, locate(&self.aim_spaces[1])?],
             sticks: [stick(self.hands[0])?, stick(self.hands[1])?],
+            fingers: [fingers(self.hands[0])?, fingers(self.hands[1])?],
             jump: pressed(&self.jump)?,
             run: pressed(&self.run)?,
+            interact: pressed(&self.interact)?,
             calibrate: pressed(&self.calibrate)?,
         })
     }

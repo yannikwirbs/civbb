@@ -1,6 +1,6 @@
-//! The VR player (design doc §18, ADR 0125): the controllers' sticks move and turn the player as a gamepad's do, the
-//! head's room-scale motion carries the capsule through the world, its height sets the posture, and the play space
-//! follows the avatar, which the headset's eyes are drawn from.
+//! The VR player (design doc §18, ADRs 0125, 0126): the controllers' sticks move and turn the player as a gamepad's
+//! do, their touches and pulls make the hands' gestures, the head's room-scale motion carries the capsule through the
+//! world, its height sets the posture, and the play space follows the avatar, which the headset's eyes are drawn from.
 
 use std::f32::consts::FRAC_PI_4;
 
@@ -10,6 +10,7 @@ use civbb_anim::tracking::{Calibration, ROLES, Role};
 use civbb_core::math::{Pose, mul, qnormalize, rotate, scale, sub};
 use civbb_core::schedule::Dt;
 use civbb_format::math::Quat;
+use civbb_xr::Fingers;
 use gilrs::{Axis, Button};
 
 use crate::extract::Camera;
@@ -93,6 +94,32 @@ pub fn stage(player: &Player, play: &Pose, ratio: f32) -> Pose {
     }
 }
 
+/// A trigger or grip pulled this far curls its fingers (ADR 0126).
+pub const CURLED: f32 = 0.5;
+
+/// The legacy gesture (`GestureLeft`/`GestureRight` in ADR 0109's order: 0 neutral, 1 fist, 2 open, 3 point, 4
+/// peace, 5 rock'n'roll, 6 gun, 7 thumbs up) that curled fingers make: thumb, index, middle, ring, little.
+pub fn gesture(curled: [bool; 5]) -> u8 {
+    match curled {
+        [true, true, true, true, true] => 1,
+        [false, false, false, false, false] => 2,
+        [true, false, true, true, true] => 3,
+        [_, false, false, true, true] => 4,
+        [_, false, true, true, false] => 5,
+        [false, false, true, true, true] => 6,
+        [false, true, true, true, true] => 7,
+        _ => 0,
+    }
+}
+
+/// The fingers a controller curls (ADR 0126): the thumb resting on it, the index finger touching or pulling the
+/// trigger, the other three by the grip.
+pub fn curled(fingers: &Fingers) -> [bool; 5] {
+    let grip = fingers.squeeze >= CURLED;
+    let index = fingers.trigger_touch || fingers.trigger >= CURLED;
+    [fingers.thumb, index, grip, grip, grip]
+}
+
 /// The yaw of a device in tracking space: 0 when its forward (OpenXR's -Z) is the avatar's, positive to the left.
 fn heading(rot: Quat) -> f32 {
     let [x, _, z] = rotate(rot, [0.0, 0.0, -1.0]);
@@ -115,7 +142,7 @@ pub fn tracking_type(calibration: &Calibration) -> f32 {
 }
 
 /// The VR system of `PosesIn`, before the player's: sets the player's [`Input`] from the headset (sticks, jump,
-/// run, the body turning after the head, room-scale motion, the head's height), keeps the play space on the
+/// run, use, hand gestures, the body turning after the head, room-scale motion, the head's height), keeps the play space on the
 /// avatar, and writes the head and grips as the [`Trackers`]' devices, asking to calibrate on the button.
 pub(crate) fn vr_system(
     dt: Res<Dt>,
@@ -130,6 +157,7 @@ pub(crate) fn vr_system(
     let calibration = shows.and_then(|s| trackers.calibrations.get(&s.0.id)).copied();
     let ratio = calibration.map_or(1.0, |c| c.ratio);
     (player.view, player.vr) = (View::First, Some(calibration.as_ref().map_or(3.0, tracking_type)));
+    input.interact |= poses.interact;
     // Seated, posed or about to be, the body holds still and the head moves freely in the play space.
     let free = player.station.is_none() && player.floor_pose.is_none() && !input.interact && !input.pose;
     if let Some(head) = poses.head.filter(|_| free) {
@@ -166,6 +194,12 @@ pub(crate) fn vr_system(
         vr.pad.button(Button::LeftThumb, &mut input);
     }
     input.jump |= poses.jump;
+    // The trigger's pull closes the fist (ADR 0109); a hand without a controller is neutral.
+    let hands = poses
+        .fingers
+        .map(|f| f.map_or((0, 0.0), |f| (gesture(curled(&f)), f.trigger)));
+    input.gestures = hands.map(|h| h.0);
+    input.weights = Some(hands.map(|h| h.1));
     vr.pad.apply(&mut input, dt.0, true);
     let mut devices = [None; ROLES];
     devices[Role::Head as usize] = poses.head.as_ref().map(|p| from_play_space(&vr.play, p));

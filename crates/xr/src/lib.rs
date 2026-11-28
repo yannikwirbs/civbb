@@ -12,7 +12,7 @@ use xr::sys::platform::{
 mod input;
 pub mod session;
 
-pub use input::Poses;
+pub use input::{Fingers, Poses};
 pub use session::{Frames, Session, Status};
 
 /// The environment variable naming the OpenXR loader library to load instead of the system search's.
