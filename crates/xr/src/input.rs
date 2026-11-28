@@ -1,11 +1,25 @@
 //! Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
-//! touch per hand, jump, run, use and calibrate buttons, its suggested bindings for the common controllers, and each
-//! frame's head and hand poses in the session's space with the controls' state.
+//! touch per hand, jump, run, use and calibrate buttons, its suggested bindings for the common controllers, body
+//! trackers by role (ADR 0128), and each frame's head, hand and tracker poses in the session's space with the controls'
+//! state.
 
 use crate::{Result, xr};
 
 /// Hands in [`Poses`] order.
 const HANDS: [&str; 2] = ["/user/hand/left", "/user/hand/right"];
+
+/// XR_HTCX_vive_tracker_interaction's roles under `/user/vive_tracker_htcx/role/`, in [`Poses::trackers`] order:
+/// waist, chest, feet, elbows, knees (left before right).
+pub const TRACKERS: [&str; 8] = [
+    "waist",
+    "chest",
+    "left_foot",
+    "right_foot",
+    "left_elbow",
+    "right_elbow",
+    "left_knee",
+    "right_knee",
+];
 
 /// One interaction profile's controls under `.../input/`; `None` where it has none.
 struct Profile {
@@ -114,6 +128,8 @@ pub struct Poses {
     pub sticks: [[f32; 2]; 2],
     /// Each hand's fingers (left, right); `None` on controllers without a trigger or grip.
     pub fingers: [Option<Fingers>; 2],
+    /// Each body tracker by role ([`TRACKERS`] order); all `None` without XR_HTCX_vive_tracker_interaction.
+    pub trackers: [Option<xr::Posef>; 8],
     /// The jump button went down since the last frame.
     pub jump: bool,
     /// The left stick was clicked since the last frame.
@@ -129,6 +145,8 @@ pub(crate) struct Input {
     // Spaces before their actions and the set.
     grip_spaces: [xr::Space; 2],
     aim_spaces: [xr::Space; 2],
+    /// One per [`TRACKERS`] role; empty without the extension.
+    tracker_spaces: Vec<xr::Space>,
     head: xr::Space,
     space: xr::Space,
     hands: [xr::Path; 2],
@@ -143,13 +161,19 @@ pub(crate) struct Input {
     calibrate: xr::Action<bool>,
     _grip: xr::Action<xr::Posef>,
     _aim: xr::Action<xr::Posef>,
+    _tracker: Option<xr::Action<xr::Posef>>,
     set: xr::ActionSet,
 }
 
 impl Input {
     /// Creates the actions, suggests their bindings and attaches them to `session` (once per session, before any
-    /// sync); poses are located in `space`.
-    pub(crate) fn new(instance: &xr::Instance, session: &xr::Session<xr::Vulkan>, space: xr::Space) -> Result<Self> {
+    /// sync); poses are located in `space`. `trackers`: XR_HTCX_vive_tracker_interaction is enabled.
+    pub(crate) fn new(
+        instance: &xr::Instance,
+        session: &xr::Session<xr::Vulkan>,
+        trackers: bool,
+        space: xr::Space,
+    ) -> Result<Self> {
         let set = instance.create_action_set("player", "Player", 0)?;
         let hands = HANDS.map(|h| instance.string_to_path(h));
         let hands = [hands[0]?, hands[1]?];
@@ -200,6 +224,24 @@ impl Input {
             bindings.push(xr::Binding::new(&calibrate, path(&format!("{left}/input/{c}"))?));
             instance.suggest_interaction_profile_bindings(path(profile.path)?, &bindings)?;
         }
+        // Body trackers: one pose action, a role per subaction path, bound to each role's grip pose.
+        let roles = (TRACKERS.iter())
+            .map(|r| instance.string_to_path(&format!("/user/vive_tracker_htcx/role/{r}")))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let tracker = if trackers {
+            let action = set.create_action::<xr::Posef>("tracker", "Body tracker", &roles)?;
+            let bindings = (TRACKERS.iter())
+                .map(|r| {
+                    let p = instance.string_to_path(&format!("/user/vive_tracker_htcx/role/{r}/input/grip/pose"))?;
+                    Ok(xr::Binding::new(&action, p))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let profile = instance.string_to_path("/interaction_profiles/htc/vive_tracker_htcx")?;
+            instance.suggest_interaction_profile_bindings(profile, &bindings)?;
+            Some(action)
+        } else {
+            None
+        };
         session.attach_action_sets(&[&set])?;
         let spaces = |action: &xr::Action<xr::Posef>| -> Result<[xr::Space; 2]> {
             let [l, r] = hands.map(|h| action.create_space(session, h, xr::Posef::IDENTITY));
@@ -208,6 +250,12 @@ impl Input {
         Ok(Self {
             grip_spaces: spaces(&grip)?,
             aim_spaces: spaces(&aim)?,
+            tracker_spaces: match &tracker {
+                Some(t) => (roles.iter())
+                    .map(|&r| t.create_space(session, r, xr::Posef::IDENTITY))
+                    .collect::<std::result::Result<_, _>>()?,
+                None => Vec::new(),
+            },
             head: session.create_reference_space(xr::ReferenceSpaceType::VIEW, xr::Posef::IDENTITY)?,
             space,
             hands,
@@ -222,11 +270,12 @@ impl Input {
             calibrate,
             _grip: grip,
             _aim: aim,
+            _tracker: tracker,
             set,
         })
     }
 
-    /// Syncs the actions and locates the head and hands at `time`.
+    /// Syncs the actions and locates the head, hands and trackers at `time`.
     pub(crate) fn poses(&self, session: &xr::Session<xr::Vulkan>, time: xr::Time) -> Result<Poses> {
         session.sync_actions(&[xr::ActiveActionSet::new(&self.set)])?;
         let locate = |space: &xr::Space| -> Result<Option<xr::Posef>> {
@@ -256,12 +305,17 @@ impl Input {
                 thumb: self.thumb.state(session, hand)?.current_state,
             }))
         };
+        let mut trackers = [None; TRACKERS.len()];
+        for (t, space) in trackers.iter_mut().zip(&self.tracker_spaces) {
+            *t = locate(space)?;
+        }
         Ok(Poses {
             head: locate(&self.head)?,
             grips: [locate(&self.grip_spaces[0])?, locate(&self.grip_spaces[1])?],
             aims: [locate(&self.aim_spaces[0])?, locate(&self.aim_spaces[1])?],
             sticks: [stick(self.hands[0])?, stick(self.hands[1])?],
             fingers: [fingers(self.hands[0])?, fingers(self.hands[1])?],
+            trackers,
             jump: pressed(&self.jump)?,
             run: pressed(&self.run)?,
             interact: pressed(&self.interact)?,

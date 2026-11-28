@@ -1,5 +1,5 @@
 //! OpenXR (ADR 0122): the instance and head-mounted system, and the runtime's creation of the Vulkan instance and
-//! device (XR_KHR_vulkan_enable2) in raw handles.
+//! device (XR_KHR_vulkan_enable2) in raw handles; body trackers where the runtime offers them (ADR 0128).
 
 use std::fmt;
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use xr::sys::platform::{
 mod input;
 pub mod session;
 
-pub use input::{Fingers, Poses};
+pub use input::{Fingers, Poses, TRACKERS};
 pub use session::{Frames, Session, Status};
 
 /// The environment variable naming the OpenXR loader library to load instead of the system search's.
@@ -72,11 +72,13 @@ pub struct Xr {
     pub blend: xr::EnvironmentBlendMode,
     /// The Vulkan versions the runtime accepts, as `VK_MAKE_API_VERSION` values: the lowest and the highest tested.
     pub vulkan: (u32, u32),
+    /// XR_HTCX_vive_tracker_interaction is enabled: body trackers are located by role ([`TRACKERS`]).
+    pub trackers: bool,
 }
 
 impl Xr {
-    /// Loads the loader, creates an instance with XR_KHR_vulkan_enable2 and finds the head-mounted system. A
-    /// runtime may start itself here (SteamVR does).
+    /// Loads the loader, creates an instance with XR_KHR_vulkan_enable2 (and XR_HTCX_vive_tracker_interaction where
+    /// offered) and finds the head-mounted system. A runtime may start itself here (SteamVR does).
     pub fn new() -> Result<Self> {
         let entry = match std::env::var_os(LOADER_VAR) {
             // SAFETY: the named library is an OpenXR loader, by this variable's meaning.
@@ -91,6 +93,7 @@ impl Xr {
         }
         let mut extensions = xr::ExtensionSet::default();
         extensions.khr_vulkan_enable2 = true;
+        extensions.htcx_vive_tracker_interaction = available.htcx_vive_tracker_interaction;
         let app = xr::ApplicationInfo {
             application_name: "civbb",
             application_version: 0,
@@ -127,6 +130,7 @@ impl Xr {
             views,
             blend,
             vulkan,
+            trackers: extensions.htcx_vive_tracker_interaction,
         })
     }
 

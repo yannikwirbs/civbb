@@ -1,6 +1,7 @@
 //! Tracker input on the frame schedule (ADR 0113): the scripted source calibrates the player's avatar on its first
 //! frame, then the player island's IK targets follow the devices through that calibration; other islands keep none.
-//! The headset source (ADRs 0124, 0125) does the same from play-space poses, as the XR loop sets them.
+//! The headset source (ADRs 0124, 0125, 0128) does the same from play-space poses, as the XR loop sets them, body
+//! trackers included.
 
 use civbb_anim::ik::{Goal, Targets};
 use civbb_anim::tracking::{self, Role};
@@ -10,6 +11,7 @@ use civbb_client::player::Player;
 use civbb_client::tracking::{Scripted, Trackers, USER};
 use civbb_client::vr::{HeadsetPoses, Vr};
 use civbb_core::math::{Pose, length, mul, scale, sub};
+use civbb_format::hierarchy::HumanBone;
 use civbb_xr::{Poses, xr};
 
 #[test]
@@ -134,4 +136,97 @@ fn headset_poses_calibrate_then_drive_the_head_and_hands() {
         runtime.world.resource::<Trackers>().calibrations[&package.id],
         calibration
     );
+}
+
+#[test]
+fn body_trackers_from_the_headset_calibrate_then_reach_the_6_and_10_point_goals() {
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let humanoid = (package.avatar.avatar())
+        .and_then(|a| a.humanoid.as_ref())
+        .expect("a humanoid");
+    let mut rest = tracking::rest(&package.avatar).expect("a humanoid");
+    rest[Role::Head as usize].as_mut().expect("mapped").pos = package.avatar.avatar().expect("an avatar").viewpoint;
+    let worn = |role: Role| {
+        let r = rest[role as usize].expect("mapped");
+        play(Goal {
+            pos: scale(r.pos, USER),
+            rot: r.rot,
+        })
+    };
+    // XR_HTCX_vive_tracker_interaction's roles: waist, chest, feet, elbows, knees.
+    use Role as R;
+    let roles = [
+        R::Hips,
+        R::Chest,
+        R::LeftFoot,
+        R::RightFoot,
+        R::LeftElbow,
+        R::RightElbow,
+        R::LeftKnee,
+        R::RightKnee,
+    ];
+    for worn_roles in [&[R::Hips, R::LeftFoot, R::RightFoot][..], &roles] {
+        let mut runtime = Runtime::default();
+        runtime.add_player();
+        runtime.add_headset(Vr::default());
+        let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+        runtime.world.resource_mut::<Player>().island = Some(e);
+        let mut poses = Poses {
+            head: Some(xr::Posef {
+                orientation: xr::Quaternionf::IDENTITY,
+                ..worn(Role::Head)
+            }),
+            grips: [Some(worn(Role::LeftHand)), Some(worn(Role::RightHand))],
+            calibrate: true,
+            ..Poses::default()
+        };
+        for (pose, role) in poses.trackers.iter_mut().zip(roles) {
+            *pose = worn_roles.contains(&role).then(|| worn(role));
+        }
+        runtime.world.insert_resource(HeadsetPoses(poses));
+        runtime.step(1.0 / 60.0);
+        let calibration = *(runtime.world.resource::<Trackers>().calibrations.get(&package.id)).expect("calibrated");
+        for role in roles {
+            assert_eq!(
+                calibration.offsets[role as usize].is_some(),
+                worn_roles.contains(&role),
+                "{role:?}"
+            );
+        }
+
+        // The user lifts the left foot 10 cm and lowers the hips 5 cm: the IK puts the bones on the goals.
+        poses.calibrate = false;
+        poses.trackers[2].as_mut().expect("worn").position.y += 0.1;
+        poses.trackers[0].as_mut().expect("worn").position.y -= 0.05;
+        runtime.world.insert_resource(HeadsetPoses(poses));
+        runtime.step(1.0 / 60.0);
+        // TrackingType follows the calibration from the next frame on: 6 with hips and feet, more trackers or not.
+        assert_eq!(runtime.world.resource::<Player>().vr, Some(6.0));
+        let island = &runtime.islands()[0];
+        let targets = island.targets;
+        assert_eq!(
+            targets,
+            calibration.targets(&runtime.world.resource::<Trackers>().devices)
+        );
+        assert_eq!(targets.chest.is_some(), worn_roles.len() == 8);
+        assert_eq!(targets.knees[0].is_some(), worn_roles.len() == 8);
+        let lifted = targets.feet[0].expect("tracked").pos[1] - rest[Role::LeftFoot as usize].expect("mapped").pos[1];
+        assert!((lifted - 0.1 / USER).abs() < 1e-4, "{lifted}");
+        for (bone, goal) in [
+            (HumanBone::Hips, targets.hips),
+            (HumanBone::LeftFoot, targets.feet[0]),
+            (HumanBone::RightFoot, targets.feet[1]),
+        ] {
+            let node = humanoid.node(bone).expect("mapped") as usize;
+            let (got, want) = (
+                island.world()[node].pos,
+                island.origin.point(goal.expect("tracked").pos),
+            );
+            assert!(
+                length(sub(got, want)) < 1e-3,
+                "{} points: {bone:?} at {got:?}, goal {want:?}",
+                worn_roles.len() + 3
+            );
+        }
+    }
 }

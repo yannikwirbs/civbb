@@ -87,6 +87,7 @@ impl Session {
         let input = Input::new(
             &xr.instance,
             &session,
+            xr.trackers,
             session.create_reference_space(kind, xr::Posef::IDENTITY)?,
         )?;
         let offered = session.enumerate_swapchain_formats()?;
@@ -183,7 +184,7 @@ impl Session {
         Ok(self.waiter.wait()?)
     }
 
-    /// The head and hands at `time` (the predicted display time [`Session::wait`] gave), in the space [`Frames`]
+    /// The head, hands and trackers at `time` (the predicted display time [`Session::wait`] gave), in the space [`Frames`]
     /// draws in, and whether calibration was asked for. Only while [`Status::Running`].
     pub fn poses(&self, time: xr::Time) -> Result<Poses> {
         self.input.poses(&self.session, time)
