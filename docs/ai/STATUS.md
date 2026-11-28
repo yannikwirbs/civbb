@@ -7,15 +7,15 @@ exists in `STATE.md`, the full session log in `SESSIONS.md`, superseded ADRs in 
 
 ## Next
 
-#166 (controller gestures and finger curl). #165 left (ADR 0125): `vr.rs` with `vr_system` before the player's
-system (sticks through `Vr::pad`, room-scale recentring into `Input::step`, body follow past 45°, `Input::height`
-posture, devices into `Trackers`) and `stage_system` after it. New controls go into the one action set in
-`crates/xr/src/input.rs` (`Profile` table per interaction profile; `Poses` carries their state; attached once in
-`Session::new`) and are read in `vr_system`, which writes `Input` (gestures are `Input::gestures`, ADR 0107; the
-weight is fist-only on the desktop). Watch the binding conflicts already taken: left menu (B on Index) calibrates,
-right A jumps, the left stick click runs. #176 (a VR use button for stations) is small and can ride along. No
-headset here: owner steps on #174. The floor poses (ADR 0119) and the locomotion page (ADR 0121) were checked by
-tests only, never looked at in a window: worth a capture (`view --world`, X, Tab) when the viewer is next run.
+#167 (late latching). Already there (ADR 0123): `xr::Headset::present` (`crates/client/src/xr.rs`, render thread)
+calls `Frames::views(predicted_display_time)` after the simulation, then `eye_views(stage, located)` and submits the
+same `located` in `Frames::end`; the simulation's head pose (`Session::poses` in `PosesIn`, ADR 0124) feeds only IK
+and `Vr::play`. So the issue is mostly the proof: a seam to fake the pose source on the render side (the headless
+stereo test of #163 is a start) showing a pose changed between the two reads moves the eyes, plus the measured
+`PosesIn`-to-submit latency into STATE.md. Watch that the stage (`Camera::stage`) is the simulation's: only the
+head's offset within the play space is re-read. No headset here: owner steps on #174. The floor poses (ADR 0119) and
+the locomotion page (ADR 0121) were checked by tests only, never looked at in a window: worth a capture
+(`view --world`, X, Tab) when the viewer is next run.
 
 ## Now
 
@@ -25,7 +25,7 @@ tests only, never looked at in a window: worth a capture (`view --world`, X, Tab
   viewer in stereo by multiview into the swapchain, paced by `xrWaitFrame` on the simulation thread (ADR 0123), #164
   head and grip poses at the predicted display time into `Trackers`, calibrate button (ADR 0124), #165 VR player:
   sticks, snap or smooth turning, room scale through the world, posture from head height, VR platform values (ADR
-  0125).
+  0125), #166 and #176 gestures from trigger, grip and thumb touch, trigger as weight, VR use button (ADR 0126).
 - **M1.3 code done** (open for #157 only): #141 desktop player (ADR 0106), #142 its platform values (ADR 0107), #143 built-in locomotion
   (ADR 0108: generated muscle-space clips grounded per avatar, proxy substitutes, default Base and Action layers
   merged at load by the viewer only), #152 default Gesture layer (ADR 0109). Emotes are #151 (M1.8).
@@ -65,7 +65,7 @@ tests only, never looked at in a window: worth a capture (`view --world`, X, Tab
 
 ## Blockers and needs-user
 
-- #174 (needs-user): headset check; its last three comments are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale). No headset on this
+- #174 (needs-user): headset check; its last four comments are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button). No headset on this
   PC as far as SteamVR sees.
 - An untracked `tracy/` folder of Tracy executables sits in the repo root (the owner's, for #136?): not committed;
   delete it or add it to `.gitignore`.
@@ -80,10 +80,6 @@ tests only, never looked at in a window: worth a capture (`view --world`, X, Tab
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-28 (30): #163 closed (ADR 0123): `xrWaitFrame` on the simulation thread, begin/locate/draw/end on the
-  render thread through a `Present` seam; `Renderer::external`/`frame_into`, `View::eye`; both eyes by multiview,
-  culled by either eye; `view --xr` takes every viewer option and reports missed periods. Filed #175 (depth layer).
-  Parity s163 byte-identical to s60. Next: #164.
 - 2026-11-28 (31): #164 closed (ADR 0124): action set (grip, aim, calibrate) attached in `Session::new`,
   `Session::poses(time)` after each wait; client `HeadsetPoses`, `headset_system`, `from_play_space` (half turn
   about +Y), `Runtime::add_headset`; scripted-pose test through the runtime. Owner steps on #174. Next: #165.
@@ -91,3 +87,7 @@ The newest three; `SESSIONS.md` has them all.
   recentred into `Input::step` through the world, body follows the head past 45°, seats hold it), sticks through a
   `Pad`, `--steer head|hand`, posture from head height, `Player::vr`, `Camera::stage` to the render thread; stick,
   run and jump actions. `tests/vr.rs` (6 tests). Filed #176. Owner steps on #174. Next: #166.
+- 2026-11-28 (33): #166 and #176 closed (ADR 0126): per-hand trigger, trigger touch, grip and thumb-touch actions;
+  `vr::curled`/`vr::gesture` to the legacy gestures, trigger pull as `Input::weights`; right-hand use button into
+  `Input::interact`. Finger muscles stay with the Gesture layer (per-finger data is #169). Owner steps on #174.
+  Next: #167.
