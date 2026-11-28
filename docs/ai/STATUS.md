@@ -7,14 +7,14 @@ exists in `STATE.md`, the full session log in `SESSIONS.md`, superseded ADRs in 
 
 ## Next
 
-#170 (the expression menu in world space in VR, controller ray pointer; needs an ADR: OpenXR quad layer or a
-world-space quad in the forward pass). Today the menu draws in window pixels: `menu.rs` (`ExpressionMenu`,
-`Pointer`, `stick`) fills `Overlay`, `extract_system` copies it into `Snapshot::overlay`, `civbb_render::overlay`
-draws it after the forward pass (STATE.md "Overlay and UI"; with multiview there is no overlay, line ~369). Aim poses
-are in `Poses::aims` (play space; `vr::from_play_space`), the trigger pull in `Poses::fingers`, the use button is
-`interact`. Owner steps on #174 (now including hand tracking, #169). The floor poses (ADR 0119) and the locomotion
-page (ADR 0121) were checked by tests only, never looked at in a window: worth a capture (`view --world`, X, Tab)
-when the viewer is next run.
+#171 (comfort: vignette, seated and one-handed modes; design doc §18). The vignette needs a full-screen darkening
+in both eyes: the overlay pass now draws per view (ADR 0130: `Overlay::add(.., matrices, ..)`), so a ring of
+triangles in clip space (identity-like matrices per eye) may be enough, without a new pipeline; decide in an ADR.
+Smooth motion and turning are in `Input` (`forward`, `right`, `look`) and `Pad` (`gamepad.rs`); the menu button and
+trigger handling are in `menu.rs` (`ExpressionMenu::headset`), which one-handed mode must move to one hand. Settings
+go on the locomotion page (`menu::with_locomotion`, ADR 0121). Owner steps on #174 (now including the VR menu,
+#170). The floor poses (ADR 0119) and the locomotion page (ADR 0121) were checked by tests only, never looked at in a
+window: worth a capture (`view --world`, X, Tab) when the viewer is next run.
 
 ## Now
 
@@ -27,7 +27,8 @@ when the viewer is next run.
   0125), #166 and #176 gestures from trigger, grip and thumb touch, trigger as weight, VR use button (ADR 0126), #167
   late latching: eyes located after the swapchain wait, latency measured (ADR 0127), #168 body trackers by role
   through XR_HTCX_vive_tracker_interaction (ADR 0128), #169 hand tracking to finger muscles over the Gesture layer,
-  palms as grips without controllers (ADR 0129).
+  palms as grips without controllers (ADR 0129), #170 the expression menu on a panel in VR, controller ray, overlay
+  matrices per view (ADR 0130; Vive binding #177).
 - **M1.3 code done** (open for #157 only): #141 desktop player (ADR 0106), #142 its platform values (ADR 0107), #143 built-in locomotion
   (ADR 0108: generated muscle-space clips grounded per avatar, proxy substitutes, default Base and Action layers
   merged at load by the viewer only), #152 default Gesture layer (ADR 0109). Emotes are #151 (M1.8).
@@ -67,7 +68,7 @@ when the viewer is next run.
 
 ## Blockers and needs-user
 
-- #174 (needs-user): headset check; its last six comments are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking). No headset on this
+- #174 (needs-user): headset check; its last six comments are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking; #170's menu). No headset on this
   PC as far as SteamVR sees.
 - An untracked `tracy/` folder of Tracy executables sits in the repo root (the owner's, for #136?): not committed;
   delete it or add it to `.gitignore`.
@@ -82,10 +83,6 @@ when the viewer is next run.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-28 (34): #167 closed (ADR 0127): `Headset<S: Swapchain>` locates the eyes after acquiring, submits the
-  poses drawn with; `render_thread::Pace` carries the head's sample time; `Summary::latency_ms`, printed by
-  `view --xr`. Fake-swapchain test; measured sampled-to-submit 0.35/0.67 ms against located-to-submit 0.21/0.41 ms
-  (1/100 copies, STATE.md). Owner steps on #174. Next: #168.
 - 2026-11-28 (35): #168 closed (ADR 0128): XR_HTCX_vive_tracker_interaction enabled when offered (`Xr::trackers`),
   a `tracker` pose action per role (`civbb_xr::TRACKERS`) into `Poses::trackers`, mapped by `vr_system` to Hips to
   RightKnee. Test: 6 and 10 points through `HeadsetPoses` calibrate and the hips and feet reach their goals. Owner
@@ -95,3 +92,7 @@ The newest three; `SESSIONS.md` has them all.
   (default ranges), curled fingers and the pull; `ik::Targets::fingers` (from `Trackers::fingers`) written over the
   animated fingers by `Rig::write_fingers` where the fingers' source is tracking; palms stand in for grips. Tests in
   `tests/hands.rs`. Owner steps on #174. Next: #170.
+- 2026-11-28 (37): #170 closed (ADR 0130): the overlay pass takes a pixels-to-clip matrix per view (multiview);
+  `menu::Panel` opens 0.45 m in front of the head on the new `menu` action (left Y / left A; Vive #177), the right
+  aim ray points, the trigger presses; the list is drawn on the panel in both eyes. Tests in `tests/menu.rs` and
+  render `tests/overlay.rs`. Owner steps on #174. Next: #171.
