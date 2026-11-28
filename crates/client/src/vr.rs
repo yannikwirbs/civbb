@@ -1,4 +1,4 @@
-//! The VR player (design doc §18, ADRs 0125, 0126): the controllers' sticks move and turn the player as a gamepad's
+//! The VR player (design doc §18, ADRs 0125, 0126, 0128): the controllers' sticks move and turn the player as a gamepad's
 //! do, their touches and pulls make the hands' gestures, the head's room-scale motion carries the capsule through the
 //! world, its height sets the posture, and the play space follows the avatar, which the headset's eyes are drawn from.
 
@@ -131,6 +131,18 @@ fn about_y(angle: f32) -> Quat {
     [0.0, s, 0.0, c]
 }
 
+/// The roles of the headset's body trackers, in [`civbb_xr::TRACKERS`] order (ADR 0128).
+const TRACKED: [Role; 8] = [
+    Role::Hips,
+    Role::Chest,
+    Role::LeftFoot,
+    Role::RightFoot,
+    Role::LeftElbow,
+    Role::RightElbow,
+    Role::LeftKnee,
+    Role::RightKnee,
+];
+
 /// The legacy `TrackingType` of a calibration: 6 with hips and feet, 4 with hips, else 3 (head and hands).
 pub fn tracking_type(calibration: &Calibration) -> f32 {
     let has = |role: Role| calibration.offsets[role as usize].is_some();
@@ -143,7 +155,7 @@ pub fn tracking_type(calibration: &Calibration) -> f32 {
 
 /// The VR system of `PosesIn`, before the player's: sets the player's [`Input`] from the headset (sticks, jump,
 /// run, use, hand gestures, the body turning after the head, room-scale motion, the head's height), keeps the play space on the
-/// avatar, and writes the head and grips as the [`Trackers`]' devices, asking to calibrate on the button.
+/// avatar, and writes the head, grips and body trackers as the [`Trackers`]' devices, asking to calibrate on the button.
 pub(crate) fn vr_system(
     dt: Res<Dt>,
     poses: Res<HeadsetPoses>,
@@ -205,6 +217,9 @@ pub(crate) fn vr_system(
     devices[Role::Head as usize] = poses.head.as_ref().map(|p| from_play_space(&vr.play, p));
     devices[Role::LeftHand as usize] = poses.grips[0].as_ref().map(|p| from_play_space(&vr.play, p));
     devices[Role::RightHand as usize] = poses.grips[1].as_ref().map(|p| from_play_space(&vr.play, p));
+    for (role, pose) in TRACKED.into_iter().zip(&poses.trackers) {
+        devices[role as usize] = pose.as_ref().map(|p| from_play_space(&vr.play, p));
+    }
     trackers.devices = devices;
     trackers.calibrate |= poses.calibrate;
 }

@@ -69,7 +69,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/tracking.rs`: Tracker input for the player (ADR 0113): the [`Trackers`] resource that sources fill, the system that calibrates
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
-- `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126): the controllers' sticks move and turn the player as a gamepad's
+- `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128): the controllers' sticks move and turn the player as a gamepad's
 - `src/xr.rs`: The headset (ADRs 0122 to 0124): the OpenXR runtime creates the Vulkan instance and device through
 - `tests/alloc.rs`: Island steps and whole frames allocate nothing on the heap after warm-up (design doc §5 "Scheduling rules", #135,
 - `tests/bench.rs`: `civbb-client bench` end to end: a tiny run prints a JSON report with one run per worker count, of a corpus
@@ -398,6 +398,7 @@ Internal deps: none
 - `docs/adr/0125-vr-player.md`: 0125: The VR player: sticks through the gamepad's logic, room scale by recentring the play space, posture from the head's height
 - `docs/adr/0126-controller-gestures.md`: 0126: Controller gestures from touches and pulls; finger muscles left to the gesture layer until hand tracking
 - `docs/adr/0127-late-latching.md`: 0127: Late latching: the eyes located after the swapchain wait, before recording; the head's latency measured
+- `docs/adr/0128-body-trackers.md`: 0128: Body trackers by role through XR_HTCX_vive_tracker_interaction
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

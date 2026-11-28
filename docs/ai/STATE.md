@@ -509,7 +509,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Runtime::add_trackers(Option<Scripted>)`; `view --trackers 3|6|10` plays scripted paths on a user 1.1x the
   avatar, calibrating on the first frame. Headset source (#164, ADR 0124; moved into `vr.rs` by #165): head and
   grips as `Head`/`LeftHand`/`RightHand` through `vr::from_play_space(&Vr::play, ..)`, calibrate button ORed into
-  `Trackers::calibrate`. Bones are placed by walking parents up to an anchor (no pose cache).
+  `Trackers::calibrate`. Body trackers (#168, ADR 0128): XR_HTCX_vive_tracker_interaction enabled when offered
+  (`Xr::trackers`), one `tracker` pose action with a subaction path per role (`civbb_xr::TRACKERS`: waist, chest,
+  feet, elbows, knees), located into `Poses::trackers` and mapped by `vr_system` to `Hips`..`RightKnee`;
+  `Player::vr` follows the calibration from the frame after it. Bones are placed by walking parents up to an anchor (no pose cache).
 - VR player (#165, ADR 0125): `vr.rs`, `Runtime::add_headset(Vr)` (`HeadsetPoses`, `Trackers`, `Vr` resources;
   `vr_system` before the player's, then `trackers_system` and `stage_system` after it). `Vr::play` = tracking space
   from the play space (starts as the half turn about +Y; user metres); `vr::stage(player, play, ratio)` = the
