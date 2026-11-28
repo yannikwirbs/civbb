@@ -51,6 +51,9 @@ pub struct Targets {
     /// Desktop view pitch in radians, positive up: turns the animated head about the avatar's side axis, shared with
     /// the chest and neck. Applied before `head`.
     pub look: f32,
+    /// Tracked finger muscles per hand ([`crate::muscle::HAND`] in Unity's order, ADR 0129), written over the animated
+    /// fingers where their pose source is tracking. Not an IK goal: the island applies them before the solve.
+    pub fingers: [Option<[f32; crate::muscle::HAND]>; 2],
 }
 
 /// A two-bone limb: root, middle and end joints.

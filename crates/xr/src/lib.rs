@@ -1,5 +1,6 @@
 //! OpenXR (ADR 0122): the instance and head-mounted system, and the runtime's creation of the Vulkan instance and
-//! device (XR_KHR_vulkan_enable2) in raw handles; body trackers where the runtime offers them (ADR 0128).
+//! device (XR_KHR_vulkan_enable2) in raw handles; body trackers (ADR 0128) and hand tracking (ADR 0129) where the
+//! runtime offers them.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use xr::sys::platform::{
 mod input;
 pub mod session;
 
-pub use input::{Fingers, Poses, TRACKERS};
+pub use input::{Fingers, Joints, Poses, TRACKERS};
 pub use session::{Frames, Session, Status};
 
 /// The environment variable naming the OpenXR loader library to load instead of the system search's.
@@ -74,11 +75,13 @@ pub struct Xr {
     pub vulkan: (u32, u32),
     /// XR_HTCX_vive_tracker_interaction is enabled: body trackers are located by role ([`TRACKERS`]).
     pub trackers: bool,
+    /// XR_EXT_hand_tracking is enabled and the system tracks hands: each hand's joints are located ([`Joints`]).
+    pub hands: bool,
 }
 
 impl Xr {
-    /// Loads the loader, creates an instance with XR_KHR_vulkan_enable2 (and XR_HTCX_vive_tracker_interaction where
-    /// offered) and finds the head-mounted system. A runtime may start itself here (SteamVR does).
+    /// Loads the loader, creates an instance with XR_KHR_vulkan_enable2 (and XR_HTCX_vive_tracker_interaction and
+    /// XR_EXT_hand_tracking where offered) and finds the head-mounted system. A runtime may start itself here (SteamVR does).
     pub fn new() -> Result<Self> {
         let entry = match std::env::var_os(LOADER_VAR) {
             // SAFETY: the named library is an OpenXR loader, by this variable's meaning.
@@ -94,6 +97,7 @@ impl Xr {
         let mut extensions = xr::ExtensionSet::default();
         extensions.khr_vulkan_enable2 = true;
         extensions.htcx_vive_tracker_interaction = available.htcx_vive_tracker_interaction;
+        extensions.ext_hand_tracking = available.ext_hand_tracking;
         let app = xr::ApplicationInfo {
             application_name: "civbb",
             application_version: 0,
@@ -108,6 +112,7 @@ impl Xr {
                 xr::sys::Result::ERROR_FORM_FACTOR_UNAVAILABLE => Error::NoHeadset,
                 e => Error::Xr(e),
             })?;
+        let hands = extensions.ext_hand_tracking && instance.supports_hand_tracking(system)?;
         let views = instance.enumerate_view_configuration_views(system, VIEWS)?;
         if views.len() != 2 {
             return Err(Error::Unsupported("a stereo view configuration".into()));
@@ -131,6 +136,7 @@ impl Xr {
             blend,
             vulkan,
             trackers: extensions.htcx_vive_tracker_interaction,
+            hands,
         })
     }
 

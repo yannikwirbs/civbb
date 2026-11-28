@@ -64,6 +64,7 @@ fn island_steps_do_not_allocate_after_warm_up() {
             elbows: [Some([0.3, 1.0, 0.0]), Some([-0.3, 1.0, 0.0])],
             knees: [Some([0.1, 0.5, 0.4]), Some([-0.1, 0.5, 0.4])],
             look: 0.4,
+            fingers: [Some([0.0; 20]); 2],
         };
         let mut counters = Default::default();
         let controller = island.model().controller().cloned();

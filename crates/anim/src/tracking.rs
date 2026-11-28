@@ -147,6 +147,7 @@ impl Calibration {
             elbows: [point(R::LeftElbow), point(R::RightElbow)],
             knees: [point(R::LeftKnee), point(R::RightKnee)],
             look: 0.0,
+            fingers: [None; 2],
         }
     }
 }

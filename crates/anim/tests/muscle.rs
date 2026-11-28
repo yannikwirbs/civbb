@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use civbb_anim::muscle::{COUNT, MUSCLES, find};
+use civbb_anim::muscle::{COUNT, HAND, HANDS, MUSCLES, find};
 use civbb_anim::{Controller, Instance, Rig, Target, bind};
 use civbb_format::animator::Target as CurveTarget;
 use civbb_format::animator::*;
@@ -138,6 +138,18 @@ fn table_matches_unity() {
         assert_eq!(find(m.name), Some(i as u8));
     }
     assert_eq!(find("Left Index 1 Stretched"), None, "fingers bind by clip name only");
+    // Each hand's muscles in a block: per finger 1 Stretched, Spread, 2 and 3 Stretched.
+    for (first, side) in HANDS.into_iter().zip(["LeftHand", "RightHand"]) {
+        for (k, finger) in ["Thumb", "Index", "Middle", "Ring", "Little"].into_iter().enumerate() {
+            for (j, muscle) in ["1 Stretched", "Spread", "2 Stretched", "3 Stretched"]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(MUSCLES[first + 4 * k + j].name, format!("{side}.{finger}.{muscle}"));
+            }
+        }
+    }
+    assert_eq!(HANDS[1] - HANDS[0], HAND);
 }
 
 fn check_recording(file: &str) {
