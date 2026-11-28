@@ -12,8 +12,16 @@ use civbb_xr::xr::FrameState;
 use crate::extract::Snapshot;
 use crate::gpu::{Gpu, Scratch, draw};
 
+/// An XR runtime's frame: its state from `xrWaitFrame` and when the simulation thread sampled the head and hands
+/// for it (ADR 0127).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pace {
+    pub(crate) state: FrameState,
+    pub(crate) sampled: Instant,
+}
+
 enum Message {
-    Frame(Snapshot, Option<FrameState>),
+    Frame(Snapshot, Option<Pace>),
     Resize(u32, u32),
 }
 
@@ -26,13 +34,19 @@ pub(crate) trait Present: Send {
         renderer: &mut Renderer,
         gpu: &mut Gpu,
         snapshot: &Snapshot,
-        pace: Option<FrameState>,
+        pace: Option<Pace>,
         scratch: &mut Scratch,
     ) -> Result<Option<(usize, usize)>>;
 
     /// How long the last frame waited for the target's owner, in milliseconds: not CPU work.
     fn blocked_ms(&self) -> f32 {
         0.0
+    }
+
+    /// For the last frame paced by an XR runtime and shown, in milliseconds: from the simulation thread's sampling
+    /// of the head to submitting, and from the render thread's location of the eyes to submitting (ADR 0127).
+    fn latency_ms(&self) -> Option<(f32, f32)> {
+        None
     }
 
     /// Destroys what it made on the renderer's device.
@@ -52,7 +66,7 @@ impl Present for Own {
         renderer: &mut Renderer,
         gpu: &mut Gpu,
         snapshot: &Snapshot,
-        _: Option<FrameState>,
+        _: Option<Pace>,
         scratch: &mut Scratch,
     ) -> Result<Option<(usize, usize)>> {
         draw(renderer, gpu, snapshot, scratch)
@@ -67,6 +81,8 @@ pub(crate) struct Drawn {
     pub(crate) cpu_ms: f32,
     /// The GPU time of the last frame that has one.
     pub(crate) gpu_ms: Option<f32>,
+    /// See [`Present::latency_ms`].
+    pub(crate) latency_ms: Option<(f32, f32)>,
 }
 
 /// A snapshot handed back with what became of it.
@@ -97,7 +113,7 @@ impl RenderThread {
     }
 
     /// Hands `snapshot` over to be drawn, for the XR runtime's frame `pace` if it paces them.
-    pub(crate) fn draw(&mut self, snapshot: Snapshot, pace: Option<FrameState>) {
+    pub(crate) fn draw(&mut self, snapshot: Snapshot, pace: Option<Pace>) {
         self.send(Message::Frame(snapshot, pace));
     }
 
@@ -172,6 +188,7 @@ fn run(
                         counts,
                         cpu_ms: start.elapsed().as_secs_f32() * 1000.0 - blocked,
                         gpu_ms: renderer.gpu_ms(),
+                        latency_ms: present.latency_ms(),
                     }
                 });
                 drop(zone);

@@ -397,6 +397,7 @@ Internal deps: none
 - `docs/adr/0124-xr-poses-into-trackers.md`: 0124: Headset and controller poses into `Trackers`: actions, sampling time, the play space's mapping, calibration
 - `docs/adr/0125-vr-player.md`: 0125: The VR player: sticks through the gamepad's logic, room scale by recentring the play space, posture from the head's height
 - `docs/adr/0126-controller-gestures.md`: 0126: Controller gestures from touches and pulls; finger muscles left to the gesture layer until hand tracking
+- `docs/adr/0127-late-latching.md`: 0127: Late latching: the eyes located after the swapchain wait, before recording; the head's latency measured
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
