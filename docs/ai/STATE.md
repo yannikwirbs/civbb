@@ -378,6 +378,19 @@ What exists, by area. Read the section for the area you touch; update it when th
   bindings for simple, Touch, Vive, Index) and locates the VIEW space and action spaces in its own stage/local
   space. `xr::frame_loop` sets them after each wait (`Viewer::headset`); `view --xr` adds them as the player's
   source (`Viewer::add_headset`, `Runtime::add_headset`) and refuses `--trackers`.
+- Late latching (#167, ADR 0127): `Headset::present` begins, acquires (not when `should_render` is false), then
+  locates the eyes, culls, records, releases and ends with the views drawn with; the simulation's head pose only
+  poses the avatar, `Camera::stage` places the play space. `Headset<S: Swapchain>` (trait over `Frames`' begin,
+  views, acquire, release, end; `targets: Vec<External>` per image). `render_thread::Pace { state, sampled }` rides
+  with each XR frame (`sampled` just before `Session::poses`); `Present::latency_ms`, `Drawn::latency_ms`,
+  `Summary::latency_ms` = means of sampled-to-`xrEndFrame` and located-to-`xrEndFrame`; `view --xr` prints them.
+  Tests: `xr::tests::the_eyes_are_located_again_before_drawing` (fake swapchain, head moved 10 cm between reads:
+  8.63 and 8.43 px shift against 8.53 expected, moved poses submitted); ignored
+  `xr::tests::late_latching_latency` (release; viewer's two threads, fake runtime paced at 90 Hz, 2016 px eyes,
+  MSAA 4, test world, lean copies, head turned to the crowd). Measured 2026-11-28 on the reference PC: 1 copy,
+  sampled-to-submit 0.348 ms against located-to-submit 0.209 ms (simulation 0.117 ms); 100 copies (111 draws),
+  0.669 against 0.408 ms (simulation 0.239 ms, render thread 0.399 ms). The re-read saves the simulation and the
+  hand-over; on a headset also the swapchain wait. Real headset numbers: #174.
 - Overlay and UI (#149, ADRs 0116, 0117): `civbb_render::overlay::Overlay` draws a screen-space triangle list after
   the forward pass (`overlay.slang`: 48-byte vertices pulled by address, window pixels, colour times an optional
   bindless texture, straight alpha, no depth; at most 65536 vertices a frame in the client, `MAX_OVERLAY`).

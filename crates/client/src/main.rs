@@ -285,6 +285,11 @@ fn run_view(args: &[String]) -> ExitCode {
                     p.frames, p.unrendered, p.missed, p.period_ms
                 );
             }
+            if let Some((sampled, located)) = s.latency_ms {
+                println!(
+                    "XR latency to submit: {sampled:.3} ms from the head sampled for the simulation, {located:.3} ms from the eyes located for drawing"
+                );
+            }
             if s.validation_errors > 0 {
                 return ExitCode::FAILURE;
             }

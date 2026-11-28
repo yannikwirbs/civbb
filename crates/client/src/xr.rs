@@ -9,13 +9,12 @@ use std::time::{Duration, Instant};
 use civbb_core::math::{Pose, mul};
 use civbb_render::ash::vk::Handle as _;
 use civbb_render::{Context, Create, Error, External, Renderer, Use, View, ash, vk};
-use civbb_xr::xr::FrameState;
 use civbb_xr::xr::sys::platform::VkGetInstanceProcAddr;
 use civbb_xr::{Frames, Session, Status, Xr, xr};
 
 use crate::extract::{Camera, Snapshot};
 use crate::gpu::{Gpu, NEAR, Scratch, draw_views};
-use crate::render_thread::Present;
+use crate::render_thread::{Pace, Present};
 use crate::view::{Config, Summary, Viewer};
 use crate::vr::Vr;
 
@@ -130,56 +129,90 @@ pub struct Pacing {
     pub period_ms: f32,
 }
 
-/// Frames into the headset: begins each frame, locates the eyes for its display time, draws both into the layers of
-/// the acquired swapchain image by multiview and ends it with the projection layer (ADR 0123).
-struct Headset {
-    frames: Frames,
-    /// An array view of both layers per swapchain image.
-    views: Vec<vk::ImageView>,
+/// The render thread's half of the session as [`Headset`] uses it: [`Frames`], or a fake in tests (ADR 0127).
+trait Swapchain: Send {
+    fn begin(&mut self) -> civbb_xr::Result<()>;
+    fn views(&self, time: xr::Time) -> civbb_xr::Result<Option<Vec<xr::View>>>;
+    fn acquire(&mut self) -> civbb_xr::Result<u32>;
+    fn release(&mut self) -> civbb_xr::Result<()>;
+    fn end(&mut self, time: xr::Time, views: Option<&[xr::View]>) -> civbb_xr::Result<()>;
+}
+
+impl Swapchain for Frames {
+    fn begin(&mut self) -> civbb_xr::Result<()> {
+        Frames::begin(self)
+    }
+
+    fn views(&self, time: xr::Time) -> civbb_xr::Result<Option<Vec<xr::View>>> {
+        Frames::views(self, time)
+    }
+
+    fn acquire(&mut self) -> civbb_xr::Result<u32> {
+        Frames::acquire(self)
+    }
+
+    fn release(&mut self) -> civbb_xr::Result<()> {
+        Frames::release(self)
+    }
+
+    fn end(&mut self, time: xr::Time, views: Option<&[xr::View]>) -> civbb_xr::Result<()> {
+        Frames::end(self, time, views)
+    }
+}
+
+/// Frames into the headset: begins each frame, acquires a swapchain image, locates the eyes for the frame's display
+/// time once the image can be written (late latching, ADR 0127), draws both into its layers by multiview and ends
+/// the frame with the projection layer of the poses drawn with (ADR 0123).
+struct Headset<S = Frames> {
+    frames: S,
+    /// Per swapchain image: the image and an array view of both its layers.
+    targets: Vec<External>,
     blocked_ms: f32,
+    latency_ms: Option<(f32, f32)>,
 }
 
 fn target(e: civbb_xr::Error) -> Error {
     Error::Target(e.to_string())
 }
 
-impl Present for Headset {
+impl<S: Swapchain> Present for Headset<S> {
     fn present(
         &mut self,
         renderer: &mut Renderer,
         gpu: &mut Gpu,
         snapshot: &Snapshot,
-        pace: Option<FrameState>,
+        pace: Option<Pace>,
         scratch: &mut Scratch,
     ) -> civbb_render::Result<Option<(usize, usize)>> {
-        let state = pace.expect("the XR loop hands every frame with its state");
+        let Pace { state, sampled } = pace.expect("the XR loop hands every frame with its state");
         let time = state.predicted_display_time;
-        self.blocked_ms = 0.0;
+        (self.blocked_ms, self.latency_ms) = (0.0, None);
         self.frames.begin().map_err(target)?;
-        let located = match state.should_render {
-            true => self.frames.views(time).map_err(target)?,
-            false => None,
-        };
-        let Some(located) = located else {
+        if !state.should_render {
             self.frames.end(time, None).map_err(target)?;
             return Ok(None);
-        };
-        let camera = &snapshot.camera;
-        let eyes = eye_views(&camera.stage.unwrap_or_else(|| stage(camera)), &located);
+        }
         let wait = Instant::now();
         let i = self.frames.acquire().map_err(target)? as usize;
         self.blocked_ms = wait.elapsed().as_secs_f32() * 1000.0;
-        let into = External {
-            image: vk::Image::from_raw(self.frames.images[i]),
-            view: self.views[i],
-            layers: 2,
-            last: Use::ColorAttachment,
+        // The eyes are located now, not when the simulation sampled the head: that pose only moved the avatar.
+        let located_at = Instant::now();
+        let located = self.frames.views(time).map_err(target);
+        let drawn = match &located {
+            Ok(Some(located)) => {
+                let camera = &snapshot.camera;
+                let eyes = eye_views(&camera.stage.unwrap_or_else(|| stage(camera)), located);
+                draw_views(renderer, gpu, snapshot, scratch, &eyes, Some(self.targets[i]))
+            }
+            _ => Ok(None),
         };
-        let drawn = draw_views(renderer, gpu, snapshot, scratch, &eyes, Some(into));
-        // The image goes back even when drawing failed, so the runtime's swapchain stays consistent.
+        // The image goes back even when locating or drawing failed, so the runtime's swapchain stays consistent.
         self.frames.release().map_err(target)?;
-        let counts = drawn?;
-        self.frames.end(time, Some(&located)).map_err(target)?;
+        let (located, counts) = (located?, drawn?);
+        let submitted = Instant::now();
+        self.frames.end(time, located.as_deref()).map_err(target)?;
+        let ms = |from: Instant| submitted.duration_since(from).as_secs_f32() * 1000.0;
+        self.latency_ms = located.is_some().then(|| (ms(sampled), ms(located_at)));
         Ok(counts)
     }
 
@@ -187,8 +220,12 @@ impl Present for Headset {
         self.blocked_ms
     }
 
+    fn latency_ms(&self) -> Option<(f32, f32)> {
+        self.latency_ms
+    }
+
     unsafe fn destroy(&mut self, renderer: &Renderer) {
-        for view in self.views.drain(..) {
+        for External { view, .. } in self.targets.drain(..) {
             // SAFETY: the GPU is idle per the contract; each view is destroyed once.
             unsafe { renderer.context().device().destroy_image_view(view, None) };
         }
@@ -234,13 +271,14 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
     let format = vk::Format::from_raw(frames.format as i32);
     let renderer = Renderer::external(ctx, format, frames.size[0], frames.size[1]).map_err(|e| e.to_string())?;
     let mut headset = Headset {
-        frames,
-        views: Vec::new(),
+        targets: Vec::new(),
         blocked_ms: 0.0,
+        latency_ms: None,
+        frames,
     };
-    for &image in &headset.frames.images {
+    for image in headset.frames.images.iter().map(|&i| vk::Image::from_raw(i)) {
         let info = vk::ImageViewCreateInfo::default()
-            .image(vk::Image::from_raw(image))
+            .image(image)
             .view_type(vk::ImageViewType::TYPE_2D_ARRAY)
             .format(format)
             .subresource_range(vk::ImageSubresourceRange {
@@ -252,7 +290,12 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
             });
         // SAFETY: the image is the runtime's swapchain image on this device, with two layers.
         match unsafe { renderer.context().device().create_image_view(&info, None) } {
-            Ok(view) => headset.views.push(view),
+            Ok(view) => headset.targets.push(External {
+                image,
+                view,
+                layers: 2,
+                last: Use::ColorAttachment,
+            }),
             Err(e) => {
                 // SAFETY: the views were never used.
                 unsafe { headset.destroy(&renderer) };
@@ -322,8 +365,9 @@ fn frame_loop(
             pacing.period_ms = period as f32 / 1e6;
         }
         last = Some(time);
+        let sampled = Instant::now();
         viewer.headset(session.poses(state.predicted_display_time)?);
-        viewer.pace = Some(state);
+        viewer.pace = Some(Pace { state, sampled });
         viewer.frame()?;
     }
 }
@@ -380,87 +424,359 @@ mod tests {
         assert_eq!(missed(p, 0), 0);
     }
 
-    /// The headset's drawing without a headset: eyes 64 mm apart as the runtime locates them, drawn by multiview
-    /// into a two-layer image as the swapchain's. The avatar sits further right in the left eye's layer than in the
-    /// right eye's, by the disparity `focal * ipd / distance`. Skips without a device.
+    const SIZE: u32 = 256;
+    /// How far in front of the avatar the play space stands.
+    const DISTANCE: f32 = 1.5;
+
+    /// The headset's drawing without a headset: a headless renderer drawing two views by multiview into a two-layer
+    /// image as the swapchain's, the lean avatar stepped once into the snapshot, the play space `DISTANCE` in front
+    /// of it facing it (the snapshot's stage) and `height` its middle's height.
+    struct Stereo {
+        renderer: Renderer,
+        gpu: Gpu,
+        image: civbb_render::Image,
+        runtime: Runtime,
+        place: Pose,
+        height: f32,
+    }
+
+    impl Stereo {
+        /// `None` without a device.
+        fn new() -> Option<Self> {
+            let ctx = match Context::headless(cfg!(debug_assertions)) {
+                Ok(c) => c,
+                Err(e @ (Error::Load(_) | Error::NoDevice)) => {
+                    eprintln!("skipped: {e}");
+                    return None;
+                }
+                Err(e) => panic!("{e}"),
+            };
+            let renderer = Renderer::external(ctx, HEADLESS_FORMAT, SIZE, SIZE).unwrap();
+            let gpu = Gpu::new(&renderer, 1, 2).unwrap();
+            let info = vk::ImageCreateInfo::default()
+                .image_type(vk::ImageType::TYPE_2D)
+                .format(HEADLESS_FORMAT)
+                .extent(vk::Extent3D {
+                    width: SIZE,
+                    height: SIZE,
+                    depth: 1,
+                })
+                .mip_levels(1)
+                .array_layers(2)
+                .samples(vk::SampleCountFlags::TYPE_1)
+                .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC);
+            let image = (renderer.context())
+                .create_image("eyes", &info, vk::ImageAspectFlags::COLOR)
+                .unwrap();
+
+            let lean = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+            let (lo, hi) = crate::view::bounds(&lean.avatar);
+            let mut runtime = Runtime::default();
+            runtime.extract_to_snapshot();
+            runtime.spawn_package(&lean, 0, true, Pose::IDENTITY);
+            runtime.step(1.0 / 60.0);
+            let place = Pose {
+                pos: [(lo[0] + hi[0]) / 2.0, 0.0, (lo[2] + hi[2]) / 2.0 + DISTANCE],
+                ..Pose::IDENTITY
+            };
+            runtime.world.resource_mut::<Snapshot>().camera.stage = Some(place);
+            let height = (lo[1] + hi[1]) / 2.0;
+            Some(Self {
+                renderer,
+                gpu,
+                image,
+                runtime,
+                place,
+                height,
+            })
+        }
+
+        /// The image as a draw target, left readable.
+        fn target(&self) -> External {
+            External {
+                image: self.image.handle,
+                view: self.image.view,
+                layers: 2,
+                last: Use::TransferSrc,
+            }
+        }
+
+        /// Each layer's mean column of the pixels the avatar covers (anything brighter than the clear).
+        fn centroids(&self) -> [f64; 2] {
+            let ctx = self.renderer.context();
+            let texels = ctx.read_image(self.image.handle, SIZE, SIZE, 2).unwrap();
+            let layer = SIZE as usize * SIZE as usize * 4;
+            std::array::from_fn(|l| {
+                let (mut sum, mut n) = (0.0, 0.0);
+                for (i, px) in texels[l * layer..][..layer].as_chunks::<4>().0.iter().enumerate() {
+                    if px[..3].iter().any(|&c| c > 8) {
+                        sum += (i % SIZE as usize) as f64;
+                        n += 1.0;
+                    }
+                }
+                assert!(n > 500.0, "layer {l} shows the avatar ({n} pixels)");
+                sum / n
+            })
+        }
+
+        fn destroy(self) {
+            // SAFETY: after the wait nothing is in flight.
+            unsafe {
+                self.renderer.context().device().device_wait_idle().unwrap();
+                self.gpu.destroy(&self.renderer);
+                self.renderer.context().destroy_image(self.image);
+            }
+            assert_eq!(self.renderer.context().validation_errors(), 0);
+        }
+    }
+
+    /// Eyes `ipd` apart, at `x` across the play space and `height` up, 90 degrees across (the focal length is half
+    /// the image).
+    fn eyes(x: f32, height: f32, ipd: f32) -> Vec<xr::View> {
+        vec![located(x - ipd / 2.0, height, 1.0), located(x + ipd / 2.0, height, 1.0)]
+    }
+
+    /// Eyes 64 mm apart as the runtime locates them. The avatar sits further right in the left eye's layer than in
+    /// the right eye's, by the disparity `focal * ipd / distance`. Skips without a device.
     #[test]
     fn stereo_layers_differ_by_the_eye_offset() {
-        const SIZE: u32 = 256;
-        let ctx = match Context::headless(cfg!(debug_assertions)) {
-            Ok(c) => c,
-            Err(e @ (Error::Load(_) | Error::NoDevice)) => return eprintln!("skipped: {e}"),
-            Err(e) => panic!("{e}"),
-        };
-        let mut renderer = Renderer::external(ctx, HEADLESS_FORMAT, SIZE, SIZE).unwrap();
-        let mut gpu = Gpu::new(&renderer, 1, 2).unwrap();
-        let info = vk::ImageCreateInfo::default()
-            .image_type(vk::ImageType::TYPE_2D)
-            .format(HEADLESS_FORMAT)
-            .extent(vk::Extent3D {
-                width: SIZE,
-                height: SIZE,
-                depth: 1,
-            })
-            .mip_levels(1)
-            .array_layers(2)
-            .samples(vk::SampleCountFlags::TYPE_1)
-            .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC);
-        let ctx = renderer.context();
-        let image = ctx.create_image("eyes", &info, vk::ImageAspectFlags::COLOR).unwrap();
-        let into = External {
-            image: image.handle,
-            view: image.view,
-            layers: 2,
-            last: Use::TransferSrc,
-        };
-
-        let lean = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
-        let (lo, hi) = crate::view::bounds(&lean.avatar);
-        let mut runtime = Runtime::default();
-        runtime.extract_to_snapshot();
-        runtime.spawn_package(&lean, 0, true, Pose::IDENTITY);
-        runtime.step(1.0 / 60.0);
-        // 90 degrees across: the focal length is half the image.
-        let (distance, ipd, height) = (1.5, 0.064, (lo[1] + hi[1]) / 2.0);
-        let views = [located(-ipd / 2.0, height, 1.0), located(ipd / 2.0, height, 1.0)];
-        let place = Pose {
-            pos: [(lo[0] + hi[0]) / 2.0, 0.0, (lo[2] + hi[2]) / 2.0 + distance],
-            ..Pose::IDENTITY
-        };
-        let eyes = eye_views(&place, &views);
-        let snapshot = runtime.world.resource::<Snapshot>();
-        let mut scratch = Scratch::default();
-        let counts = draw_views(&mut renderer, &mut gpu, snapshot, &mut scratch, &eyes, Some(into)).unwrap();
+        let Some(mut s) = Stereo::new() else { return };
+        let ipd = 0.064;
+        let views = eyes(0.0, s.height, ipd);
+        let into = s.target();
+        let snapshot = s.runtime.world.resource::<Snapshot>();
+        let counts = draw_views(
+            &mut s.renderer,
+            &mut s.gpu,
+            snapshot,
+            &mut Scratch::default(),
+            &eye_views(&s.place, &views),
+            Some(into),
+        )
+        .unwrap();
         assert!(counts.is_some_and(|(draws, _)| draws > 0));
-        let ctx = renderer.context();
-        let texels = ctx.read_image(image.handle, SIZE, SIZE, 2).unwrap();
-
-        // Each layer's mean column of the pixels the avatar covers (anything brighter than the clear).
-        let layer = SIZE as usize * SIZE as usize * 4;
-        let centroid = |l: usize| {
-            let (mut sum, mut n) = (0.0, 0.0);
-            for (i, px) in texels[l * layer..][..layer].as_chunks::<4>().0.iter().enumerate() {
-                if px[..3].iter().any(|&c| c > 8) {
-                    sum += (i % SIZE as usize) as f64;
-                    n += 1.0;
-                }
-            }
-            assert!(n > 500.0, "layer {l} shows the avatar ({n} pixels)");
-            sum / n
-        };
-        let disparity = centroid(0) - centroid(1);
-        let expected = f64::from(SIZE / 2) * f64::from(ipd / distance);
+        let [left, right] = s.centroids();
+        let disparity = left - right;
+        let expected = f64::from(SIZE / 2) * f64::from(ipd / DISTANCE);
         assert!(
             (disparity - expected).abs() < expected * 0.25,
             "disparity {disparity:.2} px, expected about {expected:.2}"
         );
+        s.destroy();
+    }
 
-        // SAFETY: after the wait nothing is in flight.
-        unsafe {
-            ctx.device().device_wait_idle().unwrap();
-            gpu.destroy(&renderer);
-            renderer.context().destroy_image(image);
+    /// The render thread's half of a session whose eyes are wherever the test puts them; keeps what was submitted.
+    struct Fake {
+        eyes: Vec<xr::View>,
+        submitted: Option<Vec<xr::View>>,
+    }
+
+    impl Swapchain for Fake {
+        fn begin(&mut self) -> civbb_xr::Result<()> {
+            Ok(())
         }
-        assert_eq!(renderer.context().validation_errors(), 0);
+
+        fn views(&self, _: xr::Time) -> civbb_xr::Result<Option<Vec<xr::View>>> {
+            Ok(Some(self.eyes.clone()))
+        }
+
+        fn acquire(&mut self) -> civbb_xr::Result<u32> {
+            Ok(0)
+        }
+
+        fn release(&mut self) -> civbb_xr::Result<()> {
+            Ok(())
+        }
+
+        fn end(&mut self, _: xr::Time, views: Option<&[xr::View]>) -> civbb_xr::Result<()> {
+            self.submitted = views.map(<[_]>::to_vec);
+            Ok(())
+        }
+    }
+
+    /// A frame to render at 90 Hz, its head sampled now.
+    fn pace() -> Pace {
+        Pace {
+            state: xr::FrameState {
+                predicted_display_time: xr::Time::from_nanos(1),
+                predicted_display_period: xr::Duration::from_nanos(11_111_111),
+                should_render: true,
+            },
+            sampled: Instant::now(),
+        }
+    }
+
+    /// Late latching (ADR 0127): one snapshot, simulated and extracted with the head where it was sampled, drawn
+    /// twice by the headset: once with the eyes still there, once after the head moved 10 cm to the right between
+    /// the simulation's read and the render thread's. The second frame shows the avatar further left in both layers
+    /// by `focal * shift / distance` and is submitted with the moved eyes. Skips without a device.
+    #[test]
+    fn the_eyes_are_located_again_before_drawing() {
+        let Some(mut s) = Stereo::new() else { return };
+        let (ipd, shift, height) = (0.064, 0.1, s.height);
+        let mut headset = Headset {
+            frames: Fake {
+                eyes: eyes(0.0, height, ipd),
+                submitted: None,
+            },
+            targets: vec![s.target()],
+            blocked_ms: 0.0,
+            latency_ms: None,
+        };
+        let mut scratch = Scratch::default();
+        let mut draw = |s: &mut Stereo, headset: &mut Headset<Fake>| {
+            let snapshot = s.runtime.world.resource::<Snapshot>();
+            let counts = (headset.present(&mut s.renderer, &mut s.gpu, snapshot, Some(pace()), &mut scratch)).unwrap();
+            assert!(counts.is_some_and(|(draws, _)| draws > 0));
+            s.centroids()
+        };
+        let still = draw(&mut s, &mut headset);
+        headset.frames.eyes = eyes(shift, height, ipd);
+        let moved = draw(&mut s, &mut headset);
+        let expected = f64::from(SIZE / 2) * f64::from(shift / DISTANCE);
+        for l in 0..2 {
+            let moved_left = still[l] - moved[l];
+            assert!(
+                (moved_left - expected).abs() < expected * 0.25,
+                "layer {l}: the avatar moved {moved_left:.2} px left, expected about {expected:.2}"
+            );
+        }
+        let submitted = headset
+            .frames
+            .submitted
+            .take()
+            .expect("the frame was submitted with its eyes");
+        assert!((submitted[0].pose.position.x - (shift - ipd / 2.0)).abs() < 1e-6);
+        let (sampled, located) = headset.latency_ms.expect("a shown frame has its latency");
+        assert!(0.0 <= located && located <= sampled);
+        s.destroy();
+    }
+
+    /// The fake headset with the image it draws into, destroyed with it.
+    struct Owned(Headset<Fake>, Option<civbb_render::Image>);
+
+    impl Present for Owned {
+        fn present(
+            &mut self,
+            renderer: &mut Renderer,
+            gpu: &mut Gpu,
+            snapshot: &Snapshot,
+            pace: Option<Pace>,
+            scratch: &mut Scratch,
+        ) -> civbb_render::Result<Option<(usize, usize)>> {
+            self.0.present(renderer, gpu, snapshot, pace, scratch)
+        }
+
+        fn latency_ms(&self) -> Option<(f32, f32)> {
+            self.0.latency_ms()
+        }
+
+        unsafe fn destroy(&mut self, renderer: &Renderer) {
+            if let Some(image) = self.1.take() {
+                // SAFETY: the GPU is idle per the contract.
+                unsafe { renderer.context().destroy_image(image) };
+            }
+        }
+    }
+
+    /// The latency late latching saves (ADR 0127), measured through the viewer's two threads as `view --xr --world`
+    /// runs them, with the runtime's calls faked: frames paced at 90 Hz, the head sampled after each wait, the eyes
+    /// located on the render thread. Prints the means; needs a release build:
+    /// `cargo test --release -p civbb-client --lib xr::tests::late_latching_latency -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement for a release build"]
+    fn late_latching_latency() {
+        const SIZE: u32 = 2016;
+        for copies in [1, 100] {
+            let ctx = match Context::headless(false) {
+                Ok(c) => c,
+                Err(e @ (Error::Load(_) | Error::NoDevice)) => return eprintln!("skipped: {e}"),
+                Err(e) => panic!("{e}"),
+            };
+            let renderer = Renderer::external(ctx, HEADLESS_FORMAT, SIZE, SIZE).unwrap();
+            let info = vk::ImageCreateInfo::default()
+                .image_type(vk::ImageType::TYPE_2D)
+                .format(HEADLESS_FORMAT)
+                .extent(vk::Extent3D {
+                    width: SIZE,
+                    height: SIZE,
+                    depth: 1,
+                })
+                .mip_levels(1)
+                .array_layers(2)
+                .samples(vk::SampleCountFlags::TYPE_1)
+                .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+            let image = (renderer.context())
+                .create_image("eyes", &info, vk::ImageAspectFlags::COLOR)
+                .unwrap();
+            // The player is the grid's front copy, facing +Z: the head turns round to the crowd.
+            let back = xr::Quaternionf {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+                w: 0.0,
+            };
+            let mut views = eyes(0.0, 1.6, 0.064);
+            views.iter_mut().for_each(|v| v.pose.orientation = back);
+            let headset = Headset {
+                frames: Fake {
+                    eyes: views,
+                    submitted: None,
+                },
+                targets: vec![External {
+                    image: image.handle,
+                    view: image.view,
+                    layers: 2,
+                    last: Use::ColorAttachment,
+                }],
+                blocked_ms: 0.0,
+                latency_ms: None,
+            };
+            let lean = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+            let cfg = Config {
+                packages: vec![crate::package::spawn(move || Ok(lean))],
+                copies,
+                frames: Some(900),
+                warmup: 90,
+                world: Some(Package::new(civbb_corpus::world(), Vec::new())),
+                stations: Vec::new(),
+                trackers: None,
+                turning: crate::gamepad::Turning::default(),
+                steer: crate::vr::Steer::Head,
+                msaa: crate::view::MSAA,
+            };
+            let mut viewer = Viewer::new(cfg);
+            viewer.add_headset(Vr::new(crate::gamepad::Turning::default(), crate::vr::Steer::Head));
+            viewer
+                .start_on(renderer, 2, Box::new(Owned(headset, Some(image))))
+                .unwrap();
+            let head = xr::Posef {
+                orientation: back,
+                position: xr::Vector3f { x: 0.0, y: 1.6, z: 0.0 },
+            };
+            let period = Duration::from_nanos(11_111_111);
+            let mut next = Instant::now();
+            while !viewer.done() {
+                // `xrWaitFrame`'s pacing.
+                next += period;
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
+                let mut pace = pace();
+                pace.sampled = Instant::now();
+                viewer.headset(civbb_xr::Poses {
+                    head: Some(head),
+                    ..Default::default()
+                });
+                viewer.pace = Some(pace);
+                viewer.frame().unwrap();
+            }
+            viewer.settle().unwrap();
+            viewer.shutdown().unwrap();
+            let s = viewer.summary();
+            let (sampled, located) = s.latency_ms.unwrap();
+            println!(
+                "{copies} copies, {} frames: sampled to submit {sampled:.3} ms, located to submit {located:.3} ms; simulation {:.3} ms, render thread {:.3} ms, GPU {:?} ms, {} draws, {} skinned",
+                s.frames, s.main_ms, s.render_ms, s.gpu_ms, s.draws, s.skinned
+            );
+        }
     }
 }

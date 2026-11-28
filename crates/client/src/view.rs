@@ -30,7 +30,7 @@ use crate::gpu::Gpu;
 use crate::menu::ExpressionMenu;
 use crate::package::Handle;
 use crate::player::{Input, Player, View, WorldRules};
-use crate::render_thread::{Drawn, Own, Present, RenderThread};
+use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::station::Station;
 use crate::tracking::Scripted;
 use crate::vr::{HeadsetPoses, Steer, Vr};
@@ -91,6 +91,9 @@ pub struct Summary {
     pub draws: usize,
     /// Meshes skinned in the last frame, all copies.
     pub skinned: usize,
+    /// Frames shown in a headset: mean milliseconds from sampling the head on the simulation thread to submitting,
+    /// and from locating the eyes again on the render thread to submitting (late latching, ADR 0127).
+    pub latency_ms: Option<(f32, f32)>,
 }
 
 /// A decoded texture image.
@@ -393,6 +396,8 @@ struct Timing {
     render: f32,
     gpu: f32,
     gpu_frames: u32,
+    /// Sums of [`Drawn::latency_ms`] and the frames that had one.
+    latency: (f32, f32, u32),
     /// Draws and skinned meshes in the last frame.
     draws: usize,
     skinned: usize,
@@ -442,7 +447,7 @@ pub(crate) struct Viewer {
     validation_errors: u32,
     pub(crate) error: Option<String>,
     /// The XR runtime's frame the next [`Viewer::frame`] is for, if it paces them (ADR 0123).
-    pub(crate) pace: Option<civbb_xr::xr::FrameState>,
+    pub(crate) pace: Option<Pace>,
 }
 
 impl Viewer {
@@ -587,6 +592,10 @@ impl Viewer {
             validation_errors: self.validation_errors,
             draws: t.draws,
             skinned: t.skinned,
+            latency_ms: (t.latency.2 > 0).then(|| {
+                let n = t.latency.2 as f32;
+                (t.latency.0 / n, t.latency.1 / n)
+            }),
         }
     }
 
@@ -764,6 +773,9 @@ impl Viewer {
         if let Some(gpu_ms) = drawn.gpu_ms {
             t.gpu += gpu_ms;
             t.gpu_frames += 1;
+        }
+        if let Some((sampled, located)) = drawn.latency_ms {
+            t.latency = (t.latency.0 + sampled, t.latency.1 + located, t.latency.2 + 1);
         }
         let now = Instant::now();
         let w = t.window.get_or_insert((now, 0, 0.0, 0.0, 0.0));
