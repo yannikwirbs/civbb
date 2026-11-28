@@ -318,7 +318,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   buffer one record per view, picked by `SV_ViewID` and passed to fragments as a flat `view` varying. Device
   selection requires `multiview`. `Context::samples(n)`. Viewer `--msaa N` (default 4, `view::MSAA`; `measure` 4),
   parity 1 (Unity's references have none). 100 bloated, release, 1280x720 window: GPU 0.595 ms at 1x, 0.666 at 4x.
-  No alpha to coverage; the overlay stays one view, single-sampled. Tests: `draw.rs` (980 lines: split it before
+  No alpha to coverage; the overlay is single-sampled (multiview since #170). Tests: `draw.rs` (980 lines: split it before
   adding more) `msaa_resolves_...`, `multiview_draws_...` (each layer equals its view drawn alone, 1x and 4x).
 - Culling (ADR 0077, #99): `civbb_client::cull` bounds each mesh instance by per-joint bind-space spheres moved by
   the frame's skinning matrices (padded for blendshapes) and drops instances outside the view frustum before
@@ -366,8 +366,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   view, layers, last })`; `View::eye(pos, rot, fov [l, r, u, d], near)` (asymmetric, reverse Z);
   `Context::read_image(image, w, h, layers)`; `Error::Target`. Client: `render_thread::Present` (`Own` = `gpu::draw`;
   `xr::Headset`), `RenderThread::draw(snapshot, pace)`; `gpu::draw_views(.., views, into)` (multiview with
-  `Gpu::new(renderer, msaa, views)`, culled by the union of the eyes' frusta, LOD from their midpoint, no overlay
-  with 2 views); `xr::run(view::Config) -> (Summary, Pacing)` drives `Viewer` (`start_on`, `pace`, `settle`, `done`,
+  `Gpu::new(renderer, msaa, views)`, culled by the union of the eyes' frusta, LOD from their midpoint, the overlay
+  only on the VR panel with 2 views, #170); `xr::run(view::Config) -> (Summary, Pacing)` drives `Viewer` (`start_on`, `pace`, `settle`, `done`,
   `warm`): poll, wait, `Viewer::frame`; `xr::stage(camera)` puts the play space on the ground below the camera facing
   its look (until #165); `Pacing` counts frames waited for, unrendered, missed periods (`xr::missed`). Test
   `xr::tests::stereo_layers_differ_by_the_eye_offset` (lean, 256 px, 90 degrees, 64 mm at 1.5 m: 5.56 px measured,
@@ -375,7 +375,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Poses (#164, ADR 0124): `civbb_xr::Poses` (`head`, `grips`, `aims` per hand, `None` without valid orientation and
   position; `calibrate` = pressed since the last sync) from `Session::poses(time)`, which syncs the action set made
   and attached in `Session::new` (`input.rs`: grip and aim per hand, calibrate on the left menu button, B on Index;
-  bindings for simple, Touch, Vive, Index) and locates the VIEW space and action spaces in its own stage/local
+  `menu` on left Y (Touch), left A (Index), right menu (simple), none on Vive (#177); bindings for simple, Touch, Vive, Index) and locates the VIEW space and action spaces in its own stage/local
   space. `xr::frame_loop` sets them after each wait (`Viewer::headset`); `view --xr` adds them as the player's
   source (`Viewer::add_headset`, `Runtime::add_headset`) and refuses `--trackers`.
 - Late latching (#167, ADR 0127): `Headset::present` begins, acquires (not when `should_render` is false), then
@@ -400,6 +400,17 @@ What exists, by area. Read the section for the area you touch; update it when th
   one 1024² atlas, shelf packing, cleared at `begin` after an overflow; `without_fonts` draws no labels), `radial`
   (ADR 0117's geometry and controls; `update` pushes `(entry, value)` writes, `draw` the page or puppet). No bundled
   font, no taffy, no SDF yet.
+- VR menu (#170, ADR 0130): `Overlay::new(.., views, max)` and `add(.., matrices, vertices)`: one pixels-to-clip
+  matrix per view at the head of the overlay buffer (push: matrices and vertices addresses), picked by `SV_ViewID`,
+  multiview past one view; `overlay::pixels(w, h)` is the window's. Client `menu::Panel(Pose)` in the play space
+  (`facing(head)`: `PANEL_DISTANCE` 0.45 m along the look, upright; `PANEL` 1024 px over `PANEL_WIDTH` 0.5 m;
+  `point`, `hit(aim)`, `matrix(stage)`); `menu_system` with `HeadsetPoses` reads `Poses::menu` (open, else back),
+  the right aim (else left) as the pointer, that hand's trigger at `CURLED` as press/release, lays out for
+  `[PANEL; 2]`; `Overlay::panel` rides into the snapshot; `gpu::draw_views` draws the list on the panel in every eye
+  (stage from the snapshot's camera), in window pixels only with one view and no panel. Snapshots circulate boxed
+  through the render thread (`Message::Frame(Box<Snapshot>, ..)`, clippy's large enum variant). Test
+  `tests/menu.rs` `in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle`; render `tests/overlay.rs`
+  `each_view_draws_with_its_own_matrix`. Never seen in a headset (#174).
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 

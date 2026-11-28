@@ -66,3 +66,6 @@ run that takes minutes.
 - A timing run of the viewer must print its draw counts: the VR player is the grid's front copy facing +Z, away
   from the other copies, so a headset at identity orientation saw 4 of 100 avatars and the first latency numbers
   (#167) measured an empty view. Turn the head round (quaternion y = 1) to face the crowd.
+- Pointer tests through the lean avatar's menu don't catch a mirrored axis: with one page and two toggles, sector 0
+  is the whole ring or its right half, which maps onto itself when y is flipped (#170). Check positions with an
+  off-centre round trip (pixel to world to pixel) as well as through sectors.
