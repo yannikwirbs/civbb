@@ -85,3 +85,5 @@ Add a line to the matching file whenever something costs more than one attempt.
 - `vr_system` runs before `trackers_system` in `PosesIn`: values it derives from the calibration (`Player::vr`,
   `Input::height`, the stage ratio's use in room scale) see a calibration made this frame only on the next frame.
   Assert them after a second step.
+- `grep -r ... fuzz/` walks `fuzz/target` (gigabytes) and ran past the Bash timeout: search `fuzz/src` and
+  `fuzz/fuzz_targets` only.

@@ -7,15 +7,14 @@ exists in `STATE.md`, the full session log in `SESSIONS.md`, superseded ADRs in 
 
 ## Next
 
-#169 (OpenXR hand tracking to finger poses). Pattern from #168 (ADR 0128): an optional extension enabled in
-`Xr::new` (`crates/xr/src/lib.rs`) when `enumerate_extensions` offers it (`ext_hand_tracking`), a flag on `Xr`
-handed to `Input::new` (`crates/xr/src/input.rs`), results in `Poses` located on the simulation thread; the client
-side in `vr_system` (`crates/client/src/vr.rs`). Controller gestures are `vr::curled`/`vr::gesture` (ADR 0126);
-finger muscles so far only through the Gesture layer, so per-finger curl and spread need a way to write finger
-muscles from the client (look at how `Island` takes IK targets and animated muscles in `civbb-anim`). The test can
-feed recorded joint poses through `HeadsetPoses` as `tests/vr.rs` does. No headset here: owner steps on #174. The
-floor poses (ADR 0119) and the locomotion page (ADR 0121) were checked by tests only, never looked at in a window:
-worth a capture (`view --world`, X, Tab) when the viewer is next run.
+#170 (the expression menu in world space in VR, controller ray pointer; needs an ADR: OpenXR quad layer or a
+world-space quad in the forward pass). Today the menu draws in window pixels: `menu.rs` (`ExpressionMenu`,
+`Pointer`, `stick`) fills `Overlay`, `extract_system` copies it into `Snapshot::overlay`, `civbb_render::overlay`
+draws it after the forward pass (STATE.md "Overlay and UI"; with multiview there is no overlay, line ~369). Aim poses
+are in `Poses::aims` (play space; `vr::from_play_space`), the trigger pull in `Poses::fingers`, the use button is
+`interact`. Owner steps on #174 (now including hand tracking, #169). The floor poses (ADR 0119) and the locomotion
+page (ADR 0121) were checked by tests only, never looked at in a window: worth a capture (`view --world`, X, Tab)
+when the viewer is next run.
 
 ## Now
 
@@ -27,7 +26,8 @@ worth a capture (`view --world`, X, Tab) when the viewer is next run.
   sticks, snap or smooth turning, room scale through the world, posture from head height, VR platform values (ADR
   0125), #166 and #176 gestures from trigger, grip and thumb touch, trigger as weight, VR use button (ADR 0126), #167
   late latching: eyes located after the swapchain wait, latency measured (ADR 0127), #168 body trackers by role
-  through XR_HTCX_vive_tracker_interaction (ADR 0128).
+  through XR_HTCX_vive_tracker_interaction (ADR 0128), #169 hand tracking to finger muscles over the Gesture layer,
+  palms as grips without controllers (ADR 0129).
 - **M1.3 code done** (open for #157 only): #141 desktop player (ADR 0106), #142 its platform values (ADR 0107), #143 built-in locomotion
   (ADR 0108: generated muscle-space clips grounded per avatar, proxy substitutes, default Base and Action layers
   merged at load by the viewer only), #152 default Gesture layer (ADR 0109). Emotes are #151 (M1.8).
@@ -67,7 +67,7 @@ worth a capture (`view --world`, X, Tab) when the viewer is next run.
 
 ## Blockers and needs-user
 
-- #174 (needs-user): headset check; its last five comments are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional). No headset on this
+- #174 (needs-user): headset check; its last six comments are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking). No headset on this
   PC as far as SteamVR sees.
 - An untracked `tracy/` folder of Tracy executables sits in the repo root (the owner's, for #136?): not committed;
   delete it or add it to `.gitignore`.
@@ -82,10 +82,6 @@ worth a capture (`view --world`, X, Tab) when the viewer is next run.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-28 (33): #166 and #176 closed (ADR 0126): per-hand trigger, trigger touch, grip and thumb-touch actions;
-  `vr::curled`/`vr::gesture` to the legacy gestures, trigger pull as `Input::weights`; right-hand use button into
-  `Input::interact`. Finger muscles stay with the Gesture layer (per-finger data is #169). Owner steps on #174.
-  Next: #167.
 - 2026-11-28 (34): #167 closed (ADR 0127): `Headset<S: Swapchain>` locates the eyes after acquiring, submits the
   poses drawn with; `render_thread::Pace` carries the head's sample time; `Summary::latency_ms`, printed by
   `view --xr`. Fake-swapchain test; measured sampled-to-submit 0.35/0.67 ms against located-to-submit 0.21/0.41 ms
@@ -94,3 +90,8 @@ The newest three; `SESSIONS.md` has them all.
   a `tracker` pose action per role (`civbb_xr::TRACKERS`) into `Poses::trackers`, mapped by `vr_system` to Hips to
   RightKnee. Test: 6 and 10 points through `HeadsetPoses` calibrate and the hips and feet reach their goals. Owner
   steps on #174 (optional). Next: #169.
+- 2026-11-28 (36): #169 closed (ADR 0129): XR_EXT_hand_tracking enabled when offered and supported (`Xr::hands`),
+  26 joints per hand into `Poses::hands`; `civbb_client::hands` maps them to Unity's 20 finger muscles per hand
+  (default ranges), curled fingers and the pull; `ik::Targets::fingers` (from `Trackers::fingers`) written over the
+  animated fingers by `Rig::write_fingers` where the fingers' source is tracking; palms stand in for grips. Tests in
+  `tests/hands.rs`. Owner steps on #174. Next: #170.
