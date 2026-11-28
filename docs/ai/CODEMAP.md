@@ -62,7 +62,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `src/island.rs`: One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
 - `src/main.rs`: `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
-- `src/menu.rs`: The desktop expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158),
+- `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
@@ -206,7 +206,7 @@ Internal deps: civbb-core, civbb-format
 
 - `examples/clear.rs`: Opens a window and clears it every frame, following resizes; the real window loop lives in the client (#27).
 - `shaders/mesh.slang`: Forward uber-shaders: one vertex shader pulling skinned vertices, fragment shaders for PBR, Toon and Unlit
-- `shaders/overlay.slang`: Screen-space UI (ADR 0117): triangles in window pixels pulled by address, in plain colour or times a texture of
+- `shaders/overlay.slang`: UI (ADR 0117): triangles in pixels pulled by address, placed by a matrix per view (the window, or a panel in the
 - `shaders/skin.slang`: Compute skinning and sparse blendshapes (design doc §6, ADR 0022). Compiled by `cargo xtask shaders`.
 - `src/context.rs`: The Vulkan instance with validation in debug builds, device selection and the logical device with its one queue;
 - `src/forward.rs`: The forward pass: draws sorted into runs by pipeline, one indirect multi-draw per run, vertices pulled from the
@@ -214,7 +214,7 @@ Internal deps: civbb-core, civbb-format
 - `src/lib.rs`: Renderer: a Vulkan 1.3 bootstrap, a render graph, compute skinning and a GPU-driven forward pass (design doc §6,
 - `src/material.rs`: Materials as the uber-shaders read them: one fixed-size record per material in the material buffer, and the
 - `src/memory.rs`: GPU buffers (each with its device address) and images allocated with `gpu-allocator`, plus one-shot submits and
-- `src/overlay.rs`: The overlay pass: screen-space UI triangles drawn over the frame after the forward pass, vertices pulled by
+- `src/overlay.rs`: The overlay pass: UI triangles in pixels drawn over the frame after the forward pass, placed by a matrix per view
 - `src/renderer.rs`: Renders frames to a window: two frames in flight, acquire, record a frame's graph, submit and present,
 - `src/scene.rs`: The GPU-resident data draws reach: shared rest-vertex, attribute, blendshape, index and skinned-vertex buffers,
 - `src/skin.rs`: Compute skinning and sparse blendshapes: once per mesh per frame, applying only shapes with non-zero weight
@@ -402,6 +402,7 @@ Internal deps: none
 - `docs/adr/0127-late-latching.md`: 0127: Late latching: the eyes located after the swapchain wait, before recording; the head's latency measured
 - `docs/adr/0128-body-trackers.md`: 0128: Body trackers by role through XR_HTCX_vive_tracker_interaction
 - `docs/adr/0129-hand-tracking.md`: 0129: Hand tracking to Unity finger muscles, written over the animated fingers
+- `docs/adr/0130-vr-expression-menu.md`: 0130: The expression menu in VR: the overlay's triangles placed on a panel in the play space, pointed at by a controller ray
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

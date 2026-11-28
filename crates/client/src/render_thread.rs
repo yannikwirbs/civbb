@@ -21,7 +21,7 @@ pub(crate) struct Pace {
 }
 
 enum Message {
-    Frame(Snapshot, Option<Pace>),
+    Frame(Box<Snapshot>, Option<Pace>),
     Resize(u32, u32),
 }
 
@@ -86,7 +86,7 @@ pub(crate) struct Drawn {
 }
 
 /// A snapshot handed back with what became of it.
-pub(crate) type Handed = (Snapshot, Result<Drawn>);
+pub(crate) type Handed = (Box<Snapshot>, Result<Drawn>);
 
 /// The render thread and its two channels: snapshots in (at most one waiting), drawn snapshots out.
 pub(crate) struct RenderThread {
@@ -113,7 +113,7 @@ impl RenderThread {
     }
 
     /// Hands `snapshot` over to be drawn, for the XR runtime's frame `pace` if it paces them.
-    pub(crate) fn draw(&mut self, snapshot: Snapshot, pace: Option<Pace>) {
+    pub(crate) fn draw(&mut self, snapshot: Box<Snapshot>, pace: Option<Pace>) {
         self.send(Message::Frame(snapshot, pace));
     }
 

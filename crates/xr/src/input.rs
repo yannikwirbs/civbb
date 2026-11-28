@@ -1,5 +1,5 @@
 //! Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
-//! touch per hand, jump, run, use and calibrate buttons, its suggested bindings for the common controllers, body
+//! touch per hand, jump, run, use, menu (ADR 0130) and calibrate buttons, its suggested bindings for the common controllers, body
 //! trackers by role (ADR 0128), hand joints (ADR 0129), and each frame's head, hand, joint and tracker poses in the
 //! session's space with the controls' state.
 
@@ -35,6 +35,9 @@ struct Profile {
     /// The left hand's button that asks for calibration: the menu button, or B on the Index (its menu button is
     /// the system's).
     calibrate: &'static str,
+    /// The button that opens the expression menu and goes back in it (ADR 0130): its hand (0 left, 1 right) and
+    /// input; `None` where no button is free (the Vive wand, #177).
+    menu: Option<(usize, &'static str)>,
     /// Each hand's trigger: its pull, and whether the index finger touches it.
     trigger: Option<&'static str>,
     trigger_touch: Option<&'static str>,
@@ -52,6 +55,7 @@ const PROFILES: [Profile; 4] = [
         jump: None,
         interact: Some("select/click"),
         calibrate: "menu/click",
+        menu: Some((1, "menu/click")),
         trigger: None,
         trigger_touch: None,
         squeeze: None,
@@ -64,6 +68,7 @@ const PROFILES: [Profile; 4] = [
         jump: Some("a/click"),
         interact: Some("b/click"),
         calibrate: "menu/click",
+        menu: Some((0, "y/click")),
         trigger: Some("trigger/value"),
         trigger_touch: Some("trigger/touch"),
         squeeze: Some("squeeze/value"),
@@ -79,6 +84,7 @@ const PROFILES: [Profile; 4] = [
         jump: Some("menu/click"),
         interact: Some("trackpad/click"),
         calibrate: "menu/click",
+        menu: None,
         trigger: Some("trigger/value"),
         trigger_touch: None,
         squeeze: Some("squeeze/click"),
@@ -91,6 +97,7 @@ const PROFILES: [Profile; 4] = [
         jump: Some("a/click"),
         interact: Some("b/click"),
         calibrate: "b/click",
+        menu: Some((0, "a/click")),
         trigger: Some("trigger/value"),
         trigger_touch: Some("trigger/touch"),
         squeeze: Some("squeeze/value"),
@@ -146,6 +153,8 @@ pub struct Poses {
     pub interact: bool,
     /// The calibrate button went down since the last frame.
     pub calibrate: bool,
+    /// The menu button went down since the last frame.
+    pub menu: bool,
 }
 
 /// The action set and the spaces its poses are located from.
@@ -169,6 +178,7 @@ pub(crate) struct Input {
     run: xr::Action<bool>,
     interact: xr::Action<bool>,
     calibrate: xr::Action<bool>,
+    menu: xr::Action<bool>,
     _grip: xr::Action<xr::Posef>,
     _aim: xr::Action<xr::Posef>,
     _tracker: Option<xr::Action<xr::Posef>>,
@@ -200,6 +210,7 @@ impl Input {
         let run = set.create_action::<bool>("run", "Run", &[])?;
         let interact = set.create_action::<bool>("interact", "Sit or stand up", &[])?;
         let calibrate = set.create_action::<bool>("calibrate", "Calibrate", &[])?;
+        let menu = set.create_action::<bool>("menu", "Expression menu", &[])?;
         for profile in PROFILES {
             let path = |p: &str| instance.string_to_path(p);
             let [left, right] = HANDS;
@@ -234,6 +245,9 @@ impl Input {
             }
             let c = profile.calibrate;
             bindings.push(xr::Binding::new(&calibrate, path(&format!("{left}/input/{c}"))?));
+            if let Some((hand, m)) = profile.menu {
+                bindings.push(xr::Binding::new(&menu, path(&format!("{}/input/{m}", HANDS[hand]))?));
+            }
             instance.suggest_interaction_profile_bindings(path(profile.path)?, &bindings)?;
         }
         // Body trackers: one pose action, a role per subaction path, bound to each role's grip pose.
@@ -288,6 +302,7 @@ impl Input {
             run,
             interact,
             calibrate,
+            menu,
             _grip: grip,
             _aim: aim,
             _tracker: tracker,
@@ -352,6 +367,7 @@ impl Input {
             run: pressed(&self.run)?,
             interact: pressed(&self.interact)?,
             calibrate: pressed(&self.calibrate)?,
+            menu: pressed(&self.menu)?,
         })
     }
 }

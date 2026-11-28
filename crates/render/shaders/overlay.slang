@@ -1,12 +1,12 @@
-// Screen-space UI (ADR 0117): triangles in window pixels pulled by address, in plain colour or times a texture of
-// the bindless array. Compiled by `cargo xtask shaders`.
+// UI (ADR 0117): triangles in pixels pulled by address, placed by a matrix per view (the window, or a panel in the
+// world: ADR 0130), in plain colour or times a texture of the bindless array. Compiled by `cargo xtask shaders`.
 
 static const uint NONE = 0xffffffff;
 
 // `Vertex` in `overlay.rs`: 48 bytes.
 struct Vertex
 {
-    float2 pos;   // window pixels, origin top left
+    float2 pos;   // pixels, origin top left
     float2 uv;
     float4 color; // linear, straight alpha
     uint texture; // bindless index or NONE
@@ -15,10 +15,15 @@ struct Vertex
     uint pad2;
 };
 
+struct Matrix
+{
+    float4 columns[4]; // pixels to clip space
+};
+
 struct Push
 {
+    Matrix* matrices; // one per view of a multiview pass
     Vertex* vertices;
-    float2 scale; // 2 / extent
 };
 
 [[vk::push_constant]] Push pc;
@@ -34,11 +39,12 @@ struct Varyings
 };
 
 [shader("vertex")]
-Varyings vertex(uint index: SV_VulkanVertexID)
+Varyings vertex(uint index: SV_VulkanVertexID, uint view: SV_ViewID)
 {
     Vertex v = pc.vertices[index];
+    Matrix m = pc.matrices[view];
     Varyings o;
-    o.position = float4(v.pos * pc.scale - 1.0, 0.0, 1.0);
+    o.position = m.columns[0] * v.pos.x + m.columns[1] * v.pos.y + m.columns[3];
     o.uv = v.uv;
     o.color = v.color;
     o.texture = v.texture;
