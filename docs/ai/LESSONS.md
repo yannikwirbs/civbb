@@ -82,3 +82,6 @@ Add a line to the matching file whenever something costs more than one attempt.
 - `Input::forward`/`right` are rewritten by the viewer each frame and sources (`Pad::apply`, `vr_system`) add onto
   them, clamped: a runtime test that steps many frames without resetting them accumulates the stick to full
   deflection on both axes.
+- `vr_system` runs before `trackers_system` in `PosesIn`: values it derives from the calibration (`Player::vr`,
+  `Input::height`, the stage ratio's use in room scale) see a calibration made this frame only on the next frame.
+  Assert them after a second step.
