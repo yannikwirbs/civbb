@@ -8,16 +8,27 @@ is done (open for #174, needs-user).
 
 ## Next
 
-Start M1.5: it holds only #159 (the node rejects flight the world forbids). File its issues first from design doc
-sections 12 (networking and instance servers) and 12b (nodes, community servers, peer-to-peer) with
-`tools/issue.sh new`, ordered so the protocol crate and a loopback client/node session come before features; mind
-the layering (`protocol` depends on nothing internal, `node` never on `render`, `crates/node` is AGPL-3.0-only), and
-the fuzzed-protocol rule (design doc section 16). Then take the lowest. The floor poses (ADR 0119) and the locomotion
-page (ADR 0121) were checked by tests only, never looked at in a window: worth a capture (`view --world`, X, Tab)
-when the viewer is next run.
+#183 (client network thread). M1.5's issues are #180 to #190 plus #159 (take #159 after #186); #191 is in M1.7,
+#192 and #193 in Phase 3, #194 in Phase 4. Done: #180 protocol crate, #181 node, #182 pose message. For #183: the
+client cannot depend on `civbb-node` (glue), so it needs its own quinn client config trusting the node's DER
+certificate (`civbb-node serve --cert <file>`, server name `localhost`; copy `dev::client_config`'s ten lines,
+ring provider, ALPN `civbb_protocol::ALPN`). Build `pose::Pose` from the local island: `Island::targets` goals and
+bends via `Point::from_metres` and `rotation::encode` (avatar space), root and heading from the player, `look`
+(`Targets::look`, π / 32768 per step), fingers when tracked, `Platform` from the platform values the client
+already writes (ADR 0107), params by packing each synced entry's `Entry::encode` code in its `sync_bits`, table
+order. Keep a `pose::Sender`; `ServerDatagram::Ack` acks it; acknowledge relayed poses with `ClientDatagram::Ack`.
+The loopback node in `crates/node/tests/loopback.rs` is the pattern for a test node (`Node::start` on a Tokio
+runtime). The floor poses (ADR 0119) and the locomotion page (ADR 0121) were checked by tests only, never looked
+at in a window: worth a capture (`view --world`, X, Tab) when the viewer is next run.
 
 ## Now
 
+- **M1.5 started** (2026-11-29): issues #180 to #194 filed from design doc §12 and §12b (#191 to M1.7, #192 and
+  #193 to Phase 3, #194 to Phase 4). #180 `civbb-protocol`: bounded canonical codec, framing, version negotiation,
+  fuzz target `protocol_decode` (ADR 0137, spec `docs/spec/protocol.md`); #181 `civbb-node`: QUIC node, actor per
+  instance, dev certificates, `civbb-node serve` (ADR 0138); #182 pose message: quantised `Pose`, field-delta
+  `Update`s against acknowledged states, re-encoded per receiver by the node (ADR 0139: 149 B full 10-point, 118
+  moving, 53 3-point, 42 desktop).
 - **M1.4 started** (2026-11-28): issues #162 to #174 filed; #60 MSAA and multiview (ADR 0120), #158 stick
   navigation of the radial menu, #160 locomotion page in the menu (ADR 0121), #162 `civbb-xr` crate, session and
   `view --xr` cleared frames (ADR 0122; OpenXR loader from `CIVBB_OPENXR_LOADER`), #163 `view --xr` renders the
@@ -76,8 +87,6 @@ when the viewer is next run.
 
 - #174 (needs-user): headset check; its comments from #163 on are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking; #170's menu; #171's comfort modes; #172's face and eye tracking, optional; #173's menu haptics; #175's depth for reprojection; #177's Vive menu button; #179's touch on the hands). No headset on this
   PC as far as SteamVR sees.
-- An untracked `tracy/` folder of Tracy executables sits in the repo root (the owner's, for #136?): not committed;
-  delete it or add it to `.gitignore`.
 - #157 (needs-user): try a real gamepad in `view --world`, smooth and `--turn snap` (steps in the issue).
 - #136 (needs-user): connect a Tracy 0.14.1 profiler to `civbb-client` built with `--features profile` and post a
   screenshot (steps in the issue).
@@ -89,11 +98,6 @@ when the viewer is next run.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-29 (39): #172 closed (ADR 0132): xr enables XR_EXT_eye_gaze_interaction (`Poses::gaze`),
-  XR_FB_face_tracking2 and XR_HTC_facial_tracking (`Poses::face`, raw function tables in `xr/src/face.rs`); client
-  `face.rs` maps them to 77 Unified Expressions shapes and VRCFT's simplified, gaze and tracking-state parameters,
-  written into external entries (prefixed or binary too) by `face_system`. Tests in `tests/face.rs`. Runtime
-  blinking and eye look filed as #178. Next: #173.
 - 2026-11-29 (40): #173 closed (ADR 0133): xr `haptic` action per hand, `Pulse`, `Session::pulse`; client
   `vr::Haptics` (strongest per hand per frame) sent by `xr::frame_loop` after each frame; the VR menu ticks the
   pointing controller on a new sector and pulses on a press. Test in `tests/menu.rs`; owner step on #174. Contacts
@@ -102,3 +106,7 @@ The newest three; `SESSIONS.md` has them all.
   per view (nearZ +inf, farZ near); `Forward::add(.., depth, ..)` draws or resolves sample zero into it; depth layout
   DEPTH_STENCIL_ATTACHMENT_OPTIMAL. Parity s175 byte-identical to s163. #177 closed (ADR 0135): Vive's shared left
   menu button (`Hold`). #179 closed (ADR 0136): hand receivers, `touch_system`. Owner steps on #174. Next: M1.5.
+- 2026-11-29 (42): M1.5 started: #180 to #194 filed. #180 closed (ADR 0137): `civbb-protocol`, hand-written bounded
+  canonical codec (decode then encode gives the input back; fuzzed 2.9 M runs clean). #181 closed (ADR 0138):
+  `civbb-node`, tokio + quinn, actor per instance, loopback tests. #182 closed (ADR 0139): `pose` module, deltas and
+  acks on both legs through the node. Next: #183.

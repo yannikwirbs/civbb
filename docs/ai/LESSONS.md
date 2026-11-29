@@ -90,3 +90,8 @@ Add a line to the matching file whenever something costs more than one attempt.
 - `render_thread::Message::Frame` carries a `Box<Snapshot>`: clippy's `large_enum_variant` (over 200 bytes) fires as
   soon as `Snapshot` grows by a few fields. Snapshots are boxed once and recycled (`Viewer::free`, `Handed`), so
   boxing costs no allocation per frame; keep new snapshot fields inside them, not in the message.
+- `mv` of a new directory under `crates/` failed with "Permission denied" (rust-analyzer holds it open). To commit
+  one issue while the next one's crate already sits in the tree, `git add` the first issue's paths and stage
+  regenerated shared files without the second crate's lines through `git update-index --cacheinfo
+  100644,$(git hash-object -w <file>),<path>` (a lockfile from a run with the crate in `exclude`, a filtered
+  `CODEMAP.md`).
