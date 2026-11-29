@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use civbb_core::math::{Pose, mul};
 use civbb_render::ash::vk::Handle as _;
-use civbb_render::{Context, Create, Error, External, Renderer, Use, View, ash, vk};
+use civbb_render::{Context, Create, DEPTH, Error, External, Renderer, Use, View, ash, vk};
 use civbb_xr::xr::sys::platform::VkGetInstanceProcAddr;
-use civbb_xr::{Frames, Session, Status, Xr, xr};
+use civbb_xr::{DEPTH_FORMAT, Frames, Session, Status, Xr, xr};
 
 use crate::extract::{Camera, Snapshot};
 use crate::gpu::{Gpu, NEAR, Scratch, draw_views};
@@ -133,7 +133,7 @@ pub struct Pacing {
 trait Swapchain: Send {
     fn begin(&mut self) -> civbb_xr::Result<()>;
     fn views(&self, time: xr::Time) -> civbb_xr::Result<Option<Vec<xr::View>>>;
-    fn acquire(&mut self) -> civbb_xr::Result<u32>;
+    fn acquire(&mut self) -> civbb_xr::Result<(u32, Option<u32>)>;
     fn release(&mut self) -> civbb_xr::Result<()>;
     fn end(&mut self, time: xr::Time, views: Option<&[xr::View]>) -> civbb_xr::Result<()>;
 }
@@ -147,7 +147,7 @@ impl Swapchain for Frames {
         Frames::views(self, time)
     }
 
-    fn acquire(&mut self) -> civbb_xr::Result<u32> {
+    fn acquire(&mut self) -> civbb_xr::Result<(u32, Option<u32>)> {
         Frames::acquire(self)
     }
 
@@ -162,11 +162,14 @@ impl Swapchain for Frames {
 
 /// Frames into the headset: begins each frame, acquires a swapchain image, locates the eyes for the frame's display
 /// time once the image can be written (late latching, ADR 0127), draws both into its layers by multiview and ends
-/// the frame with the projection layer of the poses drawn with (ADR 0123).
+/// the frame with the projection layer of the poses drawn with (ADR 0123), and their depth where the runtime takes
+/// it (ADR 0134).
 struct Headset<S = Frames> {
     frames: S,
     /// Per swapchain image: the image and an array view of both its layers.
     targets: Vec<External>,
+    /// The same per depth swapchain image; none without depth.
+    depths: Vec<External>,
     blocked_ms: f32,
     latency_ms: Option<(f32, f32)>,
 }
@@ -193,7 +196,7 @@ impl<S: Swapchain> Present for Headset<S> {
             return Ok(None);
         }
         let wait = Instant::now();
-        let i = self.frames.acquire().map_err(target)? as usize;
+        let (i, d) = self.frames.acquire().map_err(target)?;
         self.blocked_ms = wait.elapsed().as_secs_f32() * 1000.0;
         // The eyes are located now, not when the simulation sampled the head: that pose only moved the avatar.
         let located_at = Instant::now();
@@ -202,7 +205,16 @@ impl<S: Swapchain> Present for Headset<S> {
             Ok(Some(located)) => {
                 let camera = &snapshot.camera;
                 let eyes = eye_views(&camera.stage.unwrap_or_else(|| stage(camera)), located);
-                draw_views(renderer, gpu, snapshot, scratch, &eyes, Some(self.targets[i]))
+                let depth = d.map(|d| self.depths[d as usize]);
+                draw_views(
+                    renderer,
+                    gpu,
+                    snapshot,
+                    scratch,
+                    &eyes,
+                    Some(self.targets[i as usize]),
+                    depth,
+                )
             }
             _ => Ok(None),
         };
@@ -225,7 +237,7 @@ impl<S: Swapchain> Present for Headset<S> {
     }
 
     unsafe fn destroy(&mut self, renderer: &Renderer) {
-        for External { view, .. } in self.targets.drain(..) {
+        for External { view, .. } in self.targets.drain(..).chain(self.depths.drain(..)) {
             // SAFETY: the GPU is idle per the contract; each view is destroyed once.
             unsafe { renderer.context().device().destroy_image_view(view, None) };
         }
@@ -265,6 +277,7 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
             ctx.device().handle().as_raw() as *const c_void,
             ctx.queue_family(),
             &formats,
+            Some(NEAR),
         )
     }
     .map_err(|e| e.to_string())?;
@@ -272,17 +285,22 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
     let renderer = Renderer::external(ctx, format, frames.size[0], frames.size[1]).map_err(|e| e.to_string())?;
     let mut headset = Headset {
         targets: Vec::new(),
+        depths: Vec::new(),
         blocked_ms: 0.0,
         latency_ms: None,
         frames,
     };
-    for image in headset.frames.images.iter().map(|&i| vk::Image::from_raw(i)) {
+    let colors = (headset.frames.images.iter()).map(|&i| (i, format, vk::ImageAspectFlags::COLOR));
+    debug_assert_eq!(DEPTH.as_raw() as u32, DEPTH_FORMAT);
+    let depths = (headset.frames.depth_images.iter()).map(|&i| (i, DEPTH, vk::ImageAspectFlags::DEPTH));
+    for (image, format, aspect) in colors.chain(depths) {
+        let image = vk::Image::from_raw(image);
         let info = vk::ImageViewCreateInfo::default()
             .image(image)
             .view_type(vk::ImageViewType::TYPE_2D_ARRAY)
             .format(format)
             .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
+                aspect_mask: aspect,
                 base_mip_level: 0,
                 level_count: 1,
                 base_array_layer: 0,
@@ -290,11 +308,18 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
             });
         // SAFETY: the image is the runtime's swapchain image on this device, with two layers.
         match unsafe { renderer.context().device().create_image_view(&info, None) } {
-            Ok(view) => headset.targets.push(External {
+            // Released in the layout the runtime hands images out in.
+            Ok(view) if aspect == vk::ImageAspectFlags::COLOR => headset.targets.push(External {
                 image,
                 view,
                 layers: 2,
                 last: Use::ColorAttachment,
+            }),
+            Ok(view) => headset.depths.push(External {
+                image,
+                view,
+                layers: 2,
+                last: Use::DepthAttachment,
             }),
             Err(e) => {
                 // SAFETY: the views were never used.
@@ -448,7 +473,7 @@ mod tests {
 
     impl Stereo {
         /// `None` without a device.
-        fn new() -> Option<Self> {
+        fn new(msaa: u32) -> Option<Self> {
             let ctx = match Context::headless(cfg!(debug_assertions)) {
                 Ok(c) => c,
                 Err(e @ (Error::Load(_) | Error::NoDevice)) => {
@@ -458,7 +483,7 @@ mod tests {
                 Err(e) => panic!("{e}"),
             };
             let renderer = Renderer::external(ctx, HEADLESS_FORMAT, SIZE, SIZE).unwrap();
-            let gpu = Gpu::new(&renderer, 1, 2).unwrap();
+            let gpu = Gpu::new(&renderer, msaa, 2).unwrap();
             let info = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(HEADLESS_FORMAT)
@@ -546,7 +571,7 @@ mod tests {
     /// the right eye's, by the disparity `focal * ipd / distance`. Skips without a device.
     #[test]
     fn stereo_layers_differ_by_the_eye_offset() {
-        let Some(mut s) = Stereo::new() else { return };
+        let Some(mut s) = Stereo::new(1) else { return };
         let ipd = 0.064;
         let views = eyes(0.0, s.height, ipd);
         let into = s.target();
@@ -558,6 +583,7 @@ mod tests {
             &mut Scratch::default(),
             &eye_views(&s.place, &views),
             Some(into),
+            None,
         )
         .unwrap();
         assert!(counts.is_some_and(|(draws, _)| draws > 0));
@@ -569,6 +595,78 @@ mod tests {
             "disparity {disparity:.2} px, expected about {expected:.2}"
         );
         s.destroy();
+    }
+
+    /// The depth kept for the runtime (ADR 0134), drawn into a depth image of a layer per eye or resolved into it
+    /// from sample zero: reverse Z as submitted, the avatar's pixels at about `NEAR / DISTANCE`, nearer than the
+    /// cleared background's 0 (infinitely far). Skips without a device.
+    #[test]
+    fn the_depth_layers_hold_each_eyes_depth() {
+        for msaa in [1, 4] {
+            let Some(mut s) = Stereo::new(msaa) else { return };
+            let info = vk::ImageCreateInfo::default()
+                .image_type(vk::ImageType::TYPE_2D)
+                .format(DEPTH)
+                .extent(vk::Extent3D {
+                    width: SIZE,
+                    height: SIZE,
+                    depth: 1,
+                })
+                .mip_levels(1)
+                .array_layers(2)
+                .samples(vk::SampleCountFlags::TYPE_1)
+                .usage(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC);
+            let ctx = s.renderer.context();
+            let depth = ctx.create_image("depth", &info, vk::ImageAspectFlags::DEPTH).unwrap();
+            let kept = External {
+                image: depth.handle,
+                view: depth.view,
+                layers: 2,
+                last: Use::TransferSrc,
+            };
+            let views = eye_views(&s.place, &eyes(0.0, s.height, 0.064));
+            let into = s.target();
+            let snapshot = s.runtime.world.resource::<Snapshot>();
+            let scratch = &mut Scratch::default();
+            let counts = draw_views(
+                &mut s.renderer,
+                &mut s.gpu,
+                snapshot,
+                scratch,
+                &views,
+                Some(into),
+                Some(kept),
+            );
+            assert!(counts.unwrap().is_some_and(|(draws, _)| draws > 0));
+            let ctx = s.renderer.context();
+            let texels = ctx.read_depth(depth.handle, SIZE, SIZE, 2).unwrap();
+            let layer = SIZE as usize * SIZE as usize;
+            for l in 0..2 {
+                let covered: Vec<f32> = (texels[l * layer..][..layer].iter().copied())
+                    .filter(|&d| d > 0.0)
+                    .collect();
+                assert!(
+                    covered.len() > 500,
+                    "{msaa}x, layer {l}: {} pixels nearer than the clear",
+                    covered.len()
+                );
+                let (far, near) = covered
+                    .iter()
+                    .fold((1.0f32, 0.0f32), |(lo, hi), &d| (lo.min(d), hi.max(d)));
+                // The avatar stands DISTANCE away, give or take its own depth.
+                let (lo, hi) = (NEAR / (DISTANCE + 0.5), NEAR / (DISTANCE - 0.5));
+                assert!(
+                    lo < far && near < hi,
+                    "{msaa}x, layer {l}: depths {far}..{near}, expected within {lo}..{hi}"
+                );
+            }
+            // SAFETY: after the wait nothing is in flight.
+            unsafe {
+                ctx.device().device_wait_idle().unwrap();
+                ctx.destroy_image(depth);
+            }
+            s.destroy();
+        }
     }
 
     /// The render thread's half of a session whose eyes are wherever the test puts them; keeps what was submitted.
@@ -586,8 +684,8 @@ mod tests {
             Ok(Some(self.eyes.clone()))
         }
 
-        fn acquire(&mut self) -> civbb_xr::Result<u32> {
-            Ok(0)
+        fn acquire(&mut self) -> civbb_xr::Result<(u32, Option<u32>)> {
+            Ok((0, None))
         }
 
         fn release(&mut self) -> civbb_xr::Result<()> {
@@ -618,7 +716,7 @@ mod tests {
     /// by `focal * shift / distance` and is submitted with the moved eyes. Skips without a device.
     #[test]
     fn the_eyes_are_located_again_before_drawing() {
-        let Some(mut s) = Stereo::new() else { return };
+        let Some(mut s) = Stereo::new(1) else { return };
         let (ipd, shift, height) = (0.064, 0.1, s.height);
         let mut headset = Headset {
             frames: Fake {
@@ -626,6 +724,7 @@ mod tests {
                 submitted: None,
             },
             targets: vec![s.target()],
+            depths: Vec::new(),
             blocked_ms: 0.0,
             latency_ms: None,
         };
@@ -735,6 +834,7 @@ mod tests {
                     layers: 2,
                     last: Use::ColorAttachment,
                 }],
+                depths: Vec::new(),
                 blocked_ms: 0.0,
                 latency_ms: None,
             };
