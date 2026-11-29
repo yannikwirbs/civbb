@@ -100,11 +100,14 @@ pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>) {
             d = conn.read_datagram(), if joined.is_some() => match d {
                 Ok(bytes) => {
                     // Undecodable datagrams are dropped; #186 counts them.
-                    if let (Some((player, events)), Ok(ClientDatagram::Pose { data })) =
-                        (&joined, ClientDatagram::decode(&bytes))
-                    {
-                        // A full instance queue drops the pose rather than slowing the connection.
-                        let _ = events.try_send(Event::Pose { player: *player, data });
+                    if let (Some((player, events)), Ok(d)) = (&joined, ClientDatagram::decode(&bytes)) {
+                        let player = *player;
+                        let event = match d {
+                            ClientDatagram::Pose { update } => Event::Pose { player, update },
+                            ClientDatagram::Ack { acks } => Event::Acks { player, acks },
+                        };
+                        // A full instance queue drops the datagram rather than slowing the connection.
+                        let _ = events.try_send(event);
                     }
                 }
                 Err(_) => break None,

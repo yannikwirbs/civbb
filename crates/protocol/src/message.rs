@@ -1,11 +1,12 @@
 //! The messages of protocol version 1, one enum per direction and channel, and their canonical encoding.
 
-use crate::wire::{Error, Reader, put_blob, put_u16, put_u64};
+use crate::pose::Update;
+use crate::wire::{Error, Reader, put_blob, put_u16, put_u64, put_varint};
 
 /// Longest client build string in a hello.
 pub const MAX_BUILD: usize = 64;
-/// Longest pose payload in a datagram; with its header a server datagram stays under QUIC's 1,200-byte minimum.
-pub const MAX_POSE: usize = 1024;
+/// Most acknowledgements in one datagram: with its header under QUIC's 1,200-byte minimum datagram size.
+pub const MAX_ACKS: usize = 256;
 
 /// An instance on a node; the hub hands it out (M1.7), a node's config until then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -233,19 +234,33 @@ impl Message for ServerControl {
 /// Client to node, one per unreliable datagram.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientDatagram {
-    /// The player's pose; the node knows whose from the connection. Opaque until #182 defines it.
+    /// The player's pose; the node knows whose from the connection.
     Pose {
-        /// The pose bytes.
-        data: Vec<u8>,
+        /// The update, against a state the node acknowledged.
+        update: Box<Update>,
+    },
+    /// The relayed pose updates this client applied, newest per player.
+    Ack {
+        /// Player and update sequence number, at most [`MAX_ACKS`].
+        acks: Vec<(PlayerId, u16)>,
     },
 }
 
 impl Message for ClientDatagram {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
-            ClientDatagram::Pose { data } => {
+            ClientDatagram::Pose { update } => {
                 out.push(1);
-                put_blob(out, data, MAX_POSE, "pose");
+                update.write(out);
+            }
+            ClientDatagram::Ack { acks } => {
+                assert!(acks.len() <= MAX_ACKS, "{} acks over the limit {MAX_ACKS}", acks.len());
+                out.push(2);
+                put_varint(out, acks.len() as u32);
+                for (player, seq) in acks {
+                    put_u16(out, player.0);
+                    put_u16(out, *seq);
+                }
             }
         }
     }
@@ -253,8 +268,16 @@ impl Message for ClientDatagram {
     fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
         Ok(match r.u8("client datagram")? {
             1 => ClientDatagram::Pose {
-                data: r.blob(MAX_POSE, "pose")?.to_vec(),
+                update: Box::new(Update::read(r)?),
             },
+            2 => {
+                let n = r.len(MAX_ACKS, "acks")?;
+                let mut acks = Vec::with_capacity(n);
+                for _ in 0..n {
+                    acks.push((PlayerId(r.u16("ack player")?), r.u16("ack seq")?));
+                }
+                ClientDatagram::Ack { acks }
+            }
             tag => {
                 return Err(Error::UnknownTag {
                     what: "client datagram",
@@ -268,22 +291,31 @@ impl Message for ClientDatagram {
 /// Node to client, one per unreliable datagram.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerDatagram {
-    /// Another player's pose.
+    /// Another player's pose, against a state this client acknowledged for that player.
     Pose {
         /// Whose.
         player: PlayerId,
-        /// The pose bytes as the player sent them.
-        data: Vec<u8>,
+        /// The update.
+        update: Box<Update>,
+    },
+    /// The node applied the client's own pose update `seq`.
+    Ack {
+        /// The update's sequence number.
+        seq: u16,
     },
 }
 
 impl Message for ServerDatagram {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
-            ServerDatagram::Pose { player, data } => {
+            ServerDatagram::Pose { player, update } => {
                 out.push(1);
                 put_u16(out, player.0);
-                put_blob(out, data, MAX_POSE, "pose");
+                update.write(out);
+            }
+            ServerDatagram::Ack { seq } => {
+                out.push(2);
+                put_u16(out, *seq);
             }
         }
     }
@@ -292,8 +324,9 @@ impl Message for ServerDatagram {
         Ok(match r.u8("server datagram")? {
             1 => ServerDatagram::Pose {
                 player: PlayerId(r.u16("player")?),
-                data: r.blob(MAX_POSE, "pose")?.to_vec(),
+                update: Box::new(Update::read(r)?),
             },
+            2 => ServerDatagram::Ack { seq: r.u16("ack seq")? },
             tag => {
                 return Err(Error::UnknownTag {
                     what: "server datagram",

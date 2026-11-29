@@ -2,7 +2,8 @@
 //! that decoding hostile bytes fails cleanly and that whatever decodes re-encodes to the same bytes.
 
 use civbb_protocol::frame::{self, MAX_FRAME};
-use civbb_protocol::message::{MAX_BUILD, MAX_POSE};
+use civbb_protocol::message::{MAX_ACKS, MAX_BUILD};
+use civbb_protocol::pose::{MAX_PARAMS, Pose, Update};
 use civbb_protocol::{
     ClientControl, ClientDatagram, Error, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
     negotiate,
@@ -75,26 +76,52 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
     ]
 }
 
+/// A full update holding only a heading: the smallest pose update.
+fn heading(seq: u16) -> Update {
+    let mut u = Update {
+        seq,
+        back: 0,
+        changed: 1 << 1,
+        pose: Pose::default(),
+    };
+    u.pose.heading = 0x1234;
+    u
+}
+
 fn client_datagrams() -> Vec<(ClientDatagram, &'static str)> {
-    vec![(ClientDatagram::Pose { data: vec![0xaa, 0xbb] }, "01 02 aabb")]
+    vec![
+        (
+            ClientDatagram::Pose {
+                update: heading(5).into(),
+            },
+            "01 0500 00 02 0000 3412",
+        ),
+        (
+            ClientDatagram::Ack {
+                acks: vec![(PlayerId(1), 7), (PlayerId(2), 0x0102)],
+            },
+            "02 02 0100 0700 0200 0201",
+        ),
+    ]
 }
 
 fn server_datagrams() -> Vec<(ServerDatagram, &'static str)> {
-    vec![(
-        ServerDatagram::Pose {
-            player: PlayerId(1),
-            data: vec![0xaa; 200],
-        },
-        "",
-    )]
+    vec![
+        (
+            ServerDatagram::Pose {
+                player: PlayerId(1),
+                update: heading(5).into(),
+            },
+            "01 0100 0500 00 02 0000 3412",
+        ),
+        (ServerDatagram::Ack { seq: 9 }, "02 0900"),
+    ]
 }
 
 fn check<M: Message + PartialEq + std::fmt::Debug>(cases: Vec<(M, &str)>) {
     for (m, bytes) in cases {
         let encoded = m.encode();
-        if !bytes.is_empty() {
-            assert_eq!(encoded, hex(bytes), "{m:?}");
-        }
+        assert_eq!(encoded, hex(bytes), "{m:?}");
         assert_eq!(M::decode(&encoded).as_ref(), Ok(&m));
     }
 }
@@ -105,18 +132,11 @@ fn golden_bytes_round_trip() {
     check(server_controls());
     check(client_datagrams());
     check(server_datagrams());
-    // A 200-byte pose takes a two-byte length.
-    let long = ServerDatagram::Pose {
-        player: PlayerId(1),
-        data: vec![0xaa; 200],
-    }
-    .encode();
-    assert_eq!(&long[..5], &hex("01 0100 c801")[..]);
 }
 
 #[test]
 fn bounds_are_refused_before_reading() {
-    // A build one byte over the limit, a pose one over, a length stated far past the input.
+    // A build one byte over the limit, acks and parameters one over, a length stated far past the input.
     let mut hello = hex("01 0100");
     hello.push(MAX_BUILD as u8 + 1);
     hello.extend(vec![b'a'; MAX_BUILD + 1]);
@@ -124,34 +144,52 @@ fn bounds_are_refused_before_reading() {
         ClientControl::decode(&hello),
         Err(Error::TooLong { what: "build", .. })
     ));
-    let mut pose = vec![1];
-    pose.extend(hex("8108")); // 1025
-    assert_eq!(MAX_POSE, 1024);
+    assert_eq!((MAX_ACKS, MAX_PARAMS), (256, 128));
+    let acks = ClientDatagram::decode(&hex("02 8102"));
     assert!(matches!(
-        ClientDatagram::decode(&pose),
+        acks,
         Err(Error::TooLong {
-            what: "pose",
-            len: 1025,
+            what: "acks",
+            len: 257,
             ..
         })
     ));
+    // A full update of only parameters (field bit 17), stating 129 bytes.
+    let params = ClientDatagram::decode(&hex("01 0000 00 808008 0000 8101"));
     assert!(matches!(
-        ClientDatagram::decode(&hex("01 ffffffff0f")),
-        Err(Error::TooLong { .. })
+        params,
+        Err(Error::TooLong {
+            what: "params",
+            len: 129,
+            ..
+        })
     ));
     assert_eq!(
-        ClientDatagram::decode(&hex("01 05 aabb")),
-        Err(Error::Truncated("pose"))
+        ClientDatagram::decode(&hex("02 05 0100")),
+        Err(Error::Truncated("ack seq"))
+    );
+    assert_eq!(
+        ClientDatagram::decode(&hex("01 0500 00 02 0000 34")),
+        Err(Error::Truncated("pose heading"))
     );
 }
 
 #[test]
 fn non_canonical_and_unknown_bytes_fail() {
-    // A two-byte form of a one-byte length, a varint past 32 bits, an unknown tag, trailing bytes, bad UTF-8.
-    assert_eq!(ClientDatagram::decode(&hex("01 8200 aabb")), Err(Error::Varint("pose")));
+    // A two-byte form of a one-byte count, a varint past 32 bits, field bits outside the pose, a present field
+    // not marked changed, an unknown tag, trailing bytes, bad UTF-8.
+    assert_eq!(ClientDatagram::decode(&hex("02 8200")), Err(Error::Varint("acks")));
     assert_eq!(
-        ClientDatagram::decode(&hex("01 ffffffff1f")),
-        Err(Error::Varint("pose"))
+        ClientDatagram::decode(&hex("02 ffffffff1f")),
+        Err(Error::Varint("acks"))
+    );
+    assert_eq!(
+        ClientDatagram::decode(&hex("01 0000 00 808010 0000")),
+        Err(Error::Invalid("pose field bits"))
+    );
+    assert_eq!(
+        ClientDatagram::decode(&hex("01 0000 00 00 0100")),
+        Err(Error::Invalid("pose field bits"))
     );
     assert_eq!(
         ClientControl::decode(&hex("09")),

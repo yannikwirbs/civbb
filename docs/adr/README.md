@@ -33,3 +33,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0125: point 3 of 0124 (the play space moves relative to the avatar: room scale and the body turning after the head).
 - 0129: point 5 of 0126 (tracked hands write the finger muscles over the Gesture layer).
 - 0135: the last sentence of 0130 point 4 (the Vive wand's left menu button opens the menu on a short press).
+- 0139: point 3 of 0138 (pose updates are re-encoded per receiver, not relayed as received) and the "local only" of tracked fingers in 0129.

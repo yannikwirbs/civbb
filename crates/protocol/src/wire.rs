@@ -30,6 +30,9 @@ pub enum Error {
     /// A varint over 32 bits or longer than needed (encodings are canonical).
     #[error("{0}: varint over 32 bits or not minimal")]
     Varint(&'static str),
+    /// Bits or values a field may not hold.
+    #[error("{0}: invalid")]
+    Invalid(&'static str),
     /// Bytes after the message.
     #[error("{0} bytes after the message")]
     Trailing(usize),

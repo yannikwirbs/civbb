@@ -629,13 +629,15 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 - `civbb-protocol` (ADR 0137, spec `docs/spec/protocol.md`): version 1, hand-written bounded canonical codec
   (`wire::Reader`, varints minimal, no trailing bytes), `ClientControl`/`ServerControl` framed on one bidirectional
-  control stream the client opens (`frame`, 16 KiB max), `ClientDatagram`/`ServerDatagram` (pose payload opaque,
-  1,024 B max, filled by #182). ALPN `civbb`; `negotiate` accepts `OLDEST..=VERSION` (both 1). Golden bytes and a
+  control stream the client opens (`frame`, 16 KiB max), `ClientDatagram`/`ServerDatagram` (poses and acks).
+  `pose` (ADR 0139): integer-quantised `Pose` (root, heading, 7 goals, 4 bends, fingers, look, `Platform`, params
+  ≤ 128 B), `Update` carries changed fields against the state `back` updates earlier (0 = full), `pose::Sender` /
+  `pose::Receiver` keep 64 states; sizes 149 B full 10-point, 118 moving, 53 3-point, 42 desktop. ALPN `civbb`; `negotiate` accepts `OLDEST..=VERSION` (both 1). Golden bytes and a
   mutation test in `tests/golden.rs`; fuzz target `protocol_decode` (decoded messages must re-encode identically).
 - `civbb-node` (ADR 0138, AGPL-3.0-only): `Node::start(Config)` on a Tokio runtime, self-signed dev certificate
   (`dev::server_config`, `dev::client_config` for test clients, server name `localhost`); `connection::serve` per
-  client, `instance::run` actor per instance (fixed at start), poses relayed to the others, a full control queue
-  disconnects. Binary: `civbb-node serve [--listen] [--instance]... [--max-players] [--cert out.der]`. Tests:
+  client, `instance::run` actor per instance (fixed at start): applies each player's updates (`ServerDatagram::Ack`
+  back) and re-encodes them per receiver against its `ClientDatagram::Ack`s; a full control queue disconnects. Binary: `civbb-node serve [--listen] [--instance]... [--max-players] [--cert out.der]`. Tests:
   `tests/loopback.rs` (join, relay, leave, drop, refusals).
 
 ## Test data

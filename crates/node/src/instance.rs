@@ -1,7 +1,9 @@
-//! One instance's actor: its players, joins and leaves announced to the others, poses relayed as datagrams.
+//! One instance's actor: its players, joins and leaves announced to the others, poses applied, acknowledged and
+//! relayed to each other player against that player's acknowledged state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
+use civbb_protocol::pose::{self, Update};
 use civbb_protocol::{InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
 use tokio::sync::{mpsc, oneshot};
 
@@ -19,12 +21,19 @@ pub enum Event {
         /// Its id, or why not.
         reply: oneshot::Sender<Result<PlayerId, Refusal>>,
     },
-    /// A player's pose payload, decoded and bounded.
+    /// A player's pose update, decoded and bounded.
     Pose {
         /// Whose.
         player: PlayerId,
-        /// The payload.
-        data: Vec<u8>,
+        /// The update.
+        update: Box<Update>,
+    },
+    /// The relayed updates a player applied.
+    Acks {
+        /// Who applied them.
+        player: PlayerId,
+        /// Sender and sequence number.
+        acks: Vec<(PlayerId, u16)>,
     },
     /// A player left or its connection ended.
     Leave {
@@ -36,6 +45,10 @@ pub enum Event {
 struct Player {
     conn: quinn::Connection,
     out: mpsc::Sender<ServerControl>,
+    /// The player's own pose stream.
+    poses: pose::Receiver,
+    /// The other players' poses as this player receives them, by sender.
+    relays: HashMap<PlayerId, pose::Sender>,
 }
 
 impl Player {
@@ -45,6 +58,12 @@ impl Player {
         if let Err(mpsc::error::TrySendError::Full(_)) = self.out.try_send(m) {
             self.conn.close(CLOSE_SLOW.into(), b"control queue full");
         }
+    }
+
+    /// Sends a datagram. Datagrams past QUIC's send buffer replace older ones: a slow receiver loses poses, the node
+    /// holds nothing for it.
+    fn send(&self, m: ServerDatagram) {
+        let _ = self.conn.send_datagram(m.encode().into());
     }
 }
 
@@ -65,7 +84,12 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
                 }
                 let you = PlayerId(next);
                 next = next.wrapping_add(1);
-                let player = Player { conn, out };
+                let player = Player {
+                    conn,
+                    out,
+                    poses: pose::Receiver::default(),
+                    relays: HashMap::new(),
+                };
                 player.tell(ServerControl::Joined { instance: id, you });
                 for (&other, p) in &players {
                     player.tell(ServerControl::PlayerJoined { player: other });
@@ -74,22 +98,38 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
                 players.insert(you, player);
                 let _ = reply.send(Ok(you));
             }
-            Event::Pose { player, data } => {
-                if !players.contains_key(&player) {
+            Event::Pose { player, update } => {
+                let Some(sender) = players.get_mut(&player) else {
                     continue;
-                }
-                let bytes = bytes::Bytes::from(ServerDatagram::Pose { player, data }.encode());
-                for (&other, p) in &players {
-                    // Datagrams past QUIC's send buffer replace older ones: a slow receiver loses poses, the
-                    // node holds nothing for it.
+                };
+                // Stale updates and those whose base the node no longer has are dropped unacknowledged.
+                let Some(pose) = sender.poses.receive(&update).cloned() else {
+                    continue;
+                };
+                sender.send(ServerDatagram::Ack { seq: update.seq });
+                for (&other, p) in players.iter_mut() {
                     if other != player {
-                        let _ = p.conn.send_datagram(bytes.clone());
+                        let update = p.relays.entry(player).or_default().update(&pose);
+                        p.send(ServerDatagram::Pose {
+                            player,
+                            update: update.into(),
+                        });
+                    }
+                }
+            }
+            Event::Acks { player, acks } => {
+                if let Some(p) = players.get_mut(&player) {
+                    for (sender, seq) in acks {
+                        if let Some(relay) = p.relays.get_mut(&sender) {
+                            relay.ack(seq);
+                        }
                     }
                 }
             }
             Event::Leave { player } => {
                 if players.remove(&player).is_some() {
-                    for p in players.values() {
+                    for p in players.values_mut() {
+                        p.relays.remove(&player);
                         p.tell(ServerControl::PlayerLeft { player });
                     }
                 }
