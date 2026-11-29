@@ -26,7 +26,7 @@ Internal deps: civbb-core, civbb-format
 - `src/mix.rs`: Layer pose mixing: weighted sources, Write Defaults fill, override and additive layers, masks (ADR 0008-0010).
 - `src/motion.rs`: What a state plays: its motion's clips with weights and sample times, its length and whether it loops.
 - `src/muscle.rs`: Humanoid muscles: Unity's muscle table, and muscle values to human bones' local rotations (ADR 0014).
-- `src/tracking.rs`: Tracker input and calibration (design doc §7 and §17, ADR 0113): device poses by role in tracking space, and the
+- `src/tracking.rs`: Tracker input and calibration (design doc §7 and §17, ADRs 0113, 0144): device poses by role in tracking space,
 - `tests/action.rs`: Platform values (ADR 0096) and state actions (ADR 0011): names and types, entry operations, owner-only actions,
 - `tests/bind.rs`: Compile-time binding and clip sampling: slot sharing, defaults, unbound reports, rotation grouping, Euler order,
 - `tests/blend.rs`: Blend tree weights, hand-derived (ADR 0009): 1D, 2D simple directional, freeform cartesian and polar gradient
@@ -76,9 +76,9 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/texture.rs`: Texture blobs decoded for the renderer with bounded sizes: PNG and JPEG to RGBA8, Basis Universal KTX2 to BC7.
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
-- `src/tracking.rs`: Tracker input for the player (ADR 0113): the [`Trackers`] resource that sources fill, the system that calibrates
+- `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
-- `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131): the controllers' sticks move and turn the player
+- `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131, 0144): the controllers' sticks move and turn
 - `src/xr.rs`: The headset (ADRs 0122 to 0124): the OpenXR runtime creates the Vulkan instance and device through
 - `tests/alloc.rs`: Island steps and whole frames allocate nothing on the heap after warm-up (design doc §5 "Scheduling rules", #135,
 - `tests/bench.rs`: `civbb-client bench` end to end: a tiny run prints a JSON report with one run per worker count, of a corpus
@@ -94,7 +94,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
-- `tests/tracking.rs`: Tracker input on the frame schedule (ADR 0113): the scripted source calibrates the player's avatar on its first
+- `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
 - `tests/vr.rs`: The VR player on the frame schedule (ADR 0125), driven by simulated headset input: the left stick walks where the
 
@@ -456,6 +456,7 @@ Internal deps: none
 - `docs/adr/0141-avatar-ids-and-join-snapshot.md`: 0141: Avatar ids on the wire and the join snapshot
 - `docs/adr/0142-remote-players.md`: 0142: Remote players: islands driven by the network, packages found by content id
 - `docs/adr/0143-touch-shared-y-button.md`: 0143: Touch controllers share Y for the menu and calibration
+- `docs/adr/0144-head-and-hands-without-calibration.md`: 0144: Head and hands drive the avatar without calibration; the avatar's size and the user's height as settings
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

@@ -1,10 +1,13 @@
-//! Tracker input and calibration (design doc §7 and §17, ADR 0113): device poses by role in tracking space, and the
-//! per-user, per-avatar calibration that turns them into IK targets.
+//! Tracker input and calibration (design doc §7 and §17, ADRs 0113, 0144): device poses by role in tracking space,
+//! and the per-user, per-avatar offsets that turn them into IK targets: fixed for the head and hands, calibrated by a
+//! pose for body trackers.
 
-use civbb_core::math::{Pose, add, conj, mul, qnormalize, rotate, scale, sub, world_poses};
+use civbb_core::math::{Pose, add, conj, cross, dot, mul, qnormalize, rotate, scale, sub, unit, world_poses};
 use civbb_format::Document;
 use civbb_format::hierarchy::HumanBone;
+use civbb_format::math::Quat;
 
+use crate::body::basis;
 use crate::ik::{Goal, Targets};
 
 /// What a tracked device is worn on; pairs are left, right.
@@ -77,14 +80,19 @@ impl Role {
 /// user's metres, floor at y 0, mapped by the source so that the avatar's origin and forward (+Z) are its own.
 pub type Devices = [Option<Goal>; ROLES];
 
-/// Each role's bone in the avatar's rest pose, in avatar space: the pose the calibration step asks the user to match
-/// (a T-pose for most avatars). `None` without a humanoid.
-pub fn rest(avatar: &Document) -> Option<Devices> {
-    let humanoid = avatar.avatar()?.humanoid.as_ref()?;
+/// Every node of the avatar in its rest pose, in avatar space.
+fn rest_world(avatar: &Document) -> Vec<Pose> {
     let nodes = &avatar.hierarchy.nodes;
     let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
     let locals: Vec<_> = nodes.iter().map(|n| n.rest).collect();
-    let world = world_poses(&parents, Pose::IDENTITY, &locals);
+    world_poses(&parents, Pose::IDENTITY, &locals)
+}
+
+/// Each role's bone in the avatar's rest pose, in avatar space: the pose the body trackers' calibration step asks the
+/// user to match (a T-pose for most avatars). `None` without a humanoid.
+pub fn rest(avatar: &Document) -> Option<Devices> {
+    let humanoid = avatar.avatar()?.humanoid.as_ref()?;
+    let world = rest_world(avatar);
     Some(Role::ALL.map(|role| {
         let node = role.bones().iter().find_map(|&b| humanoid.node(b))?;
         let p = world[node as usize];
@@ -92,47 +100,73 @@ pub fn rest(avatar: &Document) -> Option<Devices> {
     }))
 }
 
-/// One user's calibration for one avatar: how tracking space scales to the avatar and where each tracked bone sits on
-/// its device.
+/// The headset's rotation with the head looking along the avatar's forward: OpenXR's views look along -Z, the avatar
+/// along +Z (ADR 0124).
+pub const AHEAD: Quat = [0.0, 1.0, 0.0, 0.0];
+
+/// The roles the head and hands' fixed offsets cover; the others are body trackers, calibrated by [`Calibration::wear`].
+const FIXED: usize = 3;
+
+/// One user's offsets for one avatar: where each tracked bone sits on its device (ADR 0144). The head and hands are
+/// fixed by convention, from the avatar alone; body trackers are worn anywhere and calibrated by a pose.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Calibration {
-    /// Avatar metres per tracking-space metre: the avatar's eye height over the head device's at calibration.
-    pub ratio: f32,
-    /// Each calibrated role's bone in its device's frame, in avatar metres.
+    /// Each role's bone in its device's frame, in avatar metres; `None` for a role that sets nothing.
     pub offsets: Devices,
 }
 
 impl Calibration {
-    /// The calibration step: `devices` are worn by a user standing in the avatar's [`rest`] pose, the head device at
-    /// the eyes. `None` without a humanoid or a head device above the floor.
-    pub fn new(avatar: &Document, devices: &Devices) -> Option<Self> {
-        let eyes = avatar.avatar()?.viewpoint[1];
-        let head = devices[Role::Head as usize]?;
-        if !(head.pos[1] > 0.0 && eyes > 0.0) {
-            return None;
-        }
-        let ratio = eyes / head.pos[1];
-        let rest = rest(avatar)?;
+    /// The head and hands' offsets, no pose needed: the head's bone on a headset at the avatar's eye height straight
+    /// above its origin (room scale keeps the head there, ADR 0125), looking [`AHEAD`]; each hand's bone on its wrist,
+    /// a device in OpenXR's hand joint axes (-Z from the wrist towards the fingers, +Y out of the back of the hand),
+    /// the hand's own axes taken from the rest skeleton ([`hand_axes`]). No offsets without a humanoid.
+    pub fn new(avatar: &Document) -> Self {
         let mut offsets = [None; ROLES];
-        for (offset, (device, bone)) in offsets.iter_mut().zip(devices.iter().zip(rest)) {
-            if let (Some(d), Some(bone)) = (device, bone) {
-                *offset = Some(Goal {
-                    pos: rotate(conj(d.rot), sub(bone.pos, scale(d.pos, ratio))),
-                    rot: qnormalize(mul(conj(d.rot), bone.rot)),
-                });
-            }
+        let Some(a) = avatar.avatar() else {
+            return Self { offsets };
+        };
+        let Some(humanoid) = &a.humanoid else {
+            return Self { offsets };
+        };
+        let world = rest_world(avatar);
+        let bone = |b: HumanBone| humanoid.node(b).map(|n| world[n as usize]);
+        if let Some(head) = bone(HumanBone::Head) {
+            let eyes = [0.0, a.viewpoint[1], 0.0];
+            offsets[Role::Head as usize] = Some(Goal {
+                pos: rotate(conj(AHEAD), sub(head.pos, eyes)),
+                rot: qnormalize(mul(conj(AHEAD), head.rot)),
+            });
         }
-        Some(Self { ratio, offsets })
+        for (right, role) in [(false, Role::LeftHand), (true, Role::RightHand)] {
+            let hand = role.bones()[0];
+            offsets[role as usize] = bone(hand).zip(hand_axes(&bone, right)).map(|(hand, axes)| Goal {
+                pos: [0.0; 3],
+                rot: qnormalize(mul(conj(axes), hand.rot)),
+            });
+        }
+        Self { offsets }
     }
 
-    /// The IK targets for this frame's `devices`: each calibrated role's device scaled by [`Self::ratio`] and carried
-    /// with its offset; elbows and knees give the bend points. A role not calibrated or not tracked sets nothing.
-    /// Allocates nothing.
-    pub fn targets(&self, devices: &Devices) -> Targets {
+    /// The body trackers' calibration step (ADR 0128): `devices` are worn by a user standing in the avatar's [`rest`]
+    /// pose; each tracker role's offset is its bone's rest placement in the frame of its device scaled by `ratio`
+    /// (avatar metres per tracking metre). A tracker role not worn now loses its offset; head and hands keep theirs.
+    pub fn wear(&mut self, avatar: &Document, devices: &Devices, ratio: f32) {
+        let Some(rest) = rest(avatar) else { return };
+        for ((offset, device), bone) in self.offsets.iter_mut().zip(devices).zip(rest).skip(FIXED) {
+            *offset = device.zip(bone).map(|(d, bone)| Goal {
+                pos: rotate(conj(d.rot), sub(bone.pos, scale(d.pos, ratio))),
+                rot: qnormalize(mul(conj(d.rot), bone.rot)),
+            });
+        }
+    }
+
+    /// The IK targets for this frame's `devices`: each role with an offset and a device scaled by `ratio` and carried
+    /// with its offset; elbows and knees give the bend points. A role without either sets nothing. Allocates nothing.
+    pub fn targets(&self, devices: &Devices, ratio: f32) -> Targets {
         let goal = |role: Role| {
             let (d, o) = (devices[role as usize]?, self.offsets[role as usize]?);
             Some(Goal {
-                pos: add(scale(d.pos, self.ratio), rotate(d.rot, o.pos)),
+                pos: add(scale(d.pos, ratio), rotate(d.rot, o.pos)),
                 rot: qnormalize(mul(d.rot, o.rot)),
             })
         };
@@ -150,4 +184,58 @@ impl Calibration {
             fingers: [None; 2],
         }
     }
+
+    /// The devices whose [`Self::targets`] at `ratio` are `bones` (avatar space), for the roles with an offset: how a
+    /// user `1 / ratio` times the avatar's size wears them in that pose.
+    pub fn wearing(&self, bones: &Devices, ratio: f32) -> Devices {
+        let mut out = [None; ROLES];
+        for ((device, bone), offset) in out.iter_mut().zip(bones).zip(&self.offsets) {
+            *device = bone.zip(*offset).map(|(b, o)| {
+                let rot = qnormalize(mul(b.rot, conj(o.rot)));
+                Goal {
+                    pos: scale(sub(b.pos, rotate(rot, o.pos)), 1.0 / ratio),
+                    rot,
+                }
+            });
+        }
+        out
+    }
+}
+
+/// A hand's axes at rest in OpenXR's hand joint convention, in avatar space: -Z from the wrist towards the fingers
+/// (to the middle finger's first joint, else along the lower arm), +Y out of the back of the hand (across the index
+/// and little fingers' first joints, else up, as palms face down in a T-pose). `None` without the hand's bones.
+fn hand_axes(bone: &impl Fn(HumanBone) -> Option<Pose>, right: bool) -> Option<Quat> {
+    use HumanBone as H;
+    let [lower, hand, middle, index, little] = if right {
+        [
+            H::RightLowerArm,
+            H::RightHand,
+            H::RightMiddleProximal,
+            H::RightIndexProximal,
+            H::RightLittleProximal,
+        ]
+    } else {
+        [
+            H::LeftLowerArm,
+            H::LeftHand,
+            H::LeftMiddleProximal,
+            H::LeftIndexProximal,
+            H::LeftLittleProximal,
+        ]
+    };
+    let wrist = bone(hand)?.pos;
+    let along = match bone(middle) {
+        Some(m) => sub(m.pos, wrist),
+        None => sub(wrist, bone(lower)?.pos),
+    };
+    let fingers = unit(along)?;
+    let back = match (bone(index), bone(little)) {
+        (Some(i), Some(l)) if right => cross(fingers, sub(i.pos, l.pos)),
+        (Some(i), Some(l)) => cross(sub(i.pos, l.pos), fingers),
+        _ => [0.0, 1.0, 0.0],
+    };
+    let y = unit(sub(back, scale(fingers, dot(back, fingers))))?;
+    let z = scale(fingers, -1.0);
+    Some(basis(cross(y, z), y, z))
 }
