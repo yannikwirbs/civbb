@@ -114,6 +114,7 @@ fn headless_frames_draw_two_packages_in_the_test_world_without_validation_errors
         one_handed: None,
         msaa: 4,
         connect: None,
+        find: None,
     };
     match view::run_headless(cfg, 320, 180) {
         Ok((s, device)) => {

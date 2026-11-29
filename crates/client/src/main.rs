@@ -2,13 +2,14 @@
 //! viewer (`view`), both run on a package for its report (`measure`), and FLIP parity of two packages (`parity`).
 
 use std::net::ToSocketAddrs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
 use civbb_client::net::Connect;
-use civbb_client::package::{self, Package, read as load_package};
+use civbb_client::net::remote::{Loader, hex};
+use civbb_client::package::{self, Handle, Package, read as load_package, read_named};
 use civbb_client::station::Station;
 use civbb_client::tracking::Scripted;
 use civbb_client::vr::Steer;
@@ -25,7 +26,7 @@ const USAGE: &str = "usage:
   civbb-client view [<package.civpkg>... --key <key-file> | --avatar lean|bloated] [--copies N] [--frames F]
                     [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
-                    [--connect <host:port> --cert <node.der> [--instance <id>]]
+                    [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]]
   civbb-client measure <package.civpkg> --key <key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <key-file>
@@ -63,6 +64,9 @@ puts moving, turning (sideways), running (a full push) and the menu (the stick's
 (ADR 0131). The menu's Locomotion page sets all three. --connect joins instance --instance (default 1) of the node
 at that address, trusting only the certificate `civbb-node serve --cert` wrote, and sends the player's pose at 30
 Hz; the title shows the connection, and a refusal or disconnect is printed while the player keeps running (ADR 0140).
+Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
+others in --cache, a directory of packages named <content id in hex>.civpkg, signed by --key; the viewer copies its
+own packages there. Players whose avatar is not found show the lean corpus avatar (ADR 0141).
 
 measure runs a package's avatar through bench on one worker (N avatars, default 100, W + F frames, default 60 +
 300) and through the viewer's frames on an offscreen 1280x720 target (N copies, same frames) and prints the times
@@ -174,6 +178,26 @@ fn parse(args: &[String]) -> Option<(Config, Option<(String, String)>)> {
     }
 }
 
+/// Loads the package at `path` for the viewer: built-in locomotion and proxy substitutes added (ADR 0108; parity and
+/// `measure` show packages as built), meshes at LOD `lod`; copied into `cache` under its content id (ADR 0141).
+fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Result<Handle, String> {
+    let (id, mut avatar, textures) = read_named(path, key)?;
+    if let Some(dir) = cache {
+        let cached = dir.join(format!("{}.civpkg", hex(id)));
+        if !cached.exists() {
+            (std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(path, &cached)))
+                .map_err(|e| format!("{}: {e}", cached.display()))?;
+        }
+    }
+    civbb_anim::defaults::apply(&mut avatar);
+    if lod > 0 {
+        avatar.meshes = avatar.meshes.iter().map(|m| m.level(lod)).collect();
+        let triangles: usize = avatar.meshes.iter().map(|m| m.indices.len() / 3).sum();
+        println!("{}: LOD {lod}, {triangles} triangles", avatar.name);
+    }
+    Ok(Package::named(avatar, textures, Some(id)))
+}
+
 fn run_view(args: &[String]) -> ExitCode {
     let (mut packages, mut key, mut corpus, mut copies, mut frames, mut lod) = (Vec::new(), None, None, 1, None, 0);
     let mut warmup = 60;
@@ -184,7 +208,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut vignette, mut seated, mut one_handed) = (None, false, None);
     let mut msaa = view::MSAA;
     let mut xr = false;
-    let (mut connect, mut instance, mut cert) = (None, 1, None);
+    let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let parsed = match arg.as_str() {
@@ -237,6 +261,7 @@ fn run_view(args: &[String]) -> ExitCode {
                 .map(|a| connect = Some(a)),
             "--instance" => it.next().and_then(|v| v.parse().ok()).map(|n| instance = n),
             "--cert" => it.next().map(|v| cert = Some(v.clone())),
+            "--cache" => it.next().map(|v| cache = Some(PathBuf::from(v))),
             s if !s.starts_with('-') => {
                 packages.push(s.to_owned());
                 Some(())
@@ -249,24 +274,23 @@ fn run_view(args: &[String]) -> ExitCode {
         }
     }
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
+    let find = (cache.clone()).zip(key.clone()).map(|(dir, key)| {
+        Box::new(move |id| {
+            let path = dir.join(format!("{}.civpkg", hex(id)));
+            let key = key.clone();
+            path.is_file()
+                .then(|| package::spawn(move || load_avatar(&path, Path::new(&key), 0, None)))
+        }) as Loader
+    });
     let loads = match (packages.is_empty(), key, corpus) {
         (false, Some(key), None) => (packages.into_iter())
             .map(|p| {
-                let key = key.clone();
-                package::spawn(move || {
-                    let (mut avatar, textures) = load_package(Path::new(&p), Path::new(&key))?;
-                    // Built-in locomotion and proxy substitutes (ADR 0108); parity and `measure` show packages as built.
-                    civbb_anim::defaults::apply(&mut avatar);
-                    if lod > 0 {
-                        avatar.meshes = avatar.meshes.iter().map(|m| m.level(lod)).collect();
-                        let triangles: usize = avatar.meshes.iter().map(|m| m.indices.len() / 3).sum();
-                        println!("{}: LOD {lod}, {triangles} triangles", avatar.name);
-                    }
-                    Ok(Package::new(avatar, textures))
-                })
+                let (key, cache) = (key.clone(), cache.clone());
+                package::spawn(move || load_avatar(Path::new(&p), Path::new(&key), lod, cache.as_deref()))
             })
             .collect(),
-        (true, None, corpus) => {
+        // A key without packages verifies cached avatars of other players (--cache).
+        (true, _, corpus) => {
             let avatar = match corpus.as_deref().unwrap_or("bloated") {
                 "lean" => civbb_corpus::lean(),
                 "bloated" => civbb_corpus::bloated(),
@@ -276,7 +300,9 @@ fn run_view(args: &[String]) -> ExitCode {
                 }
             };
             vec![package::spawn(move || {
-                Ok(Package::new(civbb_corpus::generate(&avatar), Vec::new()))
+                let avatar = civbb_corpus::generate(&avatar);
+                let id = package::generated_id(&avatar);
+                Ok(Package::named(avatar, Vec::new(), Some(id)))
             })]
         }
         _ => {
@@ -317,6 +343,7 @@ fn run_view(args: &[String]) -> ExitCode {
         one_handed,
         msaa,
         connect,
+        find,
     };
     let ran = match xr {
         true => civbb_client::xr::run(cfg).map(|(s, pacing)| (s, Some(pacing))),
@@ -558,6 +585,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         one_handed: None,
         msaa: view::MSAA,
         connect: None,
+        find: None,
     };
     let gpu = match view::run_headless(view, width, height) {
         Ok((s, device)) => match s.gpu_ms {

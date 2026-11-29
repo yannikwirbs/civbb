@@ -854,6 +854,7 @@ mod tests {
                 one_handed: None,
                 msaa: crate::view::MSAA,
                 connect: None,
+                find: None,
             };
             let mut viewer = Viewer::new(cfg);
             viewer.add_headset(Vr::new(crate::gamepad::Turning::default(), crate::vr::Steer::Head));

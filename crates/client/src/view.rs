@@ -27,8 +27,9 @@ use crate::frame::Runtime;
 use crate::gamepad::{Pad, Turning};
 use crate::gpu::Gpu;
 use crate::menu::ExpressionMenu;
+use crate::net::remote::{Library, Loader};
 use crate::net::{Connect, Link, Network};
-use crate::package::Handle;
+use crate::package::{Handle, Package};
 use crate::player::{Input, Player, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::station::Station;
@@ -74,6 +75,8 @@ pub struct Config {
     pub msaa: u32,
     /// The node to join as the player (ADR 0140); its state is in the title.
     pub connect: Option<Connect>,
+    /// Finds other players' avatars that are not shown here by content id (a cache directory, ADR 0141).
+    pub find: Option<Loader>,
 }
 
 /// What a run measured, past the warm-up.
@@ -323,7 +326,12 @@ impl Viewer {
             runtime.add_trackers(Some(scripted));
         }
         match cfg.connect.map(Link::connect) {
-            Some(Ok(link)) => runtime.add_network(link),
+            Some(Ok(link)) => {
+                runtime.add_network(link);
+                // Players whose avatar is not here yet show the lean corpus avatar.
+                let placeholder = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+                runtime.add_remotes(Library::new(placeholder, cfg.find));
+            }
             Some(Err(e)) => eprintln!("civbb-client: network thread not started: {e}"),
             None => {}
         }
@@ -404,7 +412,13 @@ impl Viewer {
             if i == 0 {
                 let mut player = self.runtime.world.resource_mut::<Player>();
                 (player.island, player.pos) = (Some(e), pos);
+                if let (Some(net), Some(id)) = (self.runtime.world.get_resource::<Network>(), p.content) {
+                    net.set_avatar(id);
+                }
             }
+        }
+        if let Some(library) = self.runtime.library_mut() {
+            library.add(&p);
         }
         self.shown.push(p);
     }
