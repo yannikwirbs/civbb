@@ -1,7 +1,8 @@
 //! The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 //! on a panel in the play space by a controller's ray (ADR 0130), writing the player island's parameters and drawn
 //! into the [`Overlay`] that the extract step hands to the renderer. The client appends its own locomotion page (ADR
-//! 0121): floor poses and flight, set on the [`Player`], and the comfort settings (ADR 0131).
+//! 0121): floor poses and flight, set on the [`Player`], and the comfort settings (ADR 0131). In VR the pointing
+//! controller ticks when the pointer moves onto another sector and pulses on a press (ADR 0133).
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -13,14 +14,15 @@ use civbb_format::expressions::{Control, ControlKind, Menu};
 use civbb_format::math::{Mat4, Quat, Vec3};
 use civbb_format::state::EntryIndex;
 use civbb_ui::draw::DrawList;
-use civbb_ui::radial::{Pointer, Radial, Ring, Writes};
+use civbb_ui::radial::{Hover, Pointer, Radial, Ring, Writes};
 use civbb_ui::text::{Atlas, Text};
+use civbb_xr::Pulse;
 
 use crate::comfort::Comfort;
 use crate::frame::Shows;
 use crate::island::Island;
 use crate::player::{FloorPose, Player, WorldRules};
-use crate::vr::{CURLED, HeadsetPoses, Vr};
+use crate::vr::{CURLED, Haptics, HeadsetPoses, Vr};
 
 /// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
 pub const PANEL: f32 = 1024.0;
@@ -28,6 +30,18 @@ pub const PANEL: f32 = 1024.0;
 pub const PANEL_WIDTH: f32 = 0.5;
 /// How far in front of the head the panel opens, in metres.
 pub const PANEL_DISTANCE: f32 = 0.45;
+/// The pointing controller's tick when the pointer moves onto another sector or the centre (ADR 0133).
+pub const HOVER_PULSE: Pulse = Pulse {
+    seconds: 0.01,
+    frequency: 0.0,
+    amplitude: 0.25,
+};
+/// Its pulse when the trigger presses.
+pub const PRESS_PULSE: Pulse = Pulse {
+    seconds: 0.02,
+    frequency: 0.0,
+    amplitude: 0.6,
+};
 
 /// The menu's state and this frame's input.
 #[derive(Resource, Default)]
@@ -47,6 +61,9 @@ pub struct ExpressionMenu {
     panel: Option<Panel>,
     /// The pointing hand's trigger was down at the last frame.
     trigger: bool,
+    /// The pointing hand (0 left, 1 right) and what it was last ticked for.
+    hand: usize,
+    felt: Option<Hover>,
     /// Labels; without fonts until [`ExpressionMenu::load_fonts`] is done.
     text: Option<Text>,
     fonts: Option<JoinHandle<Text>>,
@@ -80,6 +97,7 @@ impl ExpressionMenu {
             self.panel = poses.head.as_ref().map(Panel::facing);
         }
         let hand = one.unwrap_or(usize::from(poses.aims[1].is_some()));
+        self.hand = hand;
         let down = poses.fingers[hand].is_some_and(|f| f.trigger >= CURLED);
         let hit = (self.panel.zip(poses.aims[hand])).and_then(|(panel, aim)| panel.hit(&aim));
         let pointer = Pointer {
@@ -178,7 +196,7 @@ pub struct Overlay {
 /// player's settings) before it steps, and draws it into the [`Overlay`].
 pub(crate) fn menu_system(
     mut menu: ResMut<ExpressionMenu>,
-    (mut player, mut comfort): (ResMut<Player>, ResMut<Comfort>),
+    (mut player, mut comfort, haptics): (ResMut<Player>, ResMut<Comfort>, Option<ResMut<Haptics>>),
     (rules, headset, mut vr): (Res<WorldRules>, Option<Res<HeadsetPoses>>, Option<ResMut<Vr>>),
     mut q: Query<(&Shows, &mut Island)>,
     mut overlay: ResMut<Overlay>,
@@ -224,7 +242,17 @@ pub(crate) fn menu_system(
     if toggle {
         m.radial.toggle(page, &mut m.writes);
     }
+    let open = m.radial.is_open();
     m.radial.update(page, &m.params, &pointer, screen, &mut m.writes);
+    if let Some(mut haptics) = haptics.filter(|_| headset.is_some()) {
+        let hover = m.radial.hover();
+        if open && pointer.press {
+            haptics.pulse(m.hand, PRESS_PULSE);
+        } else if hover.is_some() && hover != m.felt {
+            haptics.pulse(m.hand, HOVER_PULSE);
+        }
+        m.felt = hover;
+    }
     if !m.radial.is_open() {
         m.panel = None;
     }

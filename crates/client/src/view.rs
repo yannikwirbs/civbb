@@ -34,7 +34,7 @@ use crate::player::{Input, Player, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::station::Station;
 use crate::tracking::Scripted;
-use crate::vr::{HeadsetPoses, Steer, Vr};
+use crate::vr::{Haptics, HeadsetPoses, Steer, Vr};
 
 /// Largest texture side the viewer decodes; larger textures are left out.
 const MAX_TEXTURE_SIDE: u32 = 8192;
@@ -639,6 +639,11 @@ impl Viewer {
     /// The headset's poses for the next [`Viewer::frame`].
     pub(crate) fn headset(&mut self, poses: civbb_xr::Poses) {
         self.runtime.world.insert_resource(HeadsetPoses(poses));
+    }
+
+    /// The controller vibrations the last [`Viewer::frame`] asked for, per hand (ADR 0133); cleared.
+    pub(crate) fn pulses(&mut self) -> [Option<civbb_xr::Pulse>; 2] {
+        (self.runtime.world.get_resource_mut::<Haptics>()).map_or([None; 2], |mut h| std::mem::take(&mut h.0))
     }
 
     /// Whether every load is done and the warm-up is over: frames are being measured.

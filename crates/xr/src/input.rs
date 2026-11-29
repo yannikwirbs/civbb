@@ -1,7 +1,8 @@
 //! Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
 //! touch per hand, jump, stick click (ADR 0131), use, menu (ADR 0130) and calibrate buttons, its suggested bindings for the common controllers, body
 //! trackers by role (ADR 0128), hand joints (ADR 0129), eye gaze and face weights (ADR 0132), and each frame's head,
-//! hand, joint, tracker and gaze poses in the session's space with the controls' state.
+//! hand, joint, tracker and gaze poses in the session's space with the controls' state; a vibration output per hand
+//! (ADR 0133).
 
 use crate::face::{Face, Trackers as FaceTrackers};
 use crate::{Result, xr};
@@ -163,6 +164,17 @@ pub struct Poses {
     pub menu: bool,
 }
 
+/// One vibration of a controller (ADR 0133).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pulse {
+    /// How long it lasts; 0 is the runtime's shortest.
+    pub seconds: f32,
+    /// Its frequency in hertz; 0 leaves it to the runtime.
+    pub frequency: f32,
+    /// Its strength, 0 to 1.
+    pub amplitude: f32,
+}
+
 /// The action set and the spaces its poses are located from.
 pub(crate) struct Input {
     // Spaces before their actions and the set.
@@ -188,6 +200,7 @@ pub(crate) struct Input {
     interact: xr::Action<bool>,
     calibrate: xr::Action<bool>,
     menu: xr::Action<bool>,
+    haptic: xr::Action<xr::Haptic>,
     _grip: xr::Action<xr::Posef>,
     _aim: xr::Action<xr::Posef>,
     _tracker: Option<xr::Action<xr::Posef>>,
@@ -222,6 +235,7 @@ impl Input {
         let interact = set.create_action::<bool>("interact", "Sit or stand up", &[])?;
         let calibrate = set.create_action::<bool>("calibrate", "Calibrate", &[])?;
         let menu = set.create_action::<bool>("menu", "Expression menu", &[])?;
+        let haptic = set.create_action::<xr::Haptic>("haptic", "Vibration", &hands)?;
         for profile in PROFILES {
             let path = |p: &str| instance.string_to_path(p);
             let [left, right] = HANDS;
@@ -229,6 +243,7 @@ impl Input {
             for (hand, thumbs) in HANDS.into_iter().zip(profile.thumb) {
                 bindings.push(xr::Binding::new(&grip, path(&format!("{hand}/input/grip/pose"))?));
                 bindings.push(xr::Binding::new(&aim, path(&format!("{hand}/input/aim/pose"))?));
+                bindings.push(xr::Binding::new(&haptic, path(&format!("{hand}/output/haptic"))?));
                 if let Some(s) = profile.stick {
                     bindings.push(xr::Binding::new(&stick, path(&format!("{hand}/input/{s}"))?));
                 }
@@ -331,6 +346,7 @@ impl Input {
             interact,
             calibrate,
             menu,
+            haptic,
             _grip: grip,
             _aim: aim,
             _tracker: tracker,
@@ -403,5 +419,16 @@ impl Input {
             calibrate: pressed(&self.calibrate, xr::Path::NULL)?,
             menu: pressed(&self.menu, xr::Path::NULL)?,
         })
+    }
+
+    /// Vibrates `hand`'s controller (0 left, 1 right), replacing a vibration still running there.
+    pub(crate) fn pulse(&self, session: &xr::Session<xr::Vulkan>, hand: usize, pulse: Pulse) -> Result<()> {
+        let nanos = (pulse.seconds * 1e9) as i64;
+        let vibration = xr::HapticVibration::new()
+            // XR_MIN_HAPTIC_DURATION: the runtime's shortest.
+            .duration(xr::Duration::from_nanos(if nanos > 0 { nanos } else { -1 }))
+            .frequency(pulse.frequency)
+            .amplitude(pulse.amplitude.clamp(0.0, 1.0));
+        Ok(self.haptic.apply_feedback(session, self.hands[hand], &vibration)?)
     }
 }

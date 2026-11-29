@@ -1,6 +1,6 @@
 //! OpenXR (ADR 0122): the instance and head-mounted system, and the runtime's creation of the Vulkan instance and
 //! device (XR_KHR_vulkan_enable2) in raw handles; body trackers (ADR 0128), hand tracking (ADR 0129), eye gaze and
-//! face tracking (ADR 0132) where the runtime offers them.
+//! face tracking (ADR 0132) where the runtime offers them; controller vibration (ADR 0133).
 
 use std::fmt;
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ mod input;
 pub mod session;
 
 pub use face::{FB_EXPRESSIONS, Face, HTC_EYES, HTC_LIPS};
-pub use input::{Fingers, Joints, Poses, TRACKERS};
+pub use input::{Fingers, Joints, Poses, Pulse, TRACKERS};
 pub use session::{Frames, Session, Status};
 
 /// The environment variable naming the OpenXR loader library to load instead of the system search's.
