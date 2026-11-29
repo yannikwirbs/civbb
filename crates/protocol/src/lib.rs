@@ -5,6 +5,7 @@
 
 pub mod frame;
 pub mod message;
+pub mod pose;
 pub mod wire;
 
 pub use message::{

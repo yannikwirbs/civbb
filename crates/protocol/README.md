@@ -6,6 +6,8 @@ engine types. Leaf crate: depends on nothing internal, so the client, the node a
 - `wire`: the bounded reader and writer; every length is checked against its bound before bytes are taken.
 - `message`: protocol version 1, one enum per direction and channel (`ClientControl`, `ServerControl` on the
   reliable control stream; `ClientDatagram`, `ServerDatagram` as QUIC datagrams), each with one canonical encoding.
+- `pose`: the quantised avatar pose, its field-delta `Update`, and the `Sender`/`Receiver` histories that base
+  updates on acknowledged states (ADR 0139).
 - `frame`: length-prefixed messages on a stream, at most `MAX_FRAME` bytes each.
 - `negotiate`: the version a node speaks with a client (the current and the previous one).
 

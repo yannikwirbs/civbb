@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use civbb_node::{Config, Node, dev};
+use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
     ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram, VERSION,
     frame,
@@ -106,31 +107,60 @@ async fn two_clients_see_each_other_join_relay_and_leave() {
     b.expect(ServerControl::PlayerJoined { player: pa }).await;
     a.expect(ServerControl::PlayerJoined { player: pb }).await;
 
-    // Datagrams may be lost even on loopback: send until one arrives.
-    let pose = ClientDatagram::Pose { data: vec![1, 2, 3] }.encode();
-    let received = timeout(WAIT, async {
-        loop {
-            a.conn.send_datagram(pose.clone().into()).expect("datagram");
-            if let Ok(Ok(d)) = timeout(Duration::from_millis(100), b.conn.read_datagram()).await {
-                return ServerDatagram::decode(&d).expect("valid datagram");
+    // A streams 60 poses with acks on both legs (A from the node, B to the node); datagrams may be lost even on
+    // loopback, so B checks the newest pose it applied, and that deltas, not only full states, arrived.
+    let mut tx = pose::Sender::default();
+    let mut rx = pose::Receiver::default();
+    let mut deltas = 0;
+    let mut last = Pose::default();
+    for i in 0..60 {
+        last = Pose {
+            heading: i * 100,
+            params: vec![i as u8],
+            ..Pose::default()
+        };
+        let update = tx.update(&last);
+        a.conn
+            .send_datagram(ClientDatagram::Pose { update: update.into() }.encode().into())
+            .expect("datagram");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        while let Ok(Ok(d)) = timeout(Duration::from_millis(1), a.conn.read_datagram()).await {
+            match ServerDatagram::decode(&d).expect("valid datagram") {
+                ServerDatagram::Ack { seq } => tx.ack(seq),
+                other => panic!("the sender hears only acks, got {other:?}"),
+            }
+        }
+        while let Ok(Ok(d)) = timeout(Duration::from_millis(1), b.conn.read_datagram()).await {
+            let ServerDatagram::Pose { player, update } = ServerDatagram::decode(&d).expect("valid datagram") else {
+                panic!("B is sent poses only");
+            };
+            assert_eq!(player, pa);
+            deltas += usize::from(update.back != 0);
+            if rx.receive(&update).is_some() {
+                let ack = ClientDatagram::Ack {
+                    acks: vec![(pa, update.seq)],
+                };
+                b.conn.send_datagram(ack.encode().into()).expect("datagram");
+            }
+        }
+    }
+    // Resend the last pose until B has it (a lost final datagram is not resent otherwise).
+    timeout(WAIT, async {
+        while rx.newest() != Some(&last) {
+            let update = tx.update(&last);
+            a.conn
+                .send_datagram(ClientDatagram::Pose { update: update.into() }.encode().into())
+                .expect("datagram");
+            if let Ok(Ok(d)) = timeout(Duration::from_millis(20), b.conn.read_datagram()).await
+                && let Ok(ServerDatagram::Pose { update, .. }) = ServerDatagram::decode(&d)
+            {
+                rx.receive(&update);
             }
         }
     })
     .await
-    .expect("a relayed pose");
-    assert_eq!(
-        received,
-        ServerDatagram::Pose {
-            player: pa,
-            data: vec![1, 2, 3]
-        }
-    );
-    // The sender does not hear its own pose back.
-    assert!(
-        timeout(Duration::from_millis(200), a.conn.read_datagram())
-            .await
-            .is_err()
-    );
+    .expect("B applies A's last pose");
+    assert!(deltas > 30, "only {deltas} of 60 relayed updates were deltas");
 
     b.send(ClientControl::Leave).await;
     a.expect(ServerControl::PlayerLeft { player: pb }).await;

@@ -41,8 +41,40 @@ Every encoding is canonical: a message has exactly one byte form.
 
 `Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`.
 
-`ClientDatagram`: tag 1 `Pose { data: bytes(1024) }`. `ServerDatagram`: tag 1 `Pose { player: u16, data:
-bytes(1024) }`.
+`ClientDatagram`: tag 1 `Pose { update: Update }`, tag 2 `Ack { acks: varint count (at most 256) of (player: u16,
+seq: u16) }`. `ServerDatagram`: tag 1 `Pose { player: u16, update: Update }`, tag 2 `Ack { seq: u16 }`.
+
+## Pose updates
+
+`Update` (ADR 0139): `seq: u16` (wrapping), `back: u8` (the base is update `seq - back`; 0 means a full state
+against the default pose), `changed: varint` (field bits, none above bit 17), `present: u16` (which optional
+fields hold a value; only bits whose field is changed may be set), then each changed field in bit order:
+
+| Bit | Field | Encoding |
+| --- | --- | --- |
+| 0 | root | 3 × `i32`, world metres × 1024 |
+| 1 | heading | `u16`, 2π / 65536 per step |
+| 2 to 8 | goals: head, left hand, right hand, hips, chest, left foot, right foot | if present: point, then rotation `u32` |
+| 9 to 12 | bends: left elbow, right elbow, left knee, right knee | if present: point |
+| 13, 14 | fingers: left, right | if present: 20 × `i8`, muscle × 127 |
+| 15 | look | `i16`, π / 32768 radians per step |
+| 16 | platform | 19 bytes, below |
+| 17 | params | `bytes(128)`: the synced entries' codes, packed in the package's synced order |
+
+`present` bit `i` belongs to field bit `2 + i` (goals 0 to 6, bends 7 to 10, fingers 11 and 12). A changed optional
+field whose present bit is clear became absent. A point is 3 × `i16` in avatar space, metres × 2048. A rotation is
+smallest-three: bits 30 and 31 the index of the dropped largest component of `[x, y, z, w]` (made positive), then
+the other three in order, 10 bits each at bits 20, 10 and 0, as `round(c × 511√2) + 511`.
+
+Platform: `gestures` 2 × `u8`, `gesture_weights` 2 × `u8` (× 255), `velocity` 3 × `i16` (m/s × 256), `angular_y`
+`i16` (× 64), `upright` `u8` (× 255), `eye_height` `u16` (mm), `tracking`, `viseme`, `voice` (× 255) and `flags` as
+`u8`s; flag bits: 1 grounded, 2 seated, 4 AFK, 8 VR, 16 mute self, 32 in station, 64 scale modified.
+
+A receiver applies an update to its stored state `seq - back` (or the default pose when `back` is 0) and drops it
+when that state is gone or `seq` is not newer than its newest; it acknowledges only updates it applied. A sender
+bases updates on its newest acknowledged state still among its last 64, else sends a full state. The node applies
+each client's updates (answering `ServerDatagram::Ack`) and re-encodes them for each receiver against what that
+receiver acknowledged (`ClientDatagram::Ack`).
 
 ## Session
 
@@ -51,7 +83,7 @@ bytes(1024) }`.
    previous version), else `Refused(Version)` and the connection closes.
 3. Client: `Join`. Node: `Joined` with the client's player id, then `PlayerJoined` for each player already in the
    instance; or `Refused`.
-4. The node announces later joins and leaves with `PlayerJoined` and `PlayerLeft`, and relays each player's `Pose`
-   datagrams to the others as `ServerDatagram::Pose` with the sender's id.
+4. The node announces later joins and leaves with `PlayerJoined` and `PlayerLeft`, and relays each player's poses
+   to the others as `ServerDatagram::Pose` with the sender's id (see Pose updates).
 5. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
    closes.

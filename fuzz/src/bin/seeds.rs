@@ -48,13 +48,28 @@ fn main() {
         let ktx2 = civbb_pipeline::texture::encode_ktx2(&image, true, codec).expect("encodes");
         write("ktx2_transcode", name, &ktx2);
     }
+    use civbb_protocol::pose::{Goal, Point, Pose, Update};
     use civbb_protocol::{ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl};
+    // A pose with every optional field, full and as a delta against the default pose.
+    let goal = Some(Goal { pos: Point([1, 2, 3]), rot: 0x4000_0000 });
+    let pose = Pose {
+        root: [1, 2, 3],
+        heading: 7,
+        goals: [goal; 7],
+        bends: [Some(Point([4, 5, 6])); 4],
+        look: -3,
+        fingers: [Some([1; 20]), Some([-1; 20])],
+        params: vec![0x5a; 8],
+        ..Pose::default()
+    };
     let messages = [
+        ClientDatagram::Pose { update: Update::new(9, &pose, None).into() }.encode(),
+        ClientDatagram::Pose { update: Update::new(9, &pose, Some((8, &Pose::default()))).into() }.encode(),
+        ClientDatagram::Ack { acks: vec![(PlayerId(1), 9)] }.encode(),
         ClientControl::Hello { version: 1, build: "dev".into() }.encode(),
         ClientControl::Join { instance: InstanceId(7) }.encode(),
         ServerControl::Joined { instance: InstanceId(7), you: PlayerId(1) }.encode(),
         ServerControl::Refused { reason: Refusal::Version { oldest: 1, newest: 1 } }.encode(),
-        ClientDatagram::Pose { data: vec![0xaa; 200] }.encode(),
         civbb_protocol::frame::encode(&ClientControl::Leave),
     ];
     for (i, m) in messages.iter().enumerate() {
