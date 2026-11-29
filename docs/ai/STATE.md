@@ -552,7 +552,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `view --xr --steer hand`) into body forward and right. `Input::height` (calibrated: head y × ratio / eye height)
   sets `Upright` and `Posture::at` (bands 0.7/0.4 = `defaults::CROUCH_BELOW`/`PRONE_BELOW`). `Player::vr` =
   TrackingType (`tracking_type`: 6/4/3), `VRMode` 1, view always first person. XR actions (`crates/xr/src/input.rs`):
-  grip, aim, `stick` per hand, `run` (left stick click), `jump` (right A; Vive right menu), calibrate, and (#166,
+  grip, aim, `stick_left`/`stick_right` (one action per hand without subaction paths, #198), `run` (left stick click), `jump` (right A; Vive right menu), calibrate, and (#166,
   #176, ADR 0126) per hand `trigger`, `trigger_touch`, `squeeze`, `thumb` (any thumb surface, ORed) into
   `Poses::fingers` (`None` without trigger and grip), `interact` (right B; Vive right trackpad click; simple select)
   ORed into `Input::interact`. `vr::curled` (thumb touch, index touch or pull ≥ 0.5, grip ≥ 0.5 for the other three)
