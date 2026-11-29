@@ -472,7 +472,11 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
             Texture::Icon(i) => icons.and_then(|t| t.get(i as usize)).copied().unwrap_or(NO_TEXTURE),
         },
         space: 0,
+        depth: 0.0,
     }));
+    if let Some(ray) = &o.ray {
+        ray.draw(out);
+    }
     Ok(())
 }
 

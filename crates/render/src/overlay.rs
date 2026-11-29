@@ -37,6 +37,9 @@ pub struct Vertex {
     pub texture: u32,
     /// The set of matrices that places it, below [`SPACES`].
     pub space: u32,
+    /// How far off the plane of `pos` it is, along its matrix's third column, in the same units: 0 for flat UI;
+    /// the VR menu's pointer ray stands off its panel (ADR 0145).
+    pub depth: f32,
 }
 
 /// The matrix that maps pixels of a `width` by `height` target onto it, origin top left.
@@ -165,7 +168,7 @@ impl Overlay {
                 let [u, w] = v.uv.map(f32::to_bits);
                 let [r, g, b, a] = v.color.map(f32::to_bits);
                 let space = v.space.min(sets as u32 - 1);
-                [x, y, u, w, r, g, b, a, v.texture, space, 0, 0]
+                [x, y, u, w, r, g, b, a, v.texture, space, v.depth.to_bits(), 0]
             }))
             .collect();
         let data = bytes(&words);

@@ -2,17 +2,20 @@
 //! on a panel in the play space by a controller's ray (ADR 0130), writing the player island's parameters and drawn
 //! into the [`Overlay`] that the extract step hands to the renderer. The client appends its own locomotion page (ADR
 //! 0121): floor poses and flight, set on the [`Player`], and the comfort settings (ADR 0131). In VR the pointing
-//! controller ticks when the pointer moves onto another sector and pulses on a press (ADR 0133).
+//! controller ticks when the pointer moves onto another sector and pulses on a press (ADR 0133); its ray and the hit
+//! are drawn (ADR 0145).
 
+use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use bevy_ecs::prelude::*;
 use civbb_anim::defaults::POSE;
-use civbb_core::math::{Pose, add, conj, dot, mul, rotate, scale, sub};
+use civbb_core::math::{Pose, add, conj, cross, dot, mul, rotate, scale, sub, unit};
 use civbb_format::expressions::{Control, ControlKind, Menu};
 use civbb_format::math::{Mat4, Quat, Vec3};
 use civbb_format::state::EntryIndex;
+use civbb_render::overlay::{NO_TEXTURE, Vertex};
 use civbb_ui::draw::DrawList;
 use civbb_ui::radial::{Hover, Pointer, Radial, Ring, Writes};
 use civbb_ui::text::{Atlas, Text};
@@ -146,6 +149,28 @@ impl Panel {
             .point([(pixel[0] - half) * METRES, (half - pixel[1]) * METRES, 0.0])
     }
 
+    /// A play-space point in the panel's pixels and its depth in pixels in front of the panel (towards the head).
+    pub fn local(&self, p: Vec3) -> Vec3 {
+        let [x, y, z] = scale(rotate(conj(self.0.rot), sub(p, self.0.pos)), 1.0 / METRES);
+        [PANEL / 2.0 + x, PANEL / 2.0 - y, z]
+    }
+
+    /// The pointer's ray from `aim` (ADR 0145), seen from `head`: to its hit on the panel, else [`RAY_LENGTH`] long.
+    pub fn ray(&self, aim: &civbb_xr::xr::Posef, head: &civbb_xr::xr::Posef) -> Ray {
+        let (o, q) = position(aim);
+        let hit = self.hit(aim);
+        let to = hit.map_or_else(
+            || self.local(add(o, rotate(q, [0.0, 0.0, -RAY_LENGTH]))),
+            |[x, y]| [x, y, 0.0],
+        );
+        Ray {
+            from: self.local(o),
+            to,
+            eye: self.local(position(head).0),
+            hit: hit.is_some(),
+        }
+    }
+
     /// Where a ray from `aim` along its -Z meets the panel's front, in pixels; `None` pointing away or from behind.
     pub fn hit(&self, aim: &civbb_xr::xr::Posef) -> Option<[f32; 2]> {
         let (o, q) = position(aim);
@@ -176,6 +201,62 @@ impl Panel {
     }
 }
 
+/// How far the pointer's ray reaches when it misses the panel, in the play space's metres; it fades out over it.
+pub const RAY_LENGTH: f32 = 1.0;
+/// The ray's width and the hit dot's radius, in panel pixels (2.5 and 5 mm); the dot has a dark rim of [`RIM`].
+const RAY_WIDTH: f32 = 5.0;
+const DOT: f32 = 10.0;
+const RIM: f32 = 3.0;
+
+/// The VR menu's pointer (ADR 0145), in the panel's pixels and depth ([`Panel::local`]): a ray from the pointing
+/// controller and, where it hits the panel, a dot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ray {
+    /// The controller's aim.
+    pub from: Vec3,
+    /// The hit on the panel (depth 0), else the ray's far end.
+    pub to: Vec3,
+    /// The head, which the ray's flat strip faces.
+    pub eye: Vec3,
+    /// Whether it meets the panel.
+    pub hit: bool,
+}
+
+impl Ray {
+    /// Appends the ray as a strip facing the eye, solid to a hit or fading out on a miss, then the hit's dot, all in
+    /// the panel's matrices (space 0).
+    pub fn draw(&self, out: &mut Vec<Vertex>) {
+        let v = |p: Vec3, color: [f32; 4]| Vertex {
+            pos: [p[0], p[1]],
+            uv: [0.0; 2],
+            color,
+            texture: NO_TEXTURE,
+            space: 0,
+            depth: p[2],
+        };
+        let (a, b) = (self.from, self.to);
+        if let Some(side) = unit(cross(sub(b, a), sub(scale(add(a, b), 0.5), self.eye))) {
+            let side = scale(side, RAY_WIDTH / 2.0);
+            let (start, end) = ([1.0, 1.0, 1.0, 0.8], [1.0, 1.0, 1.0, if self.hit { 0.8 } else { 0.0 }]);
+            let [a0, a1, b0, b1] = [add(a, side), sub(a, side), add(b, side), sub(b, side)];
+            let (a0, a1, b0, b1) = (v(a0, start), v(a1, start), v(b0, end), v(b1, end));
+            out.extend([a0, b0, b1, a0, b1, a1]);
+        }
+        if self.hit {
+            const STEPS: usize = 16;
+            let at = |r: f32, i: usize, color| {
+                let (s, c) = (TAU * i as f32 / STEPS as f32).sin_cos();
+                v([self.to[0] + r * c, self.to[1] + r * s, 0.0], color)
+            };
+            for (r, color) in [(DOT + RIM, [0.0, 0.0, 0.0, 0.6]), (DOT, [1.0; 4])] {
+                for i in 0..STEPS {
+                    out.extend([v(self.to, color), at(r, i, color), at(r, i + 1, color)]);
+                }
+            }
+        }
+    }
+}
+
 /// What the overlay pass draws, copied into the snapshot by the extract step.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Overlay {
@@ -189,6 +270,8 @@ pub struct Overlay {
     pub panel: Option<Panel>,
     /// How far the comfort vignette is closed, 0 to 1 (ADR 0131); drawn before the list, in front of the eyes.
     pub vignette: f32,
+    /// The VR pointer, drawn on the panel after the list; `None` without a panel or a pointing controller.
+    pub ray: Option<Ray>,
 }
 
 /// The menu system of [`civbb_core::schedule::Step::PosesIn`]: opens, closes and drives the player avatar's menu
@@ -206,6 +289,7 @@ pub(crate) fn menu_system(
         m.text = m.fonts.take().and_then(|f| f.join().ok());
     }
     overlay.list.clear();
+    overlay.ray = None;
     let mut pointer = m.pointer;
     m.pointer = Pointer {
         pos: pointer.pos,
@@ -293,6 +377,8 @@ pub(crate) fn menu_system(
     overlay.atlas = Some(Arc::clone(text.atlas()));
     overlay.icons = Some(e.to_bits());
     overlay.panel = m.panel;
+    overlay.ray = (m.panel.zip(headset.as_ref()))
+        .and_then(|(panel, h)| Some(panel.ray(h.0.aims[m.hand].as_ref()?, h.0.head.as_ref()?)));
 }
 
 /// Entries of the locomotion page after the island's own: floor pose, flight, vignette, seated, one-handed, sizes.
