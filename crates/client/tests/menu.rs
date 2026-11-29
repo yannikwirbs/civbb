@@ -213,10 +213,11 @@ fn posef(pos: [f32; 3], rot: [f32; 4]) -> civbb_xr::xr::Posef {
     }
 }
 
+/// The pointing controller ticks when the ray moves onto another sector and pulses on a press (ADR 0133).
 #[test]
 fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
-    use civbb_client::menu::{PANEL, PANEL_DISTANCE};
-    use civbb_client::vr::{HeadsetPoses, Vr};
+    use civbb_client::menu::{HOVER_PULSE, PANEL, PANEL_DISTANCE, PRESS_PULSE};
+    use civbb_client::vr::{Haptics, HeadsetPoses, Vr};
     use civbb_core::math::{from_to, length, mul, normalize, rotate, sub};
     use civbb_xr::{Fingers, Poses};
 
@@ -264,11 +265,13 @@ fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
             ..Poses::default()
         }));
         runtime.step(DT);
+        std::mem::take(&mut runtime.world.resource_mut::<Haptics>().0)
     };
     let ring = Ring::new([PANEL; 2]);
+    let (tick, press) = ([None, Some(HOVER_PULSE)], [None, Some(PRESS_PULSE)]);
     let sector = |n, i| ring.at((ring.inner + ring.outer) / 2.0, Ring::middle(n, i));
 
-    frame(&mut runtime, true, None, 0.0);
+    assert_eq!(frame(&mut runtime, true, None, 0.0), tick, "opening hovers");
     let menu = runtime.world.resource::<ExpressionMenu>();
     assert!(menu.radial.is_open());
     let panel = menu.panel().expect("placed in VR");
@@ -311,18 +314,29 @@ fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
 
     // The ray on the first page's sector, the trigger pulled: the page opens.
     frame(&mut runtime, false, Some(sector(pages, 0)), 0.0);
-    frame(&mut runtime, false, Some(sector(pages, 0)), 0.9);
-    frame(&mut runtime, false, Some(sector(toggles, 0)), 0.1);
+    assert_eq!(
+        frame(&mut runtime, false, Some(sector(pages, 0)), 0.0),
+        [None; 2],
+        "resting on a sector ticks once"
+    );
+    assert_eq!(frame(&mut runtime, false, Some(sector(pages, 0)), 0.9), press);
+    assert_eq!(
+        frame(&mut runtime, false, Some(sector(toggles, 0)), 0.1),
+        tick,
+        "the new page's sector"
+    );
     assert_eq!(
         runtime.islands()[0].params()[entry],
         before,
         "pointing alone flips nothing"
     );
-    frame(&mut runtime, false, Some(sector(toggles, 0)), 0.9);
+    assert_eq!(frame(&mut runtime, false, Some(sector(toggles, 0)), 0.9), press);
     assert_eq!(runtime.islands()[0].params()[entry], 1.0 - before);
     // Held, the trigger presses once.
-    frame(&mut runtime, false, Some(sector(toggles, 0)), 1.0);
+    assert_eq!(frame(&mut runtime, false, Some(sector(toggles, 0)), 1.0), [None; 2]);
     assert_eq!(runtime.islands()[0].params()[entry], 1.0 - before);
+    assert!(toggles > 1);
+    assert_eq!(frame(&mut runtime, false, Some(sector(toggles, 1)), 0.0), tick);
 
     // The menu button goes back to the root, then closes the menu.
     frame(&mut runtime, true, None, 0.0);

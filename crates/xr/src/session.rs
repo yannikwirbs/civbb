@@ -3,7 +3,7 @@
 //! (the render thread). Stage or local space; one colour swapchain with a layer per eye; the controller actions
 //! (ADR 0124).
 
-use crate::input::{Input, Poses};
+use crate::input::{Input, Poses, Pulse};
 use crate::xr::sys::platform::{VkDevice, VkFormat, VkImage, VkInstance, VkPhysicalDevice};
 use crate::{Error, Result, VIEWS, Xr, xr};
 
@@ -189,6 +189,11 @@ impl Session {
     /// draws in, and whether calibration was asked for. Only while [`Status::Running`].
     pub fn poses(&self, time: xr::Time) -> Result<Poses> {
         self.input.poses(&self.session, time)
+    }
+
+    /// Vibrates `hand`'s controller (0 left, 1 right; ADR 0133). Only while [`Status::Running`].
+    pub fn pulse(&self, hand: usize, pulse: Pulse) -> Result<()> {
+        self.input.pulse(&self.session, hand, pulse)
     }
 }
 

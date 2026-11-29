@@ -324,8 +324,8 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
 }
 
 /// Polls the session and hands each frame the runtime waits for to the viewer with the head and hands at its
-/// predicted display time, until the session exits; asks it to
-/// once the viewer's frames are done.
+/// predicted display time, then sends the controller vibrations the frame asked for, until the session exits; asks
+/// it to once the viewer's frames are done.
 fn frame_loop(
     session: &mut Session,
     viewer: &mut Viewer,
@@ -370,6 +370,11 @@ fn frame_loop(
         viewer.headset(session.poses(state.predicted_display_time)?);
         viewer.pace = Some(Pace { state, sampled });
         viewer.frame()?;
+        for (hand, pulse) in viewer.pulses().into_iter().enumerate() {
+            if let Some(p) = pulse {
+                session.pulse(hand, p)?;
+            }
+        }
     }
 }
 

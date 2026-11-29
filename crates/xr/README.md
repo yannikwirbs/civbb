@@ -9,5 +9,5 @@ which loads the Khronos loader at run time: `CIVBB_OPENXR_LOADER`, else the syst
 - `Session`: the session on a Vulkan device, its state machine (`poll`), stage or local space, one colour
   swapchain with a layer per eye (or one per eye), and the frame loop (`wait`, `begin`, `views`, `acquire`,
   `release`, `end`).
-
-Input, poses for trackers, hand and face tracking and haptics come in later M1.4 issues.
+- Input (ADRs 0124 to 0126, 0128, 0129, 0132): the player action set, head, hand, tracker and gaze poses, hand
+  joints and face weights each frame (`Session::poses`); controller vibration per hand (`Session::pulse`, ADR 0133).

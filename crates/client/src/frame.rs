@@ -21,7 +21,7 @@ use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::package::Handle;
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::tracking::{Scripted, Trackers, scripted_system, trackers_system};
-use crate::vr::{HeadsetPoses, Vr, stage_system, vr_system};
+use crate::vr::{Haptics, HeadsetPoses, Vr, stage_system, vr_system};
 
 /// The client's worker pool, made on first use: [`jobs::default_workers`] workers, pool threads kept to performance
 /// cores and no more of them than those cores have logical CPUs (ADR 0103).
@@ -236,12 +236,13 @@ impl Runtime {
     }
 
     /// Makes the player a VR player (ADRs 0124, 0125; after [`Self::add_player`], instead of
-    /// [`Self::add_trackers`]): the [`HeadsetPoses`], [`Trackers`] and `vr` resources; before the player system, the
+    /// [`Self::add_trackers`]): the [`HeadsetPoses`], [`Haptics`], [`Trackers`] and `vr` resources; before the player system, the
     /// one that turns the headset into the player's input and tracker devices, then the one that writes its face and
     /// gaze into the avatar's parameters ([`FaceTracking`], ADR 0132); after it, the ones that calibrate and set the
     /// player island's IK targets, then place the play space ([`Camera::stage`]).
     pub fn add_headset(&mut self, vr: Vr) {
         self.world.init_resource::<HeadsetPoses>();
+        self.world.init_resource::<Haptics>();
         self.world.init_resource::<Trackers>();
         self.world.init_resource::<FaceTracking>();
         self.world.insert_resource(vr);

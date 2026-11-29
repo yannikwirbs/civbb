@@ -11,7 +11,7 @@ use civbb_anim::tracking::{Calibration, ROLES, Role};
 use civbb_core::math::{Pose, mul, qnormalize, rotate, scale, sub};
 use civbb_core::schedule::Dt;
 use civbb_format::math::Quat;
-use civbb_xr::Fingers;
+use civbb_xr::{Fingers, Pulse};
 use gilrs::{Axis, Button};
 
 use crate::extract::Camera;
@@ -30,6 +30,21 @@ pub const RUN_AT: f32 = 0.9;
 /// them after `xrWaitFrame`, for its predicted display time; [`vr_system`] reads them.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct HeadsetPoses(pub civbb_xr::Poses);
+
+/// The controller vibrations asked for during the frame being stepped (ADR 0133), per hand (0 left, 1 right): the
+/// XR loop sends them to the runtime after the frame and clears them.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Haptics(pub [Option<Pulse>; 2]);
+
+impl Haptics {
+    /// Asks for `pulse` on `hand`; the strongest asked for in a frame wins.
+    pub fn pulse(&mut self, hand: usize, pulse: Pulse) {
+        let p = &mut self.0[hand];
+        if p.is_none_or(|q| q.amplitude < pulse.amplitude) {
+            *p = Some(pulse);
+        }
+    }
+}
 
 /// What the left stick's forward is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
