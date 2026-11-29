@@ -1,7 +1,7 @@
 //! The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 //! on a panel in the play space by a controller's ray (ADR 0130), writing the player island's parameters and drawn
 //! into the [`Overlay`] that the extract step hands to the renderer. The client appends its own locomotion page (ADR
-//! 0121): floor poses and flight, set on the [`Player`].
+//! 0121): floor poses and flight, set on the [`Player`], and the comfort settings (ADR 0131).
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -16,10 +16,11 @@ use civbb_ui::draw::DrawList;
 use civbb_ui::radial::{Pointer, Radial, Ring, Writes};
 use civbb_ui::text::{Atlas, Text};
 
+use crate::comfort::Comfort;
 use crate::frame::Shows;
 use crate::island::Island;
 use crate::player::{FloorPose, Player, WorldRules};
-use crate::vr::{CURLED, HeadsetPoses};
+use crate::vr::{CURLED, HeadsetPoses, Vr};
 
 /// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
 pub const PANEL: f32 = 1024.0;
@@ -50,10 +51,10 @@ pub struct ExpressionMenu {
     text: Option<Text>,
     fonts: Option<JoinHandle<Text>>,
     writes: Writes,
-    /// The avatar's menu with the locomotion page, and what it was built for: package id, floor poses, flight.
+    /// The avatar's menu with the locomotion page, and what it was built for: package id, floor poses, flight, VR.
     menu: Option<Menu>,
-    built: Option<(u64, bool, bool)>,
-    /// The island's parameters followed by the locomotion page's two entries.
+    built: Option<(u64, bool, bool, bool)>,
+    /// The island's parameters followed by the locomotion page's [`LOCOMOTION`] entries.
     params: Vec<f32>,
 }
 
@@ -69,21 +70,23 @@ impl ExpressionMenu {
     }
 
     /// This frame's pointer from the headset (ADR 0130): the menu button opens the panel in front of the head or
-    /// goes back, the right controller's ray (else the left's) points, its trigger presses. Returns the pointer and
-    /// whether to open.
-    fn headset(&mut self, poses: &civbb_xr::Poses) -> (Pointer, bool) {
-        let open = poses.menu && !self.radial.is_open();
+    /// goes back, the right controller's ray (else the left's) points, its trigger presses. One-handed on `one` (ADR
+    /// 0131), that hand's stick click is a menu button too, and that hand points. Returns the pointer and whether to
+    /// open.
+    fn headset(&mut self, poses: &civbb_xr::Poses, one: Option<usize>) -> (Pointer, bool) {
+        let menu = poses.menu || one.is_some_and(|h| poses.clicks[h]);
+        let open = menu && !self.radial.is_open();
         if open {
             self.panel = poses.head.as_ref().map(Panel::facing);
         }
-        let hand = usize::from(poses.aims[1].is_some());
+        let hand = one.unwrap_or(usize::from(poses.aims[1].is_some()));
         let down = poses.fingers[hand].is_some_and(|f| f.trigger >= CURLED);
         let hit = (self.panel.zip(poses.aims[hand])).and_then(|(panel, aim)| panel.hit(&aim));
         let pointer = Pointer {
             pos: hit.unwrap_or(self.pointer.pos),
             press: down && !self.trigger,
             release: !down && self.trigger,
-            back: poses.menu && !open,
+            back: menu && !open,
         };
         self.trigger = down;
         (pointer, open && self.panel.is_some())
@@ -166,15 +169,17 @@ pub struct Overlay {
     pub icons: Option<u64>,
     /// Where the list's pixels are in VR; `None`: in window pixels.
     pub panel: Option<Panel>,
+    /// How far the comfort vignette is closed, 0 to 1 (ADR 0131); drawn before the list, in front of the eyes.
+    pub vignette: f32,
 }
 
 /// The menu system of [`civbb_core::schedule::Step::PosesIn`]: opens, closes and drives the player avatar's menu
-/// from the window's input, or the headset's where there is one, applies its writes to the player's island before it
-/// steps, and draws it into the [`Overlay`].
+/// from the window's input, or the headset's where there is one, applies its writes to the player's island (or the
+/// player's settings) before it steps, and draws it into the [`Overlay`].
 pub(crate) fn menu_system(
     mut menu: ResMut<ExpressionMenu>,
-    mut player: ResMut<Player>,
-    (rules, headset): (Res<WorldRules>, Option<Res<HeadsetPoses>>),
+    (mut player, mut comfort): (ResMut<Player>, ResMut<Comfort>),
+    (rules, headset, mut vr): (Res<WorldRules>, Option<Res<HeadsetPoses>>, Option<ResMut<Vr>>),
     mut q: Query<(&Shows, &mut Island)>,
     mut overlay: ResMut<Overlay>,
 ) {
@@ -194,7 +199,7 @@ pub(crate) fn menu_system(
     let mut toggle = std::mem::take(&mut m.toggle);
     let mut screen = m.screen;
     if let Some(h) = &headset {
-        (pointer, toggle) = m.headset(&h.0);
+        (pointer, toggle) = m.headset(&h.0, vr.as_ref().and_then(|v| v.one_handed));
         (m.pointer.pos, screen) = (pointer.pos, [PANEL; 2]);
     }
     let Some((e, (shows, mut island))) = player.island.and_then(|e| Some((e, q.get_mut(e).ok()?))) else {
@@ -203,16 +208,18 @@ pub(crate) fn menu_system(
     // The locomotion page's entries come after the island's own.
     let first = island.params().len() as EntryIndex;
     let poses = island.model().controller().and_then(|c| c.state.find(POSE)).is_some();
-    let built = Some((shows.0.id, poses, rules.flight));
+    let built = Some((shows.0.id, poses, rules.flight, vr.is_some()));
     if m.built != built {
         let own = (shows.0.avatar.avatar()).and_then(|r| r.expressions.as_ref());
-        (m.menu, m.built) = (with_locomotion(own.map(|x| &x.menu), first, poses, rules.flight), built);
+        let page = with_locomotion(own.map(|x| &x.menu), first, poses, rules.flight, vr.is_some());
+        (m.menu, m.built) = (Some(page), built);
     }
     let Some(page) = &m.menu else {
         m.radial = Radial::default();
         return;
     };
-    fill(&mut m.params, &island, &player);
+    let mut vr = vr.as_deref_mut();
+    fill(&mut m.params, &island, &player, &comfort, vr.as_deref());
     m.writes.clear();
     if toggle {
         m.radial.toggle(page, &mut m.writes);
@@ -231,31 +238,43 @@ pub(crate) fn menu_system(
                     _ => None,
                 }
             }
-            Some(_) => {
-                player.flying = v != 0.0;
-            }
+            Some(1) => player.flying = v != 0.0,
+            Some(2) => comfort.vignette = v,
+            Some(3) => vr.iter_mut().for_each(|vr| vr.seated = v != 0.0),
+            Some(_) => vr.iter_mut().for_each(|vr| vr.one_handed = (v as usize).checked_sub(1)),
         }
     }
     let text = m.text.get_or_insert_with(Text::without_fonts);
     text.begin();
-    fill(&mut m.params, &island, &player);
+    fill(&mut m.params, &island, &player, &comfort, vr.as_deref());
     m.radial.draw(page, &m.params, text, &mut overlay.list, screen);
     overlay.atlas = Some(Arc::clone(text.atlas()));
     overlay.icons = Some(e.to_bits());
     overlay.panel = m.panel;
 }
 
-/// The parameters the menu reads: the island's, then the locomotion page's floor pose and flight.
-fn fill(params: &mut Vec<f32>, island: &Island, player: &Player) {
+/// Entries of the locomotion page after the island's own: floor pose, flight, vignette, seated, one-handed.
+pub const LOCOMOTION: usize = 5;
+
+/// The parameters the menu reads: the island's, then the locomotion page's [`LOCOMOTION`] entries.
+fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfort, vr: Option<&Vr>) {
     params.clear();
     params.extend_from_slice(island.params());
-    params.extend([FloorPose::value(player.floor_pose), f32::from(u8::from(player.flying))]);
+    let flag = |b: bool| f32::from(u8::from(b));
+    params.extend([
+        FloorPose::value(player.floor_pose),
+        flag(player.flying),
+        comfort.vignette,
+        flag(vr.is_some_and(|v| v.seated)),
+        vr.and_then(|v| v.one_handed).map_or(0.0, |h| h as f32 + 1.0),
+    ]);
 }
 
-/// The avatar's root menu (`own`) with a locomotion page appended where it has anything to offer: stand, sit and lie
-/// on entry `first` (values 0, 1, 2 as [`FloorPose::value`]) when the avatar has [`POSE`], fly on `first + 1` where
-/// the world allows it (ADR 0121). `None` without either menu.
-fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool) -> Option<Menu> {
+/// The avatar's root menu (`own`) with a locomotion page appended: stand, sit and lie on entry `first` (values 0, 1,
+/// 2 as [`FloorPose::value`]) when the avatar has [`POSE`], fly on `first + 1` where the world allows it (ADR 0121),
+/// the vignette's strength as a dial on `first + 2`, and in VR seated mode on `first + 3` and one-handed mode on
+/// `first + 4` (1 left, 2 right; ADR 0131).
+fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool, vr: bool) -> Menu {
     let control = |name: &str, kind, parameter, value| Control {
         name: name.into(),
         icon: None,
@@ -273,12 +292,17 @@ fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: b
     if flight {
         page.push(control("Fly", ControlKind::Toggle, Some(first + 1), 1.0));
     }
-    let mut menu = own.cloned();
-    if !page.is_empty() {
-        let page = ControlKind::SubMenu(Menu { controls: page });
-        menu.get_or_insert_default()
-            .controls
-            .push(control("Locomotion", page, None, 0.0));
+    page.push(Control {
+        sub_parameters: vec![Some(first + 2)],
+        ..control("Vignette", ControlKind::RadialPuppet, None, 0.0)
+    });
+    if vr {
+        page.push(control("Seated", ControlKind::Toggle, Some(first + 3), 1.0));
+        page.push(control("Left hand only", ControlKind::Toggle, Some(first + 4), 1.0));
+        page.push(control("Right hand only", ControlKind::Toggle, Some(first + 4), 2.0));
     }
+    let mut menu = own.cloned().unwrap_or_default();
+    let page = ControlKind::SubMenu(Menu { controls: page });
+    menu.controls.push(control("Locomotion", page, None, 0.0));
     menu
 }

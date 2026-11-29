@@ -1,8 +1,8 @@
 //! The overlay pass on a real device (ADR 0117): plain and textured triangles in window pixels, blended over the
 //! frame, and a mip-less texture slot replaced between frames (ADR 0116); two views by multiview, each placed by its
-//! own matrix (ADR 0130). Skips without a Vulkan device.
+//! own matrix (ADR 0130), and vertices placed by a second set of matrices (ADR 0131). Skips without a Vulkan device.
 
-use civbb_render::overlay::{NO_TEXTURE, Vertex, pixels};
+use civbb_render::overlay::{NO_TEXTURE, Vertex, lens, pixels};
 use civbb_render::{Capacity, Context, Error, Graph, Load, MemoryLocation, Overlay, Pass, Scene, Transients, Use, vk};
 
 const SIZE: u32 = 64;
@@ -15,6 +15,7 @@ fn rect(min: [f32; 2], max: [f32; 2], color: [f32; 4], texture: u32) -> Vec<Vert
         uv: [x as f32, y as f32],
         color,
         texture,
+        space: 0,
     };
     vec![v(0, 0), v(1, 0), v(1, 1), v(0, 0), v(1, 1), v(0, 1)]
 }
@@ -201,6 +202,30 @@ fn each_view_draws_with_its_own_matrix() {
     let red = [255, 0, 0];
     assert!(near(pixel(first, 8, 8), red) && !near(pixel(first, 40, 8), red));
     assert!(near(pixel(second, 40, 8), red) && !near(pixel(second, 8, 8), red));
+    // SAFETY: nothing is in flight.
+    unsafe {
+        overlay.destroy(&ctx);
+        scene.destroy(&ctx);
+    }
+    assert_eq!(ctx.validation_errors(), 0);
+}
+
+/// Each vertex picks its set of matrices (ADR 0131): here the second set is a lens of 45° to each side, so a square
+/// from tangents -1 to 0 fills the top left quarter, beside pixels placed by the first.
+#[test]
+fn vertices_pick_their_set_of_matrices() {
+    let Some(ctx) = device() else { return };
+    let scene = Scene::new(&ctx, ONE).unwrap();
+    let overlay = Overlay::new(&ctx, &scene, FORMAT, 1, 64).unwrap();
+    let mut vertices = rect([-1.0, -1.0], [0.0, 0.0], [1.0, 0.0, 0.0, 1.0], NO_TEXTURE);
+    vertices.iter_mut().for_each(|v| v.space = 1);
+    vertices.extend(rect([48.0, 48.0], [64.0, 64.0], [0.0, 0.0, 1.0, 1.0], NO_TEXTURE));
+    let matrices = [pixels(SIZE, SIZE), lens([-1.0, 1.0, 1.0, -1.0])];
+    let pixels = render(&ctx, &scene, &overlay, &matrices, &vertices);
+    let (red, blue, grey) = ([255, 0, 0], [0, 0, 255], [51, 51, 51]);
+    assert!(near(pixel(&pixels, 4, 4), red) && near(pixel(&pixels, 28, 28), red));
+    assert!(near(pixel(&pixels, 36, 4), grey) && near(pixel(&pixels, 4, 36), grey));
+    assert!(near(pixel(&pixels, 56, 56), blue));
     // SAFETY: nothing is in flight.
     unsafe {
         overlay.destroy(&ctx);

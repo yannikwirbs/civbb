@@ -21,7 +21,7 @@ const USAGE: &str = "usage:
                      [--avatar lean|bloated | --package <package.civpkg> --key <key-file>]
   civbb-client view [<package.civpkg>... --key <key-file> | --avatar lean|bloated] [--copies N] [--frames F]
                     [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--turn smooth|snap]
-                    [--msaa N] [--xr [--steer head|hand]]
+                    [--msaa N] [--vignette 0..1] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
   civbb-client measure <package.civpkg> --key <key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <key-file>
@@ -53,7 +53,10 @@ executable). In the headset the avatar's head and hands follow yours once calibr
 pose and press the left menu button (B on Index controllers; ADR 0124). The left stick moves where you look
 (--steer hand: where the left controller points; click it to run), the right stick turns (--turn), A jumps (the
 right menu button on Vive wands); walking in the room moves the avatar, walls stop it, and crouching or lying down
-is your head's height (ADR 0125).
+is your head's height (ADR 0125). --vignette darkens the view's edges while the player moves or turns smoothly, at
+that strength (default 1 in the headset, 0 on the desktop); --seated lifts you to your standing height; --one-handed
+puts moving, turning (sideways), running (a full push) and the menu (the stick's click) on that hand's stick
+(ADR 0131). The menu's Locomotion page sets all three.
 
 measure runs a package's avatar through bench on one worker (N avatars, default 100, W + F frames, default 60 +
 300) and through the viewer's frames on an offscreen 1280x720 target (N copies, same frames) and prints the times
@@ -172,6 +175,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let mut trackers = None;
     let mut turning = Turning::default();
     let mut steer = Steer::Head;
+    let (mut vignette, mut seated, mut one_handed) = (None, false, None);
     let mut msaa = view::MSAA;
     let mut xr = false;
     let mut it = args.iter();
@@ -202,6 +206,19 @@ fn run_view(args: &[String]) -> ExitCode {
                 _ => None,
             })
             .map(|s| steer = s),
+            "--vignette" => (it.next().and_then(|v| v.parse::<f32>().ok()))
+                .filter(|v| (0.0..=1.0).contains(v))
+                .map(|v| vignette = Some(v)),
+            "--seated" => {
+                seated = true;
+                Some(())
+            }
+            "--one-handed" => (match it.next().map(String::as_str) {
+                Some("left") => Some(0),
+                Some("right") => Some(1),
+                _ => None,
+            })
+            .map(|h| one_handed = Some(h)),
             "--msaa" => it.next().and_then(|v| v.parse().ok()).map(|n| msaa = n),
             "--xr" => {
                 xr = true;
@@ -264,6 +281,9 @@ fn run_view(args: &[String]) -> ExitCode {
         trackers,
         turning,
         steer,
+        vignette: vignette.unwrap_or(if xr { 1.0 } else { 0.0 }),
+        seated,
+        one_handed,
         msaa,
     };
     let ran = match xr {
@@ -501,6 +521,9 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         trackers: None,
         turning: Turning::default(),
         steer: Steer::Head,
+        vignette: 0.0,
+        seated: false,
+        one_handed: None,
         msaa: view::MSAA,
     };
     let gpu = match view::run_headless(view, width, height) {

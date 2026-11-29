@@ -12,6 +12,7 @@ use civbb_core::{Counters, System, jobs, profile};
 use civbb_dynamics::contact::{self, Participant};
 
 use crate::affinity;
+use crate::comfort::{Comfort, comfort_system};
 use crate::controller::WorldMesh;
 use crate::extract::{Camera, Snapshot, extract_system};
 use crate::island::Island;
@@ -189,18 +190,20 @@ impl Runtime {
         self.schedule.add_systems(extract_system.in_set(Step::Extract));
     }
 
-    /// Adds the desktop player (ADR 0106): the [`Input`] and [`Player`] resources, a [`WorldMesh`] (a flat ground
-    /// unless one is there already, ADR 0110) and, in `PosesIn`, the system that moves the player's island through it
-    /// and places the [`Camera`].
+    /// Adds the desktop player (ADR 0106): the [`Input`], [`Player`] and [`Comfort`] resources, a [`WorldMesh`] (a
+    /// flat ground unless one is there already, ADR 0110) and, in `PosesIn`, the system that moves the player's island
+    /// through it and places the [`Camera`], then the comfort vignette's (ADR 0131).
     pub fn add_player(&mut self) {
         self.world.init_resource::<Camera>();
         self.world.init_resource::<Input>();
         self.world.init_resource::<Player>();
         self.world.init_resource::<WorldRules>();
+        self.world.init_resource::<Comfort>();
         if !self.world.contains_resource::<WorldMesh>() {
             self.world.insert_resource(WorldMesh::plane());
         }
-        self.schedule.add_systems(player_system.in_set(Step::PosesIn));
+        self.schedule
+            .add_systems((player_system, comfort_system).chain().in_set(Step::PosesIn));
     }
 
     /// Adds the expression menu (ADR 0117, after [`Self::add_player`]): the [`ExpressionMenu`] and [`Overlay`]
@@ -242,8 +245,12 @@ impl Runtime {
         self.schedule
             .add_systems(vr_system.before(player_system).in_set(Step::PosesIn));
         let systems = (trackers_system, stage_system).chain();
-        self.schedule
-            .add_systems(systems.after(player_system).in_set(Step::PosesIn));
+        self.schedule.add_systems(
+            systems
+                .after(player_system)
+                .before(comfort_system)
+                .in_set(Step::PosesIn),
+        );
     }
 
     /// Adds `island` as an entity, after every island already spawned.

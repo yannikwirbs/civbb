@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use civbb_core::math::mat4_mul;
 use civbb_format::material::ColorSpace;
 use civbb_render::material::{MATERIAL_WORDS, pack};
-use civbb_render::overlay::{NO_TEXTURE, Vertex, pixels};
+use civbb_render::overlay::{NO_TEXTURE, Vertex, lens, pixels};
 use civbb_render::skin::{Job, SkinnedMesh, Skinning};
 use civbb_render::{
     Access, Batches, Capacity, Context, Draw, External, Forward, FrameStatus, Graph, ImageId, MaterialId, MeshData,
@@ -345,7 +345,7 @@ pub(crate) fn draw(
 
 /// As [`draw`] from `views`, one per layer of the target by multiview (the eyes of a headset), into `into` or the
 /// renderer's own target. A mesh is drawn when any view sees it; the overlay on its VR panel in every view (ADR 0130),
-/// in window pixels only with one view.
+/// in window pixels only with one view, and the comfort vignette in front of every eye (ADR 0131).
 pub(crate) fn draw_views(
     renderer: &mut Renderer,
     gpu: &mut Gpu,
@@ -417,15 +417,17 @@ pub(crate) fn draw_views(
         );
         b.forward
             .add(graph, &b.scene, target, skinned, views, batches, updates, clear);
-        match &panel {
-            Some(matrices) => b.overlay.add(graph, &b.scene, target, matrices, overlay),
+        // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131).
+        let mut matrices = match panel {
+            Some(m) => m,
             None if views.len() == 1 => {
                 let extent = graph.extent(target);
-                let matrices = [pixels(extent.width, extent.height)];
-                b.overlay.add(graph, &b.scene, target, &matrices, overlay);
+                vec![pixels(extent.width, extent.height)]
             }
-            None => {}
-        }
+            None => vec![[0.0; 16]; views.len()],
+        };
+        matrices.extend(views.iter().map(|v| lens(v.tangents)));
+        b.overlay.add(graph, &b.scene, target, &matrices, overlay);
     });
     let status = match into {
         Some(t) => renderer.frame_into(t, build)?,
@@ -459,6 +461,7 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
         .map(|i| &b.uploads[&i.package].bindless);
     let atlas = b.atlas.map_or(NO_TEXTURE, |(slot, _)| slot);
     out.clear();
+    crate::comfort::vignette(o.vignette, out);
     out.extend(o.list.vertices.iter().map(|v| Vertex {
         pos: v.pos,
         uv: v.uv,
@@ -468,6 +471,7 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
             Texture::Atlas => atlas,
             Texture::Icon(i) => icons.and_then(|t| t.get(i as usize)).copied().unwrap_or(NO_TEXTURE),
         },
+        space: 0,
     }));
     Ok(())
 }
