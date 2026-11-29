@@ -38,7 +38,8 @@ struct Profile {
     /// the system's).
     calibrate: &'static str,
     /// The button that opens the expression menu and goes back in it (ADR 0130): its hand (0 left, 1 right) and
-    /// input; `None` where no button is free (the Vive wand, #177).
+    /// input; `None` where no button is free (the Vive wand): a short press of the calibrate button, which then
+    /// calibrates when held (ADR 0135).
     menu: Option<(usize, &'static str)>,
     /// Each hand's trigger: its pull, and whether the index finger touches it.
     trigger: Option<&'static str>,
@@ -109,6 +110,43 @@ const PROFILES: [Profile; 4] = [
         ],
     },
 ];
+
+/// How long the shared button (ADR 0135) is held to calibrate rather than open the menu, in nanoseconds.
+const HOLD: i64 = 1_000_000_000;
+
+/// The shared button's presses (ADR 0135): a short one on release, a hold once it lasts [`HOLD`].
+#[derive(Clone, Copy, Debug, Default)]
+struct Hold {
+    /// When the button went down, while it is down.
+    down: Option<i64>,
+    /// This press was a hold.
+    held: bool,
+}
+
+impl Hold {
+    /// The button is `down` at `now` (nanoseconds): whether a short press ended, and whether a hold was reached.
+    fn update(&mut self, down: bool, now: i64) -> (bool, bool) {
+        match (down, self.down) {
+            (true, None) => {
+                *self = Hold {
+                    down: Some(now),
+                    held: false,
+                };
+                (false, false)
+            }
+            (true, Some(since)) => {
+                let reached = !self.held && now - since >= HOLD;
+                self.held |= reached;
+                (false, reached)
+            }
+            (false, Some(_)) => {
+                self.down = None;
+                (!self.held, false)
+            }
+            (false, None) => (false, false),
+        }
+    }
+}
 
 /// One hand's finger controls; the gesture they make is the client's (ADR 0126).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -200,6 +238,9 @@ pub(crate) struct Input {
     interact: xr::Action<bool>,
     calibrate: xr::Action<bool>,
     menu: xr::Action<bool>,
+    /// The calibrate button of a profile without a menu button (ADR 0135), and its presses.
+    shared: xr::Action<bool>,
+    hold: Hold,
     haptic: xr::Action<xr::Haptic>,
     _grip: xr::Action<xr::Posef>,
     _aim: xr::Action<xr::Posef>,
@@ -235,6 +276,7 @@ impl Input {
         let interact = set.create_action::<bool>("interact", "Sit or stand up", &[])?;
         let calibrate = set.create_action::<bool>("calibrate", "Calibrate", &[])?;
         let menu = set.create_action::<bool>("menu", "Expression menu", &[])?;
+        let shared = set.create_action::<bool>("shared", "Expression menu; hold to calibrate", &[])?;
         let haptic = set.create_action::<xr::Haptic>("haptic", "Vibration", &hands)?;
         for profile in PROFILES {
             let path = |p: &str| instance.string_to_path(p);
@@ -271,10 +313,13 @@ impl Input {
             if let Some(i) = profile.interact {
                 bindings.push(xr::Binding::new(&interact, path(&format!("{right}/input/{i}"))?));
             }
-            let c = profile.calibrate;
-            bindings.push(xr::Binding::new(&calibrate, path(&format!("{left}/input/{c}"))?));
-            if let Some((hand, m)) = profile.menu {
-                bindings.push(xr::Binding::new(&menu, path(&format!("{}/input/{m}", HANDS[hand]))?));
+            let c = path(&format!("{left}/input/{}", profile.calibrate))?;
+            match profile.menu {
+                Some((hand, m)) => {
+                    bindings.push(xr::Binding::new(&calibrate, c));
+                    bindings.push(xr::Binding::new(&menu, path(&format!("{}/input/{m}", HANDS[hand]))?));
+                }
+                None => bindings.push(xr::Binding::new(&shared, c)),
             }
             instance.suggest_interaction_profile_bindings(path(profile.path)?, &bindings)?;
         }
@@ -346,6 +391,8 @@ impl Input {
             interact,
             calibrate,
             menu,
+            shared,
+            hold: Hold::default(),
             haptic,
             _grip: grip,
             _aim: aim,
@@ -356,8 +403,10 @@ impl Input {
     }
 
     /// Syncs the actions, locates the head, hands, trackers and gaze and reads the face at `time`.
-    pub(crate) fn poses(&self, session: &xr::Session<xr::Vulkan>, time: xr::Time) -> Result<Poses> {
+    pub(crate) fn poses(&mut self, session: &xr::Session<xr::Vulkan>, time: xr::Time) -> Result<Poses> {
         session.sync_actions(&[xr::ActiveActionSet::new(&self.set)])?;
+        let shared = self.shared.state(session, xr::Path::NULL)?;
+        let (short, held) = (self.hold).update(shared.is_active && shared.current_state, time.as_nanos());
         let locate = |space: &xr::Space| -> Result<Option<xr::Posef>> {
             let at = space.locate(&self.space, time)?;
             let valid = xr::SpaceLocationFlags::ORIENTATION_VALID | xr::SpaceLocationFlags::POSITION_VALID;
@@ -416,8 +465,8 @@ impl Input {
                 pressed(&self.click, self.hands[1])?,
             ],
             interact: pressed(&self.interact, xr::Path::NULL)?,
-            calibrate: pressed(&self.calibrate, xr::Path::NULL)?,
-            menu: pressed(&self.menu, xr::Path::NULL)?,
+            calibrate: pressed(&self.calibrate, xr::Path::NULL)? || held,
+            menu: pressed(&self.menu, xr::Path::NULL)? || short,
         })
     }
 
@@ -430,5 +479,29 @@ impl Input {
             .frequency(pulse.frequency)
             .amplitude(pulse.amplitude.clamp(0.0, 1.0));
         Ok(self.haptic.apply_feedback(session, self.hands[hand], &vibration)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A press shorter than the hold opens the menu when it ends; a longer one calibrates once, at the hold, and
+    /// its release does nothing.
+    #[test]
+    fn the_shared_button_tells_a_press_from_a_hold() {
+        let ms = 1_000_000;
+        let mut h = Hold::default();
+        assert_eq!(h.update(false, 0), (false, false));
+        assert_eq!(h.update(true, 10 * ms), (false, false));
+        assert_eq!(h.update(true, 900 * ms), (false, false));
+        assert_eq!(h.update(false, 950 * ms), (true, false));
+        assert_eq!(h.update(true, 2000 * ms), (false, false));
+        assert_eq!(h.update(true, 2999 * ms), (false, false));
+        assert_eq!(h.update(true, 3000 * ms), (false, true));
+        assert_eq!(h.update(true, 4000 * ms), (false, false));
+        assert_eq!(h.update(false, 4100 * ms), (false, false));
+        assert_eq!(h.update(true, 5000 * ms), (false, false));
+        assert_eq!(h.update(false, 5100 * ms), (true, false));
     }
 }
