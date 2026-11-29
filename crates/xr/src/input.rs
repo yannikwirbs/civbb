@@ -229,7 +229,9 @@ pub(crate) struct Input {
     head: xr::Space,
     space: xr::Space,
     hands: [xr::Path; 2],
-    stick: xr::Action<xr::Vector2f>,
+    /// One stick action per hand, without subaction paths: a runtime that ignores the hand filter on a shared
+    /// action hands one hand's stick to both (#198, one-handed mode walked with the other stick).
+    sticks: [xr::Action<xr::Vector2f>; 2],
     trigger: xr::Action<f32>,
     trigger_touch: xr::Action<bool>,
     squeeze: xr::Action<f32>,
@@ -267,7 +269,10 @@ impl Input {
         let hands = [hands[0]?, hands[1]?];
         let grip = set.create_action::<xr::Posef>("grip", "Hand grip", &hands)?;
         let aim = set.create_action::<xr::Posef>("aim", "Hand aim", &hands)?;
-        let stick = set.create_action::<xr::Vector2f>("stick", "Move and turn", &hands)?;
+        let sticks = [
+            set.create_action::<xr::Vector2f>("stick_left", "Left stick", &[])?,
+            set.create_action::<xr::Vector2f>("stick_right", "Right stick", &[])?,
+        ];
         let trigger = set.create_action::<f32>("trigger", "Trigger", &hands)?;
         let trigger_touch = set.create_action::<bool>("trigger_touch", "Index finger on the trigger", &hands)?;
         let squeeze = set.create_action::<f32>("squeeze", "Grip", &hands)?;
@@ -283,12 +288,12 @@ impl Input {
             let path = |p: &str| instance.string_to_path(p);
             let [left, right] = HANDS;
             let mut bindings = Vec::new();
-            for (hand, thumbs) in HANDS.into_iter().zip(profile.thumb) {
+            for ((hand, thumbs), stick) in HANDS.into_iter().zip(profile.thumb).zip(&sticks) {
                 bindings.push(xr::Binding::new(&grip, path(&format!("{hand}/input/grip/pose"))?));
                 bindings.push(xr::Binding::new(&aim, path(&format!("{hand}/input/aim/pose"))?));
                 bindings.push(xr::Binding::new(&haptic, path(&format!("{hand}/output/haptic"))?));
                 if let Some(s) = profile.stick {
-                    bindings.push(xr::Binding::new(&stick, path(&format!("{hand}/input/{s}"))?));
+                    bindings.push(xr::Binding::new(stick, path(&format!("{hand}/input/{s}"))?));
                 }
                 if let Some(t) = profile.trigger {
                     bindings.push(xr::Binding::new(&trigger, path(&format!("{hand}/input/{t}"))?));
@@ -382,7 +387,7 @@ impl Input {
             head: session.create_reference_space(xr::ReferenceSpaceType::VIEW, xr::Posef::IDENTITY)?,
             space,
             hands,
-            stick,
+            sticks,
             trigger,
             trigger_touch,
             squeeze,
@@ -417,8 +422,8 @@ impl Input {
             let s = action.state(session, hand)?;
             Ok(s.changed_since_last_sync && s.current_state)
         };
-        let stick = |hand: xr::Path| -> Result<[f32; 2]> {
-            let s = self.stick.state(session, hand)?;
+        let stick = |hand: usize| -> Result<[f32; 2]> {
+            let s = self.sticks[hand].state(session, xr::Path::NULL)?;
             Ok(if s.is_active {
                 [s.current_state.x, s.current_state.y]
             } else {
@@ -454,7 +459,7 @@ impl Input {
             head: locate(&self.head)?,
             grips: [locate(&self.grip_spaces[0])?, locate(&self.grip_spaces[1])?],
             aims: [locate(&self.aim_spaces[0])?, locate(&self.aim_spaces[1])?],
-            sticks: [stick(self.hands[0])?, stick(self.hands[1])?],
+            sticks: [stick(0)?, stick(1)?],
             fingers: [fingers(self.hands[0])?, fingers(self.hands[1])?],
             hands,
             trackers,

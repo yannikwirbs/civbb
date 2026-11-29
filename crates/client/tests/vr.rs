@@ -465,3 +465,25 @@ fn the_users_height_is_estimated_rising_only_or_set_and_the_avatars_size_is_the_
     frame(&mut runtime, at(1.75));
     assert!((eye(&runtime, &at(1.75))[1] - 3.1).abs() < 1e-4);
 }
+
+#[test]
+fn one_handed_the_other_stick_alone_neither_walks_nor_turns() {
+    for hand in [0, 1] {
+        let mut vr = Vr::new(Turning::Snap(SNAP), Steer::Head);
+        vr.one_handed = Some(hand);
+        let (mut runtime, _) = vr_player(WorldMesh::plane(), vr);
+        frame(&mut runtime, standing());
+        let (start, yaw) = (
+            runtime.world.resource::<Player>().pos,
+            runtime.world.resource::<Player>().yaw,
+        );
+        let mut sticks = [[0.0; 2]; 2];
+        sticks[1 - hand] = [1.0, 1.0];
+        for _ in 0..60 {
+            frame(&mut runtime, Poses { sticks, ..standing() });
+        }
+        let player = runtime.world.resource::<Player>();
+        assert!(close(player.pos, start, 1e-5), "hand {hand}: {:?}", player.pos);
+        assert_eq!(player.yaw, yaw, "hand {hand}");
+    }
+}
