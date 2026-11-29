@@ -14,7 +14,7 @@ use civbb_client::extract::Camera;
 use civbb_client::frame::{Runtime, Shows};
 use civbb_client::gamepad::{SNAP, Turning};
 use civbb_client::package::Package;
-use civbb_client::player::{Input, Player, Posture, RUN, WALK};
+use civbb_client::player::{Input, Player, Posture, RUN, WALK, WorldRules};
 use civbb_client::station::Station;
 use civbb_client::tracking::Trackers;
 use civbb_client::vr::{self, HeadsetPoses, Steer, Vr};
@@ -486,4 +486,33 @@ fn one_handed_the_other_stick_alone_neither_walks_nor_turns() {
         assert!(close(player.pos, start, 1e-5), "hand {hand}: {:?}", player.pos);
         assert_eq!(player.yaw, yaw, "hand {hand}");
     }
+}
+
+#[test]
+fn flying_the_stick_follows_the_heads_pitch_and_walking_stays_level() {
+    // The head looking 30 degrees up, the stick fully forward for a second.
+    let up = FRAC_PI_6;
+    let mut poses = standing();
+    poses.head = Some(xr::Posef {
+        orientation: xr::Quaternionf {
+            x: (up / 2.0).sin(),
+            y: 0.0,
+            z: 0.0,
+            w: (up / 2.0).cos(),
+        },
+        ..pose([0.0, EYES, 0.0], 0.0)
+    });
+    // Walking: level.
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+    frame(&mut runtime, poses);
+    let went = walk(&mut runtime, poses);
+    assert!(went[1].abs() < 1e-4 && went[2] > 0.0, "{went:?}");
+    // Flying: up and ahead along the look.
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+    runtime.world.resource_mut::<WorldRules>().flight = true;
+    runtime.world.resource_mut::<Player>().flying = true;
+    frame(&mut runtime, poses);
+    let went = walk(&mut runtime, poses);
+    let climb = went[1].atan2(went[0].hypot(went[2]));
+    assert!(went[1] > 0.5 && (climb - up).abs() < 0.02, "{went:?}");
 }
