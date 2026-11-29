@@ -411,6 +411,14 @@ What exists, by area. Read the section for the area you touch; update it when th
   through the render thread (`Message::Frame(Box<Snapshot>, ..)`, clippy's large enum variant). Test
   `tests/menu.rs` `in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle`; render `tests/overlay.rs`
   `each_view_draws_with_its_own_matrix`. Never seen in a headset (#174).
+- Comfort (#171, ADR 0131): `overlay::Vertex::space` picks a matrix set (`SPACES` = 2, `views` matrices each; push
+  carries the view count); set 0 window pixels or the VR panel (zero matrices in a headset without a panel), set 1
+  `overlay::lens(View::tangents)`, the plane one unit in front of each eye. Client `comfort.rs`: `Comfort`
+  (`vignette` strength, eased `amount`), `comfort_system` after the player and stage systems (motion of
+  `Camera::stage` in VR, of the player's origin on the desktop; jumps over 2 m or 15° count as none), `vignette()`
+  ring of 48 segments drawn first by `gpu::overlay`. `view --vignette` (default 1 with `--xr`, else 0), `--seated`,
+  `--one-handed left|right`; locomotion page entries `first + 2..=4` (`menu::LOCOMOTION`). Seen in a desktop capture
+  (`view --avatar lean --world --vignette 1`, W held: edges darken); not in a headset (#174).
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 
@@ -547,7 +555,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   still the weight when a controller reports one), `hands::grip` places a hand without a valid grip by its palm.
   `Trackers::fingers` -> `ik::Targets::fingers` (every frame, no calibration) -> `Island::step` writes them over the
   animated fingers with `Rig::write_fingers` where `LeftFingers`/`RightFingers` are tracked. The viewer rewrites `Input::forward/right` each frame and `vr_system` adds onto
-  them: runtime tests reset them per frame. Bench (`reach` in `bench.rs` sets all three goals and the pitch on every island):
+  them: runtime tests reset them per frame. Seated and one-handed modes (#171, ADR 0131): `Vr::seated` lifts
+  `play` once by calibrated standing eye height minus the head's (`lift`), `Vr::one_handed` maps one stick to
+  forward/back and turn, a push of `RUN_AT` 0.9 runs, its click (`Poses::clicks`, per hand; replaced `run`) opens
+  the menu. Tests in `tests/vr.rs` and `tests/menu.rs`. Bench (`reach` in `bench.rs` sets all three goals and the pitch on every island):
   IK 4.5 µs per avatar on 1 worker (lean and bloated alike), bloated 100 avatars 6.96 to 7.74 ms/frame on 1 worker,
   unchanged at 13 workers (0.81 ms).
 - Benchmark on the reference PC (release, bloated, #132): 100 avatars 7.03 ms/frame on 1 worker, 0.756 ms on 16
