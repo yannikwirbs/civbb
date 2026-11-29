@@ -151,6 +151,19 @@ Internal deps: none
 - `src/validate.rs`: Structural validation and hard caps for untrusted avatars. After [`validate`] passes, every index is in range.
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
 
+## `crates/node` (civbb-node)
+
+The node: one process hosting many instances, relaying their players' traffic over QUIC (design doc §12, §12b; ADR 0138).
+
+Internal deps: civbb-protocol
+
+- `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
+- `src/dev.rs`: Development TLS: a fresh self-signed certificate per node start, and the client config that trusts one.
+- `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses relayed as datagrams.
+- `src/lib.rs`: The node (design doc §12, §12b; ADR 0138): one QUIC endpoint and many instances, each an actor task.
+- `src/main.rs`: `civbb-node`: runs a node with the instances named on the command line until the process is stopped.
+- `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
+
 ## `crates/pipeline` (civbb-pipeline)
 
 Content compiler: imports glTF/VRM sources into the format model and builds runtime packages.
@@ -428,6 +441,7 @@ Internal deps: none
 - `docs/adr/0135-vive-menu-button.md`: 0135: The Vive wand's left menu button: a short press for the expression menu, a hold to calibrate
 - `docs/adr/0136-touch-on-the-hands.md`: 0136: Touch on the player's hands: built-in hand receivers on the player's island, a pulse when a touch starts
 - `docs/adr/0137-protocol-wire-encoding.md`: 0137: Protocol wire encoding, framing and version negotiation
+- `docs/adr/0138-node-process-and-actors.md`: 0138: Node process, instance actors and backpressure
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
