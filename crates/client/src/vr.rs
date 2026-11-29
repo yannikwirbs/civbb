@@ -166,6 +166,12 @@ fn heading(rot: Quat) -> f32 {
     if x.hypot(z) < 1e-6 { 0.0 } else { x.atan2(z) }
 }
 
+/// The pitch of a device's forward (OpenXR's -Z) in tracking space: positive up.
+fn pitch(rot: Quat) -> f32 {
+    let [x, y, z] = rotate(rot, [0.0, 0.0, -1.0]);
+    y.atan2(x.hypot(z))
+}
+
 fn about_y(angle: f32) -> Quat {
     let (s, c) = (angle / 2.0).sin_cos();
     [0.0, s, 0.0, c]
@@ -254,9 +260,10 @@ pub(crate) fn vr_system(
         Steer::Head => poses.head,
         Steer::Hand => poses.aims[0],
     };
-    let (s, c) = steer
-        .map_or(0.0, |p| heading(from_play_space(&vr.play, &p).rot))
-        .sin_cos();
+    let steering = steer.map(|p| from_play_space(&vr.play, &p).rot);
+    let (s, c) = steering.map_or(0.0, heading).sin_cos();
+    // The view's pitch is the steering direction's, which flight follows as the desktop's does (#199).
+    input.look[1] += steering.map_or(0.0, pitch) - player.pitch;
     // One-handed, the one stick moves forward and back and turns sideways, and a full push runs.
     let ([[x, y], [turn, _]], run) = match vr.one_handed {
         None => (poses.sticks, poses.clicks[0]),
