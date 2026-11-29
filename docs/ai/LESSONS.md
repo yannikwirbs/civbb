@@ -75,7 +75,7 @@ Add a line to the matching file whenever something costs more than one attempt.
   invalid position with zeros: check the state flags before using a pose (`Frames::views` returns `None` without
   ORIENTATION_VALID); a zero quaternion handed to `xrEndFrame` is XR_ERROR_POSE_INVALID.
 - A bevy system with more than 7 parameters fails clippy's `too_many_arguments` under `-D warnings`: group related
-  ones into a tuple parameter (`(world, rules): (Res<WorldMesh>, Res<WorldRules>)`) instead of an `allow`.
+  ones into a tuple parameter (`(world, rules): (Res<WorldMesh>, Res<WorldRules>)`) instead of an `allow`. A tuple of four `Option<Res..>`s trips `type_complexity`: spread them over the tuples, three at most.
 - Tracking-space devices from the headset have the half turn of ADR 0124 in their rotation: a device rotation of
   identity is an OpenXR head facing +Z, backwards. Build test head poses in the play space (orientation identity =
   looking ahead, -Z), not from rest bone rotations, or heading-based logic (the VR body follow) turns the body.
