@@ -209,6 +209,26 @@ impl Context {
     /// Copies the first `layers` layers of a `width` by `height` image of 4-byte texels, in `TransferSrc`, back:
     /// rows tightly packed from the top, layer after layer. Submitted on the queue after the work that wrote it.
     pub fn read_image(&self, image: vk::Image, width: u32, height: u32, layers: u32) -> Result<Vec<u8>> {
+        self.read(image, vk::ImageAspectFlags::COLOR, [width, height, layers])
+    }
+
+    /// As [`Context::read_image`] for a [`crate::DEPTH`] image: each texel's depth.
+    pub fn read_depth(&self, image: vk::Image, width: u32, height: u32, layers: u32) -> Result<Vec<f32>> {
+        let bytes = self.read(image, vk::ImageAspectFlags::DEPTH, [width, height, layers])?;
+        Ok(bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&b| f32::from_le_bytes(b))
+            .collect())
+    }
+
+    fn read(
+        &self,
+        image: vk::Image,
+        aspect: vk::ImageAspectFlags,
+        [width, height, layers]: [u32; 3],
+    ) -> Result<Vec<u8>> {
         let buffer = self.create_buffer(
             "read back",
             u64::from(width) * u64::from(height) * 4 * u64::from(layers),
@@ -219,7 +239,7 @@ impl Context {
         let copied = self.one_shot(|d, cmd| {
             let region = vk::BufferImageCopy::default()
                 .image_subresource(vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    aspect_mask: aspect,
                     mip_level: 0,
                     base_array_layer: 0,
                     layer_count: layers,

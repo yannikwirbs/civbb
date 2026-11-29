@@ -10,7 +10,7 @@ use civbb_render::overlay::{NO_TEXTURE, Vertex, lens, pixels};
 use civbb_render::skin::{Job, SkinnedMesh, Skinning};
 use civbb_render::{
     Access, Batches, Capacity, Context, Draw, External, Forward, FrameStatus, Graph, ImageId, MaterialId, MeshData,
-    Output, Overlay, Pass, Renderer, Result, Scene, View, batch, vk,
+    Output, Overlay, Pass, Renderer, Result, Scene, Use, View, batch, vk,
 };
 use civbb_ui::draw::Texture;
 
@@ -340,11 +340,11 @@ pub(crate) fn draw(
     let extent = renderer.extent().unwrap_or_default();
     let aspect = extent.width.max(1) as f32 / extent.height.max(1) as f32;
     let view = View::look_at(eye, target, fov_y, aspect, NEAR);
-    draw_views(renderer, gpu, snapshot, s, &[view], None)
+    draw_views(renderer, gpu, snapshot, s, &[view], None, None)
 }
 
 /// As [`draw`] from `views`, one per layer of the target by multiview (the eyes of a headset), into `into` or the
-/// renderer's own target. A mesh is drawn when any view sees it; the overlay on its VR panel in every view (ADR 0130),
+/// renderer's own target, keeping the depth in `depth` (a headset's depth swapchain image, ADR 0134). A mesh is drawn when any view sees it; the overlay on its VR panel in every view (ADR 0130),
 /// in window pixels only with one view, and the comfort vignette in front of every eye (ADR 0131).
 pub(crate) fn draw_views(
     renderer: &mut Renderer,
@@ -353,6 +353,7 @@ pub(crate) fn draw_views(
     s: &mut Scratch,
     views: &[View],
     into: Option<External>,
+    depth: Option<External>,
 ) -> Result<Option<(usize, usize)>> {
     gpu.sync(renderer, snapshot)?;
     let clear = snapshot.camera.clear;
@@ -415,15 +416,14 @@ pub(crate) fn draw_views(
                 // SAFETY: the graph records this outside a rendering scope on the renderer's device.
                 .record(|d, cmd| unsafe { skinning.record(d, cmd, &jobs) }),
         );
+        let extent = graph.extent(target);
+        let depth = depth.map(|d| graph.import_depth(d.image, d.view, extent, d.layers, Use::Undefined, d.last));
         b.forward
-            .add(graph, &b.scene, target, skinned, views, batches, updates, clear);
+            .add(graph, &b.scene, target, depth, skinned, views, batches, updates, clear);
         // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131).
         let mut matrices = match panel {
             Some(m) => m,
-            None if views.len() == 1 => {
-                let extent = graph.extent(target);
-                vec![pixels(extent.width, extent.height)]
-            }
+            None if views.len() == 1 => vec![pixels(extent.width, extent.height)],
             None => vec![[0.0; 16]; views.len()],
         };
         matrices.extend(views.iter().map(|v| lens(v.tangents)));

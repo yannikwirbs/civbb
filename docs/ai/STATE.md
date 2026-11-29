@@ -360,9 +360,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Stereo frames (#163, ADR 0123): `Session::new(..) -> (Session, Frames)`: `Session` on the simulation thread
   (`poll`: begins on READY, `Status::Stopping` on STOPPING for the caller to settle and `end`, `Status::Exit` on
   EXITING/LOSS_PENDING; `wait`, `request_exit`), `Frames` on the render thread (`begin`, `views(time)` = `None`
-  without a valid orientation, `acquire` = image index, `release`, `end(time, views)`; one colour swapchain of 2
-  layers, usage colour attachment + transfer dst, size = largest recommended; stage space else local; no per-eye
-  fallback, no depth: #175). `civbb_render::Renderer::external(ctx, format, w, h)` + `frame_into(External { image,
+  without a valid orientation, `acquire` = colour and depth image indices, `release`, `end(time, views)`; one colour
+  swapchain of 2 layers, usage colour attachment + transfer dst, size = largest recommended; stage space else local;
+  no per-eye fallback). `civbb_render::Renderer::external(ctx, format, w, h)` + `frame_into(External { image,
   view, layers, last })`; `View::eye(pos, rot, fov [l, r, u, d], near)` (asymmetric, reverse Z);
   `Context::read_image(image, w, h, layers)`; `Error::Target`. Client: `render_thread::Present` (`Own` = `gpu::draw`;
   `xr::Headset`), `RenderThread::draw(snapshot, pace)`; `gpu::draw_views(.., views, into)` (multiview with
@@ -372,6 +372,14 @@ What exists, by area. Read the section for the area you touch; update it when th
   its look (until #165); `Pacing` counts frames waited for, unrendered, missed periods (`xr::missed`). Test
   `xr::tests::stereo_layers_differ_by_the_eye_offset` (lean, 256 px, 90 degrees, 64 mm at 1.5 m: 5.56 px measured,
   5.46 expected). Never run against a headset (none here; #174 has the steps).
+- Depth submission (#175, ADR 0134): `Xr::depth` (XR_KHR_composition_layer_depth enabled when listed);
+  `Session::new(.., near: Option<f32>)` adds a D32 depth swapchain (`DEPTH_FORMAT`, `Frames::depth_images`, 2 layers)
+  where offered; `Frames::end` chains an `XrCompositionLayerDepthInfoKHR` per view (min 0, max 1, nearZ +inf, farZ
+  near). Render: `Forward::add(.., depth: Option<ImageId>, ..)` draws into it, or with MSAA resolves sample zero into it
+  (`Pass::resolve_depth`, `Use::DepthResolve`); `Graph::import_depth`; depth layout is DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+  everywhere (OpenXR's); `Context::read_depth`. Client: `Headset::depths`, `draw_views(.., into, depth)`. Tests: render
+  `graph.rs` `a_depth_resolve_writes_an_imported_depth_image`; client `xr::tests::the_depth_layers_hold_each_eyes_depth`
+  (1x and 4x). The overlay writes no depth. Never seen in a headset (#174).
 - Poses (#164, ADR 0124): `civbb_xr::Poses` (`head`, `grips`, `aims` per hand, `None` without valid orientation and
   position; `calibrate` = pressed since the last sync) from `Session::poses(time)`, which syncs the action set made
   and attached in `Session::new` (`input.rs`: grip and aim per hand, calibrate on the left menu button, B on Index;

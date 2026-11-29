@@ -404,8 +404,10 @@ impl Forward {
     /// Adds the frame's two passes to `graph`: one writing the views, draw records, commands and the changed
     /// `materials` (index from [`Scene::add_material`], record from [`crate::material::pack`]), then the forward pass
     /// drawing `batches` into `target` (cleared to `clear`) with a transient depth buffer, view `i` into layer `i`;
-    /// multisampled, into a transient colour image resolved into `target`. `skinned` is [`Scene::skinned`] in the
-    /// graph, written by an earlier skinning pass.
+    /// multisampled, into a transient colour image resolved into `target`. With `depth` (a [`DEPTH`] image of
+    /// `target`'s size and layers, single-sampled), the depth is drawn into it instead, or resolved into it from
+    /// sample zero when multisampled (ADR 0134). `skinned` is [`Scene::skinned`] in the graph, written by an
+    /// earlier skinning pass.
     ///
     /// # Panics
     ///
@@ -417,6 +419,7 @@ impl Forward {
         graph: &mut Graph<'a>,
         scene: &'a Scene,
         target: ImageId,
+        depth: Option<ImageId>,
         skinned: BufferId,
         views: &[View],
         batches: &Batches,
@@ -477,7 +480,11 @@ impl Forward {
             layers: n,
             ..ImageDesc::new(format, extent, usage)
         };
-        let depth = graph.transient(attachment(DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT));
+        let kept = depth;
+        let depth = match kept {
+            Some(d) if samples == vk::SampleCountFlags::TYPE_1 => d,
+            _ => graph.transient(attachment(DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)),
+        };
         let msaa = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
         let multisampled = (samples != vk::SampleCountFlags::TYPE_1).then(|| graph.transient(attachment(color, msaa)));
         let mut push = Vec::with_capacity(PUSH_SIZE as usize);
@@ -491,7 +498,13 @@ impl Forward {
             push.extend(address.to_le_bytes());
         }
         let pass = match multisampled {
-            Some(m) => Pass::new("forward").color(m, Load::Clear(clear)).resolve(target),
+            Some(m) => {
+                let pass = Pass::new("forward").color(m, Load::Clear(clear)).resolve(target);
+                match kept {
+                    Some(d) => pass.resolve_depth(d),
+                    None => pass,
+                }
+            }
             None => Pass::new("forward").color(target, Load::Clear(clear)),
         };
         graph.add(

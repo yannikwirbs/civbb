@@ -1,6 +1,7 @@
 //! OpenXR (ADR 0122): the instance and head-mounted system, and the runtime's creation of the Vulkan instance and
 //! device (XR_KHR_vulkan_enable2) in raw handles; body trackers (ADR 0128), hand tracking (ADR 0129), eye gaze and
-//! face tracking (ADR 0132) where the runtime offers them; controller vibration (ADR 0133).
+//! face tracking (ADR 0132) and depth submission (ADR 0134) where the runtime offers them; controller vibration
+//! (ADR 0133).
 
 use std::fmt;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ pub mod session;
 
 pub use face::{FB_EXPRESSIONS, Face, HTC_EYES, HTC_LIPS};
 pub use input::{Fingers, Joints, Poses, Pulse, TRACKERS};
-pub use session::{Frames, Session, Status};
+pub use session::{DEPTH_FORMAT, Frames, Session, Status};
 
 /// The environment variable naming the OpenXR loader library to load instead of the system search's.
 pub const LOADER_VAR: &str = "CIVBB_OPENXR_LOADER";
@@ -79,6 +80,8 @@ pub struct Xr {
     pub trackers: bool,
     /// XR_EXT_hand_tracking is enabled and the system tracks hands: each hand's joints are located ([`Joints`]).
     pub hands: bool,
+    /// XR_KHR_composition_layer_depth is enabled: frames may submit their depth (ADR 0134).
+    pub depth: bool,
 }
 
 impl Xr {
@@ -104,6 +107,7 @@ impl Xr {
         extensions.ext_eye_gaze_interaction = available.ext_eye_gaze_interaction;
         extensions.fb_face_tracking2 = available.fb_face_tracking2;
         extensions.htc_facial_tracking = available.htc_facial_tracking;
+        extensions.khr_composition_layer_depth = available.khr_composition_layer_depth;
         let app = xr::ApplicationInfo {
             application_name: "civbb",
             application_version: 0,
@@ -143,6 +147,7 @@ impl Xr {
             vulkan,
             trackers: extensions.htcx_vive_tracker_interaction,
             hands,
+            depth: extensions.khr_composition_layer_depth,
         })
     }
 

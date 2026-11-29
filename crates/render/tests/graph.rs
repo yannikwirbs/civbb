@@ -124,6 +124,52 @@ fn depth_attachments_and_transients() {
     assert_eq!(plan.after, vec![t(target, Use::ColorAttachment, Use::Present)]);
 }
 
+#[test]
+fn a_depth_resolve_writes_an_imported_depth_image() {
+    let mut g = Graph::new();
+    let target = import(&mut g, Use::Undefined, Use::ColorAttachment);
+    let extent = g.extent(target);
+    let kept = g.import_depth(
+        vk::Image::null(),
+        vk::ImageView::null(),
+        extent,
+        1,
+        Use::Undefined,
+        Use::DepthAttachment,
+    );
+    let depth = g.transient(ImageDesc {
+        samples: vk::SampleCountFlags::TYPE_4,
+        ..ImageDesc::new(
+            vk::Format::D32_SFLOAT,
+            extent,
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
+        )
+    });
+    g.add(
+        Pass::new("draw")
+            .color(target, Load::Clear([0.0; 4]))
+            .depth(depth, Load::Clear([0.0; 4]))
+            .resolve_depth(kept),
+    );
+    let plan = g.plan();
+    assert_eq!(
+        plan.before,
+        vec![vec![
+            t(target, Use::Undefined, Use::ColorAttachment),
+            t(depth, Use::Undefined, Use::DepthAttachment),
+            t(kept, Use::Undefined, Use::DepthResolve),
+        ]]
+    );
+    // The resolve wrote it: a barrier to the depth use its owner expects.
+    assert_eq!(
+        plan.after,
+        vec![
+            t(target, Use::ColorAttachment, Use::ColorAttachment),
+            t(kept, Use::DepthResolve, Use::DepthAttachment),
+        ]
+    );
+}
+
 fn b(buffer: BufferId, src: (S, A), dst: (S, A)) -> BufferBarrier {
     BufferBarrier {
         buffer,

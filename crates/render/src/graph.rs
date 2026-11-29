@@ -24,6 +24,8 @@ pub enum Use {
     ColorAttachment,
     /// Tested and written as a depth attachment.
     DepthAttachment,
+    /// Written by a pass's depth resolve: the depth layout, synchronised as colour output (resolves are).
+    DepthResolve,
     /// Copied from.
     TransferSrc,
     /// Handed to the presentation engine.
@@ -35,7 +37,8 @@ impl Use {
         match self {
             Use::Undefined => vk::ImageLayout::UNDEFINED,
             Use::ColorAttachment => vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            Use::DepthAttachment => vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+            // The depth layout OpenXR swapchains expect (ADR 0134).
+            Use::DepthAttachment | Use::DepthResolve => vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
             Use::TransferSrc => vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
             Use::Present => vk::ImageLayout::PRESENT_SRC_KHR,
         }
@@ -43,7 +46,9 @@ impl Use {
 
     fn stage(self) -> vk::PipelineStageFlags2 {
         match self {
-            Use::Undefined | Use::ColorAttachment => vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            Use::Undefined | Use::ColorAttachment | Use::DepthResolve => {
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
+            }
             Use::DepthAttachment => {
                 vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS
             }
@@ -56,7 +61,9 @@ impl Use {
     fn access(self) -> vk::AccessFlags2 {
         match self {
             Use::Undefined | Use::Present => vk::AccessFlags2::NONE,
-            Use::ColorAttachment => vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+            Use::ColorAttachment | Use::DepthResolve => {
+                vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
+            }
             Use::DepthAttachment => {
                 vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE
             }
@@ -65,7 +72,7 @@ impl Use {
     }
 
     fn writes(self) -> bool {
-        matches!(self, Use::ColorAttachment | Use::DepthAttachment)
+        matches!(self, Use::ColorAttachment | Use::DepthAttachment | Use::DepthResolve)
     }
 }
 
@@ -137,6 +144,7 @@ pub struct Pass<'a> {
     colors: Vec<(ImageId, Load)>,
     depth: Option<(ImageId, Load)>,
     resolve: Option<ImageId>,
+    depth_resolve: Option<ImageId>,
     views: u32,
     buffers: Vec<(BufferId, Access)>,
     record: Option<Record<'a>>,
@@ -150,6 +158,7 @@ impl<'a> Pass<'a> {
             colors: Vec::new(),
             depth: None,
             resolve: None,
+            depth_resolve: None,
             views: 1,
             buffers: Vec::new(),
             record: None,
@@ -160,6 +169,13 @@ impl<'a> Pass<'a> {
     /// the end of the pass, averaging the samples; the multisampled contents are not stored (ADR 0120).
     pub fn resolve(mut self, image: ImageId) -> Self {
         self.resolve = Some(image);
+        self
+    }
+
+    /// Resolves the depth attachment (multisampled) into `image` (single-sampled, same size and layers) at the end
+    /// of the pass, keeping sample zero; the multisampled depth is not stored (ADR 0134).
+    pub fn resolve_depth(mut self, image: ImageId) -> Self {
+        self.depth_resolve = Some(image);
         self
     }
 
@@ -351,6 +367,21 @@ impl<'a> Graph<'a> {
         self.import_layers(image, view, extent, 1, initial, last)
     }
 
+    /// As [`Graph::import_layers`] for a depth image (an OpenXR depth swapchain's, ADR 0134).
+    pub fn import_depth(
+        &mut self,
+        image: vk::Image,
+        view: vk::ImageView,
+        extent: vk::Extent2D,
+        layers: u32,
+        initial: Use,
+        last: Use,
+    ) -> ImageId {
+        let id = self.import_layers(image, view, extent, layers, initial, last);
+        self.images[id.0].aspect = vk::ImageAspectFlags::DEPTH;
+        id
+    }
+
     /// As [`Graph::import`] for a colour image of `layers` layers, `view` an array view of them all (a stereo
     /// target, ADR 0120).
     pub fn import_layers(
@@ -450,6 +481,9 @@ impl<'a> Graph<'a> {
             if let Some((image, _)) = p.depth {
                 step(image, Use::DepthAttachment, &mut out);
             }
+            if let Some(image) = p.depth_resolve {
+                step(image, Use::DepthResolve, &mut out);
+            }
             before.push(out);
             buffer_barriers.push(
                 p.buffers
@@ -530,7 +564,14 @@ impl<'a> Graph<'a> {
                         .resolve_image_view(self.images[resolve.0].view)
                         .resolve_image_layout(Use::ColorAttachment.layout());
                 }
-                let depth = pass.depth.map(attachment);
+                let mut depth = pass.depth.map(attachment);
+                if let (Some(resolve), Some(d)) = (pass.depth_resolve, depth.as_mut()) {
+                    *d = d
+                        .store_op(vk::AttachmentStoreOp::DONT_CARE)
+                        .resolve_mode(vk::ResolveModeFlags::SAMPLE_ZERO)
+                        .resolve_image_view(self.images[resolve.0].view)
+                        .resolve_image_layout(Use::DepthResolve.layout());
+                }
                 let first = pass.colors.first().or(pass.depth.as_ref()).map(|&(image, _)| image);
                 if let Some(first) = first {
                     let area = vk::Rect2D {

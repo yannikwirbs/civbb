@@ -185,6 +185,7 @@ fn render_views(
             &mut graph,
             scene,
             image,
+            None,
             skinned,
             views,
             &batches,
