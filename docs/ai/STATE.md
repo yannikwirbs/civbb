@@ -561,6 +561,15 @@ What exists, by area. Read the section for the area you touch; update it when th
   the menu. Tests in `tests/vr.rs` and `tests/menu.rs`. Bench (`reach` in `bench.rs` sets all three goals and the pitch on every island):
   IK 4.5 µs per avatar on 1 worker (lean and bloated alike), bloated 100 avatars 6.96 to 7.74 ms/frame on 1 worker,
   unchanged at 13 workers (0.81 ms).
+- Face and eye tracking (#172, ADR 0132): xr enables XR_EXT_eye_gaze_interaction (a `gaze` pose action,
+  `Poses::gaze`), XR_FB_face_tracking2 and XR_HTC_facial_tracking when offered (`crates/xr/src/face.rs`: raw function
+  tables, tracker absent when creation fails; `Poses::face` = `Face::Fb { weights[70], eyes }` or `Face::Htc { eyes,
+  lips }`). Client `face.rs`: `Shape`/`SHAPES` (77 Unified Expressions shapes as `v2/<Shape>`), `Expressions::new`
+  by VRCFT's Meta and SRanipal tables, `simplified()` (49 VRCFT simplified parameters, formulas ours), `gaze(head,
+  gaze)` -> `v2/EyeX/Y` and per eye; `face_system` (chained after `vr_system` in `add_headset`, `FaceTracking`
+  resource) writes them into the player's external entries named so or `<prefix>/` so, and into binary bools
+  `name1/2/4..` + `nameNegative`; `EyeTrackingActive`, `LipTrackingActive`, `ExpressionTrackingActive`; values hold
+  while tracking is lost. No runtime blinking or eye look yet (#178). Tests in `tests/face.rs`.
 - Benchmark on the reference PC (release, bloated, #132): 100 avatars 7.03 ms/frame on 1 worker, 0.756 ms on 16
   (9.3x); 1000 avatars 71.6 ms to 7.06 ms (10.1x). The bench makes one pool per worker count and drives frames from
   a fresh thread (`measure` pins it, 1 worker, ADR 0080). Corpus constraints (#57): lean
