@@ -1,6 +1,6 @@
 //! OpenXR (ADR 0122): the instance and head-mounted system, and the runtime's creation of the Vulkan instance and
-//! device (XR_KHR_vulkan_enable2) in raw handles; body trackers (ADR 0128) and hand tracking (ADR 0129) where the
-//! runtime offers them.
+//! device (XR_KHR_vulkan_enable2) in raw handles; body trackers (ADR 0128), hand tracking (ADR 0129), eye gaze and
+//! face tracking (ADR 0132) where the runtime offers them.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -10,9 +10,11 @@ use xr::sys::platform::{
     VkDevice, VkDeviceCreateInfo, VkGetInstanceProcAddr, VkInstance, VkInstanceCreateInfo, VkPhysicalDevice,
 };
 
+mod face;
 mod input;
 pub mod session;
 
+pub use face::{FB_EXPRESSIONS, Face, HTC_EYES, HTC_LIPS};
 pub use input::{Fingers, Joints, Poses, TRACKERS};
 pub use session::{Frames, Session, Status};
 
@@ -80,8 +82,9 @@ pub struct Xr {
 }
 
 impl Xr {
-    /// Loads the loader, creates an instance with XR_KHR_vulkan_enable2 (and XR_HTCX_vive_tracker_interaction and
-    /// XR_EXT_hand_tracking where offered) and finds the head-mounted system. A runtime may start itself here (SteamVR does).
+    /// Loads the loader, creates an instance with XR_KHR_vulkan_enable2 (and XR_HTCX_vive_tracker_interaction,
+    /// XR_EXT_hand_tracking, XR_EXT_eye_gaze_interaction, XR_FB_face_tracking2 and XR_HTC_facial_tracking where
+    /// offered) and finds the head-mounted system. A runtime may start itself here (SteamVR does).
     pub fn new() -> Result<Self> {
         let entry = match std::env::var_os(LOADER_VAR) {
             // SAFETY: the named library is an OpenXR loader, by this variable's meaning.
@@ -98,6 +101,9 @@ impl Xr {
         extensions.khr_vulkan_enable2 = true;
         extensions.htcx_vive_tracker_interaction = available.htcx_vive_tracker_interaction;
         extensions.ext_hand_tracking = available.ext_hand_tracking;
+        extensions.ext_eye_gaze_interaction = available.ext_eye_gaze_interaction;
+        extensions.fb_face_tracking2 = available.fb_face_tracking2;
+        extensions.htc_facial_tracking = available.htc_facial_tracking;
         let app = xr::ApplicationInfo {
             application_name: "civbb",
             application_version: 0,

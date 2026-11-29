@@ -7,6 +7,7 @@ pub mod comfort;
 pub mod controller;
 pub mod cull;
 pub mod extract;
+pub mod face;
 pub mod frame;
 pub mod gamepad;
 mod gpu;

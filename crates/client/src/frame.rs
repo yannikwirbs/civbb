@@ -15,6 +15,7 @@ use crate::affinity;
 use crate::comfort::{Comfort, comfort_system};
 use crate::controller::WorldMesh;
 use crate::extract::{Camera, Snapshot, extract_system};
+use crate::face::{FaceTracking, face_system};
 use crate::island::Island;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::package::Handle;
@@ -236,14 +237,20 @@ impl Runtime {
 
     /// Makes the player a VR player (ADRs 0124, 0125; after [`Self::add_player`], instead of
     /// [`Self::add_trackers`]): the [`HeadsetPoses`], [`Trackers`] and `vr` resources; before the player system, the
-    /// one that turns the headset into the player's input and tracker devices; after it, the ones that calibrate
-    /// and set the player island's IK targets, then place the play space ([`Camera::stage`]).
+    /// one that turns the headset into the player's input and tracker devices, then the one that writes its face and
+    /// gaze into the avatar's parameters ([`FaceTracking`], ADR 0132); after it, the ones that calibrate and set the
+    /// player island's IK targets, then place the play space ([`Camera::stage`]).
     pub fn add_headset(&mut self, vr: Vr) {
         self.world.init_resource::<HeadsetPoses>();
         self.world.init_resource::<Trackers>();
+        self.world.init_resource::<FaceTracking>();
         self.world.insert_resource(vr);
-        self.schedule
-            .add_systems(vr_system.before(player_system).in_set(Step::PosesIn));
+        self.schedule.add_systems(
+            (vr_system, face_system)
+                .chain()
+                .before(player_system)
+                .in_set(Step::PosesIn),
+        );
         let systems = (trackers_system, stage_system).chain();
         self.schedule.add_systems(
             systems
