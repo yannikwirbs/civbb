@@ -213,12 +213,13 @@ fn posef(pos: [f32; 3], rot: [f32; 4]) -> civbb_xr::xr::Posef {
     }
 }
 
-/// The pointing controller ticks when the ray moves onto another sector and pulses on a press (ADR 0133).
+/// The pointing controller ticks when the ray moves onto another sector and pulses on a press (ADR 0133); the ray and
+/// its hit are drawn (ADR 0145).
 #[test]
 fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
-    use civbb_client::menu::{HOVER_PULSE, PANEL, PANEL_DISTANCE, PRESS_PULSE};
+    use civbb_client::menu::{HOVER_PULSE, PANEL, PANEL_DISTANCE, PANEL_WIDTH, PRESS_PULSE, RAY_LENGTH};
     use civbb_client::vr::{Haptics, HeadsetPoses, Vr};
-    use civbb_core::math::{from_to, length, mul, normalize, rotate, sub};
+    use civbb_core::math::{add, from_to, length, mul, normalize, rotate, scale, sub};
     use civbb_xr::{Fingers, Poses};
 
     let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
@@ -314,6 +315,37 @@ fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
 
     // The ray on the first page's sector, the trigger pulled: the page opens.
     frame(&mut runtime, false, Some(sector(pages, 0)), 0.0);
+    // The pointer (ADR 0145): a ray from the hand, standing off the panel by depth, to a dot at the hit.
+    let ray = runtime
+        .world
+        .resource::<Snapshot>()
+        .overlay
+        .ray
+        .expect("the right hand points");
+    let (target, normal) = (sector(pages, 0), rotate(panel.0.rot, [0.0, 0.0, 1.0]));
+    assert!(ray.hit && ray.to[2] == 0.0);
+    assert!(length(sub(ray.to, [target[0], target[1], 0.0])) < 0.05, "{ray:?}");
+    let off = |p: [f32; 3]| add(panel.point([p[0], p[1]]), scale(normal, p[2] * PANEL_WIDTH / PANEL));
+    assert!(ray.from[2] > 0.0 && length(sub(off(ray.from), hand)) < 1e-4, "{ray:?}");
+    assert!(length(sub(off(ray.eye), [0.1, 1.6, 0.2])) < 1e-4, "{ray:?}");
+    let mut vertices = Vec::new();
+    ray.draw(&mut vertices);
+    assert_eq!(vertices.len(), 6 + 2 * 16 * 3, "a strip and a dot with its rim");
+    assert!(vertices.iter().all(|v| v.space == 0));
+    // The strip runs from the hand to the hit, and the dot is centred on the hit.
+    let near = |v: &civbb_render::overlay::Vertex, p: [f32; 3]| length(sub([v.pos[0], v.pos[1], v.depth], p)) < 3.0;
+    assert!(near(&vertices[0], ray.from) && near(&vertices[1], ray.to) && near(&vertices[6], ray.to));
+    // Pointing away, it reaches RAY_LENGTH and fades out, with no dot.
+    let away = from_to([0.0, 0.0, -1.0], normalize(sub(hand, panel.point(px))));
+    let miss = panel.ray(&posef(hand, away), &head);
+    assert!(
+        !miss.hit && (length(sub(off(miss.to), hand)) - RAY_LENGTH).abs() < 1e-4,
+        "{miss:?}"
+    );
+    vertices.clear();
+    miss.draw(&mut vertices);
+    assert_eq!(vertices.len(), 6);
+    assert!(vertices[0].color[3] > 0.5 && vertices[1].color[3] == 0.0);
     assert_eq!(
         frame(&mut runtime, false, Some(sector(pages, 0)), 0.0),
         [None; 2],
@@ -345,7 +377,7 @@ fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
     let menu = runtime.world.resource::<ExpressionMenu>();
     assert!(!menu.radial.is_open() && menu.panel().is_none());
     let overlay = &runtime.world.resource::<Snapshot>().overlay;
-    assert!(overlay.panel.is_none() && overlay.list.vertices.is_empty());
+    assert!(overlay.panel.is_none() && overlay.ray.is_none() && overlay.list.vertices.is_empty());
     assert_eq!(
         runtime.islands()[0].params()[entry],
         1.0 - before,

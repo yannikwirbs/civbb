@@ -1,6 +1,7 @@
 //! The overlay pass on a real device (ADR 0117): plain and textured triangles in window pixels, blended over the
 //! frame, and a mip-less texture slot replaced between frames (ADR 0116); two views by multiview, each placed by its
-//! own matrix (ADR 0130), and vertices placed by a second set of matrices (ADR 0131). Skips without a Vulkan device.
+//! own matrix (ADR 0130), vertices placed by a second set of matrices (ADR 0131) and off their plane by depth (ADR
+//! 0145). Skips without a Vulkan device.
 
 use civbb_render::overlay::{NO_TEXTURE, Vertex, lens, pixels};
 use civbb_render::{Capacity, Context, Error, Graph, Load, MemoryLocation, Overlay, Pass, Scene, Transients, Use, vk};
@@ -16,6 +17,7 @@ fn rect(min: [f32; 2], max: [f32; 2], color: [f32; 4], texture: u32) -> Vec<Vert
         color,
         texture,
         space: 0,
+        depth: 0.0,
     };
     vec![v(0, 0), v(1, 0), v(1, 1), v(0, 0), v(1, 1), v(0, 1)]
 }
@@ -226,6 +228,31 @@ fn vertices_pick_their_set_of_matrices() {
     assert!(near(pixel(&pixels, 4, 4), red) && near(pixel(&pixels, 28, 28), red));
     assert!(near(pixel(&pixels, 36, 4), grey) && near(pixel(&pixels, 4, 36), grey));
     assert!(near(pixel(&pixels, 56, 56), blue));
+    // SAFETY: nothing is in flight.
+    unsafe {
+        overlay.destroy(&ctx);
+        scene.destroy(&ctx);
+    }
+    assert_eq!(ctx.validation_errors(), 0);
+}
+
+/// A vertex's depth moves it along its matrix's third column (ADR 0145): here that column shifts a unit of depth 32
+/// pixels right, so a square at depth 1 lands beside the same square at depth 0.
+#[test]
+fn depth_moves_vertices_along_the_third_column() {
+    let Some(ctx) = device() else { return };
+    let scene = Scene::new(&ctx, ONE).unwrap();
+    let overlay = Overlay::new(&ctx, &scene, FORMAT, 1, 64).unwrap();
+    let mut matrix = pixels(SIZE, SIZE);
+    matrix[8] = 1.0;
+    let mut vertices = rect([0.0, 0.0], [16.0, 16.0], [1.0, 0.0, 0.0, 1.0], NO_TEXTURE);
+    let mut moved = rect([0.0, 0.0], [16.0, 16.0], [0.0, 0.0, 1.0, 1.0], NO_TEXTURE);
+    moved.iter_mut().for_each(|v| v.depth = 1.0);
+    vertices.extend(moved);
+    let pixels = render(&ctx, &scene, &overlay, &[matrix], &vertices);
+    let (red, blue, grey) = ([255, 0, 0], [0, 0, 255], [51, 51, 51]);
+    assert!(near(pixel(&pixels, 8, 8), red) && near(pixel(&pixels, 40, 8), blue));
+    assert!(near(pixel(&pixels, 24, 8), grey));
     // SAFETY: nothing is in flight.
     unsafe {
         overlay.destroy(&ctx);

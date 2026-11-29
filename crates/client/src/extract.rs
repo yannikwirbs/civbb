@@ -172,7 +172,7 @@ pub(crate) fn extract_system(
         // Field by field: the vertex list keeps its allocation.
         Some(o) => {
             s.list.vertices.clone_from(&o.list.vertices);
-            (s.atlas, s.icons, s.panel, s.vignette) = (o.atlas.clone(), o.icons, o.panel, o.vignette);
+            (s.atlas, s.icons, s.panel, s.vignette, s.ray) = (o.atlas.clone(), o.icons, o.panel, o.vignette, o.ray);
         }
         None => *s = Overlay::default(),
     }

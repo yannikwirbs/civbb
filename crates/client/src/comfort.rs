@@ -96,6 +96,7 @@ pub fn vignette(amount: f32, out: &mut Vec<Vertex>) {
             color: [0.0, 0.0, 0.0, alpha],
             texture: NO_TEXTURE,
             space: LENS,
+            depth: 0.0,
         }
     };
     for pair in rings.windows(2) {

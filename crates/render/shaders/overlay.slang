@@ -12,8 +12,8 @@ struct Vertex
     float4 color; // linear, straight alpha
     uint texture; // bindless index or NONE
     uint space;   // matrix set
-    uint pad1;
-    uint pad2;
+    float depth;  // off the plane along the matrix's third column, in pixels (ADR 0145)
+    uint pad;
 };
 
 struct Matrix
@@ -46,7 +46,7 @@ Varyings vertex(uint index: SV_VulkanVertexID, uint view: SV_ViewID)
     Vertex v = pc.vertices[index];
     Matrix m = pc.matrices[v.space * pc.views + view];
     Varyings o;
-    o.position = m.columns[0] * v.pos.x + m.columns[1] * v.pos.y + m.columns[3];
+    o.position = m.columns[0] * v.pos.x + m.columns[1] * v.pos.y + m.columns[2] * v.depth + m.columns[3];
     o.uv = v.uv;
     o.color = v.color;
     o.texture = v.texture;
