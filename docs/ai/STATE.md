@@ -639,6 +639,19 @@ What exists, by area. Read the section for the area you touch; update it when th
   client, `instance::run` actor per instance (fixed at start): applies each player's updates (`ServerDatagram::Ack`
   back) and re-encodes them per receiver against its `ClientDatagram::Ack`s; a full control queue disconnects. Binary: `civbb-node serve [--listen] [--instance]... [--max-players] [--cert out.der]`. Tests:
   `tests/loopback.rs` (join, relay, leave, drop, refusals).
+- Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
+  `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
+  connect + hello + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
+  control stream and datagrams; it owns the `pose::Sender` (acked by `ServerDatagram::Ack`) and a `pose::Receiver`
+  per player (each applied pose acked at once) and sends `Event`s (`Joined`, `PlayerJoined/Left`, `Pose` with the
+  full pose, `Ended(reason)`; 1,024 deep, relayed poses dropped when full). Dropping the link sends `Leave`.
+  `Runtime::add_network(link)`: `Network` resource (`status`: Joining/Joined(you)/Ended, `players` with their newest
+  pose, `sent`, `summary()` for the title) and `network_system` in `Step::NetworkApply` (events applied, then one
+  pose per 1/30 s of `Dt`, at most one per frame). `net::pose::of(island, player, input, own eye height)` builds the
+  wire pose (targets, root, yaw heading, look, fingers, `Player::platform_values`, `pose::pack` of owner-synced
+  codes in table order LSB first, cut at 128 B). `view --connect <host:port> --cert <node.der> [--instance <id>]`
+  (IPv4 first). `civbb-node` is a client dev-dependency; `tests/net.rs` (packing, 30 Hz to a second client with the
+  frame median within noise of a runtime without the network, refusal and closed node end it, the player walks on).
 
 ## Test data
 
