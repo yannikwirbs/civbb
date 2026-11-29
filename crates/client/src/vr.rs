@@ -1,7 +1,8 @@
-//! The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131): the controllers' sticks move and turn the player
-//! as a gamepad's do (or one stick alone, one-handed), their touches and pulls or the tracked hands make the hands'
-//! gestures, the head's room-scale motion carries the capsule through the world, its height sets the posture (lifted
-//! to standing height, seated), and the play space follows the avatar, which the headset's eyes are drawn from.
+//! The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131, 0144): the controllers' sticks move and turn
+//! the player as a gamepad's do (or one stick alone, one-handed), their touches and pulls or the tracked hands make
+//! the hands' gestures, the head's room-scale motion carries the capsule through the world, its height over the
+//! user's (estimated or set) sets the posture (lifted to standing height, seated), the head and wrists drive the
+//! avatar without calibration, and the play space follows the avatar, which the headset's eyes are drawn from.
 
 use std::f32::consts::FRAC_PI_4;
 
@@ -25,6 +26,9 @@ use crate::tracking::Trackers;
 pub const FOLLOW: f32 = FRAC_PI_4;
 /// One-handed, the stick pushed this far forward runs until it is centred (ADR 0131).
 pub const RUN_AT: f32 = 0.9;
+/// The time constant, seconds, of the standing eye height estimate rising after a higher head (ADR 0144): standing
+/// up after starting seated reaches the new height in a few seconds, a jump barely moves it.
+pub const RISE: f32 = 2.0;
 
 /// The headset's poses and controls for the frame being stepped (ADR 0124), in the play space: the XR loop writes
 /// them after `xrWaitFrame`, for its predicted display time; [`vr_system`] reads them.
@@ -68,10 +72,15 @@ pub struct Vr {
     /// after the head turns it, seated mode lifts it.
     pub play: Pose,
     /// Seated mode (ADR 0131): the play space is lifted so that the head, as it was when the mode began, is at the
-    /// calibrated standing height.
+    /// user's standing height.
     pub seated: bool,
     /// One-handed mode on this hand (0 left, 1 right; ADR 0131): its stick moves and turns, its click opens the menu.
     pub one_handed: Option<usize>,
+    /// The user's standing eye height in room metres, set in the menu (ADR 0144); `None`: estimated from the head.
+    pub height: Option<f32>,
+    /// The estimated standing eye height: the first tracked head height, rising after higher ones over [`RISE`]
+    /// seconds, never falling.
+    estimate: Option<f32>,
     /// The seated lift added to `play`, in the user's metres; `None` while not seated or before the head is tracked.
     lift: Option<f32>,
 }
@@ -88,6 +97,8 @@ impl Vr {
             },
             seated: false,
             one_handed: None,
+            height: None,
+            estimate: None,
             lift: None,
         }
     }
@@ -109,7 +120,7 @@ pub fn from_play_space(play: &Pose, pose: &civbb_xr::xr::Posef) -> Goal {
 }
 
 /// Where the play space sits in the world: the avatar's origin, carrying `play` at `ratio` avatar metres per user
-/// metre (the calibration's, 1 before one) and the player's scale.
+/// metre ([`Trackers::ratio`], ADR 0144) and the player's scale.
 pub fn stage(player: &Player, play: &Pose, ratio: f32) -> Pose {
     let origin = Pose {
         pos: player.pos,
@@ -184,8 +195,8 @@ pub fn tracking_type(calibration: &Calibration) -> f32 {
 
 /// The VR system of `PosesIn`, before the player's: sets the player's [`Input`] from the headset (sticks, jump,
 /// run, use, hand gestures, the body turning after the head, room-scale motion, the head's height), keeps the play space on the
-/// avatar, and writes the head, grips (or tracked palms), body trackers and tracked fingers into the [`Trackers`],
-/// asking to calibrate on the button.
+/// avatar, estimates the user's standing eye height, and writes the head, wrists, body trackers and tracked fingers
+/// into the [`Trackers`], asking to calibrate the body trackers on the button.
 pub(crate) fn vr_system(
     dt: Res<Dt>,
     poses: Res<HeadsetPoses>,
@@ -197,7 +208,13 @@ pub(crate) fn vr_system(
     let (poses, vr) = (&poses.0, &mut *vr);
     let shows = player.island.and_then(|e| shows.get(e).ok());
     let calibration = shows.and_then(|s| trackers.calibrations.get(&s.0.id)).copied();
-    let ratio = calibration.map_or(1.0, |c| c.ratio);
+    // The user's standing eye height: the setting, else the estimate, which only rises (ADR 0144).
+    if let Some(y) = poses.head.map(|h| h.position.y) {
+        let e = vr.estimate.get_or_insert(y);
+        *e += (y - *e).max(0.0) * (dt.0 / RISE).min(1.0);
+    }
+    trackers.height = vr.height.or(vr.estimate);
+    let ratio = shows.map_or(1.0, |s| trackers.ratio(&s.0.avatar));
     let eyes = shows.and_then(|s| s.0.avatar.avatar().map(|a| a.viewpoint[1]));
     // Seated: every device rises by the head's distance below standing height when the mode began.
     match (vr.seated, vr.lift, poses.head.zip(eyes)) {
@@ -225,10 +242,10 @@ pub(crate) fn vr_system(
         vr.play.pos = sub(vr.play.pos, across);
         input.step = rotate(about_y(player.yaw + follow), scale(across, ratio * player.scale));
     }
-    input.height = match (calibration, eyes, poses.head) {
-        (Some(c), Some(eyes), Some(head)) => {
+    input.height = match (eyes, poses.head) {
+        (Some(eyes), Some(head)) => {
             let y = from_play_space(&vr.play, &head).pos[1];
-            Some((y * c.ratio / eyes).clamp(0.0, 1.0))
+            Some((y * ratio / eyes).clamp(0.0, 1.0))
         }
         _ => None,
     };
@@ -268,17 +285,19 @@ pub(crate) fn vr_system(
     vr.pad.apply(&mut input, dt.0, true);
     let mut devices = [None; ROLES];
     devices[Role::Head as usize] = poses.head.as_ref().map(|p| from_play_space(&vr.play, p));
-    // A hand without its controller is placed by its tracked palm.
+    // Hands by their wrists (ADR 0144): the tracked wrist joint, else the controller's grip carried to the wrist.
     for (h, role) in [Role::LeftHand, Role::RightHand].into_iter().enumerate() {
-        let grip = poses.grips[h].or_else(|| poses.hands[h].as_ref().map(|j| hands::grip(j, h == 1)));
-        devices[role as usize] = grip.as_ref().map(|p| from_play_space(&vr.play, p));
+        let wrist = (poses.hands[h].as_ref().map(|j| j[hands::WRIST]))
+            .or_else(|| poses.grips[h].map(|g| hands::wrist(&g, h == 1)));
+        devices[role as usize] = wrist.as_ref().map(|p| from_play_space(&vr.play, p));
     }
     for (role, pose) in TRACKED.into_iter().zip(&poses.trackers) {
         devices[role as usize] = pose.as_ref().map(|p| from_play_space(&vr.play, p));
     }
     trackers.devices = devices;
     trackers.fingers = tracked;
-    trackers.calibrate |= poses.calibrate;
+    // The pose calibration is for body trackers only.
+    trackers.calibrate |= poses.calibrate && poses.trackers.iter().any(Option::is_some);
 }
 
 /// The stage system of `PosesIn`, after the trackers': places the headset's play space at the player for the
@@ -291,6 +310,6 @@ pub(crate) fn stage_system(
     mut camera: ResMut<Camera>,
 ) {
     let shows = player.island.and_then(|e| shows.get(e).ok());
-    let ratio = (shows.and_then(|s| trackers.calibrations.get(&s.0.id))).map_or(1.0, |c| c.ratio);
+    let ratio = shows.map_or(1.0, |s| trackers.ratio(&s.0.avatar));
     camera.stage = Some(stage(&player, &vr.play, ratio));
 }

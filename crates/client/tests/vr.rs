@@ -1,7 +1,7 @@
 //! The VR player on the frame schedule (ADR 0125), driven by simulated headset input: the left stick walks where the
 //! head looks (or the left hand points), the right stick snap-turns 30° per push about the head, the head's room-scale
 //! walk carries the capsule until a wall stops it while the view stays on the capsule, the head's height over the
-//! calibrated one sets the posture, the platform values say VR, a seat holds the play space and the use button sits
+//! user's sets the posture (ADR 0144: estimated rising only, or set; the avatar's size is the eye height setting), the platform values say VR, a seat holds the play space and the use button sits
 //! and stands up, and the controllers' touches and pulls make the hands' gestures (ADR 0126). Comfort (ADR 0131):
 //! seated mode lifts a seated user to standing height, one-handed mode moves, turns and runs on one stick, and the
 //! vignette closes for stick motion only.
@@ -11,7 +11,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, TAU};
 use civbb_client::comfort::Comfort;
 use civbb_client::controller::{RADIUS, WorldMesh};
 use civbb_client::extract::Camera;
-use civbb_client::frame::Runtime;
+use civbb_client::frame::{Runtime, Shows};
 use civbb_client::gamepad::{SNAP, Turning};
 use civbb_client::package::Package;
 use civbb_client::player::{Input, Player, Posture, RUN, WALK};
@@ -210,24 +210,16 @@ fn the_head_walks_into_a_wall_and_stops_with_the_view_on_the_capsule() {
 }
 
 #[test]
-fn the_heads_height_sets_the_posture_and_the_platform_values_say_vr() {
+fn the_heads_height_over_the_users_sets_the_posture_and_the_platform_values_say_vr() {
     let (mut runtime, upright) = vr_player(WorldMesh::plane(), Vr::default());
     let params = |runtime: &mut Runtime| {
         (runtime.island_mut(0).animator_mut().expect("an animator").params[upright..upright + 3]).to_vec()
     };
     frame(&mut runtime, standing());
-    // Before calibration: standing, VR, head and hands.
+    // No calibration: standing, VR, head and hands.
     assert_eq!(params(&mut runtime), [1.0, 1.0, 3.0]);
     assert!(runtime.islands()[0].hide_head);
-    frame(
-        &mut runtime,
-        Poses {
-            calibrate: true,
-            ..standing()
-        },
-    );
-    assert_eq!(runtime.world.resource::<Trackers>().calibrations.len(), 1);
-    // The head at half its standing height: crouching; a fifth: prone.
+    // The head at half the user's standing height: crouching; a fifth: prone.
     for (height, posture) in [
         (0.5, Posture::Crouching),
         (0.2, Posture::Prone),
@@ -258,13 +250,15 @@ fn a_seat_holds_the_play_space_while_the_head_moves_freely() {
     frame(&mut runtime, standing());
     assert_eq!(runtime.world.resource::<Player>().pos, seat.seat);
     let at = eye(&runtime, &standing());
-    // Leaning 20 cm to the right: the seat stays, the view moves 20 cm to the avatar's right (+Z, facing +X).
+    // Leaning 20 cm to the right: the seat stays, the view moves 20 cm in avatar metres (the room maps at the
+    // avatar's eye height over the user's) to the avatar's right (+Z, facing +X).
     let mut poses = standing();
     poses.head = Some(pose([0.2, EYES, 0.0], 0.0));
     frame(&mut runtime, poses);
     assert_eq!(runtime.world.resource::<Player>().pos, seat.seat);
     let moved = sub(eye(&runtime, &poses), at);
-    assert!(close(moved, [0.0, 0.0, 0.2], 1e-4), "{moved:?}");
+    let ratio = at[1] / EYES;
+    assert!(close(moved, [0.0, 0.0, 0.2 * ratio], 1e-4), "{moved:?}");
 }
 
 #[test]
@@ -327,13 +321,8 @@ fn touches_and_pulls_make_the_legacy_gestures_and_the_trigger_their_weight() {
 }
 
 #[test]
-fn seated_mode_lifts_a_seated_user_to_the_calibrated_standing_height() {
+fn seated_mode_lifts_a_seated_user_to_their_standing_height() {
     let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
-    let calibrate = Poses {
-        calibrate: true,
-        ..standing()
-    };
-    frame(&mut runtime, calibrate);
     frame(&mut runtime, standing());
     let tall = eye(&runtime, &standing());
     // Sitting down: the head 0.6 m lower is a crouch.
@@ -433,4 +422,46 @@ fn the_vignette_closes_for_stick_motion_but_not_for_room_scale_or_snaps() {
         frame(&mut runtime, standing());
     }
     assert!(amount(&runtime) < 1e-4, "open again: {}", amount(&runtime));
+}
+
+#[test]
+fn the_users_height_is_estimated_rising_only_or_set_and_the_avatars_size_is_the_eye_height() {
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+    let height = |runtime: &Runtime| runtime.world.resource::<Trackers>().height.expect("known");
+    let at = |y: f32| Poses {
+        head: Some(pose([0.0, y, 0.0], 0.0)),
+        ..standing()
+    };
+    // Started sitting: the first head height. Standing up, the estimate rises over seconds, not at once, and
+    // crouching does not lower it.
+    frame(&mut runtime, at(1.2));
+    assert_eq!(height(&runtime), 1.2);
+    frame(&mut runtime, at(EYES));
+    assert!(
+        height(&runtime) > 1.2 && height(&runtime) < 1.21,
+        "{}",
+        height(&runtime)
+    );
+    for _ in 0..600 {
+        frame(&mut runtime, at(EYES));
+    }
+    assert!((height(&runtime) - EYES).abs() < 0.01, "{}", height(&runtime));
+    frame(&mut runtime, at(0.8));
+    assert!((height(&runtime) - EYES).abs() < 0.01);
+    // The user's setting wins: a head at that height has the eyes at the avatar's own eye height.
+    runtime.world.resource_mut::<Vr>().height = Some(1.75);
+    frame(&mut runtime, at(1.75));
+    assert_eq!(height(&runtime), 1.75);
+    let eyes = eye(&runtime, &at(1.75))[1];
+    let viewpoint = {
+        let player = runtime.world.resource::<Player>();
+        let island = player.island.expect("a player");
+        let shows = runtime.world.get::<Shows>(island).expect("shown");
+        shows.0.avatar.avatar().expect("an avatar").viewpoint[1]
+    };
+    assert!((eyes - viewpoint).abs() < 1e-4, "{eyes} {viewpoint}");
+    // The avatar's size is the player's eye height: a standing user sees from it.
+    runtime.world.resource_mut::<Player>().eye_height = Some(3.1);
+    frame(&mut runtime, at(1.75));
+    assert!((eye(&runtime, &at(1.75))[1] - 3.1).abs() < 1e-4);
 }

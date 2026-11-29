@@ -31,6 +31,9 @@ const THIRD_PERSON: f32 = 1.5;
 pub const EYE_MIN: f32 = 0.2;
 /// The highest eye height in metres the player can choose.
 pub const EYE_MAX: f32 = 5.0;
+/// The factor one press of `=` or `-` (or the VR menu's Bigger and Smaller) multiplies or divides the eye height by
+/// (ADR 0114).
+pub const RESIZE: f32 = 1.1;
 
 /// What the player asks for, written before each frame; the frame consumes `jump` and `look`.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -67,8 +70,8 @@ pub struct Input {
     /// Move the body this far in the world over the frame besides walking, through the world as walking does: the
     /// headset's room-scale motion (ADR 0125).
     pub step: Vec3,
-    /// The headset's height over the calibrated standing height, 0 to 1: sets the posture and `Upright` in place of
-    /// the crouch and prone toggles (ADR 0125); `None` on the desktop.
+    /// The headset's height over the user's standing height, 0 to 1: sets the posture and `Upright` in place of the
+    /// crouch and prone toggles (ADRs 0125, 0144); `None` on the desktop.
     pub height: Option<f32>,
 }
 

@@ -30,15 +30,12 @@ use crate::menu::ExpressionMenu;
 use crate::net::remote::{Library, Loader};
 use crate::net::{Connect, Link, Network};
 use crate::package::{Handle, Package};
-use crate::player::{Input, Player, View, WorldRules};
+use crate::player::{Input, Player, RESIZE, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::station::Station;
 pub use crate::texture::{Texels, TextureImage, decode_textures, transcode_ktx2};
 use crate::tracking::Scripted;
 use crate::vr::{Haptics, HeadsetPoses, Steer, Vr};
-
-/// The factor one press of `=` or `-` multiplies or divides the eye height by (ADR 0114).
-const RESIZE: f32 = 1.1;
 
 /// The viewer's samples per pixel unless asked otherwise (ADR 0120).
 pub const MSAA: u32 = 4;

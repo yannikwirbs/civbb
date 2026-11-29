@@ -354,10 +354,11 @@ fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
 }
 
 /// One-handed on the left (ADR 0131): its stick's click opens the menu and its ray points, though the right controller
-/// is there too; the locomotion page in VR sets seated and one-handed mode.
+/// is there too; the locomotion page in VR sets seated and one-handed mode and the avatar's and user's sizes.
 #[test]
-fn in_vr_one_handed_the_hands_click_opens_the_menu_whose_page_sets_the_comfort_modes() {
+fn in_vr_one_handed_the_hands_click_opens_the_menu_whose_page_sets_the_comfort_modes_and_sizes() {
     use civbb_client::menu::PANEL;
+    use civbb_client::player::RESIZE;
     use civbb_client::vr::{HeadsetPoses, Vr};
     use civbb_core::math::{from_to, normalize, sub};
     use civbb_xr::{Fingers, Poses};
@@ -421,13 +422,24 @@ fn in_vr_one_handed_the_hands_click_opens_the_menu_whose_page_sets_the_comfort_m
     };
     frame(&mut runtime, true, None, 0.0);
     assert!(runtime.world.resource::<ExpressionMenu>().radial.is_open());
-    // The locomotion page in VR without floor poses or flight: vignette, seated, left hand only, right hand only.
+    // The locomotion page in VR without floor poses or flight: vignette, seated, left hand only, right hand only,
+    // bigger, smaller, my height (ADR 0144).
     press(&mut runtime, sector(pages, pages - 1));
-    press(&mut runtime, sector(4, 1));
+    press(&mut runtime, sector(7, 1));
     assert!(runtime.world.resource::<Vr>().seated);
-    press(&mut runtime, sector(4, 3));
+    let own = package.avatar.avatar().unwrap().viewpoint[1];
+    press(&mut runtime, sector(7, 4));
+    let eye_height = runtime.world.resource::<Player>().eye_height.unwrap();
+    assert!((eye_height - own * RESIZE).abs() < 1e-5, "{eye_height}");
+    press(&mut runtime, sector(7, 5));
+    let eye_height = runtime.world.resource::<Player>().eye_height.unwrap();
+    assert!((eye_height - own).abs() < 1e-5, "{eye_height}");
+    assert_eq!(runtime.world.resource::<Vr>().height, None);
+    press(&mut runtime, sector(7, 6));
+    assert_eq!(runtime.world.resource::<Vr>().height, Some(1.6));
+    press(&mut runtime, sector(7, 3));
     assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
     // Now the right hand points: the left one's presses do nothing.
-    press(&mut runtime, sector(4, 3));
+    press(&mut runtime, sector(7, 3));
     assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
 }

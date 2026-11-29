@@ -1,14 +1,14 @@
 //! Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
-//! a controller-like hand pose for the IK while no controller is held.
+//! the wrist of a hand holding a controller (ADR 0144).
 
 use civbb_anim::muscle::{HAND, HANDS, MUSCLES};
 use civbb_core::math::{conj, mul, rotate};
 use civbb_format::math::{Quat, Vec3};
 use civbb_xr::{Joints, xr};
 
-/// `xr::HandJoint` indices: the palm, the wrist and the thumb's metacarpal (its proximal and distal follow).
-const PALM: usize = 0;
-const WRIST: usize = 1;
+/// `xr::HandJoint` indices: the wrist, the IK's hand device (ADR 0144), and the thumb's metacarpal (its proximal and
+/// distal follow).
+pub const WRIST: usize = 1;
 const THUMB: usize = 2;
 /// Each finger's metacarpal (index, middle, ring, little); its proximal, intermediate and distal follow.
 const FINGERS: [usize; 4] = [6, 11, 16, 21];
@@ -20,9 +20,13 @@ const THUMB_ACROSS: f32 = 25.0;
 /// each unit is the muscle's range. A first guess until a headset check (#174).
 const THUMB_OUT: f32 = 20.0;
 
-/// The grip pose's axes in the palm joint's frame (left, right): +X out of the left palm and into the right one, -Z
+/// The grip pose's axes in the hand joints' frame (left, right): +X out of the left palm and into the right one, -Z
 /// through the fist from the little finger to the thumb, as OpenXR defines both.
 const GRIP: [Quat; 2] = [[0.5, -0.5, -0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
+/// The wrist joint from a controller's grip, in the hand joints' frame (+Y out of the back of the hand, +Z from the
+/// fingers towards the arm), metres: the grip lines up with the palm's centre (OpenXR), the wrist half a palm behind
+/// it and inside the hand. A first guess until a headset check (#174, ADR 0144).
+const WRIST_FROM_GRIP: Vec3 = [0.0, 0.02, 0.06];
 
 fn quat(p: &xr::Posef) -> Quat {
     let o = p.orientation;
@@ -90,12 +94,19 @@ pub fn pull(muscles: &[f32; HAND]) -> f32 {
     ((1.0 - index) / 2.0).clamp(0.0, 1.0)
 }
 
-/// Where a controller held in the tracked hand would be (the `right` one's or the left's): the palm joint turned to
-/// OpenXR's grip axes, so calibrations and offsets made with controllers hold.
-pub fn grip(joints: &Joints, right: bool) -> xr::Posef {
-    let [x, y, z, w] = mul(quat(&joints[PALM]), GRIP[usize::from(right)]);
+/// The wrist joint of the hand holding a controller at `grip` (the `right` one's or the left's): the grip's axes
+/// turned back to the hand joints' and carried to the wrist, so a hand is placed alike with and without tracked joints.
+pub fn wrist(grip: &xr::Posef, right: bool) -> xr::Posef {
+    let rot = mul(quat(grip), conj(GRIP[usize::from(right)]));
+    let p = grip.position;
+    let [px, py, pz] = rotate(rot, WRIST_FROM_GRIP);
+    let [x, y, z, w] = rot;
     xr::Posef {
         orientation: xr::Quaternionf { x, y, z, w },
-        position: joints[PALM].position,
+        position: xr::Vector3f {
+            x: p.x + px,
+            y: p.y + py,
+            z: p.z + pz,
+        },
     }
 }

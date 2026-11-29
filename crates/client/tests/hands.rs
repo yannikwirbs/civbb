@@ -1,12 +1,12 @@
 //! Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
-//! expected finger muscles and legacy gestures on either hand, a hand without its controller is placed by its palm,
+//! expected finger muscles and legacy gestures on either hand, a controller's grip carries to the wrist,
 //! and on the frame schedule the tracked fingers replace the Gesture layer's on the avatar's finger bones.
 
 use civbb_anim::defaults::apply;
 use civbb_anim::frames::derive;
 use civbb_anim::muscle::{HAND, HANDS};
 use civbb_client::frame::Runtime;
-use civbb_client::hands::{curled, grip, muscles, pull};
+use civbb_client::hands::{curled, muscles, pull, wrist};
 use civbb_client::package::Package;
 use civbb_client::player::{Input, Player};
 use civbb_client::vr::{self, HeadsetPoses, Vr};
@@ -141,18 +141,42 @@ fn open_fist_point_and_peace_joints_give_their_muscles_and_gestures_on_either_ha
 }
 
 #[test]
-fn a_tracked_palm_stands_in_for_the_grip_with_openxrs_grip_axes() {
-    let open = shape([45.0, 20.0, 0.0, 0.0], [OPEN; 4]);
-    for (right, x) in [(false, [0.0, -1.0, 0.0]), (true, [0.0, 1.0, 0.0])] {
-        let g = grip(&joints(&open, right, [0.2, 1.1, -0.4]), right);
-        let o = g.orientation;
-        let q = [o.x, o.y, o.z, o.w];
-        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
-        // +X out of the left palm (down here) and into the right one (up); -Z from the little finger to the thumb.
+fn a_controllers_grip_carries_to_the_wrist_with_openxrs_grip_axes() {
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+    // Hands palm down, fingers ahead (-Z): +X out of the left palm (down) and into the right one (up); -Z through
+    // the fist from the little finger to the thumb (+X on the left hand, -X on the right).
+    for (right, q, x, thumbward) in [
+        (false, [0.5, -0.5, -0.5, 0.5], [0.0, -1.0, 0.0], 1.0),
+        (true, [0.5, 0.5, 0.5, 0.5], [0.0, 1.0, 0.0], -1.0),
+    ] {
         assert!(near(rotate(q, [1.0, 0.0, 0.0]), x), "{right}");
-        let thumbward = if right { -1.0 } else { 1.0 };
         assert!(near(rotate(q, [0.0, 0.0, -1.0]), [thumbward, 0.0, 0.0]), "{right}");
-        assert_eq!([g.position.x, g.position.y, g.position.z], [0.2, 1.1, -0.4]);
+        let [x, y, z, w] = q;
+        let grip = xr::Posef {
+            orientation: xr::Quaternionf { x, y, z, w },
+            position: xr::Vector3f {
+                x: 0.2,
+                y: 1.1,
+                z: -0.4,
+            },
+        };
+        // The wrist in the hand joints' axes (-Z to the fingers, +Y out of the back), behind the grip and inside the
+        // hand.
+        let w = wrist(&grip, right);
+        let o = w.orientation;
+        assert!(
+            near(rotate([o.x, o.y, o.z, o.w], [0.0, 0.0, -1.0]), [0.0, 0.0, -1.0]),
+            "{right}"
+        );
+        assert!(
+            near(rotate([o.x, o.y, o.z, o.w], [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]),
+            "{right}"
+        );
+        let p = w.position;
+        assert!(
+            (p.y - 1.1) > 0.0 && (p.z + 0.4) > 0.0 && (p.x - 0.2).abs() < 1e-6,
+            "{right}: {p:?}"
+        );
     }
 }
 

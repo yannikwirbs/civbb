@@ -21,7 +21,7 @@ use civbb_xr::Pulse;
 use crate::comfort::Comfort;
 use crate::frame::Shows;
 use crate::island::Island;
-use crate::player::{FloorPose, Player, WorldRules};
+use crate::player::{FloorPose, Player, RESIZE, WorldRules};
 use crate::vr::{CURLED, Haptics, HeadsetPoses, Vr};
 
 /// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
@@ -269,7 +269,21 @@ pub(crate) fn menu_system(
             Some(1) => player.flying = v != 0.0,
             Some(2) => comfort.vignette = v,
             Some(3) => vr.iter_mut().for_each(|vr| vr.seated = v != 0.0),
-            Some(_) => vr.iter_mut().for_each(|vr| vr.one_handed = (v as usize).checked_sub(1)),
+            Some(4) => vr.iter_mut().for_each(|vr| vr.one_handed = (v as usize).checked_sub(1)),
+            // Sizes (ADR 0144): the avatar's eye height as the desktop's keys change it, the user's standing eye
+            // height from the head now.
+            Some(_) => match v as u8 {
+                1 | 2 => {
+                    let own = shows.0.avatar.avatar().map_or(0.0, |a| a.viewpoint[1]);
+                    player.rescale(Some(if v == 1.0 { RESIZE } else { 1.0 / RESIZE }), own);
+                }
+                3 => {
+                    let head = headset.as_ref().and_then(|h| h.0.head);
+                    vr.iter_mut()
+                        .for_each(|vr| vr.height = head.map(|p| p.position.y).or(vr.height));
+                }
+                _ => {}
+            },
         }
     }
     let text = m.text.get_or_insert_with(Text::without_fonts);
@@ -281,8 +295,8 @@ pub(crate) fn menu_system(
     overlay.panel = m.panel;
 }
 
-/// Entries of the locomotion page after the island's own: floor pose, flight, vignette, seated, one-handed.
-pub const LOCOMOTION: usize = 5;
+/// Entries of the locomotion page after the island's own: floor pose, flight, vignette, seated, one-handed, sizes.
+pub const LOCOMOTION: usize = 6;
 
 /// The parameters the menu reads: the island's, then the locomotion page's [`LOCOMOTION`] entries.
 fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfort, vr: Option<&Vr>) {
@@ -295,13 +309,15 @@ fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfo
         comfort.vignette,
         flag(vr.is_some_and(|v| v.seated)),
         vr.and_then(|v| v.one_handed).map_or(0.0, |h| h as f32 + 1.0),
+        0.0,
     ]);
 }
 
 /// The avatar's root menu (`own`) with a locomotion page appended: stand, sit and lie on entry `first` (values 0, 1,
 /// 2 as [`FloorPose::value`]) when the avatar has [`POSE`], fly on `first + 1` where the world allows it (ADR 0121),
 /// the vignette's strength as a dial on `first + 2`, and in VR seated mode on `first + 3` and one-handed mode on
-/// `first + 4` (1 left, 2 right; ADR 0131).
+/// `first + 4` (1 left, 2 right; ADR 0131), and buttons on `first + 5` making the avatar bigger (1) or smaller (2) and
+/// taking the head's height as the user's standing eye height (3; ADR 0144).
 fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool, vr: bool) -> Menu {
     let control = |name: &str, kind, parameter, value| Control {
         name: name.into(),
@@ -328,6 +344,9 @@ fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: b
         page.push(control("Seated", ControlKind::Toggle, Some(first + 3), 1.0));
         page.push(control("Left hand only", ControlKind::Toggle, Some(first + 4), 1.0));
         page.push(control("Right hand only", ControlKind::Toggle, Some(first + 4), 2.0));
+        page.push(control("Bigger", ControlKind::Button, Some(first + 5), 1.0));
+        page.push(control("Smaller", ControlKind::Button, Some(first + 5), 2.0));
+        page.push(control("My height", ControlKind::Button, Some(first + 5), 3.0));
     }
     let mut menu = own.cloned().unwrap_or_default();
     let page = ControlKind::SubMenu(Menu { controls: page });

@@ -43,8 +43,8 @@ orbit, scroll to zoom; CPU and GPU frame times are in the title. With --frames i
 last). --world shows the generated test world (ground, stairs, ramps, a platform, a wall) and the player walks
 through it (ADR 0110); E sits on its bench and gets up again, = and - scale the avatar (ADR 0114). X cycles
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
-world allows it (the test world does; ADR 0119). --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, calibrated on
-the first frame (ADR 0113). A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
+world allows it (the test world does; ADR 0119). --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
+calibrated on the first frame (ADRs 0113, 0144). A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
 smooth, the default, or snap in 30-degree steps), jumps (A), crouches (B), lies prone (Y), uses the bench (X),
 cycles floor poses (D-pad down), flies (D-pad up) and
 cycles the camera (View/Back) alongside keyboard and mouse (ADR 0115). Tab or the pad's Start opens and closes the
@@ -54,8 +54,10 @@ per pixel (default 4, 1 is off; as far as the GPU supports them, ADR 0120). --xr
 the active OpenXR runtime, both eyes by multiview at the display rate, seen from the player's avatar, until the
 runtime ends the session or --frames F are shown; it also prints the frames the runtime waited for, did not want
 rendered and missed (ADRs 0122, 0123; the loader is CIVBB_OPENXR_LOADER's path, else openxr_loader beside the
-executable). In the headset the avatar's head and hands follow yours once calibrated: stand in the avatar's rest
-pose and press the left menu button (B on Index controllers; ADR 0124). The left stick moves where you look
+executable). In the headset the avatar's head and hands follow yours from the start, scaled by its eye height over
+yours, estimated from your head or set with the menu's My height; Bigger and Smaller scale the avatar (ADR 0144).
+Body trackers are calibrated by standing in the avatar's rest pose and holding the left menu button (Y on Touch, B
+on Index controllers; ADRs 0128, 0143). The left stick moves where you look
 (--steer hand: where the left controller points; click it to run), the right stick turns (--turn), A jumps (the
 right menu button on Vive wands); walking in the room moves the avatar, walls stop it, and crouching or lying down
 is your head's height (ADR 0125). --vignette darkens the view's edges while the player moves or turns smoothly, at

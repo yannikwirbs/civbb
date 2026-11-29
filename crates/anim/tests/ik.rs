@@ -6,7 +6,7 @@
 use civbb_anim::action::{PoseSources, part_index};
 use civbb_anim::ik::{Goal, Solver, Targets};
 use civbb_anim::tracking::{Calibration, Devices, ROLES, Role};
-use civbb_core::math::{Pose, add, conj, dot, euler_to_quat, length, mul, rotate, scale, sub, world_poses};
+use civbb_core::math::{Pose, dot, euler_to_quat, length, mul, rotate, scale, sub, world_poses};
 use civbb_format::Document;
 use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
@@ -356,57 +356,78 @@ fn bone(role: Role) -> HumanBone {
     }
 }
 
-/// Devices worn on the bones of `world` (a pose of the avatar) by a user [`USER`] times its size: each device turned
-/// and set off its bone by a mount of its own, the head device at the eyes.
-fn devices(a: &Avatar, world: &[Pose]) -> Devices {
-    let rest = a.world(&a.rest);
-    let head = rest[a.node(HumanBone::Head)];
-    let eyes = a.doc.avatar().expect("an avatar").viewpoint;
-    let eyes = rotate(conj(head.rot), sub(eyes, head.pos));
+/// Devices worn on the bones of `world` (a pose of the avatar) by a user [`USER`] times its size: the headset and
+/// wrists as the fixed offsets have them, each body tracker turned and set off its bone by a mount of its own.
+fn devices(a: &Avatar, world: &[Pose], calibration: &Calibration) -> Devices {
+    let bones = Role::ALL.map(|role| goal(a, world, bone(role)));
+    let fixed = calibration.wearing(&bones, 1.0 / USER);
     Role::ALL.map(|role| {
+        if matches!(role, Role::Head | Role::LeftHand | Role::RightHand) {
+            return fixed[role as usize];
+        }
         let k = role as usize as f32;
         let b = world[a.node(bone(role))];
         let rot = mul(b.rot, euler_to_quat([10.0 * k, 30.0, -20.0]));
-        let pos = match role {
-            Role::Head => add(b.pos, rotate(b.rot, eyes)),
-            _ => sub(b.pos, rotate(rot, [0.01 * k, 0.05, -0.04])),
-        };
         Some(Goal {
-            pos: scale(pos, USER),
+            pos: scale(sub(b.pos, rotate(rot, [0.01 * k, 0.05, -0.04])), USER),
             rot,
         })
     })
 }
 
 #[test]
-fn calibrated_devices_put_the_tracked_bones_where_a_scripted_pose_has_them() {
+fn the_head_and_hands_need_no_calibration_and_trackers_reach_their_bones_once_calibrated() {
     use HumanBone as H;
     let a = avatar();
     let rest = a.world(&a.rest);
-    let calibration = Calibration::new(&a.doc, &devices(&a, &rest)).expect("a head device");
-    assert!((calibration.ratio - 1.0 / USER).abs() < 1e-6, "{}", calibration.ratio);
+    let mut calibration = Calibration::new(&a.doc);
+    calibration.wear(&a.doc, &devices(&a, &rest, &calibration), 1.0 / USER);
     let mut met = vec![(H::Chest, true)];
     met.extend([H::Hips, H::Head, H::LeftHand, H::RightHand, H::LeftFoot, H::RightFoot].map(|b| (b, true)));
     met.extend([H::LeftLowerArm, H::RightLowerArm, H::LeftLowerLeg, H::RightLowerLeg].map(|b| (b, false)));
-    follows_the_script(|a, world| calibration.targets(&devices(a, world)), &met);
+    follows_the_script(
+        |a, world| calibration.targets(&devices(a, world, &calibration), 1.0 / USER),
+        &met,
+    );
 }
 
 #[test]
-fn calibration_needs_a_head_device_and_targets_only_calibrated_tracked_roles() {
+fn the_fixed_offsets_put_the_headset_above_the_origin_and_the_wrists_along_the_arms() {
+    let a = avatar();
+    let calibration = Calibration::new(&a.doc);
+    let rest = a.world(&a.rest);
+    let worn = devices(&a, &rest, &calibration);
+    let close = |x: [f32; 3], y: [f32; 3]| length(sub(x, y)) < 1e-5;
+    // The headset at the user's eye height straight above the origin, looking ahead (OpenXR's -Z along +Z).
+    let head = worn[Role::Head as usize].expect("a head");
+    let eyes = a.doc.avatar().expect("an avatar").viewpoint[1];
+    assert!(close(head.pos, [0.0, eyes * USER, 0.0]), "{:?}", head.pos);
+    assert!(close(rotate(head.rot, [0.0, 0.0, -1.0]), [0.0, 0.0, 1.0]));
+    // In the T-pose each wrist looks along its arm (the left one +X, the avatar's left) with the back of the hand up,
+    // at its hand bone.
+    for (role, out) in [(Role::LeftHand, 1.0), (Role::RightHand, -1.0)] {
+        let wrist = worn[role as usize].expect("a hand");
+        let hand = rest[a.node(bone(role))];
+        assert!(close(wrist.pos, scale(hand.pos, USER)), "{role:?} at {:?}", wrist.pos);
+        assert!(close(rotate(wrist.rot, [0.0, 0.0, -1.0]), [out, 0.0, 0.0]), "{role:?}");
+        assert!(close(rotate(wrist.rot, [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]), "{role:?}");
+    }
+}
+
+#[test]
+fn trackers_not_worn_at_calibration_set_nothing_and_lost_devices_nothing() {
     let a = avatar();
     let rest = a.world(&a.rest);
-    let mut worn = devices(&a, &rest);
-    worn[Role::Head as usize] = None;
-    assert!(Calibration::new(&a.doc, &worn).is_none());
-    // 3-point at calibration: later hip and foot devices set nothing.
+    let mut calibration = Calibration::new(&a.doc);
+    // Head and hands only at calibration: later hip and foot devices set nothing.
     let mut three = [None; ROLES];
     for role in [Role::Head, Role::LeftHand, Role::RightHand] {
-        three[role as usize] = devices(&a, &rest)[role as usize];
+        three[role as usize] = devices(&a, &rest, &calibration)[role as usize];
     }
-    let calibration = Calibration::new(&a.doc, &three).expect("a head device");
-    let mut worn = devices(&a, &rest);
+    calibration.wear(&a.doc, &three, 1.0 / USER);
+    let mut worn = devices(&a, &rest, &calibration);
     worn[Role::LeftHand as usize] = None;
-    let targets = calibration.targets(&worn);
+    let targets = calibration.targets(&worn, 1.0 / USER);
     assert!(targets.head.is_some() && targets.hands[1].is_some());
     assert_eq!(targets.hands[0], None, "the left hand lost tracking");
     assert_eq!((targets.hips, targets.chest, targets.feet), (None, None, [None; 2]));
