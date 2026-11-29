@@ -4,22 +4,20 @@ Read at the start of every session; update at the end. Keep it short: the queue 
 exists in `STATE.md`, the full session log in `SESSIONS.md`, superseded ADRs in `docs/adr/README.md`.
 
 **Milestone:** M1.5 Protocol, instance server and nodes (https://github.com/yannikwirbs/civbb/milestones); M1.4 is
-open for the follow-ups of the owner's headset check (#174, results in its last comment): #197, #198, #199, #196.
+open for the owner's headset recheck (#174) of its follow-ups #196 to #199, all code done.
 
 ## Next
 
-#196 (pointer ray and hit dot for the VR menu), the last M1.4 follow-up; then ask the owner for the #174 recheck of
-#197, #198 and #199 (all code done, labelled needs-user, check steps in each issue's last comment), which closes them
-and #174. #197: head and hands need no calibration (ADR 0144); the grip-to-wrist offset (`hands::WRIST_FROM_GRIP`,
-6 cm towards the arm, 2 cm towards the back) and the hand axes from the rest skeleton are the guesses to tune from the
-owner's report. #198: cause not proven without a headset; one stick action per hand now (a runtime ignoring
-subaction paths would explain it); the comment says how to tell that from a virtual gamepad (the viewer now prints
-`gamepad connected`). The owner's rig: Quest over ALVR into SteamVR, Touch controllers, hand tracking through ALVR
-works; the headset runs at 120 Hz. For headset rechecks, `taro.civpkg` built from
-`corpus/local/unity-glb/Taro.glb` has fingers (`lean` has none; the scorecard packages are format 22 and need
-rebuilding; `compress` takes ~3 min).
+#186 (M1.5). All M1.4 follow-ups are code done and wait for the owner's headset recheck under #174: #196, #197,
+#198, #199 (labelled needs-user, check steps in each issue's last comment); ask for it when the owner is around, it
+closes them and #174. #197: the grip-to-wrist offset (`hands::WRIST_FROM_GRIP`, 6 cm towards the arm, 2 cm towards
+the back) and the hand axes from the rest skeleton are the guesses to tune from the report. #198: cause not proven
+without a headset (one stick action per hand now; the viewer prints `gamepad connected`). #196 (ADR 0145): the ray is
+drawn from the simulation's aim; if it lags the controller, re-locate the aim with the eyes. The owner's rig: Quest
+over ALVR into SteamVR, Touch, hand tracking through ALVR, 120 Hz. For headset rechecks, `taro.civpkg` built from
+`corpus/local/unity-glb/Taro.glb` has fingers (`lean` has none; `compress` takes ~3 min).
 
-Then M1.5: #186 (node: validate every message for permissions, rates and sizes; drop invalid ones), then #159 (flight
+M1.5: #186 (node: validate every message for permissions, rates and sizes; drop invalid ones), then #159 (flight
 rejected by the node), #187 (clock sync and jitter buffer: remote islands now apply the newest pose each frame,
 `remote_system` in `crates/client/src/net/remote.rs`, so motion steps at 30 Hz), #188 to #190. M1.5's issues are
 #186 to #190 plus #159; #191 is in M1.7, #192 and #193 in Phase 3, #194 in Phase 4. For #186: the node decodes
@@ -33,7 +31,8 @@ were checked by tests only, never looked at in a window.
 
 ## Now
 
-- **M1.4 follow-ups** (2026-11-30): #197 (ADR 0144), #198, #199 code done, awaiting the owner's headset recheck.
+- **M1.4 follow-ups** (2026-11-30): #196 (ADR 0145), #197 (ADR 0144), #198, #199 code done, awaiting the owner's
+  headset recheck.
 - **M1.5 started** (2026-11-29): issues #180 to #194 filed from design doc §12 and §12b (#191 to M1.7, #192 and
   #193 to Phase 3, #194 to Phase 4). #185 avatar ids and the join snapshot (ADR 0141), #184 remote players:
   islands driven by the network, packages by content id, `view --cache` (ADR 0142). #180 `civbb-protocol`: bounded canonical codec, framing, version negotiation,
@@ -99,7 +98,7 @@ were checked by tests only, never looked at in a window.
 ## Blockers and needs-user
 
 - #174 (needs-user): checked by the owner 2026-11-29 (Quest over ALVR; 0 missed frames at 120 Hz); stays open for a
-  recheck of #197, #198 and #199 (code done 2026-11-30, each labelled needs-user with steps). Not checkable on the owner's hardware: #168, #172, #177, #175 (ALVR's own
+  recheck of #196, #197, #198 and #199 (code done 2026-11-30, each labelled needs-user with steps). Not checkable on the owner's hardware: #168, #172, #177, #175 (ALVR's own
   reprojection).
 - #195 (needs-user once fixed): the owner's only pad is a PS5 DualSense, which gilrs doesn't see; #157 closed.
 - Optional, from #140: this PC's power plan parks cores down to 4 % (`CPMINCORES`), so threads on idle cores wake
@@ -110,10 +109,6 @@ were checked by tests only, never looked at in a window.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-29 (44): #185 closed (ADR 0141): `AvatarId`, `ClientControl`/`ServerControl::Avatar`, `PlayerJoined`
-  carries avatar and newest pose (the join snapshot). #184 closed (ADR 0142): `net::remote` (`Library`,
-  `RemotePlayer`, `drive`, `unpack`), `Runtime::add_remotes`, `view --cache`; two viewers checked in windows
-  (remote Alicia from the cache matches the local pose). Next: #186.
 - 2026-11-29 (45): needs-user pass with the owner. #136 closed (Tracy screenshot), #157 closed (DualSense unseen:
   #195). Headset check #174 on Quest over ALVR: stereo, timing (0 missed at 120 Hz), locomotion, gestures, hand
   tracking, menu, haptics, seated fine. ADR 0143: Touch shares Y (menu / 1 s hold calibrates), SteamVR takes the
@@ -122,3 +117,5 @@ The newest three; `SESSIONS.md` has them all.
   offsets, grips carried to the wrist, user height estimated rising only or set in the menu, Bigger/Smaller); T-pose
   only for body trackers. #198: one stick action per hand, gamepads named. #199: VR flight follows the steering
   pitch. All three need-user (headset recheck). Next: #196.
+- 2026-11-30 (47): #196 (ADR 0145): overlay vertices get a depth along the matrix's third column; the VR menu
+  draws the pointing hand's ray (to the hit, or 1 m fading) and a dot at the hit. needs-user (headset). Next: #186.
