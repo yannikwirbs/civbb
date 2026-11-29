@@ -637,16 +637,22 @@ What exists, by area. Read the section for the area you touch; update it when th
 - `civbb-node` (ADR 0138, AGPL-3.0-only): `Node::start(Config)` on a Tokio runtime, self-signed dev certificate
   (`dev::server_config`, `dev::client_config` for test clients, server name `localhost`); `connection::serve` per
   client, `instance::run` actor per instance (fixed at start): applies each player's updates (`ServerDatagram::Ack`
-  back) and re-encodes them per receiver against its `ClientDatagram::Ack`s; a full control queue disconnects. Binary: `civbb-node serve [--listen] [--instance]... [--max-players] [--cert out.der]`. Tests:
+  back) and re-encodes them per receiver against its `ClientDatagram::Ack`s; a full control queue disconnects.
+  Avatars and the join snapshot (ADR 0141): `AvatarId` = 32-byte BLAKE3 of the package manifest's CBOR bytes;
+  `ClientControl::Avatar` after the join and on change, kept per player, announced as `ServerControl::Avatar`;
+  `PlayerJoined { player, avatar, pose }` (flags byte) is the snapshot, its pose a full update from the newcomer's
+  relay sender (client applies and acks it like a datagram); live joins carry no pose. Binary: `civbb-node serve [--listen] [--instance]... [--max-players] [--cert out.der]`. Tests:
   `tests/loopback.rs` (join, relay, leave, drop, refusals).
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
   control stream and datagrams; it owns the `pose::Sender` (acked by `ServerDatagram::Ack`) and a `pose::Receiver`
-  per player (each applied pose acked at once) and sends `Event`s (`Joined`, `PlayerJoined/Left`, `Pose` with the
-  full pose, `Ended(reason)`; 1,024 deep, relayed poses dropped when full). Dropping the link sends `Leave`.
-  `Runtime::add_network(link)`: `Network` resource (`status`: Joining/Joined(you)/Ended, `players` with their newest
-  pose, `sent`, `summary()` for the title) and `network_system` in `Step::NetworkApply` (events applied, then one
+  per player (each applied pose acked at once, snapshot poses too) and sends `Event`s (`Joined`,
+  `PlayerJoined { player, avatar }`, `Avatar`, `PlayerLeft`, `Pose` with the full pose, `Ended(reason)`; 1,024
+  deep, relayed poses dropped when full). `Link::set_avatar` / `Network::set_avatar` (a `watch`, newest wins, sent
+  once joined). Dropping the link sends `Leave`.
+  `Runtime::add_network(link)`: `Network` resource (`status`: Joining/Joined(you)/Ended, `players`: `Remote { avatar,
+  pose }`, `sent`, `summary()` for the title) and `network_system` in `Step::NetworkApply` (events applied, then one
   pose per 1/30 s of `Dt`, at most one per frame). `net::pose::of(island, player, input, own eye height)` builds the
   wire pose (targets, root, yaw heading, look, fingers, `Player::platform_values`, `pose::pack` of owner-synced
   codes in table order LSB first, cut at 128 B). `view --connect <host:port> --cert <node.der> [--instance <id>]`

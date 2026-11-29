@@ -16,6 +16,19 @@ pub struct InstanceId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(pub u16);
 
+/// An avatar package: the BLAKE3 hash of its manifest's CBOR bytes, which list every blob by hash (ADR 0141).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AvatarId(pub [u8; 32]);
+
+impl AvatarId {
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        let b = r.bytes(32, "avatar")?;
+        let mut id = [0; 32];
+        id.copy_from_slice(b);
+        Ok(AvatarId(id))
+    }
+}
+
 /// A message with one canonical encoding: `decode(encode(m)) == m` and `encode(decode(b)) == b`.
 pub trait Message: Sized {
     /// Appends the message. Panics if a field is over its bound (a bug in the sender, not untrusted input).
@@ -106,6 +119,11 @@ pub enum ClientControl {
     },
     /// Leave the instance; the connection may close after.
     Leave,
+    /// The avatar the player wears from now on; sent after the join and on every change.
+    Avatar {
+        /// The avatar.
+        avatar: AvatarId,
+    },
 }
 
 impl Message for ClientControl {
@@ -121,6 +139,10 @@ impl Message for ClientControl {
                 put_u64(out, instance.0);
             }
             ClientControl::Leave => out.push(3),
+            ClientControl::Avatar { avatar } => {
+                out.push(4);
+                out.extend_from_slice(&avatar.0);
+            }
         }
     }
 
@@ -134,6 +156,9 @@ impl Message for ClientControl {
                 instance: InstanceId(r.u64("instance")?),
             },
             3 => ClientControl::Leave,
+            4 => ClientControl::Avatar {
+                avatar: AvatarId::read(r)?,
+            },
             tag => {
                 return Err(Error::UnknownTag {
                     what: "client control",
@@ -152,7 +177,7 @@ pub enum ServerControl {
         /// The version both sides speak from now on.
         version: u16,
     },
-    /// The client is in the instance; `PlayerJoined` for everyone already there follows.
+    /// The client is in the instance; the join snapshot follows: `PlayerJoined` for everyone already there.
     Joined {
         /// The instance.
         instance: InstanceId,
@@ -163,6 +188,17 @@ pub enum ServerControl {
     PlayerJoined {
         /// The player.
         player: PlayerId,
+        /// The avatar it wears, once it named one.
+        avatar: Option<AvatarId>,
+        /// In the join snapshot, its newest pose as a full update of the relay to this client; else `None`.
+        pose: Option<Box<Update>>,
+    },
+    /// A player wears another avatar.
+    Avatar {
+        /// The player.
+        player: PlayerId,
+        /// The avatar.
+        avatar: AvatarId,
     },
     /// A player left the instance.
     PlayerLeft {
@@ -188,9 +224,16 @@ impl Message for ServerControl {
                 put_u64(out, instance.0);
                 put_u16(out, you.0);
             }
-            ServerControl::PlayerJoined { player } => {
+            ServerControl::PlayerJoined { player, avatar, pose } => {
                 out.push(3);
                 put_u16(out, player.0);
+                out.push(u8::from(avatar.is_some()) | u8::from(pose.is_some()) << 1);
+                if let Some(avatar) = avatar {
+                    out.extend_from_slice(&avatar.0);
+                }
+                if let Some(pose) = pose {
+                    pose.write(out);
+                }
             }
             ServerControl::PlayerLeft { player } => {
                 out.push(4);
@@ -199,6 +242,11 @@ impl Message for ServerControl {
             ServerControl::Refused { reason } => {
                 out.push(5);
                 reason.write(out);
+            }
+            ServerControl::Avatar { player, avatar } => {
+                out.push(6);
+                put_u16(out, player.0);
+                out.extend_from_slice(&avatar.0);
             }
         }
     }
@@ -212,14 +260,31 @@ impl Message for ServerControl {
                 instance: InstanceId(r.u64("instance")?),
                 you: PlayerId(r.u16("player")?),
             },
-            3 => ServerControl::PlayerJoined {
-                player: PlayerId(r.u16("player")?),
-            },
+            3 => {
+                let player = PlayerId(r.u16("player")?);
+                let has = r.u8("player joined flags")?;
+                if has > 3 {
+                    return Err(Error::Invalid("player joined flags"));
+                }
+                ServerControl::PlayerJoined {
+                    player,
+                    avatar: if has & 1 != 0 { Some(AvatarId::read(r)?) } else { None },
+                    pose: if has & 2 != 0 {
+                        Some(Box::new(Update::read(r)?))
+                    } else {
+                        None
+                    },
+                }
+            }
             4 => ServerControl::PlayerLeft {
                 player: PlayerId(r.u16("player")?),
             },
             5 => ServerControl::Refused {
                 reason: Refusal::read(r)?,
+            },
+            6 => ServerControl::Avatar {
+                player: PlayerId(r.u16("player")?),
+                avatar: AvatarId::read(r)?,
             },
             tag => {
                 return Err(Error::UnknownTag {

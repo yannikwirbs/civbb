@@ -9,7 +9,7 @@ pub mod pose;
 pub mod wire;
 
 pub use message::{
-    ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
+    AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
 };
 pub use wire::Error;
 

@@ -1,6 +1,7 @@
 //! The network thread against a loopback node (ADR 0140): synced parameters pack in table order, a walking player's
 //! pose reaches another client at 30 Hz with the frame time of the same runtime without a network, refusals and a
-//! closed node end the connection while the player keeps running, and leaving is announced.
+//! closed node end the connection while the player keeps running, the avatar a player names and its pose reach a late
+//! joiner, and leaving is announced.
 
 use std::time::{Duration, Instant};
 
@@ -12,7 +13,7 @@ use civbb_core::math::Pose as Origin;
 use civbb_format::state::{Entry, EntryKind, Range, SyncMode};
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::Platform;
-use civbb_protocol::{InstanceId, PlayerId};
+use civbb_protocol::{AvatarId, InstanceId, PlayerId};
 
 const DT: f32 = 1.0 / 90.0;
 const WAIT: Duration = Duration::from_secs(10);
@@ -122,8 +123,8 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
     };
     assert_ne!(player, watcher);
     assert_eq!(
-        wait_for(&mut observer, |e| matches!(e, Event::PlayerJoined(_))),
-        Event::PlayerJoined(player)
+        wait_for(&mut observer, |e| matches!(e, Event::PlayerJoined { .. })),
+        Event::PlayerJoined { player, avatar: None }
     );
 
     // Two seconds at 90 frames per second in real time, both runtimes stepped in turn so they share the noise.
@@ -172,12 +173,40 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
     assert!(p.velocity[2] > 0 && p.velocity[0] == 0, "{p:?}");
     assert_eq!((p.flags, p.tracking), (Platform::GROUNDED, 3), "{p:?}");
 
+    // The avatar the player names reaches the others; a late joiner gets it and the standing player's pose from the
+    // join snapshot (ADR 0141), with no pose sent since.
+    let avatar = AvatarId([7; 32]);
+    online.world.resource::<Network>().set_avatar(avatar);
+    assert_eq!(
+        wait_for(&mut observer, |e| matches!(e, Event::Avatar { .. })),
+        Event::Avatar { player, avatar }
+    );
+    let mut late = link(&node, 1);
+    assert_eq!(
+        wait_for(
+            &mut late,
+            |e| matches!(e, Event::PlayerJoined { player: p, .. } if *p == player)
+        ),
+        Event::PlayerJoined {
+            player,
+            avatar: Some(avatar)
+        }
+    );
+    let Event::Pose { pose, .. } = wait_for(
+        &mut late,
+        |e| matches!(e, Event::Pose { player: p, .. } if *p == player),
+    ) else {
+        unreachable!()
+    };
+    assert!((pose.root_metres()[2] - walked[2]).abs() < 0.2, "{pose:?}");
+
     // Dropping the runtime leaves the instance.
     drop(online);
     assert_eq!(
         wait_for(&mut observer, |e| matches!(e, Event::PlayerLeft(_))),
         Event::PlayerLeft(player)
     );
+    drop(late);
 }
 
 #[test]
