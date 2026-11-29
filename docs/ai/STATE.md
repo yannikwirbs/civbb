@@ -583,8 +583,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Session::pulse(hand, pulse)`. Client `vr::Haptics([Option<Pulse>; 2])` (added by `add_headset`; `pulse` keeps the
   strongest per hand per frame); `xr::frame_loop` takes it after `Viewer::frame` (`Viewer::pulses`) and sends it.
   `menu_system` ticks the pointing hand (`HOVER_PULSE` 10 ms, 0.25) when the hover changes to another sector or the
-  centre and pulses (`PRESS_PULSE` 20 ms, 0.6) on a trigger press while open. Contacts on the hands: #179. Test in
+  centre and pulses (`PRESS_PULSE` 20 ms, 0.6) on a trigger press while open. Test in
   `tests/menu.rs` (VR case). Never felt on a headset (#174).
+- Touch on the hands (#179, ADR 0136): `touch.rs`: `Model` compiles `touch::receivers` (a palm sphere per humanoid
+  hand, others only, tags `TAGS`, constant, no parameter); `Island::feel_hands` appends them to a copy of the rig
+  (`felt`, used by `participant`; the contact state restarts), `Island::hands_touched`; `touch_system` (added by
+  `add_headset`, after `contacts_system` in `CrossAvatar`) gives the player's island the receivers and pulses
+  `TOUCH_PULSE` (15 ms, 0.4) on a hand whose touch starts. Test `tests/touch.rs`. Never felt on a headset (#174).
 - Benchmark on the reference PC (release, bloated, #132): 100 avatars 7.03 ms/frame on 1 worker, 0.756 ms on 16
   (9.3x); 1000 avatars 71.6 ms to 7.06 ms (10.1x). The bench makes one pool per worker count and drives frames from
   a fresh thread (`measure` pins it, 1 worker, ADR 0080). Corpus constraints (#57): lean

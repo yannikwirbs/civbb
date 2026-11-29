@@ -20,6 +20,7 @@ pub mod parity;
 pub mod player;
 mod render_thread;
 pub mod station;
+pub mod touch;
 pub mod tracking;
 pub mod view;
 pub mod vr;
