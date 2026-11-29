@@ -663,6 +663,7 @@ dependencies = [
  "civbb-corpus",
  "civbb-format",
  "civbb-pipeline",
+ "civbb-protocol",
  "ed25519-dalek",
  "image",
  "libfuzzer-sys",
@@ -684,6 +685,13 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "civbb-protocol"
+version = "0.0.0"
+dependencies = [
  "thiserror 2.0.21",
 ]
 

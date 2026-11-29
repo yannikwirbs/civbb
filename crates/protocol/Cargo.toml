@@ -1,0 +1,13 @@
+[package]
+name = "civbb-protocol"
+description = "Network messages between clients and nodes, their bounded wire encoding and version negotiation (ADR 0137)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror = "2"
+
+[lints]
+workspace = true

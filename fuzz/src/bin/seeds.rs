@@ -48,5 +48,17 @@ fn main() {
         let ktx2 = civbb_pipeline::texture::encode_ktx2(&image, true, codec).expect("encodes");
         write("ktx2_transcode", name, &ktx2);
     }
+    use civbb_protocol::{ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl};
+    let messages = [
+        ClientControl::Hello { version: 1, build: "dev".into() }.encode(),
+        ClientControl::Join { instance: InstanceId(7) }.encode(),
+        ServerControl::Joined { instance: InstanceId(7), you: PlayerId(1) }.encode(),
+        ServerControl::Refused { reason: Refusal::Version { oldest: 1, newest: 1 } }.encode(),
+        ClientDatagram::Pose { data: vec![0xaa; 200] }.encode(),
+        civbb_protocol::frame::encode(&ClientControl::Leave),
+    ];
+    for (i, m) in messages.iter().enumerate() {
+        write("protocol_decode", &format!("message-{i}.bin"), m);
+    }
     println!("seeds written to {}", dir.display());
 }
