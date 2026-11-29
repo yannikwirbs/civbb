@@ -3,15 +3,18 @@
 Read at the start of every session; update at the end. Keep it short: the queue lives in GitHub issues, what
 exists in `STATE.md`, the full session log in `SESSIONS.md`, superseded ADRs in `docs/adr/README.md`.
 
-**Milestone:** M1.4 OpenXR (https://github.com/yannikwirbs/civbb/milestones).
+**Milestone:** M1.5 Protocol, instance server and nodes (https://github.com/yannikwirbs/civbb/milestones); M1.4's code
+is done (open for #174, needs-user).
 
 ## Next
 
-#175 (depth swapchain and XR_KHR_composition_layer_depth for reprojection), the lowest open M1.4 issue; then #177
-(Vive menu binding) and #179 (haptic pulse when a contact touches the player's hand: needs an ADR on which volumes
-count as hands; ask through `vr::Haptics::pulse`, ADR 0133). The floor poses (ADR 0119) and the locomotion page (ADR 0121) were
-checked by tests only, never looked at in a window: worth a capture (`view --world`, X, Tab) when the viewer is next
-run.
+Start M1.5: it holds only #159 (the node rejects flight the world forbids). File its issues first from design doc
+sections 12 (networking and instance servers) and 12b (nodes, community servers, peer-to-peer) with
+`tools/issue.sh new`, ordered so the protocol crate and a loopback client/node session come before features; mind
+the layering (`protocol` depends on nothing internal, `node` never on `render`, `crates/node` is AGPL-3.0-only), and
+the fuzzed-protocol rule (design doc section 16). Then take the lowest. The floor poses (ADR 0119) and the locomotion
+page (ADR 0121) were checked by tests only, never looked at in a window: worth a capture (`view --world`, X, Tab)
+when the viewer is next run.
 
 ## Now
 
@@ -28,7 +31,10 @@ run.
   matrices per view (ADR 0130; Vive binding #177), #171 comfort vignette fixed to the eyes, seated and one-handed VR modes
   (ADR 0131), #172 face and eye tracking to VRCFaceTracking's Unified Expressions parameters (ADR 0132; runtime
   blinking and eye look are #178), #173 controller haptics: a vibration action per hand, the VR menu ticks on hover
-  and pulses on press (ADR 0133; contacts on the hands #179).
+  and pulses on press (ADR 0133), #175 depth submitted through XR_KHR_composition_layer_depth, the forward pass's
+  depth kept or resolved from sample zero (ADR 0134), #177 the Vive's left menu button: short press menu, 1 s hold
+  calibrates (ADR 0135), #179 built-in hand receivers on the player's island pulse on another avatar's touch (ADR
+  0136). **M1.4 code done** (2026-11-29).
 - **M1.3 code done** (open for #157 only): #141 desktop player (ADR 0106), #142 its platform values (ADR 0107), #143 built-in locomotion
   (ADR 0108: generated muscle-space clips grounded per avatar, proxy substitutes, default Base and Action layers
   merged at load by the viewer only), #152 default Gesture layer (ADR 0109). Emotes are #151 (M1.8).
@@ -61,14 +67,14 @@ run.
   (ADR 0097).
 - Parity rerun after any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run>
   <out dir>` (~1 min with a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003
-  under red. Last full run: `corpus/local/unity-ref/scores/s163` (#163): every report byte-identical to s60.
+  under red. Last full run: `corpus/local/unity-ref/scores/s175` (#175): every report byte-identical to s163.
 - Session cost: ADRs 0091 and 0092 (2026-11-26). Measured over 9 sessions (`docs/iteration-baseline.md`): $5.5 and
   13.6 M cache-read tokens per closed issue, against $9.2 and 28.1 M before.
 - Toolchain: Rust 1.100.0, pinned by `rust-toolchain.toml` (ADR 0045).
 
 ## Blockers and needs-user
 
-- #174 (needs-user): headset check; its comments from #163 on are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking; #170's menu; #171's comfort modes; #172's face and eye tracking, optional; #173's menu haptics). No headset on this
+- #174 (needs-user): headset check; its comments from #163 on are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking; #170's menu; #171's comfort modes; #172's face and eye tracking, optional; #173's menu haptics; #175's depth for reprojection; #177's Vive menu button; #179's touch on the hands). No headset on this
   PC as far as SteamVR sees.
 - An untracked `tracy/` folder of Tracy executables sits in the repo root (the owner's, for #136?): not committed;
   delete it or add it to `.gitignore`.
@@ -83,11 +89,6 @@ run.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-29 (38): #171 closed (ADR 0131): overlay vertices pick a matrix set, set 1 the lens in front of each eye;
-  comfort vignette eased from the stage's (VR) or origin's (desktop) artificial motion, snaps and jumps excluded;
-  seated mode lifts the play space once; one-handed mode on one stick, its click opens the menu; settings on the
-  locomotion page and `view --vignette/--seated/--one-handed`. Vignette seen in a desktop capture. Owner steps on
-  #174. Next: #172.
 - 2026-11-29 (39): #172 closed (ADR 0132): xr enables XR_EXT_eye_gaze_interaction (`Poses::gaze`),
   XR_FB_face_tracking2 and XR_HTC_facial_tracking (`Poses::face`, raw function tables in `xr/src/face.rs`); client
   `face.rs` maps them to 77 Unified Expressions shapes and VRCFT's simplified, gaze and tracking-state parameters,
@@ -97,3 +98,7 @@ The newest three; `SESSIONS.md` has them all.
   `vr::Haptics` (strongest per hand per frame) sent by `xr::frame_loop` after each frame; the VR menu ticks the
   pointing controller on a new sector and pulses on a press. Test in `tests/menu.rs`; owner step on #174. Contacts
   on the hands filed as #179. Next: #175.
+- 2026-11-29 (41): #175 closed (ADR 0134): xr depth swapchain (D32, 2 layers) and an `XrCompositionLayerDepthInfoKHR`
+  per view (nearZ +inf, farZ near); `Forward::add(.., depth, ..)` draws or resolves sample zero into it; depth layout
+  DEPTH_STENCIL_ATTACHMENT_OPTIMAL. Parity s175 byte-identical to s163. #177 closed (ADR 0135): Vive's shared left
+  menu button (`Hold`). #179 closed (ADR 0136): hand receivers, `touch_system`. Owner steps on #174. Next: M1.5.
