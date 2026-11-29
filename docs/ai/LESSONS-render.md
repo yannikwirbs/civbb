@@ -94,3 +94,4 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   there). Any other device creation path (OpenXR's `xrCreateVulkanDeviceKHR`, #162) must enable it too.
 - Scripted doc edits keyed on a whole sentence fail when the file wraps it differently than you wrote it: grep the
   line first and key on what is there.
+- Vulkan synchronises every attachment resolve, depth included, at COLOR_ATTACHMENT_OUTPUT with colour attachment access (`Use::DepthResolve`, ADR 0134); OpenXR's Vulkan binding wants depth swapchain images back in DEPTH_STENCIL_ATTACHMENT_OPTIMAL, not DEPTH_ATTACHMENT_OPTIMAL. Run depth tests with `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`.
