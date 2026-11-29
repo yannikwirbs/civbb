@@ -625,6 +625,19 @@ What exists, by area. Read the section for the area you touch; update it when th
   component's node apart from the root transform, Proximity from a sender's second frame (ADR 0047). Format v13
   (`rebake` ADR 0046, contact shapes ADR 0047, PhysBone `version` ADR 0049, `Toon::light` ADR 0050).
 
+## Network (`protocol`, `node`)
+
+- `civbb-protocol` (ADR 0137, spec `docs/spec/protocol.md`): version 1, hand-written bounded canonical codec
+  (`wire::Reader`, varints minimal, no trailing bytes), `ClientControl`/`ServerControl` framed on one bidirectional
+  control stream the client opens (`frame`, 16 KiB max), `ClientDatagram`/`ServerDatagram` (pose payload opaque,
+  1,024 B max, filled by #182). ALPN `civbb`; `negotiate` accepts `OLDEST..=VERSION` (both 1). Golden bytes and a
+  mutation test in `tests/golden.rs`; fuzz target `protocol_decode` (decoded messages must re-encode identically).
+- `civbb-node` (ADR 0138, AGPL-3.0-only): `Node::start(Config)` on a Tokio runtime, self-signed dev certificate
+  (`dev::server_config`, `dev::client_config` for test clients, server name `localhost`); `connection::serve` per
+  client, `instance::run` actor per instance (fixed at start), poses relayed to the others, a full control queue
+  disconnects. Binary: `civbb-node serve [--listen] [--instance]... [--max-players] [--cert out.der]`. Tests:
+  `tests/loopback.rs` (join, relay, leave, drop, refusals).
+
 ## Test data
 
 - Test avatars: `civbb-corpus` (`lean()`, `bloated()`, `generate`, `gltf::to_glb`), and locally `corpus/local/khronos/` (23 Khronos samples), `corpus/local/khronos-quantized/` (4 `KHR_mesh_quantization` samples with their originals, #45) `corpus/local/vrm/` (AliciaSolid 0.x, Seed-san and the twist sample 1.0) and `corpus/local/glb/` (Booth FBX conversions: HAOLAN, Taro, Tessakuchan, Yumeka, Little Blackbird, Ostgaroa, Cokoro), `corpus/local/unity-glb/` (13 exporter outputs, listed with their prefabs in its `exports.txt`) and `corpus/local/unity-truth/` (Unity recordings); see `corpus/README.md`. `civbb inspect <file>` prints what an avatar contains.

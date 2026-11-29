@@ -1,0 +1,83 @@
+//! The node (design doc §12, §12b; ADR 0138): one QUIC endpoint and many instances, each an actor task.
+//!
+//! [`Node::start`] binds the endpoint with a development certificate and spawns the accept loop; every connection
+//! gets a task (`connection`) that speaks the control stream and forwards its datagrams to its instance's actor
+//! (`instance`), which relays them to the other players.
+
+mod connection;
+pub mod dev;
+mod instance;
+
+use std::collections::HashMap;
+use std::io;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use civbb_protocol::InstanceId;
+use quinn::rustls::pki_types::CertificateDer;
+use tokio::sync::mpsc;
+
+/// Players an instance holds unless configured otherwise (design doc §12: full instances of 80).
+pub const MAX_PLAYERS: usize = 80;
+/// Events queued for one instance; poses past it are dropped, joins and leaves wait.
+const INSTANCE_QUEUE: usize = 1024;
+
+/// What a node hosts.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The UDP address to listen on; port 0 picks a free one.
+    pub listen: SocketAddr,
+    /// The instances to open at start (the hub creates them through the node's API later, #189).
+    pub instances: Vec<InstanceId>,
+    /// Players per instance.
+    pub max_players: usize,
+}
+
+/// The instances by id: the queue of each one's actor.
+type Instances = HashMap<InstanceId, mpsc::Sender<instance::Event>>;
+
+/// A running node.
+pub struct Node {
+    /// The address it listens on.
+    pub addr: SocketAddr,
+    /// Its self-signed certificate, which clients trust explicitly until the hub issues certificates (M1.7).
+    pub certificate: CertificateDer<'static>,
+    endpoint: quinn::Endpoint,
+}
+
+impl Node {
+    /// Binds the endpoint, opens the instances and accepts connections on the current Tokio runtime.
+    pub fn start(config: Config) -> io::Result<Node> {
+        let (certificate, server) = dev::server_config()?;
+        let endpoint = quinn::Endpoint::server(server, config.listen)?;
+        let addr = endpoint.local_addr()?;
+        let mut instances = Instances::new();
+        for id in config.instances {
+            let (tx, rx) = mpsc::channel(INSTANCE_QUEUE);
+            tokio::spawn(instance::run(id, config.max_players, rx));
+            instances.insert(id, tx);
+        }
+        let instances = Arc::new(instances);
+        let accept = endpoint.clone();
+        tokio::spawn(async move {
+            while let Some(incoming) = accept.accept().await {
+                let instances = instances.clone();
+                tokio::spawn(async move {
+                    if let Ok(conn) = incoming.await {
+                        connection::serve(conn, instances).await;
+                    }
+                });
+            }
+        });
+        Ok(Node {
+            addr,
+            certificate,
+            endpoint,
+        })
+    }
+
+    /// Closes every connection and stops accepting.
+    pub fn close(&self) {
+        self.endpoint.close(0u32.into(), b"node closing");
+    }
+}
