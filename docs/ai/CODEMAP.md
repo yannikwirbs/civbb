@@ -70,6 +70,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
+- `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
 - `src/tracking.rs`: Tracker input for the player (ADR 0113): the [`Trackers`] resource that sources fill, the system that calibrates
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131): the controllers' sticks move and turn the player
@@ -85,6 +86,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `tests/menu.rs`: The expression menu on the frame schedule (ADR 0117): simulated mouse input opens the lean corpus avatar's menu,
 - `tests/parity.rs`: FLIP parity scoring without a device (ADR 0033): FLIP of an image against itself is 0, a known perturbation
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
+- `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADR 0113): the scripted source calibrates the player's avatar on its first
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
 - `tests/vr.rs`: The VR player on the frame schedule (ADR 0125), driven by simulated headset input: the left stick walks where the
@@ -412,6 +414,7 @@ Internal deps: none
 - `docs/adr/0133-controller-haptics.md`: 0133: Controller haptics: one vibration action per hand, asked for by systems, sent after the frame
 - `docs/adr/0134-depth-submission.md`: 0134: Depth submission: a depth swapchain per session, reverse Z with an infinite far plane
 - `docs/adr/0135-vive-menu-button.md`: 0135: The Vive wand's left menu button: a short press for the expression menu, a hold to calibrate
+- `docs/adr/0136-touch-on-the-hands.md`: 0136: Touch on the player's hands: built-in hand receivers on the player's island, a pulse when a touch starts
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

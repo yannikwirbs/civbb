@@ -8,7 +8,7 @@ use civbb_anim::material;
 use civbb_anim::{Constraints, Controller, Instance, Slot, Target};
 use civbb_core::math::{Pose, world_poses_into};
 use civbb_core::{Counters, System};
-use civbb_dynamics::contact::Participant;
+use civbb_dynamics::contact::{Participant, Receiver};
 use civbb_dynamics::{ContactRig, ContactState, State};
 use civbb_format::Document;
 use civbb_format::animator::{PosePart, PoseSource};
@@ -42,6 +42,8 @@ pub struct Model {
     swaps: Vec<Vec<(u8, Slot)>>,
     /// The humanoid head and, per node, whether it is the head or below it; `None` without a head.
     head: Option<(NodeIndex, Vec<bool>)>,
+    /// The player's hand receivers (ADR 0136), left and right; `None` without both humanoid hands.
+    hands: Option<[Receiver; 2]>,
 }
 
 /// A state entry a system writes, with its kind to coerce the value to.
@@ -151,6 +153,7 @@ impl Model {
             renderers,
             swaps,
             head,
+            hands: crate::touch::receivers(avatar),
         }
     }
 
@@ -184,6 +187,8 @@ pub struct Island {
     animator: Option<Instance>,
     chains: State,
     contacts: ContactState,
+    /// The model's contacts and the player's hand receivers after them, once [`Island::feel_hands`] added them.
+    felt: Option<ContactRig>,
     locals: Vec<Transform>,
     /// Each node's own active flag, before its ancestors are taken into account.
     own_active: Vec<bool>,
@@ -206,6 +211,7 @@ impl Island {
             animator: model.controller.as_ref().map(|c| Instance::new(c, local)),
             chains: State::new(&model.chains),
             contacts: ContactState::new(&model.contacts),
+            felt: None,
             locals: model.rest.clone(),
             own_active: model.active.clone(),
             active: vec![false; n],
@@ -323,9 +329,34 @@ impl Island {
         }
     }
 
-    /// Each contact receiver's value from the last contact pass.
+    /// Each contact receiver's value from the last contact pass; the hand receivers' last, once felt.
     pub fn contact_values(&self) -> &[f32] {
         self.contacts.values()
+    }
+
+    /// Adds the player's hand receivers (ADR 0136) to this island's contacts from the next pass on, starting its
+    /// contact state afresh; false for an avatar without both humanoid hands.
+    pub fn feel_hands(&mut self) -> bool {
+        let Some(hands) = &self.model.hands else {
+            return false;
+        };
+        if self.felt.is_none() {
+            let mut rig = self.model.contacts.clone();
+            rig.receivers.extend(hands.iter().cloned());
+            self.contacts = ContactState::new(&rig);
+            self.felt = Some(rig);
+        }
+        true
+    }
+
+    /// Whether another avatar touched each hand (left, right) in the last contact pass; `None` before
+    /// [`Island::feel_hands`].
+    pub fn hands_touched(&self) -> Option<[bool; 2]> {
+        self.felt.as_ref()?;
+        let [.., l, r] = self.contacts.values() else {
+            return None;
+        };
+        Some([*l > 0.0, *r > 0.0])
     }
 
     /// Runs the avatar's systems for `dt` seconds in pipeline order, reporting each one's time to `counters`:
@@ -407,7 +438,7 @@ impl Island {
     pub fn participant(&mut self) -> Participant<'_> {
         Participant {
             id: self.id,
-            rig: &self.model.contacts,
+            rig: self.felt.as_ref().unwrap_or(&self.model.contacts),
             state: &mut self.contacts,
             world: &self.world,
             active: &self.active,

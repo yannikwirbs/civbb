@@ -20,6 +20,7 @@ use crate::island::Island;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::package::Handle;
 use crate::player::{Input, Player, WorldRules, player_system};
+use crate::touch::touch_system;
 use crate::tracking::{Scripted, Trackers, scripted_system, trackers_system};
 use crate::vr::{Haptics, HeadsetPoses, Vr, stage_system, vr_system};
 
@@ -239,7 +240,8 @@ impl Runtime {
     /// [`Self::add_trackers`]): the [`HeadsetPoses`], [`Haptics`], [`Trackers`] and `vr` resources; before the player system, the
     /// one that turns the headset into the player's input and tracker devices, then the one that writes its face and
     /// gaze into the avatar's parameters ([`FaceTracking`], ADR 0132); after it, the ones that calibrate and set the
-    /// player island's IK targets, then place the play space ([`Camera::stage`]).
+    /// player island's IK targets, then place the play space ([`Camera::stage`]); after the contact pass, the one
+    /// that pulses a hand another avatar touches (ADR 0136).
     pub fn add_headset(&mut self, vr: Vr) {
         self.world.init_resource::<HeadsetPoses>();
         self.world.init_resource::<Haptics>();
@@ -252,6 +254,7 @@ impl Runtime {
                 .before(player_system)
                 .in_set(Step::PosesIn),
         );
+        (self.schedule).add_systems(touch_system.after(contacts_system).in_set(Step::CrossAvatar));
         let systems = (trackers_system, stage_system).chain();
         self.schedule.add_systems(
             systems
