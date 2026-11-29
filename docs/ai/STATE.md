@@ -570,6 +570,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   resource) writes them into the player's external entries named so or `<prefix>/` so, and into binary bools
   `name1/2/4..` + `nameNegative`; `EyeTrackingActive`, `LipTrackingActive`, `ExpressionTrackingActive`; values hold
   while tracking is lost. No runtime blinking or eye look yet (#178). Tests in `tests/face.rs`.
+- Haptics (#173, ADR 0133): xr `haptic` output action per hand on `<hand>/output/haptic` (all four profiles),
+  `civbb_xr::Pulse { seconds, frequency, amplitude }` (0 s = runtime's shortest, 0 Hz = runtime's choice),
+  `Session::pulse(hand, pulse)`. Client `vr::Haptics([Option<Pulse>; 2])` (added by `add_headset`; `pulse` keeps the
+  strongest per hand per frame); `xr::frame_loop` takes it after `Viewer::frame` (`Viewer::pulses`) and sends it.
+  `menu_system` ticks the pointing hand (`HOVER_PULSE` 10 ms, 0.25) when the hover changes to another sector or the
+  centre and pulses (`PRESS_PULSE` 20 ms, 0.6) on a trigger press while open. Contacts on the hands: #179. Test in
+  `tests/menu.rs` (VR case). Never felt on a headset (#174).
 - Benchmark on the reference PC (release, bloated, #132): 100 avatars 7.03 ms/frame on 1 worker, 0.756 ms on 16
   (9.3x); 1000 avatars 71.6 ms to 7.06 ms (10.1x). The bench makes one pool per worker count and drives frames from
   a fresh thread (`measure` pins it, 1 worker, ADR 0080). Corpus constraints (#57): lean

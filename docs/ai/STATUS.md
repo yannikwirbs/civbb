@@ -7,10 +7,9 @@ exists in `STATE.md`, the full session log in `SESSIONS.md`, superseded ADRs in 
 
 ## Next
 
-#173 (controller haptics; design doc §18). Haptic output goes through an OpenXR `vibration` action per hand
-(`xr::Haptic`, `apply_feedback` on the session); find what should pulse (menu hover and press, contacts on the hands)
-and keep the session API on the simulation thread's `Session`. Face and eye tracking (#172) is done without
-hardware: its optional owner step is on #174. The floor poses (ADR 0119) and the locomotion page (ADR 0121) were
+#175 (depth swapchain and XR_KHR_composition_layer_depth for reprojection), the lowest open M1.4 issue; then #177
+(Vive menu binding) and #179 (haptic pulse when a contact touches the player's hand: needs an ADR on which volumes
+count as hands; ask through `vr::Haptics::pulse`, ADR 0133). The floor poses (ADR 0119) and the locomotion page (ADR 0121) were
 checked by tests only, never looked at in a window: worth a capture (`view --world`, X, Tab) when the viewer is next
 run.
 
@@ -28,7 +27,8 @@ run.
   palms as grips without controllers (ADR 0129), #170 the expression menu on a panel in VR, controller ray, overlay
   matrices per view (ADR 0130; Vive binding #177), #171 comfort vignette fixed to the eyes, seated and one-handed VR modes
   (ADR 0131), #172 face and eye tracking to VRCFaceTracking's Unified Expressions parameters (ADR 0132; runtime
-  blinking and eye look are #178).
+  blinking and eye look are #178), #173 controller haptics: a vibration action per hand, the VR menu ticks on hover
+  and pulses on press (ADR 0133; contacts on the hands #179).
 - **M1.3 code done** (open for #157 only): #141 desktop player (ADR 0106), #142 its platform values (ADR 0107), #143 built-in locomotion
   (ADR 0108: generated muscle-space clips grounded per avatar, proxy substitutes, default Base and Action layers
   merged at load by the viewer only), #152 default Gesture layer (ADR 0109). Emotes are #151 (M1.8).
@@ -68,7 +68,7 @@ run.
 
 ## Blockers and needs-user
 
-- #174 (needs-user): headset check; its comments from #163 on are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking; #170's menu; #171's comfort modes; #172's face and eye tracking, optional). No headset on this
+- #174 (needs-user): headset check; its comments from #163 on are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking; #170's menu; #171's comfort modes; #172's face and eye tracking, optional; #173's menu haptics). No headset on this
   PC as far as SteamVR sees.
 - An untracked `tracy/` folder of Tracy executables sits in the repo root (the owner's, for #136?): not committed;
   delete it or add it to `.gitignore`.
@@ -83,10 +83,6 @@ run.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-28 (37): #170 closed (ADR 0130): the overlay pass takes a pixels-to-clip matrix per view (multiview);
-  `menu::Panel` opens 0.45 m in front of the head on the new `menu` action (left Y / left A; Vive #177), the right
-  aim ray points, the trigger presses; the list is drawn on the panel in both eyes. Tests in `tests/menu.rs` and
-  render `tests/overlay.rs`. Owner steps on #174. Next: #171.
 - 2026-11-29 (38): #171 closed (ADR 0131): overlay vertices pick a matrix set, set 1 the lens in front of each eye;
   comfort vignette eased from the stage's (VR) or origin's (desktop) artificial motion, snaps and jumps excluded;
   seated mode lifts the play space once; one-handed mode on one stick, its click opens the menu; settings on the
@@ -97,3 +93,7 @@ The newest three; `SESSIONS.md` has them all.
   `face.rs` maps them to 77 Unified Expressions shapes and VRCFT's simplified, gaze and tracking-state parameters,
   written into external entries (prefixed or binary too) by `face_system`. Tests in `tests/face.rs`. Runtime
   blinking and eye look filed as #178. Next: #173.
+- 2026-11-29 (40): #173 closed (ADR 0133): xr `haptic` action per hand, `Pulse`, `Session::pulse`; client
+  `vr::Haptics` (strongest per hand per frame) sent by `xr::frame_loop` after each frame; the VR menu ticks the
+  pointing controller on a new sector and pulses on a press. Test in `tests/menu.rs`; owner step on #174. Contacts
+  on the hands filed as #179. Next: #175.
