@@ -419,6 +419,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   through the render thread (`Message::Frame(Box<Snapshot>, ..)`, clippy's large enum variant). Test
   `tests/menu.rs` `in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle`; render `tests/overlay.rs`
   `each_view_draws_with_its_own_matrix`. Never seen in a headset (#174).
+- VR pointer (#196, ADR 0145): `overlay::Vertex::depth` (shader pad word) moves a vertex along its matrix's third
+  column; the panel's matrix holds the normal in metres per pixel there. Client `menu::Ray { from, to, eye, hit }` in
+  panel pixels and depth (`Panel::local`, `Panel::ray(aim, head)`, `RAY_LENGTH` 1 m on a miss), set on
+  `Overlay::ray` by `menu_system` from the pointing hand's aim while the panel is open; `gpu::overlay` appends
+  `Ray::draw` (strip facing the eye, 2.5 mm, fading on a miss; dot 5 mm with a rim on a hit) after the list. Tests:
+  `tests/menu.rs` VR test (ray ends, vertices), render `depth_moves_vertices_along_the_third_column`. Not yet seen in
+  a headset (#196 needs-user).
 - Comfort (#171, ADR 0131): `overlay::Vertex::space` picks a matrix set (`SPACES` = 2, `views` matrices each; push
   carries the view count); set 0 window pixels or the VR panel (zero matrices in a headset without a panel), set 1
   `overlay::lens(View::tangents)`, the plane one unit in front of each eye. Client `comfort.rs`: `Comfort`
