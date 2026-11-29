@@ -1,17 +1,20 @@
 //! `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
 //! viewer (`view`), both run on a package for its report (`measure`), and FLIP parity of two packages (`parity`).
 
+use std::net::ToSocketAddrs;
 use std::path::Path;
 use std::process::ExitCode;
 
 use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
+use civbb_client::net::Connect;
 use civbb_client::package::{self, Package, read as load_package};
 use civbb_client::station::Station;
 use civbb_client::tracking::Scripted;
 use civbb_client::vr::Steer;
 use civbb_client::{parity, view};
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
+use civbb_protocol::InstanceId;
 
 /// The offscreen target `measure` draws to: the viewer window's default size.
 const MEASURE_SIZE: (u32, u32) = (1280, 720);
@@ -22,6 +25,7 @@ const USAGE: &str = "usage:
   civbb-client view [<package.civpkg>... --key <key-file> | --avatar lean|bloated] [--copies N] [--frames F]
                     [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
+                    [--connect <host:port> --cert <node.der> [--instance <id>]]
   civbb-client measure <package.civpkg> --key <key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <key-file>
@@ -56,7 +60,9 @@ right menu button on Vive wands); walking in the room moves the avatar, walls st
 is your head's height (ADR 0125). --vignette darkens the view's edges while the player moves or turns smoothly, at
 that strength (default 1 in the headset, 0 on the desktop); --seated lifts you to your standing height; --one-handed
 puts moving, turning (sideways), running (a full push) and the menu (the stick's click) on that hand's stick
-(ADR 0131). The menu's Locomotion page sets all three.
+(ADR 0131). The menu's Locomotion page sets all three. --connect joins instance --instance (default 1) of the node
+at that address, trusting only the certificate `civbb-node serve --cert` wrote, and sends the player's pose at 30
+Hz; the title shows the connection, and a refusal or disconnect is printed while the player keeps running (ADR 0140).
 
 measure runs a package's avatar through bench on one worker (N avatars, default 100, W + F frames, default 60 +
 300) and through the viewer's frames on an offscreen 1280x720 target (N copies, same frames) and prints the times
@@ -178,6 +184,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut vignette, mut seated, mut one_handed) = (None, false, None);
     let mut msaa = view::MSAA;
     let mut xr = false;
+    let (mut connect, mut instance, mut cert) = (None, 1, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let parsed = match arg.as_str() {
@@ -224,6 +231,12 @@ fn run_view(args: &[String]) -> ExitCode {
                 xr = true;
                 Some(())
             }
+            "--connect" => (it.next().and_then(|v| v.to_socket_addrs().ok()))
+                // IPv4 first: a node listens on 0.0.0.0 by default, and `localhost` resolves to ::1 first.
+                .and_then(|addrs| addrs.min_by_key(|a| a.is_ipv6()))
+                .map(|a| connect = Some(a)),
+            "--instance" => it.next().and_then(|v| v.parse().ok()).map(|n| instance = n),
+            "--cert" => it.next().map(|v| cert = Some(v.clone())),
             s if !s.starts_with('-') => {
                 packages.push(s.to_owned());
                 Some(())
@@ -271,6 +284,24 @@ fn run_view(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let connect = match (connect, cert) {
+        (None, _) => None,
+        (Some(addr), Some(cert)) => match std::fs::read(&cert) {
+            Ok(certificate) => Some(Connect {
+                addr,
+                certificate,
+                instance: InstanceId(instance),
+            }),
+            Err(e) => {
+                eprintln!("civbb-client: {cert}: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        (Some(_), None) => {
+            eprintln!("civbb-client: --connect needs the node's --cert\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
     let cfg = view::Config {
         packages: loads,
         copies,
@@ -285,6 +316,7 @@ fn run_view(args: &[String]) -> ExitCode {
         seated,
         one_handed,
         msaa,
+        connect,
     };
     let ran = match xr {
         true => civbb_client::xr::run(cfg).map(|(s, pacing)| (s, Some(pacing))),
@@ -525,6 +557,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         seated: false,
         one_handed: None,
         msaa: view::MSAA,
+        connect: None,
     };
     let gpu = match view::run_headless(view, width, height) {
         Ok((s, device)) => match s.gpu_ms {

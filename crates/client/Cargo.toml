@@ -15,19 +15,28 @@ civbb-core.workspace = true
 civbb-corpus.workspace = true
 civbb-dynamics.workspace = true
 civbb-format.workspace = true
+civbb-protocol.workspace = true
 civbb-render.workspace = true
 civbb-ui.workspace = true
 civbb-xr.workspace = true
 flip-rs = { version = "0.1.2", optional = true }
 gilrs = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# The network thread's QUIC (design doc §12 Transport), as the node's: ring rather than aws-lc, no cmake or nasm.
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
+# The network thread's runtime (one thread, ADR 0140); already in the tree through the node.
+tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }
 winit = "0.30"
 
 # Pinning `measure`'s worker to a performance core (ADR 0080); already in the lock through winit.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+# A loopback node for the network thread's tests (ADR 0140); tests only, so the AGPL node is never in the client.
+civbb-node = { path = "../node" }
 
 [features]
 default = ["parity"]

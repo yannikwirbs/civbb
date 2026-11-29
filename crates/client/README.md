@@ -25,5 +25,8 @@ it.
   [--warmup W]` runs `bench` on one worker and the viewer's frames offscreen (`view::run_headless`, no GPU numbers
   without a device) and prints `civbb_format::cost::Measured` as JSON for `civbb build --measure`. Release builds
   only.
+- `net`: the network thread (`Link`, QUIC on its own Tokio runtime) and the `Network` resource, whose system sends
+  the player's pose at 30 Hz and applies what arrived; `view --connect <host:port> --cert <node.der>` joins a node
+  (ADR 0140).
 
-Decisions are in ADRs 0020, 0024 and 0032.
+Decisions are in ADRs 0020, 0024, 0032 and 0140.
