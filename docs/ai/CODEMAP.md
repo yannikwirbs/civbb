@@ -56,6 +56,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `src/controller.rs`: The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 - `src/cull.rs`: Frustum culling of mesh instances before skinning (design doc §6, ADR 0077): conservative world bounds from
 - `src/extract.rs`: The render snapshot: what the renderer reads of a frame, copied out of the islands by the `Extract` step so a
+- `src/face.rs`: Face and eye tracking (design doc §7, ADR 0132): the runtime's face weights (XR_FB_face_tracking2 or
 - `src/frame.rs`: One simulation frame's avatar work: every island as its own parallel job, then the cross-avatar contact pass
 - `src/gamepad.rs`: Gamepad input for the desktop player (design doc §18, ADR 0115): gilrs buttons and sticks onto the player's
 - `src/gpu.rs`: The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
@@ -77,6 +78,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `tests/bench.rs`: `civbb-client bench` end to end: a tiny run prints a JSON report with one run per worker count, of a corpus
 - `tests/controller.rs`: The character controller over the test world (ADR 0110, #144): stairs and the 30° ramp climb to the platform on
 - `tests/cull.rs`: Frustum culling of mesh instances (ADR 0077): the bounds hold every skinned vertex in every parity state, and
+- `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
 - `tests/measure.rs`: `civbb-client measure` (ADR 0032): debug builds refuse, release builds print CPU times and, with a device, GPU
@@ -247,6 +249,7 @@ OpenXR: instance, HMD system, Vulkan creation through the runtime, session state
 
 Internal deps: none
 
+- `src/face.rs`: Face tracking (ADR 0132): XR_FB_face_tracking2's or XR_HTC_facial_tracking's trackers where the runtime offers
 - `src/input.rs`: Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
 - `src/lib.rs`: OpenXR (ADR 0122): the instance and head-mounted system, and the runtime's creation of the Vulkan instance and
 - `src/session.rs`: The OpenXR session on a Vulkan device (ADR 0122), split for two threads (ADR 0123): [`Session`] handles the
@@ -405,6 +408,7 @@ Internal deps: none
 - `docs/adr/0129-hand-tracking.md`: 0129: Hand tracking to Unity finger muscles, written over the animated fingers
 - `docs/adr/0130-vr-expression-menu.md`: 0130: The expression menu in VR: the overlay's triangles placed on a panel in the play space, pointed at by a controller ray
 - `docs/adr/0131-comfort-vignette-seated-one-handed.md`: 0131: Comfort: a vignette fixed to the eyes, seated mode as a lift of the play space, one-handed mode on one stick
+- `docs/adr/0132-face-and-eye-tracking.md`: 0132: Face and eye tracking as VRCFaceTracking's Unified Expressions parameters
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

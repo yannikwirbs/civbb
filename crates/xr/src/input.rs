@@ -1,8 +1,9 @@
 //! Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
 //! touch per hand, jump, stick click (ADR 0131), use, menu (ADR 0130) and calibrate buttons, its suggested bindings for the common controllers, body
-//! trackers by role (ADR 0128), hand joints (ADR 0129), and each frame's head, hand, joint and tracker poses in the
-//! session's space with the controls' state.
+//! trackers by role (ADR 0128), hand joints (ADR 0129), eye gaze and face weights (ADR 0132), and each frame's head,
+//! hand, joint, tracker and gaze poses in the session's space with the controls' state.
 
+use crate::face::{Face, Trackers as FaceTrackers};
 use crate::{Result, xr};
 
 /// Hands in [`Poses`] order.
@@ -145,6 +146,11 @@ pub struct Poses {
     pub hands: [Option<Joints>; 2],
     /// Each body tracker by role ([`TRACKERS`] order); all `None` without XR_HTCX_vive_tracker_interaction.
     pub trackers: [Option<xr::Posef>; 8],
+    /// Where the eyes look (XR_EXT_eye_gaze_interaction): from between them along -Z; `None` without the extension
+    /// or eye tracking.
+    pub gaze: Option<xr::Posef>,
+    /// The face's expression weights; `None` without a face tracker or while it reports none.
+    pub face: Option<Face>,
     /// The jump button went down since the last frame.
     pub jump: bool,
     /// Each stick (left, right) was clicked since the last frame.
@@ -166,6 +172,9 @@ pub(crate) struct Input {
     tracker_spaces: Vec<xr::Space>,
     /// Left and right; `None` without XR_EXT_hand_tracking.
     hand_trackers: Option<[xr::HandTracker; 2]>,
+    /// `None` without XR_EXT_eye_gaze_interaction.
+    gaze_space: Option<xr::Space>,
+    face: Option<FaceTrackers>,
     head: xr::Space,
     space: xr::Space,
     hands: [xr::Path; 2],
@@ -182,13 +191,15 @@ pub(crate) struct Input {
     _grip: xr::Action<xr::Posef>,
     _aim: xr::Action<xr::Posef>,
     _tracker: Option<xr::Action<xr::Posef>>,
+    _gaze: Option<xr::Action<xr::Posef>>,
     set: xr::ActionSet,
 }
 
 impl Input {
     /// Creates the actions, suggests their bindings and attaches them to `session` (once per session, before any
     /// sync); poses are located in `space`. `trackers`: XR_HTCX_vive_tracker_interaction is enabled; `hands`:
-    /// XR_EXT_hand_tracking is and the system tracks hands.
+    /// XR_EXT_hand_tracking is and the system tracks hands. Eye gaze and face trackers where their extensions are
+    /// enabled.
     pub(crate) fn new(
         instance: &xr::Instance,
         session: &xr::Session<xr::Vulkan>,
@@ -270,6 +281,16 @@ impl Input {
         } else {
             None
         };
+        // Eye gaze: one pose action on the eye gaze profile.
+        let gaze = if instance.exts().ext_eye_gaze_interaction.is_some() {
+            let action = set.create_action::<xr::Posef>("gaze", "Eye gaze", &[])?;
+            let p = instance.string_to_path("/user/eyes_ext/input/gaze_ext/pose")?;
+            let profile = instance.string_to_path("/interaction_profiles/ext/eye_gaze_interaction")?;
+            instance.suggest_interaction_profile_bindings(profile, &[xr::Binding::new(&action, p)])?;
+            Some(action)
+        } else {
+            None
+        };
         session.attach_action_sets(&[&set])?;
         let spaces = |action: &xr::Action<xr::Posef>| -> Result<[xr::Space; 2]> {
             let [l, r] = hands.map(|h| action.create_space(session, h, xr::Posef::IDENTITY));
@@ -292,6 +313,11 @@ impl Input {
             } else {
                 None
             },
+            gaze_space: match &gaze {
+                Some(g) => Some(g.create_space(session, xr::Path::NULL, xr::Posef::IDENTITY)?),
+                None => None,
+            },
+            face: FaceTrackers::new(instance, session),
             head: session.create_reference_space(xr::ReferenceSpaceType::VIEW, xr::Posef::IDENTITY)?,
             space,
             hands,
@@ -308,11 +334,12 @@ impl Input {
             _grip: grip,
             _aim: aim,
             _tracker: tracker,
+            _gaze: gaze,
             set,
         })
     }
 
-    /// Syncs the actions and locates the head, hands and trackers at `time`.
+    /// Syncs the actions, locates the head, hands, trackers and gaze and reads the face at `time`.
     pub(crate) fn poses(&self, session: &xr::Session<xr::Vulkan>, time: xr::Time) -> Result<Poses> {
         session.sync_actions(&[xr::ActiveActionSet::new(&self.set)])?;
         let locate = |space: &xr::Space| -> Result<Option<xr::Posef>> {
@@ -365,6 +392,8 @@ impl Input {
             fingers: [fingers(self.hands[0])?, fingers(self.hands[1])?],
             hands,
             trackers,
+            gaze: self.gaze_space.as_ref().map(locate).transpose()?.flatten(),
+            face: self.face.as_ref().map(|f| f.face(time)).transpose()?.flatten(),
             jump: pressed(&self.jump, xr::Path::NULL)?,
             clicks: [
                 pressed(&self.click, self.hands[0])?,
