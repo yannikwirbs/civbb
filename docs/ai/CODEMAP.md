@@ -411,6 +411,7 @@ Internal deps: none
 - `docs/adr/0132-face-and-eye-tracking.md`: 0132: Face and eye tracking as VRCFaceTracking's Unified Expressions parameters
 - `docs/adr/0133-controller-haptics.md`: 0133: Controller haptics: one vibration action per hand, asked for by systems, sent after the frame
 - `docs/adr/0134-depth-submission.md`: 0134: Depth submission: a depth swapchain per session, reverse Z with an infinite far plane
+- `docs/adr/0135-vive-menu-button.md`: 0135: The Vive wand's left menu button: a short press for the expression menu, a hold to calibrate
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

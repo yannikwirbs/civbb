@@ -219,7 +219,7 @@ impl Session {
 
     /// The head, hands, hand joints and trackers at `time` (the predicted display time [`Session::wait`] gave), in the space [`Frames`]
     /// draws in, and whether calibration was asked for. Only while [`Status::Running`].
-    pub fn poses(&self, time: xr::Time) -> Result<Poses> {
+    pub fn poses(&mut self, time: xr::Time) -> Result<Poses> {
         self.input.poses(&self.session, time)
     }
 
