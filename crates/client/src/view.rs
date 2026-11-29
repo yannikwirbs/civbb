@@ -27,6 +27,7 @@ use crate::frame::Runtime;
 use crate::gamepad::{Pad, Turning};
 use crate::gpu::Gpu;
 use crate::menu::ExpressionMenu;
+use crate::net::{Connect, Link, Network};
 use crate::package::Handle;
 use crate::player::{Input, Player, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
@@ -71,6 +72,8 @@ pub struct Config {
     pub one_handed: Option<usize>,
     /// Samples per pixel of the forward pass, as far as the device supports them (ADR 0120).
     pub msaa: u32,
+    /// The node to join as the player (ADR 0140); its state is in the title.
+    pub connect: Option<Connect>,
 }
 
 /// What a run measured, past the warm-up.
@@ -318,6 +321,11 @@ impl Viewer {
         runtime.world.spawn_batch(cfg.stations.clone());
         if let Some(scripted) = cfg.trackers.clone() {
             runtime.add_trackers(Some(scripted));
+        }
+        match cfg.connect.map(Link::connect) {
+            Some(Ok(link)) => runtime.add_network(link),
+            Some(Err(e)) => eprintln!("civbb-client: network thread not started: {e}"),
+            None => {}
         }
         runtime.extract_to_snapshot();
         Viewer {
@@ -642,8 +650,10 @@ impl Viewer {
             let n = w.1 as f32;
             let fps = n / w.0.elapsed().as_secs_f32();
             let gpu = drawn.gpu_ms.map_or("n/a".into(), |g| format!("{g:.2} ms"));
+            let net =
+                (self.runtime.world.get_resource::<Network>()).map_or(String::new(), |n| format!(", {}", n.summary()));
             let title = format!(
-                "civbb-client view: {} x {}, simulation {:.2} ms (schedule {:.2} ms), render thread {:.2} ms, GPU {gpu}, {fps:.0} fps, {} draws, {} skinned meshes, {} triangles per copy",
+                "civbb-client view: {} x {}, simulation {:.2} ms (schedule {:.2} ms), render thread {:.2} ms, GPU {gpu}, {fps:.0} fps, {} draws, {} skinned meshes, {} triangles per copy{net}",
                 self.copies,
                 self.shown
                     .iter()

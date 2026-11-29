@@ -14,6 +14,7 @@ mod gpu;
 pub mod hands;
 pub mod island;
 pub mod menu;
+pub mod net;
 pub mod package;
 #[cfg(feature = "parity")]
 pub mod parity;

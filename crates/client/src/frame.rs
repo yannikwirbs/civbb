@@ -18,6 +18,7 @@ use crate::extract::{Camera, Snapshot, extract_system};
 use crate::face::{FaceTracking, face_system};
 use crate::island::Island;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
+use crate::net::{Link, Network, network_system};
 use crate::package::Handle;
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::touch::touch_system;
@@ -262,6 +263,13 @@ impl Runtime {
                 .before(comfort_system)
                 .in_set(Step::PosesIn),
         );
+    }
+
+    /// Connects the player to a node (ADR 0140, after [`Self::add_player`]): the [`Network`] resource holding `link`
+    /// and, in `NetworkApply`, the system that applies what arrived and sends the player's pose at 30 Hz.
+    pub fn add_network(&mut self, link: Link) {
+        self.world.insert_resource(Network::new(link));
+        self.schedule.add_systems(network_system.in_set(Step::NetworkApply));
     }
 
     /// Adds `island` as an entity, after every island already spawned.
