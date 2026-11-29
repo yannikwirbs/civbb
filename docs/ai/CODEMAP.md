@@ -455,6 +455,7 @@ Internal deps: none
 - `docs/adr/0140-client-network-thread.md`: 0140: The client's network thread and its queues
 - `docs/adr/0141-avatar-ids-and-join-snapshot.md`: 0141: Avatar ids on the wire and the join snapshot
 - `docs/adr/0142-remote-players.md`: 0142: Remote players: islands driven by the network, packages found by content id
+- `docs/adr/0143-touch-shared-y-button.md`: 0143: Touch controllers share Y for the menu and calibration
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

@@ -34,12 +34,12 @@ struct Profile {
     jump: Option<&'static str>,
     /// The right hand's use button: sit down or stand up (ADR 0126).
     interact: Option<&'static str>,
-    /// The left hand's button that asks for calibration: the menu button, or B on the Index (its menu button is
-    /// the system's).
+    /// The left hand's button that asks for calibration: the menu button, B on the Index (its menu button is
+    /// the system's), Y on Touch (ADR 0143).
     calibrate: &'static str,
     /// The button that opens the expression menu and goes back in it (ADR 0130): its hand (0 left, 1 right) and
-    /// input; `None` where no button is free (the Vive wand): a short press of the calibrate button, which then
-    /// calibrates when held (ADR 0135).
+    /// input; `None` where no button is free (the Vive wand, Touch): a short press of the calibrate button, which
+    /// then calibrates when held (ADR 0135, ADR 0143).
     menu: Option<(usize, &'static str)>,
     /// Each hand's trigger: its pull, and whether the index finger touches it.
     trigger: Option<&'static str>,
@@ -70,8 +70,9 @@ const PROFILES: [Profile; 4] = [
         click: [Some("thumbstick/click"), Some("thumbstick/click")],
         jump: Some("a/click"),
         interact: Some("b/click"),
-        calibrate: "menu/click",
-        menu: Some((0, "y/click")),
+        // The left menu button opens SteamVR's dashboard on Quest (ALVR, Link): Y is shared instead (ADR 0143).
+        calibrate: "y/click",
+        menu: None,
         trigger: Some("trigger/value"),
         trigger_touch: Some("trigger/touch"),
         squeeze: Some("squeeze/value"),
