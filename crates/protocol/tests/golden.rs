@@ -5,8 +5,8 @@ use civbb_protocol::frame::{self, MAX_FRAME};
 use civbb_protocol::message::{MAX_ACKS, MAX_BUILD};
 use civbb_protocol::pose::{MAX_PARAMS, Pose, Update};
 use civbb_protocol::{
-    ClientControl, ClientDatagram, Error, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
-    negotiate,
+    AvatarId, ClientControl, ClientDatagram, Error, InstanceId, Message, PlayerId, Refusal, ServerControl,
+    ServerDatagram, negotiate,
 };
 
 fn hex(s: &str) -> Vec<u8> {
@@ -16,6 +16,8 @@ fn hex(s: &str) -> Vec<u8> {
         .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex"))
         .collect()
 }
+
+const AVATAR: AvatarId = AvatarId([0xa5; 32]);
 
 fn client_controls() -> Vec<(ClientControl, &'static str)> {
     vec![
@@ -33,6 +35,10 @@ fn client_controls() -> Vec<(ClientControl, &'static str)> {
             "02 0807060504030201",
         ),
         (ClientControl::Leave, "03"),
+        (
+            ClientControl::Avatar { avatar: AVATAR },
+            "04 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+        ),
     ]
 }
 
@@ -46,7 +52,29 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
             },
             "02 0700000000000000 0302",
         ),
-        (ServerControl::PlayerJoined { player: PlayerId(5) }, "03 0500"),
+        (
+            ServerControl::PlayerJoined {
+                player: PlayerId(5),
+                avatar: None,
+                pose: None,
+            },
+            "03 0500 00",
+        ),
+        (
+            ServerControl::PlayerJoined {
+                player: PlayerId(5),
+                avatar: Some(AVATAR),
+                pose: Some(heading(5).into()),
+            },
+            "03 0500 03 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 0500 00 02 0000 3412",
+        ),
+        (
+            ServerControl::Avatar {
+                player: PlayerId(5),
+                avatar: AVATAR,
+            },
+            "06 0500 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+        ),
         (ServerControl::PlayerLeft { player: PlayerId(5) }, "04 0500"),
         (
             ServerControl::Refused {
@@ -206,6 +234,10 @@ fn non_canonical_and_unknown_bytes_fail() {
         })
     );
     assert_eq!(ClientControl::decode(&hex("03 00")), Err(Error::Trailing(1)));
+    assert_eq!(
+        ServerControl::decode(&hex("03 0500 04")),
+        Err(Error::Invalid("player joined flags"))
+    );
     assert_eq!(
         ClientControl::decode(&hex("01 0100 02 c328")),
         Err(Error::Utf8("build"))

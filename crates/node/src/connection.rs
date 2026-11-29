@@ -90,6 +90,11 @@ pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>) {
                         Err(_) => break None,
                     }
                 }
+                Ok(Some(ClientControl::Avatar { avatar })) if joined.is_some() => {
+                    if let Some((player, events)) = &joined {
+                        let _ = events.send(Event::Avatar { player: *player, avatar }).await;
+                    }
+                }
                 Ok(Some(ClientControl::Leave)) if joined.is_some() => {
                     if let Some((player, events)) = joined.take() {
                         let _ = events.send(Event::Leave { player }).await;

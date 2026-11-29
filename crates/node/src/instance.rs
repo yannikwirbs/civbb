@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use civbb_protocol::pose::{self, Update};
-use civbb_protocol::{InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
+use civbb_protocol::{AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
 use tokio::sync::{mpsc, oneshot};
 
 /// QUIC application close code for a player whose control queue overflowed.
@@ -35,6 +35,13 @@ pub enum Event {
         /// Sender and sequence number.
         acks: Vec<(PlayerId, u16)>,
     },
+    /// A player names the avatar it wears.
+    Avatar {
+        /// Who.
+        player: PlayerId,
+        /// The avatar.
+        avatar: AvatarId,
+    },
     /// A player left or its connection ended.
     Leave {
         /// Who.
@@ -49,6 +56,8 @@ struct Player {
     poses: pose::Receiver,
     /// The other players' poses as this player receives them, by sender.
     relays: HashMap<PlayerId, pose::Sender>,
+    /// The avatar it wears, once named.
+    avatar: Option<AvatarId>,
 }
 
 impl Player {
@@ -84,16 +93,28 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
                 }
                 let you = PlayerId(next);
                 next = next.wrapping_add(1);
-                let player = Player {
+                let mut player = Player {
                     conn,
                     out,
                     poses: pose::Receiver::default(),
                     relays: HashMap::new(),
+                    avatar: None,
                 };
+                // The join snapshot (ADR 0141): every player's avatar and newest pose, the pose as the first update
+                // of the newcomer's relay, so later deltas build on it. Queued before any datagram is relayed.
                 player.tell(ServerControl::Joined { instance: id, you });
                 for (&other, p) in &players {
-                    player.tell(ServerControl::PlayerJoined { player: other });
-                    p.tell(ServerControl::PlayerJoined { player: you });
+                    let pose = (p.poses.newest()).map(|pose| player.relays.entry(other).or_default().update(pose));
+                    player.tell(ServerControl::PlayerJoined {
+                        player: other,
+                        avatar: p.avatar,
+                        pose: pose.map(Box::new),
+                    });
+                    p.tell(ServerControl::PlayerJoined {
+                        player: you,
+                        avatar: None,
+                        pose: None,
+                    });
                 }
                 players.insert(you, player);
                 let _ = reply.send(Ok(you));
@@ -122,6 +143,16 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
                     for (sender, seq) in acks {
                         if let Some(relay) = p.relays.get_mut(&sender) {
                             relay.ack(seq);
+                        }
+                    }
+                }
+            }
+            Event::Avatar { player, avatar } => {
+                if let Some(p) = players.get_mut(&player) {
+                    p.avatar = Some(avatar);
+                    for (&other, p) in &players {
+                        if other != player {
+                            p.tell(ServerControl::Avatar { player, avatar });
                         }
                     }
                 }

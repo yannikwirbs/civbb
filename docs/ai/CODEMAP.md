@@ -451,6 +451,7 @@ Internal deps: none
 - `docs/adr/0138-node-process-and-actors.md`: 0138: Node process, instance actors and backpressure
 - `docs/adr/0139-pose-message.md`: 0139: The pose message: quantisation, field deltas and acknowledgements
 - `docs/adr/0140-client-network-thread.md`: 0140: The client's network thread and its queues
+- `docs/adr/0141-avatar-ids-and-join-snapshot.md`: 0141: Avatar ids on the wire and the join snapshot
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

@@ -28,6 +28,7 @@ Every encoding is canonical: a message has exactly one byte form.
 | 1 | `Hello` | `version: u16`, `build: str(64)` |
 | 2 | `Join` | `instance: u64` |
 | 3 | `Leave` | |
+| 4 | `Avatar` | `avatar: avatar` |
 
 `ServerControl` (node to client, control stream):
 
@@ -35,9 +36,13 @@ Every encoding is canonical: a message has exactly one byte form.
 | --- | --- | --- |
 | 1 | `Welcome` | `version: u16` |
 | 2 | `Joined` | `instance: u64`, `you: u16` |
-| 3 | `PlayerJoined` | `player: u16` |
+| 3 | `PlayerJoined` | `player: u16`, `has: u8`, `avatar: avatar` if `has` bit 0, `pose: Update` if `has` bit 1 |
 | 4 | `PlayerLeft` | `player: u16` |
 | 5 | `Refused` | `reason: Refusal` |
+| 6 | `Avatar` | `player: u16`, `avatar: avatar` |
+
+`avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
+bits above bit 1 fail the message.
 
 `Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`.
 
@@ -81,9 +86,13 @@ receiver acknowledged (`ClientDatagram::Ack`).
 1. Client: `Hello` with its version. The tag and version bytes of `Hello` never change between versions.
 2. Node: `Welcome` with the same version if it lies between the node's oldest and newest (the current and the
    previous version), else `Refused(Version)` and the connection closes.
-3. Client: `Join`. Node: `Joined` with the client's player id, then `PlayerJoined` for each player already in the
-   instance; or `Refused`.
-4. The node announces later joins and leaves with `PlayerJoined` and `PlayerLeft`, and relays each player's poses
-   to the others as `ServerDatagram::Pose` with the sender's id (see Pose updates).
-5. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
+3. Client: `Join`. Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each
+   player already in the instance with its avatar and its newest pose, the pose as a full update numbered as the
+   first of the node's relay of that player to this client (the client applies and acknowledges it like a relayed
+   datagram); or `Refused`.
+4. The node announces later joins (without a pose) and leaves with `PlayerJoined` and `PlayerLeft`, and relays each
+   player's poses to the others as `ServerDatagram::Pose` with the sender's id (see Pose updates).
+5. After the join a client sends `ClientControl::Avatar` whenever it names or changes its avatar; the node keeps
+   the newest and announces it to the others as `ServerControl::Avatar`.
+6. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
    closes.

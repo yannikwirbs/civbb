@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use civbb_core::schedule::Dt;
-use civbb_protocol::PlayerId;
 use civbb_protocol::pose::Pose;
+use civbb_protocol::{AvatarId, PlayerId};
 
 pub use link::{Connect, Event, Link};
 
@@ -32,14 +32,23 @@ pub enum Status {
     Ended(String),
 }
 
-/// The connection to a node and what it brought: the players in the instance and their newest poses.
+/// Another player in the instance, as the network brought it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Remote {
+    /// The avatar it wears, once named.
+    pub avatar: Option<AvatarId>,
+    /// Its newest pose, once one arrived.
+    pub pose: Option<Box<Pose>>,
+}
+
+/// The connection to a node and what it brought: the players in the instance, their avatars and newest poses.
 #[derive(Resource)]
 pub struct Network {
     link: Link,
     /// Where the connection is.
     pub status: Status,
-    /// The other players in the instance, with their newest pose once one arrived.
-    pub players: BTreeMap<PlayerId, Option<Box<Pose>>>,
+    /// The other players in the instance.
+    pub players: BTreeMap<PlayerId, Remote>,
     /// Poses handed to the network thread.
     pub sent: u64,
     /// Seconds since the last pose was due.
@@ -67,21 +76,31 @@ impl Network {
         }
     }
 
+    /// Names the avatar the local player wears; the network thread sends it once joined and on every change.
+    pub fn set_avatar(&self, avatar: AvatarId) {
+        self.link.set_avatar(avatar);
+    }
+
     fn apply(&mut self, event: Event) {
         match event {
             Event::Joined { you } => {
                 eprintln!("civbb-client: network: joined as player {}", you.0);
                 self.status = Status::Joined(you);
             }
-            Event::PlayerJoined(p) => {
-                self.players.insert(p, None);
+            Event::PlayerJoined { player, avatar } => {
+                self.players.insert(player, Remote { avatar, pose: None });
+            }
+            Event::Avatar { player, avatar } => {
+                if let Some(remote) = self.players.get_mut(&player) {
+                    remote.avatar = Some(avatar);
+                }
             }
             Event::PlayerLeft(p) => {
                 self.players.remove(&p);
             }
             Event::Pose { player, pose } => {
-                if let Some(newest) = self.players.get_mut(&player) {
-                    *newest = Some(pose);
+                if let Some(remote) = self.players.get_mut(&player) {
+                    remote.pose = Some(pose);
                 }
             }
             Event::Ended(why) => {

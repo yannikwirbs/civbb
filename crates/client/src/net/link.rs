@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
-    ALPN, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, ServerControl, ServerDatagram, VERSION, frame,
+    ALPN, AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, ServerControl, ServerDatagram,
+    VERSION, frame,
 };
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::rustls::pki_types::CertificateDer;
 use quinn::rustls::{self, RootCertStore};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 /// Poses queued for the network thread; the simulation drops a pose rather than wait when it is full.
 const POSES: usize = 4;
@@ -44,8 +45,21 @@ pub enum Event {
         /// The local player's id in the instance.
         you: PlayerId,
     },
-    /// Another player is in the instance.
-    PlayerJoined(PlayerId),
+    /// Another player is in the instance, wearing `avatar` if it named one. A pose from the join snapshot follows
+    /// as a [`Event::Pose`].
+    PlayerJoined {
+        /// The player.
+        player: PlayerId,
+        /// Its avatar.
+        avatar: Option<AvatarId>,
+    },
+    /// A player wears another avatar.
+    Avatar {
+        /// The player.
+        player: PlayerId,
+        /// The avatar.
+        avatar: AvatarId,
+    },
     /// A player left the instance.
     PlayerLeft(PlayerId),
     /// Another player's newest pose.
@@ -62,6 +76,7 @@ pub enum Event {
 /// The simulation's end of the network thread. Dropping it leaves the instance and ends the thread.
 pub struct Link {
     poses: mpsc::Sender<Pose>,
+    avatar: watch::Sender<Option<AvatarId>>,
     events: mpsc::Receiver<Event>,
 }
 
@@ -70,22 +85,28 @@ impl Link {
     pub fn connect(to: Connect) -> std::io::Result<Link> {
         let (poses, poses_rx) = mpsc::channel(POSES);
         let (events_tx, events) = mpsc::channel(EVENTS);
+        let (avatar, avatar_rx) = watch::channel(None);
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new().name("civbb-net".into()).spawn(move || {
             runtime.block_on(async move {
-                let reason = match session(to, poses_rx, &events_tx).await {
+                let reason = match session(to, poses_rx, avatar_rx, &events_tx).await {
                     Ok(()) => "left".to_owned(),
                     Err(e) => e,
                 };
                 let _ = events_tx.send(Event::Ended(reason)).await;
             });
         })?;
-        Ok(Link { poses, events })
+        Ok(Link { poses, avatar, events })
     }
 
     /// Hands the player's pose to the network thread; `false` when its queue is full or the connection is over.
     pub fn send(&self, pose: Pose) -> bool {
         self.poses.try_send(pose).is_ok()
+    }
+
+    /// Names the avatar the player wears, now or once joined; only the newest one is sent if several wait.
+    pub fn set_avatar(&self, avatar: AvatarId) {
+        self.avatar.send_replace(Some(avatar));
     }
 
     /// The next event, if one is waiting.
@@ -133,7 +154,12 @@ impl Control {
 }
 
 /// Connects, says hello, joins, then relays poses both ways until the [`Link`] is dropped or the connection ends.
-async fn session(to: Connect, mut poses: mpsc::Receiver<Pose>, events: &mpsc::Sender<Event>) -> Result<(), String> {
+async fn session(
+    to: Connect,
+    mut poses: mpsc::Receiver<Pose>,
+    mut avatar: watch::Receiver<Option<AvatarId>>,
+    events: &mpsc::Sender<Event>,
+) -> Result<(), String> {
     let local: SocketAddr = match to.addr {
         SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
         SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
@@ -168,6 +194,8 @@ async fn session(to: Connect, mut poses: mpsc::Receiver<Pose>, events: &mpsc::Se
 
     let mut sender = pose::Sender::default();
     let mut receivers: HashMap<PlayerId, pose::Receiver> = HashMap::new();
+    // An avatar named before the join is sent now.
+    avatar.mark_changed();
     loop {
         tokio::select! {
             pose = poses.recv() => {
@@ -183,9 +211,24 @@ async fn session(to: Connect, mut poses: mpsc::Receiver<Pose>, events: &mpsc::Se
                 let datagram = ClientDatagram::Pose { update: update.into() }.encode();
                 conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
             }
+            Ok(()) = avatar.changed() => {
+                let named = *avatar.borrow_and_update();
+                if let Some(avatar) = named {
+                    let m = frame::encode(&ClientControl::Avatar { avatar });
+                    send.write_all(&m).await.map_err(|e| e.to_string())?;
+                }
+            }
             m = control.next() => match m? {
-                ServerControl::PlayerJoined { player } => {
-                    let _ = events.send(Event::PlayerJoined(player)).await;
+                ServerControl::PlayerJoined { player, avatar, pose } => {
+                    let _ = events.send(Event::PlayerJoined { player, avatar }).await;
+                    // The join snapshot's pose is the first update of the node's relay: applied and acknowledged
+                    // like a relayed one (ADR 0141).
+                    if let Some(update) = pose {
+                        receive(&conn, &mut receivers, events, player, &update)?;
+                    }
+                }
+                ServerControl::Avatar { player, avatar } => {
+                    let _ = events.send(Event::Avatar { player, avatar }).await;
                 }
                 ServerControl::PlayerLeft { player } => {
                     receivers.remove(&player);
@@ -199,14 +242,7 @@ async fn session(to: Connect, mut poses: mpsc::Receiver<Pose>, events: &mpsc::Se
                 match ServerDatagram::decode(&d) {
                     Ok(ServerDatagram::Ack { seq }) => sender.ack(seq),
                     Ok(ServerDatagram::Pose { player, update }) => {
-                        let Some(pose) = receivers.entry(player).or_default().receive(&update) else {
-                            continue;
-                        };
-                        let pose = Box::new(pose.clone());
-                        let ack = ClientDatagram::Ack { acks: vec![(player, update.seq)] }.encode();
-                        conn.send_datagram(ack.into()).map_err(|e| e.to_string())?;
-                        // A full queue drops the pose: the next one supersedes it.
-                        let _ = events.try_send(Event::Pose { player, pose });
+                        receive(&conn, &mut receivers, events, player, &update)?;
                     }
                     // An undecodable datagram is dropped, as datagrams may be.
                     Err(_) => {}
@@ -214,4 +250,26 @@ async fn session(to: Connect, mut poses: mpsc::Receiver<Pose>, events: &mpsc::Se
             }
         }
     }
+}
+
+/// Applies a relayed pose update, acknowledges it and reports the pose; a stale one or one without its base is
+/// dropped unacknowledged.
+fn receive(
+    conn: &quinn::Connection,
+    receivers: &mut HashMap<PlayerId, pose::Receiver>,
+    events: &mpsc::Sender<Event>,
+    player: PlayerId,
+    update: &pose::Update,
+) -> Result<(), String> {
+    let Some(pose) = receivers.entry(player).or_default().receive(update) else {
+        return Ok(());
+    };
+    let pose = Box::new(pose.clone());
+    let ack = ClientDatagram::Ack {
+        acks: vec![(player, update.seq)],
+    };
+    conn.send_datagram(ack.encode().into()).map_err(|e| e.to_string())?;
+    // A full queue drops the pose: the next one supersedes it.
+    let _ = events.try_send(Event::Pose { player, pose });
+    Ok(())
 }

@@ -6,8 +6,8 @@ use std::time::Duration;
 use civbb_node::{Config, Node, dev};
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
-    ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram, VERSION,
-    frame,
+    AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
+    VERSION, frame,
 };
 use tokio::time::timeout;
 
@@ -104,8 +104,8 @@ async fn two_clients_see_each_other_join_relay_and_leave() {
     let (mut a, pa) = Client::join(&node).await;
     let (mut b, pb) = Client::join(&node).await;
     assert_ne!(pa, pb);
-    b.expect(ServerControl::PlayerJoined { player: pa }).await;
-    a.expect(ServerControl::PlayerJoined { player: pb }).await;
+    b.expect(joined(pa)).await;
+    a.expect(joined(pb)).await;
 
     // A streams 60 poses with acks on both legs (A from the node, B to the node); datagrams may be lost even on
     // loopback, so B checks the newest pose it applied, and that deltas, not only full states, arrived.
@@ -166,9 +166,111 @@ async fn two_clients_see_each_other_join_relay_and_leave() {
     a.expect(ServerControl::PlayerLeft { player: pb }).await;
     // A dropped connection counts as a leave too.
     let (c, pc) = Client::join(&node).await;
-    a.expect(ServerControl::PlayerJoined { player: pc }).await;
+    a.expect(joined(pc)).await;
     c.conn.close(0u32.into(), b"bye");
     a.expect(ServerControl::PlayerLeft { player: pc }).await;
+}
+
+/// A live join's announcement: no avatar named yet, no pose.
+fn joined(player: PlayerId) -> ServerControl {
+    ServerControl::PlayerJoined {
+        player,
+        avatar: None,
+        pose: None,
+    }
+}
+
+/// Sends `pose` until the node acknowledges it, so the node holds it as the player's newest.
+async fn send_until_acked(c: &Client, tx: &mut pose::Sender, pose: &Pose) {
+    timeout(WAIT, async {
+        loop {
+            let update = tx.update(pose);
+            let seq = update.seq;
+            c.conn
+                .send_datagram(ClientDatagram::Pose { update: update.into() }.encode().into())
+                .expect("datagram");
+            while let Ok(Ok(d)) = timeout(Duration::from_millis(20), c.conn.read_datagram()).await {
+                if let Ok(ServerDatagram::Ack { seq: acked }) = ServerDatagram::decode(&d) {
+                    tx.ack(acked);
+                    if acked == seq {
+                        return;
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .expect("the node acknowledges the pose");
+}
+
+#[tokio::test]
+async fn late_joiners_get_avatars_and_poses_and_avatar_changes_reach_everyone() {
+    let node = node(80);
+    let (mut a, pa) = Client::join(&node).await;
+    let (mut b, pb) = Client::join(&node).await;
+    b.expect(joined(pa)).await;
+    a.expect(joined(pb)).await;
+    let (avatar_a, avatar_b) = (AvatarId([1; 32]), AvatarId([2; 32]));
+    a.send(ClientControl::Avatar { avatar: avatar_a }).await;
+    b.expect(ServerControl::Avatar {
+        player: pa,
+        avatar: avatar_a,
+    })
+    .await;
+    b.send(ClientControl::Avatar { avatar: avatar_b }).await;
+    a.expect(ServerControl::Avatar {
+        player: pb,
+        avatar: avatar_b,
+    })
+    .await;
+
+    // Both move: several poses each, the last acknowledged by the node.
+    let (mut ta, mut tb) = (pose::Sender::default(), pose::Sender::default());
+    let pose_of = |heading: u16, param: u8| Pose {
+        heading,
+        root: [i32::from(heading), 0, -7],
+        params: vec![param],
+        ..Pose::default()
+    };
+    for i in 0..5 {
+        send_until_acked(&a, &mut ta, &pose_of(100 + i, 1)).await;
+        send_until_acked(&b, &mut tb, &pose_of(200 + i, 2)).await;
+    }
+
+    // A third client joins: the snapshot names both players with their avatars and newest poses.
+    let (mut c, pc) = Client::join(&node).await;
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let Some(ServerControl::PlayerJoined { player, avatar, pose }) = c.next().await else {
+            panic!("the snapshot holds a PlayerJoined per player");
+        };
+        let update = pose.expect("the snapshot holds the pose");
+        assert_eq!(update.back, 0, "a snapshot pose is a full state");
+        let mut rx = pose::Receiver::default();
+        let applied = rx.receive(&update).cloned();
+        seen.push((player, avatar, applied));
+    }
+    seen.sort_by_key(|(p, ..)| *p);
+    let mut want = vec![
+        (pa, Some(avatar_a), Some(pose_of(104, 1))),
+        (pb, Some(avatar_b), Some(pose_of(204, 2))),
+    ];
+    want.sort_by_key(|(p, ..)| *p);
+    assert_eq!(seen, want);
+    a.expect(joined(pc)).await;
+    b.expect(joined(pc)).await;
+
+    // A changes avatar: both others hear it.
+    let avatar_a2 = AvatarId([3; 32]);
+    a.send(ClientControl::Avatar { avatar: avatar_a2 }).await;
+    for other in [&mut b, &mut c] {
+        other
+            .expect(ServerControl::Avatar {
+                player: pa,
+                avatar: avatar_a2,
+            })
+            .await;
+    }
 }
 
 #[tokio::test]
