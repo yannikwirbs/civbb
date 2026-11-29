@@ -1,6 +1,6 @@
 //! The overlay pass: UI triangles in pixels drawn over the frame after the forward pass, placed by a matrix per view
-//! (the window, or a panel in the world: ADR 0130), vertices pulled by address, textures from the bindless array (ADR
-//! 0117).
+//! (the window, or a panel in the world: ADR 0130) from the set each vertex names (ADR 0131: in front of the eye),
+//! vertices pulled by address, textures from the bindless array (ADR 0117).
 
 use ash::vk;
 use civbb_format::math::Mat4;
@@ -11,8 +11,10 @@ use crate::scene::Scene;
 use crate::{Buffer, Context, MemoryLocation, Result};
 
 const SPIRV: &[u8] = include_bytes!("../shaders/spv/overlay.spv");
-/// Push constants: the addresses of the matrices and the vertices.
-const PUSH_SIZE: u32 = 16;
+/// Push constants: the addresses of the matrices and the vertices, and the view count.
+const PUSH_SIZE: u32 = 20;
+/// Sets of matrices (one per view each) that vertices pick from ([`Vertex::space`]).
+pub const SPACES: u32 = 2;
 /// Bytes per matrix.
 const MATRIX_BYTES: u64 = 64;
 /// Words per vertex (`Vertex` in `overlay.slang`).
@@ -33,6 +35,8 @@ pub struct Vertex {
     pub color: [f32; 4],
     /// Bindless index from [`Scene`], or [`NO_TEXTURE`].
     pub texture: u32,
+    /// The set of matrices that places it, below [`SPACES`].
+    pub space: u32,
 }
 
 /// The matrix that maps pixels of a `width` by `height` target onto it, origin top left.
@@ -40,6 +44,31 @@ pub fn pixels(width: u32, height: u32) -> Mat4 {
     let (x, y) = (2.0 / width.max(1) as f32, 2.0 / height.max(1) as f32);
     [
         x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0,
+    ]
+}
+
+/// The matrix that maps points on the plane one unit in front of an eye, x right and y down (the tangents of their
+/// angles off its axis), onto its view, whose edges have the tangents `[left, right, up, down]` ([`crate::View`]'s
+/// `tangents`): UI fixed to the head (ADR 0131).
+pub fn lens([l, r, u, d]: [f32; 4]) -> Mat4 {
+    let (w, h) = (r - l, u - d);
+    [
+        2.0 / w,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        2.0 / h,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        -(r + l) / w,
+        (u + d) / h,
+        0.0,
+        1.0,
     ]
 }
 
@@ -58,7 +87,7 @@ impl Overlay {
     pub fn new(ctx: &Context, scene: &Scene, color: vk::Format, views: u32, max_vertices: u32) -> Result<Self> {
         use vk::BufferUsageFlags as U;
         let d = ctx.device();
-        let size = u64::from(views) * MATRIX_BYTES + u64::from(max_vertices) * VERTEX_WORDS as u64 * 4;
+        let size = u64::from(SPACES * views) * MATRIX_BYTES + u64::from(max_vertices) * VERTEX_WORDS as u64 * 4;
         let mut o = Overlay {
             layout: vk::PipelineLayout::null(),
             pipeline: vk::Pipeline::null(),
@@ -105,12 +134,13 @@ impl Overlay {
     }
 
     /// Adds the frame's upload and overlay passes to `graph`, drawing `vertices` (three per triangle, beyond
-    /// `max_vertices` dropped) over `target`, view `i` placed by `matrices[i]` (pixels to clip space, column-major;
-    /// [`pixels`] for the window). Nothing is added for no triangles.
+    /// `max_vertices` dropped) over `target`: a vertex of space `s` in view `i` placed by `matrices[s * views + i]`
+    /// (to clip space, column-major; [`pixels`] for the window), spaces past the last given placed by the last.
+    /// Nothing is added for no triangles.
     ///
     /// # Panics
     ///
-    /// If `matrices` is not one per view of the overlay.
+    /// If `matrices` is not one to [`SPACES`] sets of one per view of the overlay.
     pub fn add<'a>(
         &'a self,
         graph: &mut Graph<'a>,
@@ -119,7 +149,12 @@ impl Overlay {
         matrices: &[Mat4],
         vertices: &[Vertex],
     ) {
-        assert_eq!(matrices.len(), self.views as usize, "one matrix per view");
+        let views = self.views as usize;
+        let sets = matrices.len() / views;
+        assert!(
+            matrices.len().is_multiple_of(views) && (1..=SPACES as usize).contains(&sets),
+            "one to SPACES sets of one matrix per view"
+        );
         let n = vertices.len().min(self.max_vertices as usize) / 3 * 3;
         if n == 0 {
             return;
@@ -129,7 +164,8 @@ impl Overlay {
                 let [x, y] = v.pos.map(f32::to_bits);
                 let [u, w] = v.uv.map(f32::to_bits);
                 let [r, g, b, a] = v.color.map(f32::to_bits);
-                [x, y, u, w, r, g, b, a, v.texture, 0, 0, 0]
+                let space = v.space.min(sets as u32 - 1);
+                [x, y, u, w, r, g, b, a, v.texture, space, 0, 0]
             }))
             .collect();
         let data = bytes(&words);
@@ -145,7 +181,8 @@ impl Overlay {
         let extent = graph.extent(target);
         let mut push = Vec::with_capacity(PUSH_SIZE as usize);
         push.extend(self.buffer.address.to_le_bytes());
-        push.extend((self.buffer.address + u64::from(self.views) * MATRIX_BYTES).to_le_bytes());
+        push.extend((self.buffer.address + matrices.len() as u64 * MATRIX_BYTES).to_le_bytes());
+        push.extend(self.views.to_le_bytes());
         graph.add(
             Pass::new("overlay")
                 .views(self.views)

@@ -303,7 +303,8 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
             }
         }
     }
-    let vr = Vr::new(cfg.turning, cfg.steer);
+    let mut vr = Vr::new(cfg.turning, cfg.steer);
+    (vr.seated, vr.one_handed) = (cfg.seated, cfg.one_handed);
     let mut viewer = Viewer::new(cfg);
     viewer.add_headset(vr);
     let mut pacing = Pacing::default();
@@ -743,6 +744,9 @@ mod tests {
                 trackers: None,
                 turning: crate::gamepad::Turning::default(),
                 steer: crate::vr::Steer::Head,
+                vignette: 0.0,
+                seated: false,
+                one_handed: None,
                 msaa: crate::view::MSAA,
             };
             let mut viewer = Viewer::new(cfg);

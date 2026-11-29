@@ -2,16 +2,19 @@
 //! head looks (or the left hand points), the right stick snap-turns 30° per push about the head, the head's room-scale
 //! walk carries the capsule until a wall stops it while the view stays on the capsule, the head's height over the
 //! calibrated one sets the posture, the platform values say VR, a seat holds the play space and the use button sits
-//! and stands up, and the controllers' touches and pulls make the hands' gestures (ADR 0126).
+//! and stands up, and the controllers' touches and pulls make the hands' gestures (ADR 0126). Comfort (ADR 0131):
+//! seated mode lifts a seated user to standing height, one-handed mode moves, turns and runs on one stick, and the
+//! vignette closes for stick motion only.
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, TAU};
 
+use civbb_client::comfort::Comfort;
 use civbb_client::controller::{RADIUS, WorldMesh};
 use civbb_client::extract::Camera;
 use civbb_client::frame::Runtime;
 use civbb_client::gamepad::{SNAP, Turning};
 use civbb_client::package::Package;
-use civbb_client::player::{Input, Player, Posture, WALK};
+use civbb_client::player::{Input, Player, Posture, RUN, WALK};
 use civbb_client::station::Station;
 use civbb_client::tracking::Trackers;
 use civbb_client::vr::{self, HeadsetPoses, Steer, Vr};
@@ -321,4 +324,113 @@ fn touches_and_pulls_make_the_legacy_gestures_and_the_trigger_their_weight() {
     // Peace and rock'n'roll need fingers apart, which hand tracking gives (#169), not a grip.
     assert_eq!(vr::gesture([true, false, false, true, true]), 4);
     assert_eq!(vr::gesture([false, false, true, true, false]), 5);
+}
+
+#[test]
+fn seated_mode_lifts_a_seated_user_to_the_calibrated_standing_height() {
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+    let calibrate = Poses {
+        calibrate: true,
+        ..standing()
+    };
+    frame(&mut runtime, calibrate);
+    frame(&mut runtime, standing());
+    let tall = eye(&runtime, &standing());
+    // Sitting down: the head 0.6 m lower is a crouch.
+    let mut sitting = standing();
+    sitting.head = Some(pose([0.0, EYES - 0.6, 0.0], 0.0));
+    frame(&mut runtime, sitting);
+    assert_eq!(runtime.world.resource::<Player>().posture, Posture::Crouching);
+    let low = eye(&runtime, &sitting);
+    // Seated mode stands the avatar up and puts the eyes where they were standing.
+    runtime.world.resource_mut::<Vr>().seated = true;
+    frame(&mut runtime, sitting);
+    assert_eq!(runtime.world.resource::<Player>().posture, Posture::Standing);
+    assert_eq!(runtime.world.resource::<Input>().height, Some(1.0));
+    assert!(close(eye(&runtime, &sitting), tall, 1e-4));
+    // The lift is measured once: leaning down 0.2 m lowers the eyes by as much, in avatar metres.
+    let mut leaning = standing();
+    leaning.head = Some(pose([0.0, EYES - 0.8, 0.0], 0.0));
+    frame(&mut runtime, leaning);
+    let ratio = tall[1] / EYES;
+    assert!(close(sub(tall, eye(&runtime, &leaning)), [0.0, 0.2 * ratio, 0.0], 1e-3));
+    // Off again: back down.
+    runtime.world.resource_mut::<Vr>().seated = false;
+    frame(&mut runtime, sitting);
+    assert!(close(eye(&runtime, &sitting), low, 1e-4));
+}
+
+#[test]
+fn one_handed_the_one_stick_walks_turns_and_runs() {
+    let mut vr = Vr::new(Turning::Snap(SNAP), Steer::Head);
+    vr.one_handed = Some(1);
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), vr);
+    // The right stick half forward walks at half speed; the left stick does nothing.
+    let half = Poses {
+        sticks: [[1.0, 1.0], [0.0, 0.5]],
+        ..standing()
+    };
+    let start = runtime.world.resource::<Player>().pos;
+    for _ in 0..60 {
+        frame(&mut runtime, half);
+    }
+    let went = sub(runtime.world.resource::<Player>().pos, start);
+    assert!(close(went, [0.0, 0.0, WALK / 2.0], 1e-3), "{went:?}");
+    // Sideways it snaps once per push.
+    for _ in 0..10 {
+        frame(
+            &mut runtime,
+            Poses {
+                sticks: [[0.0; 2], [1.0, 0.0]],
+                ..standing()
+            },
+        );
+    }
+    let yaw = runtime.world.resource::<Player>().yaw;
+    assert!((yaw - (TAU - SNAP)).abs() < 1e-4, "{yaw}");
+    // Pushed all the way it runs, along the new facing.
+    frame(&mut runtime, standing());
+    let start = runtime.world.resource::<Player>().pos;
+    for _ in 0..60 {
+        frame(
+            &mut runtime,
+            Poses {
+                sticks: [[0.0; 2], [0.0, 1.0]],
+                ..standing()
+            },
+        );
+    }
+    let went = length(sub(runtime.world.resource::<Player>().pos, start));
+    assert!((went - RUN).abs() < 1e-2, "{went}");
+}
+
+#[test]
+fn the_vignette_closes_for_stick_motion_but_not_for_room_scale_or_snaps() {
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::new(Turning::Snap(SNAP), Steer::Head));
+    runtime.world.resource_mut::<Comfort>().vignette = 1.0;
+    let amount = |runtime: &Runtime| runtime.world.resource::<Comfort>().amount;
+    frame(&mut runtime, standing());
+    // Walking 1 m across the room at 2 m/s, and snap turns.
+    for i in 1..=30 {
+        let mut poses = standing();
+        poses.head = Some(pose([i as f32 / 30.0, EYES, 0.0], 0.0));
+        poses.sticks[1] = [if i % 2 == 0 { 1.0 } else { 0.0 }, 0.0];
+        frame(&mut runtime, poses);
+        assert!(amount(&runtime) < 1e-4, "frame {i}: {}", amount(&runtime));
+    }
+    // The stick walks: the vignette closes at 4 per second, all the way in a quarter second.
+    let stick = Poses {
+        sticks: [[0.0, 1.0], [0.0; 2]],
+        ..standing()
+    };
+    frame(&mut runtime, stick);
+    assert!((amount(&runtime) - 4.0 * DT).abs() < 1e-4, "{}", amount(&runtime));
+    for _ in 0..15 {
+        frame(&mut runtime, stick);
+    }
+    assert!((amount(&runtime) - 1.0).abs() < 1e-3, "{}", amount(&runtime));
+    for _ in 0..16 {
+        frame(&mut runtime, standing());
+    }
+    assert!(amount(&runtime) < 1e-4, "open again: {}", amount(&runtime));
 }

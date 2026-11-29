@@ -1,7 +1,7 @@
 //! The expression menu on the frame schedule (ADR 0117): simulated mouse input opens the lean corpus avatar's menu,
 //! enters its page of toggles and flips one, which the avatar's animator then applies; the extract step hands the
 //! drawn menu to the renderer. A stick does the same (#158); the client's locomotion page sets floor poses and flight
-//! (ADR 0121).
+//! (ADR 0121), and in VR one-handed mode and the comfort modes (ADR 0131).
 
 use civbb_client::extract::Snapshot;
 use civbb_client::frame::Runtime;
@@ -52,7 +52,8 @@ fn a_stick_enters_a_page_and_flips_a_toggle() {
     let ControlKind::SubMenu(page) = &root.controls[0].kind else {
         panic!("the root holds pages of toggles")
     };
-    let (pages, toggles) = (root.controls.len(), page.controls.len());
+    // The client appends its locomotion page (ADR 0121).
+    let (pages, toggles) = (root.controls.len() + 1, page.controls.len());
     let entry = page.controls[0].parameter.unwrap() as usize;
     let mut runtime = Runtime::default();
     runtime.add_player();
@@ -94,7 +95,7 @@ fn the_mouse_opens_the_menu_and_flips_a_toggle() {
     let ControlKind::SubMenu(page) = &root.controls[0].kind else {
         panic!("the root holds pages of toggles")
     };
-    let (toggle, pages, toggles) = (&page.controls[0], root.controls.len(), page.controls.len());
+    let (toggle, pages, toggles) = (&page.controls[0], root.controls.len() + 1, page.controls.len());
     assert_eq!(toggle.kind, ControlKind::Toggle);
     let entry = toggle.parameter.unwrap() as usize;
     let node = (avatar.hierarchy.nodes.iter())
@@ -169,14 +170,14 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
     runtime.world.resource_mut::<ExpressionMenu>().screen = SCREEN;
     runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
     runtime.step(DT);
-    // The locomotion page is the root's last: stand, sit, lie down, fly.
+    // The locomotion page is the root's last: stand, sit, lie down, fly, the vignette (ADR 0131).
     let press = |runtime: &mut Runtime, n, i| {
         runtime.world.resource_mut::<ExpressionMenu>().pointer = press_on(n, i);
         runtime.step(DT);
     };
     press(&mut runtime, pages, pages - 1);
     for (i, want) in [(1, Some(FloorPose::Sitting)), (2, Some(FloorPose::Lying)), (0, None)] {
-        press(&mut runtime, 4, i);
+        press(&mut runtime, 5, i);
         assert_eq!(runtime.world.resource::<Player>().floor_pose, want);
         assert_eq!(
             runtime.islands()[0].params()[entry],
@@ -184,13 +185,13 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
             "as the keys write it"
         );
     }
-    press(&mut runtime, 4, 3);
+    press(&mut runtime, 5, 3);
     assert!(runtime.world.resource::<Player>().flying);
-    press(&mut runtime, 4, 3);
+    press(&mut runtime, 5, 3);
     assert!(!runtime.world.resource::<Player>().flying);
-    // A world without flight drops Fly from the open page: three sectors left.
+    // A world without flight drops Fly from the open page: four sectors left.
     runtime.world.insert_resource(WorldRules { flight: false });
-    press(&mut runtime, 3, 2);
+    press(&mut runtime, 4, 2);
     assert_eq!(runtime.world.resource::<Player>().floor_pose, Some(FloorPose::Lying));
 }
 
@@ -224,7 +225,8 @@ fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
     let ControlKind::SubMenu(page) = &root.controls[0].kind else {
         panic!("the root holds pages of toggles")
     };
-    let (pages, toggles) = (root.controls.len(), page.controls.len());
+    // The client appends its locomotion page (ADR 0121).
+    let (pages, toggles) = (root.controls.len() + 1, page.controls.len());
     let entry = page.controls[0].parameter.unwrap() as usize;
     let mut runtime = Runtime::default();
     runtime.add_player();
@@ -335,4 +337,83 @@ fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
         1.0 - before,
         "toggles outlast the menu"
     );
+}
+
+/// One-handed on the left (ADR 0131): its stick's click opens the menu and its ray points, though the right controller
+/// is there too; the locomotion page in VR sets seated and one-handed mode.
+#[test]
+fn in_vr_one_handed_the_hands_click_opens_the_menu_whose_page_sets_the_comfort_modes() {
+    use civbb_client::menu::PANEL;
+    use civbb_client::vr::{HeadsetPoses, Vr};
+    use civbb_core::math::{from_to, normalize, sub};
+    use civbb_xr::{Fingers, Poses};
+
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let pages = package
+        .avatar
+        .avatar()
+        .unwrap()
+        .expressions
+        .as_ref()
+        .unwrap()
+        .menu
+        .controls
+        .len()
+        + 1;
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    let mut vr = Vr::default();
+    vr.one_handed = Some(0);
+    runtime.add_headset(vr);
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime.step(DT);
+
+    let head = posef([0.0, 1.6, 0.0], [0.0, 0.0, 0.0, 1.0]);
+    let hand = [-0.2, 1.3, 0.0];
+    let frame = |runtime: &mut Runtime, click: bool, at: Option<[f32; 2]>, trigger: f32| {
+        let panel = runtime.world.resource::<ExpressionMenu>().panel();
+        let aim = match (panel, at) {
+            (Some(p), Some(px)) => from_to([0.0, 0.0, -1.0], normalize(sub(p.point(px), hand))),
+            _ => [0.0, 0.0, 0.0, 1.0],
+        };
+        let fingers = Some(Fingers {
+            trigger,
+            ..Fingers::default()
+        });
+        // The right controller points straight ahead with its trigger pulled: ignored.
+        let right = posef([0.3, 1.3, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        runtime.world.insert_resource(HeadsetPoses(Poses {
+            head: Some(head),
+            aims: [Some(posef(hand, aim)), Some(right)],
+            fingers: [
+                fingers,
+                Some(Fingers {
+                    trigger: 1.0,
+                    ..Fingers::default()
+                }),
+            ],
+            clicks: [click, false],
+            ..Poses::default()
+        }));
+        runtime.step(DT);
+    };
+    let ring = Ring::new([PANEL; 2]);
+    let sector = |n, i| ring.at((ring.inner + ring.outer) / 2.0, Ring::middle(n, i));
+    let press = |runtime: &mut Runtime, at| {
+        frame(runtime, false, Some(at), 0.0);
+        frame(runtime, false, Some(at), 0.9);
+    };
+    frame(&mut runtime, true, None, 0.0);
+    assert!(runtime.world.resource::<ExpressionMenu>().radial.is_open());
+    // The locomotion page in VR without floor poses or flight: vignette, seated, left hand only, right hand only.
+    press(&mut runtime, sector(pages, pages - 1));
+    press(&mut runtime, sector(4, 1));
+    assert!(runtime.world.resource::<Vr>().seated);
+    press(&mut runtime, sector(4, 3));
+    assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
+    // Now the right hand points: the left one's presses do nothing.
+    press(&mut runtime, sector(4, 3));
+    assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
 }

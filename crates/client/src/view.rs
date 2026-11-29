@@ -22,6 +22,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{CursorGrabMode, WindowId};
 
+use crate::comfort::Comfort;
 use crate::controller::WorldMesh;
 use crate::extract::{Camera, Snapshot};
 use crate::frame::Runtime;
@@ -65,6 +66,12 @@ pub struct Config {
     pub turning: Turning,
     /// In VR, what the left stick's forward is (ADR 0125).
     pub steer: Steer,
+    /// The comfort vignette's strength, 0 (off) to 1 (ADR 0131).
+    pub vignette: f32,
+    /// In VR, seated mode (ADR 0131).
+    pub seated: bool,
+    /// In VR, one-handed mode on this hand: 0 left, 1 right (ADR 0131).
+    pub one_handed: Option<usize>,
     /// Samples per pixel of the forward pass, as far as the device supports them (ADR 0120).
     pub msaa: u32,
 }
@@ -460,6 +467,7 @@ impl Viewer {
             runtime.world.insert_resource(WorldRules { flight: true });
         }
         runtime.add_player();
+        runtime.world.resource_mut::<Comfort>().vignette = cfg.vignette;
         runtime.add_menu();
         runtime.world.resource_mut::<ExpressionMenu>().load_fonts();
         runtime.world.spawn_batch(cfg.stations.clone());

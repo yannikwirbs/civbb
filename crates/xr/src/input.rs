@@ -1,5 +1,5 @@
 //! Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
-//! touch per hand, jump, run, use, menu (ADR 0130) and calibrate buttons, its suggested bindings for the common controllers, body
+//! touch per hand, jump, stick click (ADR 0131), use, menu (ADR 0130) and calibrate buttons, its suggested bindings for the common controllers, body
 //! trackers by role (ADR 0128), hand joints (ADR 0129), and each frame's head, hand, joint and tracker poses in the
 //! session's space with the controls' state.
 
@@ -26,8 +26,8 @@ struct Profile {
     path: &'static str,
     /// Each hand's thumbstick or trackpad.
     stick: Option<&'static str>,
-    /// The left stick's click: run.
-    run: Option<&'static str>,
+    /// Each stick's click (left, right; ADR 0131): the left one runs, the one hand's opens the menu one-handed.
+    click: [Option<&'static str>; 2],
     /// The right hand's jump button.
     jump: Option<&'static str>,
     /// The right hand's use button: sit down or stand up (ADR 0126).
@@ -51,7 +51,7 @@ const PROFILES: [Profile; 4] = [
     Profile {
         path: "/interaction_profiles/khr/simple_controller",
         stick: None,
-        run: None,
+        click: [None, None],
         jump: None,
         interact: Some("select/click"),
         calibrate: "menu/click",
@@ -64,7 +64,7 @@ const PROFILES: [Profile; 4] = [
     Profile {
         path: "/interaction_profiles/oculus/touch_controller",
         stick: Some("thumbstick"),
-        run: Some("thumbstick/click"),
+        click: [Some("thumbstick/click"), Some("thumbstick/click")],
         jump: Some("a/click"),
         interact: Some("b/click"),
         calibrate: "menu/click",
@@ -80,7 +80,7 @@ const PROFILES: [Profile; 4] = [
     Profile {
         path: "/interaction_profiles/htc/vive_controller",
         stick: Some("trackpad"),
-        run: Some("trackpad/click"),
+        click: [Some("trackpad/click"), None],
         jump: Some("menu/click"),
         interact: Some("trackpad/click"),
         calibrate: "menu/click",
@@ -93,7 +93,7 @@ const PROFILES: [Profile; 4] = [
     Profile {
         path: "/interaction_profiles/valve/index_controller",
         stick: Some("thumbstick"),
-        run: Some("thumbstick/click"),
+        click: [Some("thumbstick/click"), Some("thumbstick/click")],
         jump: Some("a/click"),
         interact: Some("b/click"),
         calibrate: "b/click",
@@ -147,8 +147,8 @@ pub struct Poses {
     pub trackers: [Option<xr::Posef>; 8],
     /// The jump button went down since the last frame.
     pub jump: bool,
-    /// The left stick was clicked since the last frame.
-    pub run: bool,
+    /// Each stick (left, right) was clicked since the last frame.
+    pub clicks: [bool; 2],
     /// The use button went down since the last frame.
     pub interact: bool,
     /// The calibrate button went down since the last frame.
@@ -175,7 +175,7 @@ pub(crate) struct Input {
     squeeze: xr::Action<f32>,
     thumb: xr::Action<bool>,
     jump: xr::Action<bool>,
-    run: xr::Action<bool>,
+    click: xr::Action<bool>,
     interact: xr::Action<bool>,
     calibrate: xr::Action<bool>,
     menu: xr::Action<bool>,
@@ -207,7 +207,7 @@ impl Input {
         let squeeze = set.create_action::<f32>("squeeze", "Grip", &hands)?;
         let thumb = set.create_action::<bool>("thumb", "Thumb down", &hands)?;
         let jump = set.create_action::<bool>("jump", "Jump", &[])?;
-        let run = set.create_action::<bool>("run", "Run", &[])?;
+        let click = set.create_action::<bool>("click", "Stick click", &hands)?;
         let interact = set.create_action::<bool>("interact", "Sit or stand up", &[])?;
         let calibrate = set.create_action::<bool>("calibrate", "Calibrate", &[])?;
         let menu = set.create_action::<bool>("menu", "Expression menu", &[])?;
@@ -234,8 +234,10 @@ impl Input {
                     bindings.push(xr::Binding::new(&thumb, path(&format!("{hand}/input/{t}"))?));
                 }
             }
-            if let Some(r) = profile.run {
-                bindings.push(xr::Binding::new(&run, path(&format!("{left}/input/{r}"))?));
+            for (hand, c) in HANDS.into_iter().zip(profile.click) {
+                if let Some(c) = c {
+                    bindings.push(xr::Binding::new(&click, path(&format!("{hand}/input/{c}"))?));
+                }
             }
             if let Some(j) = profile.jump {
                 bindings.push(xr::Binding::new(&jump, path(&format!("{right}/input/{j}"))?));
@@ -299,7 +301,7 @@ impl Input {
             squeeze,
             thumb,
             jump,
-            run,
+            click,
             interact,
             calibrate,
             menu,
@@ -318,8 +320,8 @@ impl Input {
             let valid = xr::SpaceLocationFlags::ORIENTATION_VALID | xr::SpaceLocationFlags::POSITION_VALID;
             Ok(at.location_flags.contains(valid).then_some(at.pose))
         };
-        let pressed = |action: &xr::Action<bool>| -> Result<bool> {
-            let s = action.state(session, xr::Path::NULL)?;
+        let pressed = |action: &xr::Action<bool>, hand: xr::Path| -> Result<bool> {
+            let s = action.state(session, hand)?;
             Ok(s.changed_since_last_sync && s.current_state)
         };
         let stick = |hand: xr::Path| -> Result<[f32; 2]> {
@@ -363,11 +365,14 @@ impl Input {
             fingers: [fingers(self.hands[0])?, fingers(self.hands[1])?],
             hands,
             trackers,
-            jump: pressed(&self.jump)?,
-            run: pressed(&self.run)?,
-            interact: pressed(&self.interact)?,
-            calibrate: pressed(&self.calibrate)?,
-            menu: pressed(&self.menu)?,
+            jump: pressed(&self.jump, xr::Path::NULL)?,
+            clicks: [
+                pressed(&self.click, self.hands[0])?,
+                pressed(&self.click, self.hands[1])?,
+            ],
+            interact: pressed(&self.interact, xr::Path::NULL)?,
+            calibrate: pressed(&self.calibrate, xr::Path::NULL)?,
+            menu: pressed(&self.menu, xr::Path::NULL)?,
         })
     }
 }

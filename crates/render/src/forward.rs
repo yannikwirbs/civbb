@@ -45,6 +45,9 @@ pub struct View {
     pub light_color: Vec3,
     /// Uniform ambient light.
     pub ambient: Vec3,
+    /// The tangents of the field of view's left, right, up and down edges (left and down negative), for UI fixed to
+    /// the head ([`crate::overlay::lens`]).
+    pub tangents: [f32; 4],
 }
 
 impl View {
@@ -112,6 +115,7 @@ impl View {
             light_dir: unit(LIGHT_TOWARDS),
             light_color: LIGHT_COLOR,
             ambient: AMBIENT,
+            tangents: [-aspect / g, aspect / g, 1.0 / g, -1.0 / g],
         }
     }
 
@@ -164,6 +168,7 @@ impl View {
             light_dir: normalize(LIGHT_TOWARDS),
             light_color: LIGHT_COLOR,
             ambient: AMBIENT,
+            tangents: [l, r, u, d],
         }
     }
 

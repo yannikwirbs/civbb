@@ -1,6 +1,7 @@
-//! The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129): the controllers' sticks move and turn the player as a
-//! gamepad's do, their touches and pulls or the tracked hands make the hands' gestures, the head's room-scale motion carries the capsule through the
-//! world, its height sets the posture, and the play space follows the avatar, which the headset's eyes are drawn from.
+//! The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131): the controllers' sticks move and turn the player
+//! as a gamepad's do (or one stick alone, one-handed), their touches and pulls or the tracked hands make the hands'
+//! gestures, the head's room-scale motion carries the capsule through the world, its height sets the posture (lifted
+//! to standing height, seated), and the play space follows the avatar, which the headset's eyes are drawn from.
 
 use std::f32::consts::FRAC_PI_4;
 
@@ -22,6 +23,8 @@ use crate::tracking::Trackers;
 
 /// The head turns this far from the body before the body turns after it.
 pub const FOLLOW: f32 = FRAC_PI_4;
+/// One-handed, the stick pushed this far forward runs until it is centred (ADR 0131).
+pub const RUN_AT: f32 = 0.9;
 
 /// The headset's poses and controls for the frame being stepped (ADR 0124), in the play space: the XR loop writes
 /// them after `xrWaitFrame`, for its predicted display time; [`vr_system`] reads them.
@@ -47,8 +50,15 @@ pub struct Vr {
     pub pad: Pad,
     /// Tracking space from the play space: where the play space lies relative to the avatar's origin and facing, in
     /// the user's metres (ADR 0124's half turn about +Y at first). Room-scale motion shifts it, the body turning
-    /// after the head turns it.
+    /// after the head turns it, seated mode lifts it.
     pub play: Pose,
+    /// Seated mode (ADR 0131): the play space is lifted so that the head, as it was when the mode began, is at the
+    /// calibrated standing height.
+    pub seated: bool,
+    /// One-handed mode on this hand (0 left, 1 right; ADR 0131): its stick moves and turns, its click opens the menu.
+    pub one_handed: Option<usize>,
+    /// The seated lift added to `play`, in the user's metres; `None` while not seated or before the head is tracked.
+    lift: Option<f32>,
 }
 
 impl Vr {
@@ -61,6 +71,9 @@ impl Vr {
                 rot: [0.0, 1.0, 0.0, 0.0],
                 ..Pose::IDENTITY
             },
+            seated: false,
+            one_handed: None,
+            lift: None,
         }
     }
 }
@@ -170,6 +183,16 @@ pub(crate) fn vr_system(
     let shows = player.island.and_then(|e| shows.get(e).ok());
     let calibration = shows.and_then(|s| trackers.calibrations.get(&s.0.id)).copied();
     let ratio = calibration.map_or(1.0, |c| c.ratio);
+    let eyes = shows.and_then(|s| s.0.avatar.avatar().map(|a| a.viewpoint[1]));
+    // Seated: every device rises by the head's distance below standing height when the mode began.
+    match (vr.seated, vr.lift, poses.head.zip(eyes)) {
+        (true, None, Some((head, eyes))) => {
+            let lift = eyes / ratio - head.position.y;
+            (vr.play.pos[1], vr.lift) = (vr.play.pos[1] + lift, Some(lift));
+        }
+        (false, Some(lift), _) => (vr.play.pos[1], vr.lift) = (vr.play.pos[1] - lift, None),
+        _ => {}
+    }
     (player.view, player.vr) = (View::First, Some(calibration.as_ref().map_or(3.0, tracking_type)));
     input.interact |= poses.interact;
     // Seated, posed or about to be, the body holds still and the head moves freely in the play space.
@@ -187,9 +210,11 @@ pub(crate) fn vr_system(
         vr.play.pos = sub(vr.play.pos, across);
         input.step = rotate(about_y(player.yaw + follow), scale(across, ratio * player.scale));
     }
-    let eyes = shows.and_then(|s| s.0.avatar.avatar().map(|a| a.viewpoint[1]));
     input.height = match (calibration, eyes, poses.head) {
-        (Some(c), Some(eyes), Some(head)) => Some((head.position.y * c.ratio / eyes).clamp(0.0, 1.0)),
+        (Some(c), Some(eyes), Some(head)) => {
+            let y = from_play_space(&vr.play, &head).pos[1];
+            Some((y * c.ratio / eyes).clamp(0.0, 1.0))
+        }
         _ => None,
     };
     // The left stick moves along the steering direction: as the body's forward and right.
@@ -200,11 +225,18 @@ pub(crate) fn vr_system(
     let (s, c) = steer
         .map_or(0.0, |p| heading(from_play_space(&vr.play, &p).rot))
         .sin_cos();
-    let [[x, y], [turn, _]] = poses.sticks;
+    // One-handed, the one stick moves forward and back and turns sideways, and a full push runs.
+    let ([[x, y], [turn, _]], run) = match vr.one_handed {
+        None => (poses.sticks, poses.clicks[0]),
+        Some(h) => {
+            let [turn, y] = poses.sticks[h];
+            ([[0.0, y], [turn, 0.0]], y >= RUN_AT)
+        }
+    };
     vr.pad.axis(Axis::LeftStickX, x * c - y * s);
     vr.pad.axis(Axis::LeftStickY, y * c + x * s);
     vr.pad.axis(Axis::RightStickX, turn);
-    if poses.run {
+    if run {
         vr.pad.button(Button::LeftThumb, &mut input);
     }
     input.jump |= poses.jump;

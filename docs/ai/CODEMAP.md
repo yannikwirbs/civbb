@@ -52,6 +52,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 
 - `src/affinity.rs`: Pins the calling thread to a performance core, so one-worker timings on hybrid CPUs do not depend on where the
 - `src/bench.rs`: Headless CPU benchmark: N avatar islands stepped for a number of frames at each worker count (design doc §21).
+- `src/comfort.rs`: The comfort vignette (design doc §18, ADR 0131): how far it closes, from the artificial motion of what carries the
 - `src/controller.rs`: The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 - `src/cull.rs`: Frustum culling of mesh instances before skinning (design doc §6, ADR 0077): conservative world bounds from
 - `src/extract.rs`: The render snapshot: what the renderer reads of a frame, copied out of the islands by the `Extract` step so a
@@ -70,7 +71,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/tracking.rs`: Tracker input for the player (ADR 0113): the [`Trackers`] resource that sources fill, the system that calibrates
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
-- `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129): the controllers' sticks move and turn the player as a
+- `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131): the controllers' sticks move and turn the player
 - `src/xr.rs`: The headset (ADRs 0122 to 0124): the OpenXR runtime creates the Vulkan instance and device through
 - `tests/alloc.rs`: Island steps and whole frames allocate nothing on the heap after warm-up (design doc §5 "Scheduling rules", #135,
 - `tests/bench.rs`: `civbb-client bench` end to end: a tiny run prints a JSON report with one run per worker count, of a corpus
@@ -403,6 +404,7 @@ Internal deps: none
 - `docs/adr/0128-body-trackers.md`: 0128: Body trackers by role through XR_HTCX_vive_tracker_interaction
 - `docs/adr/0129-hand-tracking.md`: 0129: Hand tracking to Unity finger muscles, written over the animated fingers
 - `docs/adr/0130-vr-expression-menu.md`: 0130: The expression menu in VR: the overlay's triangles placed on a panel in the play space, pointed at by a controller ray
+- `docs/adr/0131-comfort-vignette-seated-one-handed.md`: 0131: Comfort: a vignette fixed to the eyes, seated mode as a lift of the play space, one-handed mode on one stick
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
