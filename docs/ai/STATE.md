@@ -383,7 +383,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Poses (#164, ADR 0124): `civbb_xr::Poses` (`head`, `grips`, `aims` per hand, `None` without valid orientation and
   position; `calibrate` = pressed since the last sync) from `Session::poses(time)`, which syncs the action set made
   and attached in `Session::new` (`input.rs`: grip and aim per hand, calibrate on the left menu button, B on Index;
-  `menu` on left Y (Touch), left A (Index), right menu (simple), on Vive the left menu button shared: a short press is `menu`, a 1 s hold calibrates (`Hold`, `shared` action, ADR 0135); bindings for simple, Touch, Vive, Index) and locates the VIEW space and action spaces in its own stage/local
+  `menu` on left A (Index), right menu (simple); shared on Vive (left menu button) and Touch (left Y, ADR 0143, as SteamVR takes Touch's left menu button): a short press is `menu`, a 1 s hold calibrates (`Hold`, `shared` action, ADR 0135); bindings for simple, Touch, Vive, Index) and locates the VIEW space and action spaces in its own stage/local
   space. `xr::frame_loop` sets them after each wait (`Viewer::headset`); `view --xr` adds them as the player's
   source (`Viewer::add_headset`, `Runtime::add_headset`) and refuses `--trackers`.
 - Late latching (#167, ADR 0127): `Headset::present` begins, acquires (not when `should_render` is false), then
