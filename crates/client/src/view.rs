@@ -565,7 +565,7 @@ impl Viewer {
         let mut input = self.runtime.world.resource_mut::<Input>();
         (input.forward, input.right, input.run) = (forward, right, run);
         let (mut cycle, mut menu, mut pointer, mut stick) = (false, false, Pointer::default(), false);
-        while let Some(gilrs::Event { id, event, .. }) = self.pads.as_mut().and_then(|p| p.next_event()) {
+        while let Some(gilrs::Event { event, .. }) = self.pads.as_mut().and_then(|p| p.next_event()) {
             use gilrs::{Axis, Button, EventType as E};
             match event {
                 E::ButtonPressed(Button::Start, _) => menu = true,
@@ -578,11 +578,6 @@ impl Viewer {
                     self.pad.axis(a, v);
                 }
                 E::Disconnected => self.pad.reset(),
-                // Named, so that a pad the platform adds (a VR runtime's, say) shows up (#198).
-                E::Connected => {
-                    let name = self.pads.as_ref().map(|p| p.gamepad(id).name().to_owned());
-                    eprintln!("gamepad connected: {}", name.unwrap_or_default());
-                }
                 _ => {}
             }
         }

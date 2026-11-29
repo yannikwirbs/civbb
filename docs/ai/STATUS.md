@@ -9,10 +9,11 @@ open for the owner's headset recheck (#174) of its follow-ups #196 to #199, all 
 ## Next
 
 #186 (M1.5). All M1.4 follow-ups are code done and wait for the owner's headset recheck under #174: #196, #197,
-#198, #199 (labelled needs-user, check steps in each issue's last comment); ask for it when the owner is around, it
+#199 (labelled needs-user, check steps in each issue's last comment); ask for it when the owner is around, it
 closes them and #174. #197: the grip-to-wrist offset (`hands::WRIST_FROM_GRIP`, 6 cm towards the arm, 2 cm towards
-the back) and the hand axes from the rest skeleton are the guesses to tune from the report. #198: cause not proven
-without a headset (one stick action per hand now; the viewer prints `gamepad connected`). #196 (ADR 0145): the ray is
+the back) and the hand axes from the rest skeleton are the guesses to tune from the report. #198 closed as not a
+bug: one-handed mode stays ADR 0131's locomotion mode (only the other stick is silent; the other controller keeps its
+hand and buttons), the owner had expected more. #196 (ADR 0145): the ray is
 drawn from the simulation's aim; if it lags the controller, re-locate the aim with the eyes. The owner's rig: Quest
 over ALVR into SteamVR, Touch, hand tracking through ALVR, 120 Hz. For headset rechecks, `taro.civpkg` built from
 `corpus/local/unity-glb/Taro.glb` has fingers (`lean` has none; `compress` takes ~3 min).
@@ -31,7 +32,7 @@ were checked by tests only, never looked at in a window.
 
 ## Now
 
-- **M1.4 follow-ups** (2026-11-30): #196 (ADR 0145), #197 (ADR 0144), #198, #199 code done, awaiting the owner's
+- **M1.4 follow-ups** (2026-11-30): #196 (ADR 0145), #197 (ADR 0144), #199 code done (#198 not a bug), awaiting the owner's
   headset recheck.
 - **M1.5 started** (2026-11-29): issues #180 to #194 filed from design doc §12 and §12b (#191 to M1.7, #192 and
   #193 to Phase 3, #194 to Phase 4). #185 avatar ids and the join snapshot (ADR 0141), #184 remote players:
@@ -98,7 +99,7 @@ were checked by tests only, never looked at in a window.
 ## Blockers and needs-user
 
 - #174 (needs-user): checked by the owner 2026-11-29 (Quest over ALVR; 0 missed frames at 120 Hz); stays open for a
-  recheck of #196, #197, #198 and #199 (code done 2026-11-30, each labelled needs-user with steps). Not checkable on the owner's hardware: #168, #172, #177, #175 (ALVR's own
+  recheck of #196, #197 and #199 (code done 2026-11-30, each labelled needs-user with steps). Not checkable on the owner's hardware: #168, #172, #177, #175 (ALVR's own
   reprojection).
 - #195 (needs-user once fixed): the owner's only pad is a PS5 DualSense, which gilrs doesn't see; #157 closed.
 - Optional, from #140: this PC's power plan parks cores down to 4 % (`CPMINCORES`), so threads on idle cores wake
@@ -115,7 +116,7 @@ The newest three; `SESSIONS.md` has them all.
   left menu button. Filed #196 to #199. Next: #197.
 - 2026-11-30 (46): #197 (ADR 0144): head and hands drive the avatar with no calibration (fixed head and wrist
   offsets, grips carried to the wrist, user height estimated rising only or set in the menu, Bigger/Smaller); T-pose
-  only for body trackers. #198: one stick action per hand, gamepads named. #199: VR flight follows the steering
+  only for body trackers. #198 not a bug (ADR 0131; the speculative fix reverted). #199: VR flight follows the steering
   pitch. All three need-user (headset recheck). Next: #196.
 - 2026-11-30 (47): #196 (ADR 0145): overlay vertices get a depth along the matrix's third column; the VR menu
   draws the pointing hand's ray (to the hit, or 1 m fading) and a dot at the hit. needs-user (headset). Next: #186.

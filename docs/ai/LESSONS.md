@@ -100,6 +100,3 @@ Add a line to the matching file whenever something costs more than one attempt.
   The `lean` avatar has capsule hands without fingers: use a built Unity export (e.g. Taro) to see hands and finger
   tracking. A running `civbb-client.exe` locks `target/release/civbb-client.exe`: a release rebuild then ends in
   "Access is denied (os error 5)" while `tail` still exits 0; close the viewer first.
-- OpenXR per-hand reads: when a symptom looks like one hand's input reaching the other (#198), suspect the runtime
-  ignoring the subaction path on a shared action. Give each hand its own action without subaction paths rather than
-  trusting the filter; tests with scripted `Poses` cannot see it.
