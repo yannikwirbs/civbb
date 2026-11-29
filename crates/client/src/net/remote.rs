@@ -1,0 +1,251 @@
+//! Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
+//! its avatar once the [`Library`] has the package (a placeholder until then), driven by its newest pose: IK targets,
+//! platform values and synced parameters; animator, IK and dynamics run locally.
+
+use std::collections::{HashMap, HashSet};
+use std::f32::consts::{PI, TAU};
+
+use bevy_ecs::prelude::*;
+use bevy_tasks::Task;
+use civbb_anim::ik::Goal;
+use civbb_core::math::Pose as Origin;
+use civbb_format::state::{Entry, EntryIndex, Platform as Value, SyncMode};
+use civbb_protocol::pose::{self, ANGULAR_STEP, Platform, Pose, VELOCITY_STEP, rotation};
+use civbb_protocol::{AvatarId, PlayerId};
+
+use super::Network;
+use crate::frame::{Runtime, Shows};
+use crate::island::Island;
+use crate::package::Handle;
+use crate::player::{EYE_MAX, EYE_MIN};
+
+/// Island ids of remote players start here, past the viewer's grid of local copies.
+const IDS: u64 = 1 << 32;
+
+/// Loads a package by content id, if this client can find it; the task's handle must carry that id.
+pub type Loader = Box<dyn Fn(AvatarId) -> Option<Task<Result<Handle, String>>> + Send>;
+
+/// The packages remote players can be shown with: those loaded here, those the loader finds (a local cache until
+/// the CDN, M1.7), and the placeholder for the rest.
+pub struct Library {
+    known: HashMap<AvatarId, Handle>,
+    loading: HashMap<AvatarId, Task<Result<Handle, String>>>,
+    missing: HashSet<AvatarId>,
+    load: Option<Loader>,
+    placeholder: Handle,
+}
+
+impl Library {
+    /// A library showing `placeholder` for avatars it cannot find, finding others with `load`.
+    pub fn new(placeholder: Handle, load: Option<Loader>) -> Self {
+        Library {
+            known: HashMap::new(),
+            loading: HashMap::new(),
+            missing: HashSet::new(),
+            load,
+            placeholder,
+        }
+    }
+
+    /// Makes a loaded package findable by its content id; one without an id is ignored.
+    pub fn add(&mut self, package: &Handle) {
+        if let Some(id) = package.content {
+            self.known.insert(id, Handle::clone(package));
+        }
+    }
+
+    /// The package with content id `id`, if it is here; else starts loading it once.
+    fn get(&mut self, id: AvatarId) -> Option<Handle> {
+        if let Some(p) = self.known.get(&id) {
+            return Some(Handle::clone(p));
+        }
+        if let Some(task) = self.loading.remove(&id) {
+            if !task.is_finished() {
+                self.loading.insert(id, task);
+                return None;
+            }
+            match bevy_tasks::block_on(task) {
+                Ok(p) if p.content == Some(id) => {
+                    self.known.insert(id, Handle::clone(&p));
+                    return Some(p);
+                }
+                Ok(_) => eprintln!("civbb-client: avatar {}: the cached package has another id", hex(id)),
+                Err(e) => eprintln!("civbb-client: avatar {}: {e}", hex(id)),
+            }
+            self.missing.insert(id);
+            return None;
+        }
+        if !self.missing.contains(&id) {
+            match self.load.as_ref().and_then(|load| load(id)) {
+                Some(task) => {
+                    self.loading.insert(id, task);
+                }
+                None => {
+                    self.missing.insert(id);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// The content id as lowercase hex, as cache files are named.
+pub fn hex(id: AvatarId) -> String {
+    id.0.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Marks a remote player's island, and which avatar it shows (`None`: the placeholder).
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemotePlayer {
+    /// Whose island.
+    pub player: PlayerId,
+    /// The avatar shown.
+    pub avatar: Option<AvatarId>,
+}
+
+/// Between frames: spawns an island for each player without one, swaps the island of a player whose avatar changed
+/// or arrived, and despawns those of players who left.
+pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
+    let Some(net) = runtime.world.get_resource::<Network>() else {
+        return;
+    };
+    let players: Vec<(PlayerId, Option<AvatarId>, Option<Origin>)> = (net.players.iter())
+        .map(|(&p, r)| (p, r.avatar, r.pose.as_deref().map(|pose| origin(pose, 0.0))))
+        .collect();
+    let mut have: HashMap<PlayerId, (Entity, Option<AvatarId>)> = HashMap::new();
+    let mut gone = Vec::new();
+    let mut query = runtime.world.query::<(Entity, &RemotePlayer)>();
+    for (e, r) in query.iter(&runtime.world) {
+        if players.iter().any(|(p, ..)| *p == r.player) {
+            have.insert(r.player, (e, r.avatar));
+        } else {
+            gone.push(e);
+        }
+    }
+    for e in gone {
+        runtime.despawn(e);
+    }
+    for (player, avatar, origin) in players {
+        let found = avatar.and_then(|a| library.get(a).map(|p| (a, p)));
+        let shown = found.as_ref().map(|(a, _)| *a);
+        let existing = have.get(&player).copied();
+        if existing.is_some_and(|(_, a)| a == shown) {
+            continue;
+        }
+        if let Some((e, _)) = existing {
+            runtime.despawn(e);
+        }
+        let package = found.map_or_else(|| Handle::clone(&library.placeholder), |(_, p)| p);
+        let id = IDS + u64::from(player.0);
+        let e = runtime.spawn_package(&package, id, false, origin.unwrap_or(Origin::IDENTITY));
+        (runtime.world.entity_mut(e)).insert(RemotePlayer { player, avatar: shown });
+    }
+}
+
+/// The system of `NetworkApply` after the network's: drives every remote island from its player's newest pose.
+pub(crate) fn remote_system(net: Res<Network>, mut islands: Query<(&mut Island, &Shows, &RemotePlayer)>) {
+    for (mut island, shows, remote) in &mut islands {
+        let Some(pose) = net.players.get(&remote.player).and_then(|r| r.pose.as_deref()) else {
+            continue;
+        };
+        let own = shows.0.avatar.avatar().map_or(0.0, |a| a.viewpoint[1]);
+        // The placeholder's parameters are not the player's avatar's.
+        let entries = (remote.avatar.is_some())
+            .then(|| shows.0.model.controller().map(|c| &c.state.entries[..]))
+            .flatten();
+        drive(&mut island, pose, own, entries);
+    }
+}
+
+/// The island origin of `pose` for an avatar whose own eye height is `own` metres (scale 1 without one).
+fn origin(pose: &Pose, own: f32) -> Origin {
+    let yaw = f32::from(pose.heading) / 65536.0 * TAU;
+    let (s, c) = (yaw / 2.0).sin_cos();
+    let eye = f32::from(pose.platform.eye_height) / 1000.0;
+    Origin {
+        pos: pose.root_metres(),
+        rot: [0.0, s, 0.0, c],
+        scale: if own > 0.0 && eye > 0.0 { eye / own } else { 1.0 },
+    }
+}
+
+/// Sets `island` to `pose`, the inverse of [`super::pose::of`] for an avatar whose own eye height is `own` metres:
+/// origin, IK targets, platform values and, given the state table `entries` of the player's avatar, its synced
+/// parameters.
+pub fn drive(island: &mut Island, pose: &Pose, own: f32, entries: Option<&[Entry]>) {
+    let goal = |g: Option<pose::Goal>| {
+        g.map(|g| Goal {
+            pos: g.pos.metres(),
+            rot: rotation::decode(g.rot),
+        })
+    };
+    let point = |p: Option<pose::Point>| p.map(pose::Point::metres);
+    let fingers = |f: Option<[i8; pose::FINGERS]>| f.map(|f| f.map(|m| f32::from(m) / 127.0));
+    let [head, left, right, hips, chest, left_foot, right_foot] = pose.goals;
+    let t = &mut island.targets;
+    (t.head, t.hands, t.hips, t.chest) = (goal(head), [goal(left), goal(right)], goal(hips), goal(chest));
+    t.feet = [goal(left_foot), goal(right_foot)];
+    t.elbows = [point(pose.bends[0]), point(pose.bends[1])];
+    t.knees = [point(pose.bends[2]), point(pose.bends[3])];
+    t.look = f32::from(pose.look) * PI / 32768.0;
+    t.fingers = pose.fingers.map(fingers);
+    island.origin = origin(pose, own);
+    for (name, v) in platform_values(&pose.platform, island.origin.scale) {
+        island.set_platform(name, v);
+    }
+    if let Some(entries) = entries {
+        unpack(entries, &pose.params, |i, v| island.set_param(i, v));
+    }
+}
+
+/// The platform values of the wire's `p` for an avatar at `scale` (ADR 0107's, as [`crate::player::Player`] gives
+/// them).
+fn platform_values(p: &Platform, scale: f32) -> [(Value, f32); 20] {
+    use Value::*;
+    let flag = |bit: u8| f32::from(u8::from(p.flags & bit != 0));
+    let unit = |v: u8| f32::from(v) / 255.0;
+    let v = p.velocity.map(|v| f32::from(v) * VELOCITY_STEP);
+    let eye = f32::from(p.eye_height) / 1000.0;
+    [
+        (VelocityX, v[0]),
+        (VelocityY, v[1]),
+        (VelocityZ, v[2]),
+        (VelocityMagnitude, (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()),
+        (AngularY, f32::from(p.angular_y) * ANGULAR_STEP),
+        (Grounded, flag(Platform::GROUNDED)),
+        (Upright, unit(p.upright)),
+        (Afk, flag(Platform::AFK)),
+        (TrackingType, f32::from(p.tracking)),
+        (VrMode, flag(Platform::VR)),
+        (GestureLeft, f32::from(p.gestures[0])),
+        (GestureRight, f32::from(p.gestures[1])),
+        (GestureLeftWeight, unit(p.gesture_weights[0])),
+        (GestureRightWeight, unit(p.gesture_weights[1])),
+        (InStation, flag(Platform::IN_STATION)),
+        (Seated, flag(Platform::SEATED)),
+        (ScaleFactor, scale),
+        (ScaleFactorInverse, 1.0 / scale),
+        (EyeHeight, eye),
+        (
+            EyeHeightPercent,
+            ((eye - EYE_MIN) / (EYE_MAX - EYE_MIN)).clamp(0.0, 1.0),
+        ),
+    ]
+}
+
+/// The inverse of [`super::pose::pack`]: each owner-synced entry of `entries` whose bits `bytes` hold, decoded
+/// ([`Entry::decode`]) and handed to `set` with its index. Entries past the bytes are left alone.
+pub fn unpack(entries: &[Entry], bytes: &[u8], mut set: impl FnMut(EntryIndex, f32)) {
+    let mut bit = 0usize;
+    for (i, e) in entries.iter().enumerate().filter(|(_, e)| e.sync == SyncMode::Owner) {
+        let n = e.sync_bits() as usize;
+        if bit + n > bytes.len() * 8 {
+            return;
+        }
+        let code = (0..n).fold(0u32, |code, k| {
+            code | u32::from(bytes[(bit + k) / 8] >> ((bit + k) % 8) & 1) << k
+        });
+        set(i as EntryIndex, e.decode(code));
+        bit += n;
+    }
+}

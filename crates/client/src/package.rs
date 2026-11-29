@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
-use civbb_format::{Caps, Document, ReadLimits, SigningKey, validate};
+use civbb_format::package::{ContentKind, Header, Platform};
+use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, SigningKey, validate};
+use civbb_protocol::AvatarId;
 
 use crate::island::Model;
 use crate::view::{TextureImage, decode_textures};
@@ -18,6 +20,8 @@ pub type Handle = Arc<Package>;
 pub struct Package {
     /// Unique in the process: the render thread keys its uploads by it.
     pub id: u64,
+    /// The package's content id ([`civbb_format::Package::id`]), when it has one: others find the avatar by it.
+    pub content: Option<AvatarId>,
     /// The avatar, validated.
     pub avatar: Document,
     /// Its systems compiled once; islands share it.
@@ -29,9 +33,15 @@ pub struct Package {
 impl Package {
     /// A handle on a validated `avatar` with its decoded `textures`.
     pub fn new(avatar: Document, textures: Vec<Option<TextureImage>>) -> Handle {
+        Self::named(avatar, textures, None)
+    }
+
+    /// [`Package::new`] for the package with content id `content`.
+    pub fn named(avatar: Document, textures: Vec<Option<TextureImage>>, content: Option<AvatarId>) -> Handle {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Arc::new(Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
+            content,
             model: Arc::new(Model::new(&avatar)),
             avatar,
             textures,
@@ -51,9 +61,33 @@ pub fn spawn(load: impl FnOnce() -> Result<Handle, String> + Send + 'static) -> 
     .spawn(async move { load() })
 }
 
+/// The content id of a generated `document` (`civbb_corpus`): that of a package holding only it, built by this
+/// build's format version, so every client of one build agrees on it.
+pub fn generated_id(document: &Document) -> AvatarId {
+    let header = Header {
+        format_version: FORMAT_VERSION,
+        compiler: "civbb-corpus".into(),
+        kind: ContentKind::Avatar,
+        platform: Platform::Desktop,
+        root: BlobId([0; 32]),
+        cost: None,
+    };
+    let package = civbb_format::Package {
+        header,
+        blobs: Default::default(),
+    };
+    AvatarId(package.with_document(document).id().0)
+}
+
 /// Reads, verifies and validates a package signed by the key whose seed is in `key`, and decodes its textures.
 #[allow(clippy::type_complexity)]
 pub fn read(path: &Path, key: &Path) -> Result<(Document, Vec<Option<TextureImage>>), String> {
+    read_named(path, key).map(|(_, avatar, textures)| (avatar, textures))
+}
+
+/// [`read`], with the package's content id.
+#[allow(clippy::type_complexity)]
+pub fn read_named(path: &Path, key: &Path) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>), String> {
     let seed: [u8; 32] = std::fs::read(key)
         .map_err(|e| format!("{}: {e}", key.display()))?
         .try_into()
@@ -68,5 +102,5 @@ pub fn read(path: &Path, key: &Path) -> Result<(Document, Vec<Option<TextureImag
         format!("invalid avatar: {}", list.join("; "))
     })?;
     let textures = decode_textures(&avatar, |id| pkg.blob(id));
-    Ok((avatar, textures))
+    Ok((AvatarId(pkg.id().0), avatar, textures))
 }

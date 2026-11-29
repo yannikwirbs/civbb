@@ -186,6 +186,12 @@ impl Package {
         }
     }
 
+    /// The package's content id: the BLAKE3 hash of its manifest's CBOR bytes, as signed. The manifest lists every
+    /// blob by hash, so the id pins all of the content; avatars go by it on the wire (ADR 0141).
+    pub fn id(&self) -> BlobId {
+        BlobId::of(&cbor::to_vec(&self.manifest()))
+    }
+
     /// Serialises and signs the package.
     pub fn encode_signed(&self, key: &SigningKey) -> Vec<u8> {
         let manifest = cbor::to_vec(&self.manifest());
@@ -332,6 +338,17 @@ mod tests {
             back.document(&ReadLimits::default()).unwrap().textures[0].blob,
             pkg.document(&ReadLimits::default()).unwrap().textures[0].blob
         );
+    }
+
+    #[test]
+    fn the_id_hashes_the_signed_manifest_bytes() {
+        let (pkg, bytes) = sample();
+        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        assert_eq!(pkg.id(), BlobId::of(&bytes[16..16 + len]));
+        assert_eq!(decode(&bytes).unwrap().id(), pkg.id());
+        let mut other = pkg.clone();
+        other.add_blob(b"another".to_vec());
+        assert_ne!(other.id(), pkg.id());
     }
 
     #[test]

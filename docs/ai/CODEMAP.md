@@ -67,6 +67,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
+- `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
 - `src/net.rs`: The client's network side (design doc §12, ADR 0140): the [`Network`] resource, which holds the network thread's
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
@@ -91,6 +92,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `tests/net.rs`: The network thread against a loopback node (ADR 0140): synced parameters pack in table order, a walking player's
 - `tests/parity.rs`: FLIP parity scoring without a device (ADR 0033): FLIP of an image against itself is 0, a known perturbation
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
+- `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADR 0113): the scripted source calibrates the player's avatar on its first
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
@@ -452,6 +454,7 @@ Internal deps: none
 - `docs/adr/0139-pose-message.md`: 0139: The pose message: quantisation, field deltas and acknowledgements
 - `docs/adr/0140-client-network-thread.md`: 0140: The client's network thread and its queues
 - `docs/adr/0141-avatar-ids-and-join-snapshot.md`: 0141: Avatar ids on the wire and the join snapshot
+- `docs/adr/0142-remote-players.md`: 0142: Remote players: islands driven by the network, packages found by content id
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

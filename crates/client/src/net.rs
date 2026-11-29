@@ -4,6 +4,7 @@
 
 pub mod link;
 pub mod pose;
+pub mod remote;
 
 use std::collections::BTreeMap;
 

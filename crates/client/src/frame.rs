@@ -18,6 +18,7 @@ use crate::extract::{Camera, Snapshot, extract_system};
 use crate::face::{FaceTracking, face_system};
 use crate::island::Island;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
+use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system};
 use crate::package::Handle;
 use crate::player::{Input, Player, WorldRules, player_system};
@@ -155,6 +156,8 @@ pub struct Runtime {
     order: Vec<Entity>,
     /// Islands spawned so far, the next [`Spawned`].
     spawned: u64,
+    /// The packages remote players are shown with, once [`Runtime::add_remotes`] made them.
+    library: Option<Library>,
 }
 
 impl Default for Runtime {
@@ -182,6 +185,7 @@ impl Runtime {
             schedule,
             order: Vec::new(),
             spawned: 0,
+            library: None,
         }
     }
 
@@ -272,6 +276,18 @@ impl Runtime {
         self.schedule.add_systems(network_system.in_set(Step::NetworkApply));
     }
 
+    /// Shows the other players (ADR 0141, after [`Self::add_network`]): between frames an island per player, showing
+    /// its avatar from `library`, and in `NetworkApply`, after the network's, the system that drives them.
+    pub fn add_remotes(&mut self, library: Library) {
+        self.library = Some(library);
+        (self.schedule).add_systems(remote_system.after(network_system).in_set(Step::NetworkApply));
+    }
+
+    /// The packages remote players are shown with, once added.
+    pub fn library_mut(&mut self) -> Option<&mut Library> {
+        self.library.as_mut()
+    }
+
     /// Adds `island` as an entity, after every island already spawned.
     pub fn spawn(&mut self, island: Island) -> Entity {
         let e = self.world.spawn((Spawned(self.spawned), island)).id();
@@ -300,6 +316,10 @@ impl Runtime {
     pub fn step(&mut self, dt: f32) -> Counters {
         self.world.insert_resource(Dt(dt));
         self.schedule.run(&mut self.world);
+        if let Some(mut library) = self.library.take() {
+            remote::sync(self, &mut library);
+            self.library = Some(library);
+        }
         profile::frame_mark();
         *self.world.resource::<Counters>()
     }

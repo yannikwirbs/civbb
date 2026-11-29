@@ -658,6 +658,17 @@ What exists, by area. Read the section for the area you touch; update it when th
   codes in table order LSB first, cut at 128 B). `view --connect <host:port> --cert <node.der> [--instance <id>]`
   (IPv4 first). `civbb-node` is a client dev-dependency; `tests/net.rs` (packing, 30 Hz to a second client with the
   frame median within noise of a runtime without the network, refusal and closed node end it, the player walks on).
+- Remote players (ADR 0142): `Runtime::add_remotes(Library)`: between frames (`remote::sync`, end of
+  `Runtime::step`) an island per `Network::players` entry, `RemotePlayer { player, avatar }` (avatar `None` = the
+  placeholder, lean corpus), island id `1 << 32 | player`, swapped on avatar change/arrival, despawned on leave;
+  `remote_system` (NetworkApply, after `network_system`) calls `remote::drive` (inverse of `pose::of`: origin with
+  scale = eye height / own viewpoint, targets, look, fingers, platform values, `remote::unpack` of params only when
+  the real avatar is shown). No interpolation (#187). `Library`: `add` packages shown here (by
+  `Package::content`), else a `Loader` (`view --cache <dir>` of `<hex id>.civpkg`, `--key`; the viewer copies its
+  own packages there). Content ids: `civbb_format::Package::id()` (BLAKE3 of the manifest CBOR),
+  `package::read_named`, `package::generated_id` for corpus documents. The viewer calls `Network::set_avatar` with
+  the player package's id. Tests: `tests/remote.rs` (unpack, recorded messages drive an island, two runtimes over a
+  loopback node see each other walk, placeholder, leave).
 
 ## Test data
 
