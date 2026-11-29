@@ -95,3 +95,9 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
 - Scripted doc edits keyed on a whole sentence fail when the file wraps it differently than you wrote it: grep the
   line first and key on what is there.
 - Vulkan synchronises every attachment resolve, depth included, at COLOR_ATTACHMENT_OUTPUT with colour attachment access (`Use::DepthResolve`, ADR 0134); OpenXR's Vulkan binding wants depth swapchain images back in DEPTH_STENCIL_ATTACHMENT_OPTIMAL, not DEPTH_ATTACHMENT_OPTIMAL. Run depth tests with `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`.
+- Keys posted to a viewer window with `PostMessage(WM_KEYDOWN)` never reach winit's `KeyboardInput` (#184), so a
+  window capture cannot script walking or F-key gestures; drive motion with `--trackers N` instead, or leave the
+  keyboard check to the owner.
+- The `.civpkg` files under `corpus/local/scorecard` are format v22 and no longer load. For a textured humanoid
+  in a window, build one: `civbb keygen <dir>/key`, then `civbb build corpus/local/vrm/AliciaSolid_vrm-0.51.vrm
+  --key <dir>/key -o <dir>/alicia.civpkg` (about 45 s in debug, mostly texture compression).

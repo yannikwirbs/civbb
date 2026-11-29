@@ -8,23 +8,23 @@ is done (open for #174, needs-user).
 
 ## Next
 
-#184 (remote players). M1.5's issues are #180 to #190 plus #159 (take #159 after #186); #191 is in M1.7, #192 and
-#193 in Phase 3, #194 in Phase 4. Done: #180 protocol crate, #181 node, #182 pose message, #183 network thread
-(ADR 0140). For #184: `Network::players` already holds each other player's newest full `Pose` (the network thread
-applies deltas and acks); unpack `params` with `Entry::decode` in the bit order of `net::pose::pack` (owner-synced
-entries, table order, each `sync_bits`, LSB first) and map `Platform` back to platform values (inverse of
-`net::pose::platform`). Nothing on the wire says which avatar a player wears yet: #184 needs a package hash per
-player, which belongs in the join snapshot and avatar-change message of #185 (protocol version stays 1 until a
-release; extend `ServerControl::PlayerJoined` or add a message, with golden bytes). Decide that order first (an
-ADR), maybe take #185's message part before #184. Two viewers on one PC: `civbb-node serve --listen
-127.0.0.1:7777 --cert target/scratch/node.der`, then `civbb-client view --avatar lean --world --connect
-localhost:7777 --cert target/scratch/node.der` twice. The floor poses (ADR 0119) and the locomotion page (ADR 0121)
-were checked by tests only, never looked at in a window: worth a capture (`view --world`, X, Tab).
+#186 (node: validate every message for permissions, rates and sizes; drop invalid ones), then #159 (flight
+rejected by the node), #187 (clock sync and jitter buffer: remote islands now apply the newest pose each frame,
+`remote_system` in `crates/client/src/net/remote.rs`, so motion steps at 30 Hz), #188 to #190. M1.5's issues are
+#186 to #190 plus #159; #191 is in M1.7, #192 and #193 in Phase 3, #194 in Phase 4. For #186: the node decodes
+with the protocol's bounds already; what is missing is rates (poses per second per player, control messages),
+the instance applying only updates whose `params` fit and whose values are in range, and counting dropped
+datagrams (`connection.rs` has the "#186 counts them" note). Two viewers on one PC: `civbb-node serve --listen
+127.0.0.1:7777 --cert <dir>/node.der`, then `civbb-client view <pkg> --key <key> --world --connect localhost:7777
+--cert <dir>/node.der --cache <dir>/cache` (and `--avatar lean` with the same `--key` and `--cache` for the
+second; `--trackers 10` gives scripted motion). The floor poses (ADR 0119) and the locomotion page (ADR 0121)
+were checked by tests only, never looked at in a window.
 
 ## Now
 
 - **M1.5 started** (2026-11-29): issues #180 to #194 filed from design doc §12 and §12b (#191 to M1.7, #192 and
-  #193 to Phase 3, #194 to Phase 4). #180 `civbb-protocol`: bounded canonical codec, framing, version negotiation,
+  #193 to Phase 3, #194 to Phase 4). #185 avatar ids and the join snapshot (ADR 0141), #184 remote players:
+  islands driven by the network, packages by content id, `view --cache` (ADR 0142). #180 `civbb-protocol`: bounded canonical codec, framing, version negotiation,
   fuzz target `protocol_decode` (ADR 0137, spec `docs/spec/protocol.md`); #181 `civbb-node`: QUIC node, actor per
   instance, dev certificates, `civbb-node serve` (ADR 0138); #182 pose message: quantised `Pose`, field-delta
   `Update`s against acknowledged states, re-encoded per receiver by the node (ADR 0139: 149 B full 10-point, 118
@@ -99,10 +99,6 @@ were checked by tests only, never looked at in a window: worth a capture (`view 
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-29 (41): #175 closed (ADR 0134): xr depth swapchain (D32, 2 layers) and an `XrCompositionLayerDepthInfoKHR`
-  per view (nearZ +inf, farZ near); `Forward::add(.., depth, ..)` draws or resolves sample zero into it; depth layout
-  DEPTH_STENCIL_ATTACHMENT_OPTIMAL. Parity s175 byte-identical to s163. #177 closed (ADR 0135): Vive's shared left
-  menu button (`Hold`). #179 closed (ADR 0136): hand receivers, `touch_system`. Owner steps on #174. Next: M1.5.
 - 2026-11-29 (42): M1.5 started: #180 to #194 filed. #180 closed (ADR 0137): `civbb-protocol`, hand-written bounded
   canonical codec (decode then encode gives the input back; fuzzed 2.9 M runs clean). #181 closed (ADR 0138):
   `civbb-node`, tokio + quinn, actor per instance, loopback tests. #182 closed (ADR 0139): `pose` module, deltas and
@@ -110,3 +106,7 @@ The newest three; `SESSIONS.md` has them all.
 - 2026-11-29 (43): #183 closed (ADR 0140): client `net` (`Link` thread on current-thread Tokio + quinn,
   bounded try-only queues, `Network` resource, `network_system` in `NetworkApply` at 30 Hz, `net::pose::of`/`pack`),
   `view --connect`; view.rs split (`texture.rs`). 60 of 60 poses relayed in 2 s, frame median within noise. Next: #184.
+- 2026-11-29 (44): #185 closed (ADR 0141): `AvatarId`, `ClientControl`/`ServerControl::Avatar`, `PlayerJoined`
+  carries avatar and newest pose (the join snapshot). #184 closed (ADR 0142): `net::remote` (`Library`,
+  `RemotePlayer`, `drive`, `unpack`), `Runtime::add_remotes`, `view --cache`; two viewers checked in windows
+  (remote Alicia from the cache matches the local pose). Next: #186.
