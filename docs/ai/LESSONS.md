@@ -95,3 +95,8 @@ Add a line to the matching file whenever something costs more than one attempt.
   regenerated shared files without the second crate's lines through `git update-index --cacheinfo
   100644,$(git hash-object -w <file>),<path>` (a lockfile from a run with the crate in `exclude`, a filtered
   `CODEMAP.md`).
+- Headset checks: on a Quest through SteamVR (ALVR or Link) the left Touch menu button opens SteamVR's dashboard and
+  never reaches the app; the right one is the Quest's system button. Never bind an app action to either (ADR 0143).
+  The `lean` avatar has capsule hands without fingers: use a built Unity export (e.g. Taro) to see hands and finger
+  tracking. A running `civbb-client.exe` locks `target/release/civbb-client.exe`: a release rebuild then ends in
+  "Access is denied (os error 5)" while `tail` still exits 0; close the viewer first.

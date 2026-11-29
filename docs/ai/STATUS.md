@@ -3,12 +3,22 @@
 Read at the start of every session; update at the end. Keep it short: the queue lives in GitHub issues, what
 exists in `STATE.md`, the full session log in `SESSIONS.md`, superseded ADRs in `docs/adr/README.md`.
 
-**Milestone:** M1.5 Protocol, instance server and nodes (https://github.com/yannikwirbs/civbb/milestones); M1.4's code
-is done (open for #174, needs-user).
+**Milestone:** M1.5 Protocol, instance server and nodes (https://github.com/yannikwirbs/civbb/milestones); M1.4 is
+open for the follow-ups of the owner's headset check (#174, results in its last comment): #197, #198, #199, #196.
 
 ## Next
 
-#186 (node: validate every message for permissions, rates and sizes; drop invalid ones), then #159 (flight
+First the M1.4 follow-ups from the headset check, #197 first: the owner calls a required calibration fatal for
+the product (no other social VR platform asks for one with head and hands only). #197 needs an ADR superseding ADR
+0124 point 5 (and the parts of 0113 that apply without trackers); the avatar's size is the existing
+`Player::eye_height` (default the package's viewpoint), the user's real height a separate setting. Then #198
+(one-handed: the other stick still walks; the code read doesn't explain it, debug it), #199 (flight in VR is planar:
+`heading` drops the pitch), #196 (pointer ray and hit dot). The owner's rig: Quest over ALVR into SteamVR, Touch
+controllers, hand tracking through ALVR works; the headset runs at 120 Hz. For headset rechecks, `taro.civpkg`
+built from `corpus/local/unity-glb/Taro.glb` has fingers (`lean` has none; the scorecard packages are format 22
+and need rebuilding; `compress` takes ~3 min).
+
+Then M1.5: #186 (node: validate every message for permissions, rates and sizes; drop invalid ones), then #159 (flight
 rejected by the node), #187 (clock sync and jitter buffer: remote islands now apply the newest pose each frame,
 `remote_system` in `crates/client/src/net/remote.rs`, so motion steps at 30 Hz), #188 to #190. M1.5's issues are
 #186 to #190 plus #159; #191 is in M1.7, #192 and #193 in Phase 3, #194 in Phase 4. For #186: the node decodes
@@ -86,11 +96,10 @@ were checked by tests only, never looked at in a window.
 
 ## Blockers and needs-user
 
-- #174 (needs-user): headset check; its comments from #163 on are the current steps (#163's stereo frames; #164's head and hands after calibration; #165's walking, turning and room scale; #166's gestures and #176's use button; #168's body trackers, optional; #169's hand tracking; #170's menu; #171's comfort modes; #172's face and eye tracking, optional; #173's menu haptics; #175's depth for reprojection; #177's Vive menu button; #179's touch on the hands). No headset on this
-  PC as far as SteamVR sees.
-- #157 (needs-user): try a real gamepad in `view --world`, smooth and `--turn snap` (steps in the issue).
-- #136 (needs-user): connect a Tracy 0.14.1 profiler to `civbb-client` built with `--features profile` and post a
-  screenshot (steps in the issue).
+- #174 (needs-user): checked by the owner 2026-11-29 (Quest over ALVR; 0 missed frames at 120 Hz); stays open for a
+  recheck once #197, #198 and #199 are in. Not checkable on the owner's hardware: #168, #172, #177, #175 (ALVR's own
+  reprojection).
+- #195 (needs-user once fixed): the owner's only pad is a PS5 DualSense, which gilrs doesn't see; #157 closed.
 - Optional, from #140: this PC's power plan parks cores down to 4 % (`CPMINCORES`), so threads on idle cores wake
   late; the engine copes (ADR 0105), but timings depend on the plan.
 - #126 (needs-user, Phase 4, not blocking): register a glTF vendor prefix (`CIVBB_` is provisional until the final name, D9).
@@ -99,10 +108,6 @@ were checked by tests only, never looked at in a window.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-29 (42): M1.5 started: #180 to #194 filed. #180 closed (ADR 0137): `civbb-protocol`, hand-written bounded
-  canonical codec (decode then encode gives the input back; fuzzed 2.9 M runs clean). #181 closed (ADR 0138):
-  `civbb-node`, tokio + quinn, actor per instance, loopback tests. #182 closed (ADR 0139): `pose` module, deltas and
-  acks on both legs through the node. Next: #183.
 - 2026-11-29 (43): #183 closed (ADR 0140): client `net` (`Link` thread on current-thread Tokio + quinn,
   bounded try-only queues, `Network` resource, `network_system` in `NetworkApply` at 30 Hz, `net::pose::of`/`pack`),
   `view --connect`; view.rs split (`texture.rs`). 60 of 60 poses relayed in 2 s, frame median within noise. Next: #184.
@@ -110,3 +115,7 @@ The newest three; `SESSIONS.md` has them all.
   carries avatar and newest pose (the join snapshot). #184 closed (ADR 0142): `net::remote` (`Library`,
   `RemotePlayer`, `drive`, `unpack`), `Runtime::add_remotes`, `view --cache`; two viewers checked in windows
   (remote Alicia from the cache matches the local pose). Next: #186.
+- 2026-11-29 (45): needs-user pass with the owner. #136 closed (Tracy screenshot), #157 closed (DualSense unseen:
+  #195). Headset check #174 on Quest over ALVR: stereo, timing (0 missed at 120 Hz), locomotion, gestures, hand
+  tracking, menu, haptics, seated fine. ADR 0143: Touch shares Y (menu / 1 s hold calibrates), SteamVR takes the
+  left menu button. Filed #196 to #199. Next: #197.
