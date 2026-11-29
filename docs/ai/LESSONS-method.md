@@ -69,3 +69,5 @@ run that takes minutes.
 - Pointer tests through the lean avatar's menu don't catch a mirrored axis: with one page and two toggles, sector 0
   is the whole ring or its right half, which maps onto itself when y is flipped (#170). Check positions with an
   off-centre round trip (pixel to world to pixel) as well as through sectors.
+- A/B frame times of two runtimes stepped in turn after a pacing sleep: the one stepped first pays for waking the
+  core (0.037 against 0.009 ms medians for identical work, #183). Alternate which goes first each frame.
