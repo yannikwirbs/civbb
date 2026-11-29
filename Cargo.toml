@@ -24,6 +24,7 @@ civbb-anim = { path = "crates/anim" }
 civbb-core = { path = "crates/core" }
 civbb-dynamics = { path = "crates/dynamics" }
 civbb-format = { path = "crates/format" }
+civbb-protocol = { path = "crates/protocol" }
 civbb-render = { path = "crates/render" }
 civbb-ui = { path = "crates/ui" }
 civbb-xr = { path = "crates/xr" }

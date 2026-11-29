@@ -1,0 +1,305 @@
+//! The messages of protocol version 1, one enum per direction and channel, and their canonical encoding.
+
+use crate::wire::{Error, Reader, put_blob, put_u16, put_u64};
+
+/// Longest client build string in a hello.
+pub const MAX_BUILD: usize = 64;
+/// Longest pose payload in a datagram; with its header a server datagram stays under QUIC's 1,200-byte minimum.
+pub const MAX_POSE: usize = 1024;
+
+/// An instance on a node; the hub hands it out (M1.7), a node's config until then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct InstanceId(pub u64);
+
+/// A player within one instance, given by the node at join.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PlayerId(pub u16);
+
+/// A message with one canonical encoding: `decode(encode(m)) == m` and `encode(decode(b)) == b`.
+pub trait Message: Sized {
+    /// Appends the message. Panics if a field is over its bound (a bug in the sender, not untrusted input).
+    fn write(&self, out: &mut Vec<u8>);
+    /// Reads one message from `r`.
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error>;
+
+    /// The message's bytes.
+    fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.write(&mut out);
+        out
+    }
+
+    /// The message in `buf`, which must hold nothing else.
+    fn decode(buf: &[u8]) -> Result<Self, Error> {
+        let mut r = Reader::new(buf);
+        let m = Self::read(&mut r)?;
+        r.finish()?;
+        Ok(m)
+    }
+}
+
+/// Why the node turns a client away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The client's version is outside the node's range.
+    Version {
+        /// Oldest version the node speaks.
+        oldest: u16,
+        /// Newest version the node speaks.
+        newest: u16,
+    },
+    /// No such instance on this node.
+    NoInstance,
+    /// The instance or the node is at capacity.
+    Full,
+    /// The node's or the hub's rules refuse the client.
+    Denied,
+    /// The client broke the protocol (undecodable or out-of-order message).
+    Protocol,
+}
+
+impl Refusal {
+    fn write(&self, out: &mut Vec<u8>) {
+        match *self {
+            Refusal::Version { oldest, newest } => {
+                out.push(1);
+                put_u16(out, oldest);
+                put_u16(out, newest);
+            }
+            Refusal::NoInstance => out.push(2),
+            Refusal::Full => out.push(3),
+            Refusal::Denied => out.push(4),
+            Refusal::Protocol => out.push(5),
+        }
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        Ok(match r.u8("refusal")? {
+            1 => Refusal::Version {
+                oldest: r.u16("refusal oldest")?,
+                newest: r.u16("refusal newest")?,
+            },
+            2 => Refusal::NoInstance,
+            3 => Refusal::Full,
+            4 => Refusal::Denied,
+            5 => Refusal::Protocol,
+            tag => return Err(Error::UnknownTag { what: "refusal", tag }),
+        })
+    }
+}
+
+/// Client to node, on the reliable control stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientControl {
+    /// First message of a connection. Its tag and version (the first three bytes) are frozen across versions.
+    Hello {
+        /// The protocol version the client speaks.
+        version: u16,
+        /// The client's build, for logs.
+        build: String,
+    },
+    /// Join an instance on this node.
+    Join {
+        /// The instance.
+        instance: InstanceId,
+    },
+    /// Leave the instance; the connection may close after.
+    Leave,
+}
+
+impl Message for ClientControl {
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            ClientControl::Hello { version, build } => {
+                out.push(1);
+                put_u16(out, *version);
+                put_blob(out, build.as_bytes(), MAX_BUILD, "build");
+            }
+            ClientControl::Join { instance } => {
+                out.push(2);
+                put_u64(out, instance.0);
+            }
+            ClientControl::Leave => out.push(3),
+        }
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        Ok(match r.u8("client control")? {
+            1 => ClientControl::Hello {
+                version: r.u16("version")?,
+                build: r.str(MAX_BUILD, "build")?.to_owned(),
+            },
+            2 => ClientControl::Join {
+                instance: InstanceId(r.u64("instance")?),
+            },
+            3 => ClientControl::Leave,
+            tag => {
+                return Err(Error::UnknownTag {
+                    what: "client control",
+                    tag,
+                });
+            }
+        })
+    }
+}
+
+/// Node to client, on the reliable control stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerControl {
+    /// The hello is accepted in this version.
+    Welcome {
+        /// The version both sides speak from now on.
+        version: u16,
+    },
+    /// The client is in the instance; `PlayerJoined` for everyone already there follows.
+    Joined {
+        /// The instance.
+        instance: InstanceId,
+        /// The client's own player.
+        you: PlayerId,
+    },
+    /// Another player is in the instance.
+    PlayerJoined {
+        /// The player.
+        player: PlayerId,
+    },
+    /// A player left the instance.
+    PlayerLeft {
+        /// The player.
+        player: PlayerId,
+    },
+    /// The hello or join is refused; the node closes the connection after a version or protocol refusal.
+    Refused {
+        /// Why.
+        reason: Refusal,
+    },
+}
+
+impl Message for ServerControl {
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            ServerControl::Welcome { version } => {
+                out.push(1);
+                put_u16(out, *version);
+            }
+            ServerControl::Joined { instance, you } => {
+                out.push(2);
+                put_u64(out, instance.0);
+                put_u16(out, you.0);
+            }
+            ServerControl::PlayerJoined { player } => {
+                out.push(3);
+                put_u16(out, player.0);
+            }
+            ServerControl::PlayerLeft { player } => {
+                out.push(4);
+                put_u16(out, player.0);
+            }
+            ServerControl::Refused { reason } => {
+                out.push(5);
+                reason.write(out);
+            }
+        }
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        Ok(match r.u8("server control")? {
+            1 => ServerControl::Welcome {
+                version: r.u16("version")?,
+            },
+            2 => ServerControl::Joined {
+                instance: InstanceId(r.u64("instance")?),
+                you: PlayerId(r.u16("player")?),
+            },
+            3 => ServerControl::PlayerJoined {
+                player: PlayerId(r.u16("player")?),
+            },
+            4 => ServerControl::PlayerLeft {
+                player: PlayerId(r.u16("player")?),
+            },
+            5 => ServerControl::Refused {
+                reason: Refusal::read(r)?,
+            },
+            tag => {
+                return Err(Error::UnknownTag {
+                    what: "server control",
+                    tag,
+                });
+            }
+        })
+    }
+}
+
+/// Client to node, one per unreliable datagram.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientDatagram {
+    /// The player's pose; the node knows whose from the connection. Opaque until #182 defines it.
+    Pose {
+        /// The pose bytes.
+        data: Vec<u8>,
+    },
+}
+
+impl Message for ClientDatagram {
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            ClientDatagram::Pose { data } => {
+                out.push(1);
+                put_blob(out, data, MAX_POSE, "pose");
+            }
+        }
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        Ok(match r.u8("client datagram")? {
+            1 => ClientDatagram::Pose {
+                data: r.blob(MAX_POSE, "pose")?.to_vec(),
+            },
+            tag => {
+                return Err(Error::UnknownTag {
+                    what: "client datagram",
+                    tag,
+                });
+            }
+        })
+    }
+}
+
+/// Node to client, one per unreliable datagram.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerDatagram {
+    /// Another player's pose.
+    Pose {
+        /// Whose.
+        player: PlayerId,
+        /// The pose bytes as the player sent them.
+        data: Vec<u8>,
+    },
+}
+
+impl Message for ServerDatagram {
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            ServerDatagram::Pose { player, data } => {
+                out.push(1);
+                put_u16(out, player.0);
+                put_blob(out, data, MAX_POSE, "pose");
+            }
+        }
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        Ok(match r.u8("server datagram")? {
+            1 => ServerDatagram::Pose {
+                player: PlayerId(r.u16("player")?),
+                data: r.blob(MAX_POSE, "pose")?.to_vec(),
+            },
+            tag => {
+                return Err(Error::UnknownTag {
+                    what: "server datagram",
+                    tag,
+                });
+            }
+        })
+    }
+}

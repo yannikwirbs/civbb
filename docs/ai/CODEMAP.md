@@ -203,6 +203,18 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `tests/unity_export.rs`: The Unity exporter's output against Unity itself (#36): clips sampled by civbb-anim on an exported GLB match
 - `tests/unity_material.rs`: Unity materials from `X_toon_material` (ADR 0043): shader families fingerprinted by GUID, name and markers, and
 
+## `crates/protocol` (civbb-protocol)
+
+Network messages between clients and nodes, their bounded wire encoding and version negotiation (ADR 0137).
+
+Internal deps: none
+
+- `src/frame.rs`: Messages on a reliable stream: each one prefixed by its varint length, at most `MAX_FRAME` bytes.
+- `src/lib.rs`: Network messages between clients and nodes (design doc §12, ADR 0137): bounded canonical encoding, framing, versions.
+- `src/message.rs`: The messages of protocol version 1, one enum per direction and channel, and their canonical encoding.
+- `src/wire.rs`: The bounded little-endian reader and writer every message is built on: lengths are checked before anything is read or allocated.
+- `tests/golden.rs`: Pins the wire bytes of every message (a change is a deliberate test update and a version question) and checks
+
 ## `crates/render` (civbb-render)
 
 Renderer: Vulkan 1.3 device and swapchain, a render graph, compute skinning and a GPU-driven forward pass.
@@ -415,6 +427,7 @@ Internal deps: none
 - `docs/adr/0134-depth-submission.md`: 0134: Depth submission: a depth swapchain per session, reverse Z with an infinite far plane
 - `docs/adr/0135-vive-menu-button.md`: 0135: The Vive wand's left menu button: a short press for the expression menu, a hold to calibrate
 - `docs/adr/0136-touch-on-the-hands.md`: 0136: Touch on the player's hands: built-in hand receivers on the player's island, a pulse when a touch starts
+- `docs/adr/0137-protocol-wire-encoding.md`: 0137: Protocol wire encoding, framing and version negotiation
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

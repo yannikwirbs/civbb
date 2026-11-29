@@ -716,6 +716,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "civbb-protocol"
+version = "0.0.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "civbb-render"
 version = "0.0.0"
 dependencies = [
