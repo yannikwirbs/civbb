@@ -8,7 +8,7 @@ open for the owner's headset recheck (#174) of its follow-ups #196 to #199, all 
 
 ## Next
 
-#186 (M1.5). All M1.4 follow-ups are code done and wait for the owner's headset recheck under #174: #196, #197,
+#187 (M1.5). All M1.4 follow-ups are code done and wait for the owner's headset recheck under #174: #196, #197,
 #199 (labelled needs-user, check steps in each issue's last comment); ask for it when the owner is around, it
 closes them and #174. #197: the grip-to-wrist offset (`hands::WRIST_FROM_GRIP`, 6 cm towards the arm, 2 cm towards
 the back) and the hand axes from the rest skeleton are the guesses to tune from the report. #198 closed as not a
@@ -18,14 +18,13 @@ drawn from the simulation's aim; if it lags the controller, re-locate the aim wi
 over ALVR into SteamVR, Touch, hand tracking through ALVR, 120 Hz. For headset rechecks, `taro.civpkg` built from
 `corpus/local/unity-glb/Taro.glb` has fingers (`lean` has none; `compress` takes ~3 min).
 
-M1.5: #186 (node: validate every message for permissions, rates and sizes; drop invalid ones), then #159 (flight
-rejected by the node), #187 (clock sync and jitter buffer: remote islands now apply the newest pose each frame,
-`remote_system` in `crates/client/src/net/remote.rs`, so motion steps at 30 Hz), #188 to #190. M1.5's issues are
-#186 to #190 plus #159; #191 is in M1.7, #192 and #193 in Phase 3, #194 in Phase 4. For #186: the node decodes
-with the protocol's bounds already; what is missing is rates (poses per second per player, control messages),
-the instance applying only updates whose `params` fit and whose values are in range, and counting dropped
-datagrams (`connection.rs` has the "#186 counts them" note). Two viewers on one PC: `civbb-node serve --listen
-127.0.0.1:7777 --cert <dir>/node.der`, then `civbb-client view <pkg> --key <key> --world --connect localhost:7777
+M1.5: #187 (clock sync and jitter buffer: remote islands now apply the newest pose each frame, `remote_system` in
+`crates/client/src/net/remote.rs`, so motion steps at 30 Hz), then #188 to #190. #186 and #159 are done (ADRs 0146,
+0147: `crates/node/src/validate.rs`); #187's timestamps must keep the client under the node's rates (poses 40/s,
+ack entries 40/s per max player) and a pose message that grows stays within the protocol's bounds. #200 (M1.7):
+reach, eye height and params length against the avatar's manifest. #191 is in M1.7, #192 and #193 in Phase 3,
+#194 in Phase 4. Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert
+<dir>/node.der` (`--flight`: the test world flies; without it the node drops flying), then `civbb-client view <pkg> --key <key> --world --connect localhost:7777
 --cert <dir>/node.der --cache <dir>/cache` (and `--avatar lean` with the same `--key` and `--cache` for the
 second; `--trackers 10` gives scripted motion). The floor poses (ADR 0119) and the locomotion page (ADR 0121)
 were checked by tests only, never looked at in a window.
@@ -34,6 +33,8 @@ were checked by tests only, never looked at in a window.
 
 - **M1.4 follow-ups** (2026-11-30): #196 (ADR 0145), #197 (ADR 0144), #199 code done (#198 not a bug), awaiting the owner's
   headset recheck.
+- **M1.5** (2026-11-30): #186 node validation (ADR 0146: rate buckets, pose ranges, speed with a teleport budget,
+  spoofed acks, strikes, `Node::dropped()` counters), #159 flight check (ADR 0147: climb bound, `serve --flight`).
 - **M1.5 started** (2026-11-29): issues #180 to #194 filed from design doc §12 and §12b (#191 to M1.7, #192 and
   #193 to Phase 3, #194 to Phase 4). #185 avatar ids and the join snapshot (ADR 0141), #184 remote players:
   islands driven by the network, packages by content id, `view --cache` (ADR 0142). #180 `civbb-protocol`: bounded canonical codec, framing, version negotiation,
@@ -110,13 +111,12 @@ were checked by tests only, never looked at in a window.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-29 (45): needs-user pass with the owner. #136 closed (Tracy screenshot), #157 closed (DualSense unseen:
-  #195). Headset check #174 on Quest over ALVR: stereo, timing (0 missed at 120 Hz), locomotion, gestures, hand
-  tracking, menu, haptics, seated fine. ADR 0143: Touch shares Y (menu / 1 s hold calibrates), SteamVR takes the
-  left menu button. Filed #196 to #199. Next: #197.
 - 2026-11-30 (46): #197 (ADR 0144): head and hands drive the avatar with no calibration (fixed head and wrist
   offsets, grips carried to the wrist, user height estimated rising only or set in the menu, Bigger/Smaller); T-pose
   only for body trackers. #198 not a bug (ADR 0131; the speculative fix reverted). #199: VR flight follows the steering
   pitch. All three need-user (headset recheck). Next: #196.
 - 2026-11-30 (47): #196 (ADR 0145): overlay vertices get a depth along the matrix's third column; the VR menu
   draws the pointing hand's ray (to the hit, or 1 m fading) and a dot at the hit. needs-user (headset). Next: #186.
+- 2026-11-30 (48): #186 (ADR 0146): the node validates client messages (rate buckets, pose ranges, speed with a
+  teleport budget, spoofed acks, strikes end a connection, drop counters). #159 (ADR 0147): climbing past walking
+  and jumping is dropped unless `serve --flight`. Filed #200. Next: #187.
