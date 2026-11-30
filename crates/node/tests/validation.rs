@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use civbb_node::{Config, Dropped, Node, dev};
+use civbb_node::{Clock, Config, Dropped, Node, dev};
 use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
@@ -24,6 +24,7 @@ struct Client {
     recv: quinn::RecvStream,
     buf: Vec<u8>,
     you: PlayerId,
+    clock: Clock,
 }
 
 impl Client {
@@ -42,6 +43,7 @@ impl Client {
             recv,
             buf: Vec::new(),
             you: PlayerId(0),
+            clock: node.clock(),
         };
         c.control(ClientControl::Hello {
             version: VERSION,
@@ -88,9 +90,20 @@ impl Client {
     }
 
     fn pose(&self, tx: &mut pose::Sender, pose: &Pose) -> u16 {
+        self.pose_at(tx, pose, self.clock.now() as u32)
+    }
+
+    /// Sends `pose` stamped with server time `time`.
+    fn pose_at(&self, tx: &mut pose::Sender, pose: &Pose, time: u32) -> u16 {
         let update = tx.update(pose);
         let seq = update.seq;
-        self.datagram(ClientDatagram::Pose { update: update.into() }.encode());
+        self.datagram(
+            ClientDatagram::Pose {
+                time,
+                update: update.into(),
+            }
+            .encode(),
+        );
         seq
     }
 
@@ -143,7 +156,7 @@ fn receive_all(c: &Client) -> Arc<Mutex<Vec<Pose>>> {
     tokio::spawn(async move {
         let mut rx = pose::Receiver::default();
         while let Ok(d) = conn.read_datagram().await {
-            if let Ok(ServerDatagram::Pose { player, update }) = ServerDatagram::decode(&d)
+            if let Ok(ServerDatagram::Pose { player, update, .. }) = ServerDatagram::decode(&d)
                 && let Some(p) = rx.receive(&update)
             {
                 out.lock().expect("not poisoned").push(p.clone());
@@ -249,10 +262,12 @@ async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
         rot: 0,
     });
     let reach = a.pose(&mut tx, &far);
-    dropped(&node, |d| d.range, 2).await;
+    // A time 2 s off the node's clock (ADR 0148).
+    let late = a.pose_at(&mut tx, &at(0.0), (a.clock.now() as u32).wrapping_sub(2_000_000));
+    dropped(&node, |d| d.range, 3).await;
     let acked = a.acks(&mut tx).await;
     assert!(
-        !acked.contains(&gesture) && !acked.contains(&reach),
+        !acked.contains(&gesture) && !acked.contains(&reach) && !acked.contains(&late),
         "acknowledged {acked:?}"
     );
 
@@ -301,7 +316,7 @@ async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
         assert!(p.root_metres()[0] < 3500.0, "B was relayed the dropped jump");
     }
     let d = node.dropped();
-    assert_eq!((d.malformed, d.range, d.spoofed, d.speed), (2, 2, 2, 1), "{d:?}");
+    assert_eq!((d.malformed, d.range, d.spoofed, d.speed), (2, 3, 2, 1), "{d:?}");
 }
 
 #[tokio::test]
@@ -346,4 +361,28 @@ async fn avatar_changes_over_the_rate_wait_and_the_newest_wins() {
             })
         );
     }
+}
+
+#[tokio::test]
+async fn pings_get_the_node_clock_within_their_rate() {
+    let node = node(false);
+    let mut a = Client::join(&node).await;
+    for time in 0..8 {
+        a.control(ClientControl::Ping { time }).await;
+    }
+    // The burst's five are answered at once, each with the node's clock between sending and receiving.
+    for time in 0..5 {
+        let before = node.clock().now();
+        match a.next().await {
+            Some(ServerControl::Pong { time: echoed, server }) => {
+                assert_eq!(echoed, time);
+                assert!(
+                    server <= node.clock().now() && server + 1_000_000 > before,
+                    "{server} {before}"
+                );
+            }
+            other => panic!("expected a pong, got {other:?}"),
+        }
+    }
+    dropped(&node, |d| d.rate, 3).await;
 }

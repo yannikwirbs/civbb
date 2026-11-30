@@ -1,6 +1,6 @@
 //! Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
-//! its avatar once the [`Library`] has the package (a placeholder until then), driven by its newest pose: IK targets,
-//! platform values and synced parameters; animator, IK and dynamics run locally.
+//! its avatar once the [`Library`] has the package (a placeholder until then), driven by its poses through the jitter
+//! buffer (ADR 0148): IK targets, platform values and synced parameters; animator, IK and dynamics run locally.
 
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
@@ -9,7 +9,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
 use civbb_anim::ik::Goal;
 use civbb_core::math::Pose as Origin;
-use civbb_format::state::{Entry, EntryIndex, Platform as Value, SyncMode};
+use civbb_format::state::{Entry, EntryIndex, EntryKind, Platform as Value, SyncMode};
 use civbb_protocol::pose::{self, ANGULAR_STEP, Platform, Pose, VELOCITY_STEP, rotation};
 use civbb_protocol::{AvatarId, PlayerId};
 
@@ -110,7 +110,7 @@ pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
         return;
     };
     let players: Vec<(PlayerId, Option<AvatarId>, Option<Origin>)> = (net.players.iter())
-        .map(|(&p, r)| (p, r.avatar, r.pose.as_deref().map(|pose| origin(pose, 0.0))))
+        .map(|(&p, r)| (p, r.avatar, r.buffer.newest().map(|pose| origin(pose, 0.0))))
         .collect();
     let mut have: HashMap<PlayerId, (Entity, Option<AvatarId>)> = HashMap::new();
     let mut gone = Vec::new();
@@ -142,18 +142,28 @@ pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
     }
 }
 
-/// The system of `NetworkApply` after the network's: drives every remote island from its player's newest pose.
-pub(crate) fn remote_system(net: Res<Network>, mut islands: Query<(&mut Island, &Shows, &RemotePlayer)>) {
+/// The system of `NetworkApply` after the network's: drives every remote island from its player's jitter buffer at
+/// the server time now. `pose` is reused so a frame allocates nothing.
+pub(crate) fn remote_system(
+    mut net: ResMut<Network>,
+    mut islands: Query<(&mut Island, &Shows, &RemotePlayer)>,
+    mut pose: Local<Pose>,
+) {
+    let now = net.server_time();
     for (mut island, shows, remote) in &mut islands {
-        let Some(pose) = net.players.get(&remote.player).and_then(|r| r.pose.as_deref()) else {
+        let Some(playback) = (net.players.get_mut(&remote.player)).and_then(|r| r.buffer.play(now)) else {
             continue;
         };
+        playback.lerp(&mut pose);
         let own = shows.0.avatar.avatar().map_or(0.0, |a| a.viewpoint[1]);
+        drive(&mut island, &pose, own, None);
         // The placeholder's parameters are not the player's avatar's.
-        let entries = (remote.avatar.is_some())
-            .then(|| shows.0.model.controller().map(|c| &c.state.entries[..]))
-            .flatten();
-        drive(&mut island, pose, own, entries);
+        if remote.avatar.is_some()
+            && let Some(c) = shows.0.model.controller()
+        {
+            let (a, b) = (&playback.a.params, &playback.b.params);
+            blend(&c.state.entries, a, b, playback.t, |i, v| island.set_param(i, v));
+        }
     }
 }
 
@@ -236,16 +246,37 @@ fn platform_values(p: &Platform, scale: f32) -> [(Value, f32); 20] {
 /// The inverse of [`super::pose::pack`]: each owner-synced entry of `entries` whose bits `bytes` hold, decoded
 /// ([`Entry::decode`]) and handed to `set` with its index. Entries past the bytes are left alone.
 pub fn unpack(entries: &[Entry], bytes: &[u8], mut set: impl FnMut(EntryIndex, f32)) {
+    for (i, e, code) in codes(entries, bytes) {
+        set(i, e.decode(code));
+    }
+}
+
+/// [`unpack`] between the parameters `a` and `b` at `t` of a [`super::buffer::Playback`] (ADR 0148): floats blend,
+/// bools, ints and triggers step at `b`'s time; parameters are not extrapolated.
+pub fn blend(entries: &[Entry], a: &[u8], b: &[u8], t: f32, mut set: impl FnMut(EntryIndex, f32)) {
+    let t = t.clamp(0.0, 1.0);
+    for ((i, e, x), (.., y)) in codes(entries, a).zip(codes(entries, b)) {
+        let v = match e.kind {
+            EntryKind::Float => e.decode(x) + (e.decode(y) - e.decode(x)) * t,
+            _ => e.decode(if t < 1.0 { x } else { y }),
+        };
+        set(i, v);
+    }
+}
+
+/// Each owner-synced entry of `entries` whose bits `bytes` hold: its index, the entry and its code.
+fn codes<'a>(entries: &'a [Entry], bytes: &'a [u8]) -> impl Iterator<Item = (EntryIndex, &'a Entry, u32)> + 'a {
     let mut bit = 0usize;
-    for (i, e) in entries.iter().enumerate().filter(|(_, e)| e.sync == SyncMode::Owner) {
+    let owned = entries.iter().enumerate().filter(|(_, e)| e.sync == SyncMode::Owner);
+    owned.map_while(move |(i, e)| {
         let n = e.sync_bits() as usize;
         if bit + n > bytes.len() * 8 {
-            return;
+            return None;
         }
         let code = (0..n).fold(0u32, |code, k| {
             code | u32::from(bytes[(bit + k) / 8] >> ((bit + k) % 8) & 1) << k
         });
-        set(i as EntryIndex, e.decode(code));
         bit += n;
-    }
+        Some((i as EntryIndex, e, code))
+    })
 }

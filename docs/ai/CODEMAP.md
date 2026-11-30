@@ -65,6 +65,8 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
 - `src/main.rs`: `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
+- `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
+- `src/net/clock.rs`: The server clock as the client estimates it (design doc §12 Timing, ADR 0148): an offset to the local clock from
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
 - `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
@@ -87,6 +89,7 @@ Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-forma
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
+- `tests/jitter.rs`: The jitter buffer and the clock estimate (ADR 0148) under simulated delay, jitter and loss: playback stays near the
 - `tests/measure.rs`: `civbb-client measure` (ADR 0032): debug builds refuse, release builds print CPU times and, with a device, GPU
 - `tests/menu.rs`: The expression menu on the frame schedule (ADR 0117): simulated mouse input opens the lean corpus avatar's menu,
 - `tests/net.rs`: The network thread against a loopback node (ADR 0140): synced parameters pack in table order, a walking player's
@@ -462,6 +465,7 @@ Internal deps: none
 - `docs/adr/0145-vr-menu-pointer-ray.md`: 0145: The VR menu's pointer: a ray and a hit dot in the panel's matrices, overlay vertices with depth
 - `docs/adr/0146-node-validation.md`: 0146: What the node accepts: rates, pose ranges, speeds and drop counters
 - `docs/adr/0147-node-flight-check.md`: 0147: The node drops climbing past walking and jumping where flight is forbidden
+- `docs/adr/0148-clock-sync-and-jitter-buffer.md`: 0148: Server clock sync and the adaptive jitter buffer
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

@@ -63,8 +63,10 @@ fn main() {
         ..Pose::default()
     };
     let messages = [
-        ClientDatagram::Pose { update: Update::new(9, &pose, None).into() }.encode(),
-        ClientDatagram::Pose { update: Update::new(9, &pose, Some((8, &Pose::default()))).into() }.encode(),
+        ClientDatagram::Pose { time: 1_000_000, update: Update::new(9, &pose, None).into() }.encode(),
+        ClientDatagram::Pose { time: 1_033_333, update: Update::new(9, &pose, Some((8, &Pose::default()))).into() }.encode(),
+        ClientControl::Ping { time: 5 }.encode(),
+        ServerControl::Pong { time: 5, server: 1_000_000 }.encode(),
         ClientDatagram::Ack { acks: vec![(PlayerId(1), 9)] }.encode(),
         ClientControl::Hello { version: 1, build: "dev".into() }.encode(),
         ClientControl::Join { instance: InstanceId(7) }.encode(),

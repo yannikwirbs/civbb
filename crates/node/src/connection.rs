@@ -8,9 +8,9 @@ use civbb_protocol::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-use crate::Instances;
 use crate::instance::Event;
 use crate::validate::{self, Bucket, Counters, Reason};
+use crate::{Clock, Instances};
 
 /// Control messages queued for one client before it counts as too slow (`instance::CLOSE_SLOW`).
 const CONTROL_QUEUE: usize = 256;
@@ -55,7 +55,13 @@ async fn write(mut send: quinn::SendStream, mut out: mpsc::Receiver<ServerContro
 }
 
 /// Serves `conn` until it closes or breaks the protocol, dropping what ADR 0146 doesn't accept.
-pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>, max_players: usize, counters: Arc<Counters>) {
+pub async fn serve(
+    conn: quinn::Connection,
+    instances: Arc<Instances>,
+    max_players: usize,
+    counters: Arc<Counters>,
+    clock: Clock,
+) {
     let Ok((send, recv)) = conn.accept_bi().await else {
         return;
     };
@@ -68,6 +74,7 @@ pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>, max_playe
     let mut poses = Bucket::new(validate::POSE_BURST, validate::POSES_PER_SECOND);
     let mut acks = Bucket::new(acks_per_second, acks_per_second);
     let mut avatars = Bucket::new(validate::AVATAR_BURST, validate::AVATARS_PER_SECOND);
+    let mut pings = Bucket::new(validate::PING_BURST, validate::PINGS_PER_SECOND);
     let mut strikes = Bucket::new(validate::STRIKES, validate::STRIKES_PER_SECOND);
     // An avatar change over the rate waits here; a newer one replaces it.
     let mut avatar: Option<AvatarId> = None;
@@ -108,6 +115,13 @@ pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>, max_playe
                         _ => avatar = Some(named),
                     }
                 }
+                Ok(Some(ClientControl::Ping { time })) if greeted => {
+                    if pings.take(1.0) {
+                        let _ = out.send(ServerControl::Pong { time, server: clock.now() }).await;
+                    } else {
+                        counters.count(Reason::Rate);
+                    }
+                }
                 Ok(Some(ClientControl::Leave)) if joined.is_some() => {
                     avatar = None;
                     if let Some((player, events)) = joined.take() {
@@ -133,8 +147,12 @@ pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>, max_playe
                     let event = match ClientDatagram::decode(&bytes) {
                         Ok(ClientDatagram::Pose { .. }) if !poses.take(1.0) => Err(Reason::Rate),
                         Ok(ClientDatagram::Ack { acks: a }) if !acks.take(a.len().max(1) as f64) => Err(Reason::Rate),
-                        Ok(ClientDatagram::Pose { update }) if !validate::in_range(&update) => Err(Reason::Range),
-                        Ok(ClientDatagram::Pose { update }) => Ok(Event::Pose { player, update }),
+                        Ok(ClientDatagram::Pose { time, update })
+                            if !validate::in_range(&update) || !validate::on_time(time, clock.now()) =>
+                        {
+                            Err(Reason::Range)
+                        }
+                        Ok(ClientDatagram::Pose { time, update }) => Ok(Event::Pose { player, time, update }),
                         Ok(ClientDatagram::Ack { acks }) => Ok(Event::Acks { player, acks }),
                         Err(_) => Err(Reason::Malformed),
                     };

@@ -2,6 +2,8 @@
 //! [`Link`], and the system of [`civbb_core::schedule::Step::NetworkApply`] that applies what arrived and hands the
 //! player's pose to the thread at 30 Hz.
 
+pub mod buffer;
+pub mod clock;
 pub mod link;
 pub mod pose;
 pub mod remote;
@@ -10,9 +12,9 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use civbb_core::schedule::Dt;
-use civbb_protocol::pose::Pose;
 use civbb_protocol::{AvatarId, PlayerId};
 
+pub use buffer::Buffer;
 pub use link::{Connect, Event, Link};
 
 use crate::frame::Shows;
@@ -38,8 +40,8 @@ pub enum Status {
 pub struct Remote {
     /// The avatar it wears, once named.
     pub avatar: Option<AvatarId>,
-    /// Its newest pose, once one arrived.
-    pub pose: Option<Box<Pose>>,
+    /// Its poses, played a delay behind the server clock.
+    pub buffer: Buffer,
 }
 
 /// The connection to a node and what it brought: the players in the instance, their avatars and newest poses.
@@ -77,6 +79,11 @@ impl Network {
         }
     }
 
+    /// The server clock now, as the network thread estimates it, in microseconds (ADR 0148).
+    pub fn server_time(&self) -> i64 {
+        self.link.server_time()
+    }
+
     /// Names the avatar the local player wears; the network thread sends it once joined and on every change.
     pub fn set_avatar(&self, avatar: AvatarId) {
         self.link.set_avatar(avatar);
@@ -89,7 +96,11 @@ impl Network {
                 self.status = Status::Joined(you);
             }
             Event::PlayerJoined { player, avatar } => {
-                self.players.insert(player, Remote { avatar, pose: None });
+                let remote = Remote {
+                    avatar,
+                    ..Remote::default()
+                };
+                self.players.insert(player, remote);
             }
             Event::Avatar { player, avatar } => {
                 if let Some(remote) = self.players.get_mut(&player) {
@@ -99,9 +110,14 @@ impl Network {
             Event::PlayerLeft(p) => {
                 self.players.remove(&p);
             }
-            Event::Pose { player, pose } => {
+            Event::Pose {
+                player,
+                time,
+                arrival,
+                pose,
+            } => {
                 if let Some(remote) = self.players.get_mut(&player) {
-                    remote.pose = Some(pose);
+                    remote.buffer.push(time, arrival, pose);
                 }
             }
             Event::Ended(why) => {

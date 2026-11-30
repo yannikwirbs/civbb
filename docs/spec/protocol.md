@@ -10,7 +10,7 @@ first. Control messages travel on it as frames; poses travel as QUIC datagrams, 
 
 ## Encoding
 
-- Integers are little-endian: `u8`, `u16`, `u64`.
+- Integers are little-endian: `u8`, `u16`, `u32`, `u64`.
 - `varint`: unsigned LEB128 of at most 32 bits in its shortest form (a longer form fails).
 - `bytes(max)`: a varint length of at most `max`, then that many bytes. `str(max)`: `bytes(max)` holding UTF-8.
 - A message is a `u8` tag, then the fields of its variant in the order listed. An unknown tag, a length over its
@@ -29,6 +29,7 @@ Every encoding is canonical: a message has exactly one byte form.
 | 2 | `Join` | `instance: u64` |
 | 3 | `Leave` | |
 | 4 | `Avatar` | `avatar: avatar` |
+| 5 | `Ping` | `time: u64` |
 
 `ServerControl` (node to client, control stream):
 
@@ -36,18 +37,28 @@ Every encoding is canonical: a message has exactly one byte form.
 | --- | --- | --- |
 | 1 | `Welcome` | `version: u16` |
 | 2 | `Joined` | `instance: u64`, `you: u16` |
-| 3 | `PlayerJoined` | `player: u16`, `has: u8`, `avatar: avatar` if `has` bit 0, `pose: Update` if `has` bit 1 |
+| 3 | `PlayerJoined` | `player: u16`, `has: u8`, `avatar: avatar` if `has` bit 0, `time: u32` and `pose: Update` if `has` bit 1 |
 | 4 | `PlayerLeft` | `player: u16` |
 | 5 | `Refused` | `reason: Refusal` |
 | 6 | `Avatar` | `player: u16`, `avatar: avatar` |
+| 7 | `Pong` | `time: u64`, `server: u64` |
 
 `avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
 bits above bit 1 fail the message.
 
 `Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`.
 
-`ClientDatagram`: tag 1 `Pose { update: Update }`, tag 2 `Ack { acks: varint count (at most 256) of (player: u16,
-seq: u16) }`. `ServerDatagram`: tag 1 `Pose { player: u16, update: Update }`, tag 2 `Ack { seq: u16 }`.
+`ClientDatagram`: tag 1 `Pose { time: u32, update: Update }`, tag 2 `Ack { acks: varint count (at most 256) of
+(player: u16, seq: u16) }`. `ServerDatagram`: tag 1 `Pose { player: u16, time: u32, update: Update }`, tag 2
+`Ack { seq: u16 }`.
+
+## Time
+
+Server time is the node's clock in microseconds since it started (ADR 0148). `Pong.server` carries it whole; a
+pose's `time` is the low 32 bits of the server time at which its sender sampled it, by the sender's estimate, and
+the node relays it unchanged (in the join snapshot, the newest pose's). A receiver expands it to the full server
+time nearest its own estimate of now. `Ping.time` is the client's own clock, echoed in `Pong.time`. The node drops
+a pose whose `time` is more than 1 s from its clock, and answers at most 5 pings at once and 2 per second after.
 
 ## Pose updates
 
@@ -86,13 +97,15 @@ receiver acknowledged (`ClientDatagram::Ack`).
 1. Client: `Hello` with its version. The tag and version bytes of `Hello` never change between versions.
 2. Node: `Welcome` with the same version if it lies between the node's oldest and newest (the current and the
    previous version), else `Refused(Version)` and the connection closes.
-3. Client: `Join`. Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each
+3. Client: `Ping` (any time after the `Welcome`; the client pings once before joining, so its clock is synced, then
+   once a second). Node: `Pong`.
+4. Client: `Join`. Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each
    player already in the instance with its avatar and its newest pose, the pose as a full update numbered as the
    first of the node's relay of that player to this client (the client applies and acknowledges it like a relayed
    datagram); or `Refused`.
-4. The node announces later joins (without a pose) and leaves with `PlayerJoined` and `PlayerLeft`, and relays each
+5. The node announces later joins (without a pose) and leaves with `PlayerJoined` and `PlayerLeft`, and relays each
    player's poses to the others as `ServerDatagram::Pose` with the sender's id (see Pose updates).
-5. After the join a client sends `ClientControl::Avatar` whenever it names or changes its avatar; the node keeps
+6. After the join a client sends `ClientControl::Avatar` whenever it names or changes its avatar; the node keeps
    the newest and announces it to the others as `ServerControl::Avatar`.
-6. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
+7. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
    closes.

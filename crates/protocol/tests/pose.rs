@@ -106,16 +106,20 @@ fn deltas_carry_only_changes_and_apply_back() {
     assert_eq!(d.changed.count_ones(), 3, "the hand, the elbow and the fingers");
     assert_eq!(d.apply(&a), b);
     let bytes = ClientDatagram::Pose {
+        time: 7,
         update: d.clone().into(),
     }
     .encode();
     assert_eq!(
         ClientDatagram::decode(&bytes),
-        Ok(ClientDatagram::Pose { update: d.into() })
+        Ok(ClientDatagram::Pose {
+            time: 7,
+            update: d.into()
+        })
     );
     // An unchanged pose is a header only; a full state ignores the base it is applied to.
     let same = Update::new(11, &b, Some((10, &b)));
-    assert_eq!((same.changed, same.encode_len()), (0, 9));
+    assert_eq!((same.changed, same.encode_len()), (0, 13));
     let full = Update::new(12, &b, None);
     assert_eq!(full.apply(&a), b);
 }
@@ -128,6 +132,7 @@ impl Len for Update {
     fn encode_len(&self) -> usize {
         ServerDatagram::Pose {
             player: PlayerId(0),
+            time: 0,
             update: self.clone().into(),
         }
         .encode()
@@ -214,10 +219,12 @@ fn mutated_updates_decode_canonically() {
     rich.fingers = [Some([3; FINGERS]), Some([-9; FINGERS])];
     let seeds = [
         ClientDatagram::Pose {
+            time: 0x0102_0304,
             update: Update::new(3, &rich, None).into(),
         }
         .encode(),
         ClientDatagram::Pose {
+            time: 0x0102_0304,
             update: Update::new(3, &ten_point(0.6), Some((1, &rich))).into(),
         }
         .encode(),
