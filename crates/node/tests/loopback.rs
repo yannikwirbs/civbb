@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use civbb_node::{Config, Node, dev};
+use civbb_node::{Clock, Config, Node, dev};
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
@@ -29,6 +29,7 @@ struct Client {
     send: quinn::SendStream,
     recv: quinn::RecvStream,
     buf: Vec<u8>,
+    clock: Clock,
 }
 
 impl Client {
@@ -46,7 +47,18 @@ impl Client {
             send,
             recv,
             buf: Vec::new(),
+            clock: node.clock(),
         }
+    }
+
+    /// Sends a pose update stamped with the node's clock.
+    fn pose(&self, update: pose::Update) {
+        let time = self.clock.now() as u32;
+        let m = ClientDatagram::Pose {
+            time,
+            update: update.into(),
+        };
+        self.conn.send_datagram(m.encode().into()).expect("datagram");
     }
 
     async fn send(&mut self, m: ClientControl) {
@@ -121,9 +133,7 @@ async fn two_clients_see_each_other_join_relay_and_leave() {
             ..Pose::default()
         };
         let update = tx.update(&last);
-        a.conn
-            .send_datagram(ClientDatagram::Pose { update: update.into() }.encode().into())
-            .expect("datagram");
+        a.pose(update);
         tokio::time::sleep(Duration::from_millis(5)).await;
         while let Ok(Ok(d)) = timeout(Duration::from_millis(1), a.conn.read_datagram()).await {
             match ServerDatagram::decode(&d).expect("valid datagram") {
@@ -132,7 +142,8 @@ async fn two_clients_see_each_other_join_relay_and_leave() {
             }
         }
         while let Ok(Ok(d)) = timeout(Duration::from_millis(1), b.conn.read_datagram()).await {
-            let ServerDatagram::Pose { player, update } = ServerDatagram::decode(&d).expect("valid datagram") else {
+            let ServerDatagram::Pose { player, update, .. } = ServerDatagram::decode(&d).expect("valid datagram")
+            else {
                 panic!("B is sent poses only");
             };
             assert_eq!(player, pa);
@@ -149,9 +160,7 @@ async fn two_clients_see_each_other_join_relay_and_leave() {
     timeout(WAIT, async {
         while rx.newest() != Some(&last) {
             let update = tx.update(&last);
-            a.conn
-                .send_datagram(ClientDatagram::Pose { update: update.into() }.encode().into())
-                .expect("datagram");
+            a.pose(update);
             if let Ok(Ok(d)) = timeout(Duration::from_millis(20), b.conn.read_datagram()).await
                 && let Ok(ServerDatagram::Pose { update, .. }) = ServerDatagram::decode(&d)
             {
@@ -187,9 +196,7 @@ async fn send_until_acked(c: &Client, tx: &mut pose::Sender, pose: &Pose) {
         loop {
             let update = tx.update(pose);
             let seq = update.seq;
-            c.conn
-                .send_datagram(ClientDatagram::Pose { update: update.into() }.encode().into())
-                .expect("datagram");
+            c.pose(update);
             while let Ok(Ok(d)) = timeout(Duration::from_millis(20), c.conn.read_datagram()).await {
                 if let Ok(ServerDatagram::Ack { seq: acked }) = ServerDatagram::decode(&d) {
                     tx.ack(acked);
@@ -245,7 +252,8 @@ async fn late_joiners_get_avatars_and_poses_and_avatar_changes_reach_everyone() 
         let Some(ServerControl::PlayerJoined { player, avatar, pose }) = c.next().await else {
             panic!("the snapshot holds a PlayerJoined per player");
         };
-        let update = pose.expect("the snapshot holds the pose");
+        let (time, update) = pose.expect("the snapshot holds the pose");
+        assert!(time > 0, "the snapshot pose keeps its time");
         assert_eq!(update.back, 0, "a snapshot pose is a full state");
         let mut rx = pose::Receiver::default();
         let applied = rx.receive(&update).cloned();

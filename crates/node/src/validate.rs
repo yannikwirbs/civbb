@@ -17,6 +17,13 @@ pub const ACKS_PER_PLAYER: f64 = 40.0;
 pub const AVATAR_BURST: f64 = 5.0;
 /// Avatar changes per second after the burst.
 pub const AVATARS_PER_SECOND: f64 = 1.0;
+/// Pings a client may send at once (ADR 0148); it sends one a second.
+pub const PING_BURST: f64 = 5.0;
+/// Pings per second after the burst; those past it get no pong.
+pub const PINGS_PER_SECOND: f64 = 2.0;
+/// Furthest a pose's time may be from the node's clock, in microseconds: a synced client is off by under half a
+/// round trip.
+pub const TIME_SLACK: i64 = 1_000_000;
 /// Malformed or out-of-range messages a client may send before the node closes its connection.
 pub const STRIKES: f64 = 20.0;
 /// Strikes forgiven per second.
@@ -90,6 +97,11 @@ pub fn in_range(update: &Update) -> bool {
         && p.platform.tracking <= 6
         && p.platform.viseme <= 14
         && p.platform.flags < 128
+}
+
+/// Whether a pose's `time` (server microseconds, low 32 bits) lies within [`TIME_SLACK`] of the node's clock `now`.
+pub fn on_time(time: u32, now: u64) -> bool {
+    i64::from(time.wrapping_sub(now as u32) as i32).abs() <= TIME_SLACK
 }
 
 /// Whether the root moved from `from` to `to` faster than [`MAX_SPEED`] over `elapsed`.

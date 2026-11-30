@@ -36,3 +36,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0139: point 3 of 0138 (pose updates are re-encoded per receiver, not relayed as received) and the "local only" of tracked fingers in 0129.
 - 0143: for Touch, the `calibrate` binding of 0124 (left menu button) and "the left Y on Touch" of 0130 point 4 (Y is shared, as 0135).
 - 0144: point 5 of 0124, the head, hands and ratio of 0113 point 2, the calibration's ratio in 0125 points 1, 2 and 5, and 0129 point 5 (head and hands need no calibration; the user's height is a setting or estimate).
+- 0148: the pose datagram sizes in the consequences of 0139 (4 bytes more for the sample time) and, for version 1 only, the version rule of 0137 point 6 (version 1 changed in place before any release).

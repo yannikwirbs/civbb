@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Instant;
 
 use civbb_protocol::InstanceId;
 use quinn::rustls::pki_types::CertificateDer;
@@ -48,6 +49,18 @@ pub struct Node {
     pub certificate: CertificateDer<'static>,
     endpoint: quinn::Endpoint,
     counters: Arc<validate::Counters>,
+    clock: Clock,
+}
+
+/// The node's clock (ADR 0148): microseconds since it started, which clients sync to and stamp poses with.
+#[derive(Debug, Clone, Copy)]
+pub struct Clock(Instant);
+
+impl Clock {
+    /// The time now.
+    pub fn now(&self) -> u64 {
+        self.0.elapsed().as_micros() as u64
+    }
 }
 
 impl Node {
@@ -57,6 +70,7 @@ impl Node {
         let endpoint = quinn::Endpoint::server(server, config.listen)?;
         let addr = endpoint.local_addr()?;
         let counters = Arc::new(validate::Counters::default());
+        let clock = Clock(Instant::now());
         let mut instances = Instances::new();
         for id in config.instances {
             let (tx, rx) = mpsc::channel(INSTANCE_QUEUE);
@@ -77,7 +91,7 @@ impl Node {
                 let (instances, counters) = (instances.clone(), shared.clone());
                 tokio::spawn(async move {
                     if let Ok(conn) = incoming.await {
-                        connection::serve(conn, instances, max_players, counters).await;
+                        connection::serve(conn, instances, max_players, counters, clock).await;
                     }
                 });
             }
@@ -87,12 +101,18 @@ impl Node {
             certificate,
             endpoint,
             counters,
+            clock,
         })
     }
 
     /// The messages dropped since the node started, by reason (ADR 0146).
     pub fn dropped(&self) -> Dropped {
         self.counters.dropped()
+    }
+
+    /// The node's clock (ADR 0148).
+    pub fn clock(&self) -> Clock {
+        self.clock
     }
 
     /// Closes every connection and stops accepting.

@@ -1,7 +1,7 @@
 //! The messages of protocol version 1, one enum per direction and channel, and their canonical encoding.
 
 use crate::pose::Update;
-use crate::wire::{Error, Reader, put_blob, put_u16, put_u64, put_varint};
+use crate::wire::{Error, Reader, put_blob, put_u16, put_u32, put_u64, put_varint};
 
 /// Longest client build string in a hello.
 pub const MAX_BUILD: usize = 64;
@@ -124,6 +124,11 @@ pub enum ClientControl {
         /// The avatar.
         avatar: AvatarId,
     },
+    /// Asks for the node's clock, after the hello (ADR 0148).
+    Ping {
+        /// The client's own clock, echoed in the pong.
+        time: u64,
+    },
 }
 
 impl Message for ClientControl {
@@ -143,6 +148,10 @@ impl Message for ClientControl {
                 out.push(4);
                 out.extend_from_slice(&avatar.0);
             }
+            ClientControl::Ping { time } => {
+                out.push(5);
+                put_u64(out, *time);
+            }
         }
     }
 
@@ -158,6 +167,9 @@ impl Message for ClientControl {
             3 => ClientControl::Leave,
             4 => ClientControl::Avatar {
                 avatar: AvatarId::read(r)?,
+            },
+            5 => ClientControl::Ping {
+                time: r.u64("ping time")?,
             },
             tag => {
                 return Err(Error::UnknownTag {
@@ -190,8 +202,9 @@ pub enum ServerControl {
         player: PlayerId,
         /// The avatar it wears, once it named one.
         avatar: Option<AvatarId>,
-        /// In the join snapshot, its newest pose as a full update of the relay to this client; else `None`.
-        pose: Option<Box<Update>>,
+        /// In the join snapshot, its newest pose as a full update of the relay to this client, with the server time
+        /// it was sampled at (as in [`ServerDatagram::Pose`]); else `None`.
+        pose: Option<(u32, Box<Update>)>,
     },
     /// A player wears another avatar.
     Avatar {
@@ -209,6 +222,13 @@ pub enum ServerControl {
     Refused {
         /// Why.
         reason: Refusal,
+    },
+    /// Answers a ping (ADR 0148).
+    Pong {
+        /// The ping's time, echoed.
+        time: u64,
+        /// The node's clock when it answered: microseconds since it started.
+        server: u64,
     },
 }
 
@@ -231,7 +251,8 @@ impl Message for ServerControl {
                 if let Some(avatar) = avatar {
                     out.extend_from_slice(&avatar.0);
                 }
-                if let Some(pose) = pose {
+                if let Some((time, pose)) = pose {
+                    put_u32(out, *time);
                     pose.write(out);
                 }
             }
@@ -247,6 +268,11 @@ impl Message for ServerControl {
                 out.push(6);
                 put_u16(out, player.0);
                 out.extend_from_slice(&avatar.0);
+            }
+            ServerControl::Pong { time, server } => {
+                out.push(7);
+                put_u64(out, *time);
+                put_u64(out, *server);
             }
         }
     }
@@ -270,7 +296,7 @@ impl Message for ServerControl {
                     player,
                     avatar: if has & 1 != 0 { Some(AvatarId::read(r)?) } else { None },
                     pose: if has & 2 != 0 {
-                        Some(Box::new(Update::read(r)?))
+                        Some((r.u32("pose time")?, Box::new(Update::read(r)?)))
                     } else {
                         None
                     },
@@ -285,6 +311,10 @@ impl Message for ServerControl {
             6 => ServerControl::Avatar {
                 player: PlayerId(r.u16("player")?),
                 avatar: AvatarId::read(r)?,
+            },
+            7 => ServerControl::Pong {
+                time: r.u64("pong time")?,
+                server: r.u64("pong server")?,
             },
             tag => {
                 return Err(Error::UnknownTag {
@@ -301,6 +331,8 @@ impl Message for ServerControl {
 pub enum ClientDatagram {
     /// The player's pose; the node knows whose from the connection.
     Pose {
+        /// When it was sampled: the client's estimate of the server clock, in microseconds, its low 32 bits.
+        time: u32,
         /// The update, against a state the node acknowledged.
         update: Box<Update>,
     },
@@ -314,8 +346,9 @@ pub enum ClientDatagram {
 impl Message for ClientDatagram {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
-            ClientDatagram::Pose { update } => {
+            ClientDatagram::Pose { time, update } => {
                 out.push(1);
+                put_u32(out, *time);
                 update.write(out);
             }
             ClientDatagram::Ack { acks } => {
@@ -333,6 +366,7 @@ impl Message for ClientDatagram {
     fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
         Ok(match r.u8("client datagram")? {
             1 => ClientDatagram::Pose {
+                time: r.u32("pose time")?,
                 update: Box::new(Update::read(r)?),
             },
             2 => {
@@ -360,6 +394,8 @@ pub enum ServerDatagram {
     Pose {
         /// Whose.
         player: PlayerId,
+        /// When the sender sampled it, as it said: server microseconds, the low 32 bits.
+        time: u32,
         /// The update.
         update: Box<Update>,
     },
@@ -373,9 +409,10 @@ pub enum ServerDatagram {
 impl Message for ServerDatagram {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
-            ServerDatagram::Pose { player, update } => {
+            ServerDatagram::Pose { player, time, update } => {
                 out.push(1);
                 put_u16(out, player.0);
+                put_u32(out, *time);
                 update.write(out);
             }
             ServerDatagram::Ack { seq } => {
@@ -389,6 +426,7 @@ impl Message for ServerDatagram {
         Ok(match r.u8("server datagram")? {
             1 => ServerDatagram::Pose {
                 player: PlayerId(r.u16("player")?),
+                time: r.u32("pose time")?,
                 update: Box::new(Update::read(r)?),
             },
             2 => ServerDatagram::Ack { seq: r.u16("ack seq")? },

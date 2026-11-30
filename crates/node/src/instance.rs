@@ -29,6 +29,8 @@ pub enum Event {
     Pose {
         /// Whose.
         player: PlayerId,
+        /// When it was sampled, in server microseconds (low 32 bits), relayed as is.
+        time: u32,
         /// The update.
         update: Box<Update>,
     },
@@ -62,8 +64,9 @@ struct Player {
     relays: HashMap<PlayerId, pose::Sender>,
     /// The avatar it wears, once named.
     avatar: Option<AvatarId>,
-    /// When its newest pose was applied.
+    /// When its newest pose was applied, and the time it was sampled at.
     moved: Instant,
+    time: u32,
     /// Jumps past the speed limit it may still make.
     teleports: Bucket,
     /// How far it climbed, for worlds without flight.
@@ -116,6 +119,7 @@ pub async fn run(
                     relays: HashMap::new(),
                     avatar: None,
                     moved: Instant::now(),
+                    time: 0,
                     teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
                     climb: Climb::default(),
                 };
@@ -127,7 +131,7 @@ pub async fn run(
                     player.tell(ServerControl::PlayerJoined {
                         player: other,
                         avatar: p.avatar,
-                        pose: pose.map(Box::new),
+                        pose: pose.map(|u| (p.time, Box::new(u))),
                     });
                     p.tell(ServerControl::PlayerJoined {
                         player: you,
@@ -138,7 +142,7 @@ pub async fn run(
                 players.insert(you, player);
                 let _ = reply.send(Ok(you));
             }
-            Event::Pose { player, update } => {
+            Event::Pose { player, time, update } => {
                 let Some(sender) = players.get_mut(&player) else {
                     continue;
                 };
@@ -169,13 +173,14 @@ pub async fn run(
                 };
                 sender.climb = climb;
                 let pose = sender.poses.keep(update.seq, pose).clone();
-                sender.moved = Instant::now();
+                (sender.moved, sender.time) = (Instant::now(), time);
                 sender.send(ServerDatagram::Ack { seq: update.seq });
                 for (&other, p) in players.iter_mut() {
                     if other != player {
                         let update = p.relays.entry(player).or_default().update(&pose);
                         p.send(ServerDatagram::Pose {
                             player,
+                            time,
                             update: update.into(),
                         });
                     }

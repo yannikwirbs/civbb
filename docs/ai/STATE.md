@@ -647,7 +647,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   control stream the client opens (`frame`, 16 KiB max), `ClientDatagram`/`ServerDatagram` (poses and acks).
   `pose` (ADR 0139): integer-quantised `Pose` (root, heading, 7 goals, 4 bends, fingers, look, `Platform`, params
   ≤ 128 B), `Update` carries changed fields against the state `back` updates earlier (0 = full), `pose::Sender` /
-  `pose::Receiver` keep 64 states; sizes 149 B full 10-point, 118 moving, 53 3-point, 42 desktop. ALPN `civbb`; `negotiate` accepts `OLDEST..=VERSION` (both 1). Golden bytes and a
+  `pose::Receiver` keep 64 states; sizes 153 B full 10-point, 122 moving, 57 3-point, 46 desktop (with the 4-byte
+  sample time, ADR 0148). `Ping { time }` / `Pong { time, server }` on the control stream; pose datagrams and the
+  snapshot pose carry `time: u32`, the low bits of the server time in µs at sampling. ALPN `civbb`; `negotiate` accepts `OLDEST..=VERSION` (both 1). Golden bytes and a
   mutation test in `tests/golden.rs`; fuzz target `protocol_decode` (decoded messages must re-encode identically).
 - `civbb-node` (ADR 0138, AGPL-3.0-only): `Node::start(Config)` on a Tokio runtime, self-signed dev certificate
   (`dev::server_config`, `dev::client_config` for test clients, server name `localhost`); `connection::serve` per
@@ -669,12 +671,16 @@ What exists, by area. Read the section for the area you touch; update it when th
   drops poses whose height minus horizontal path rises more than `(0.46 + 0.3) × scale + 0.5 m` above its lowest
   (scale = eye height / 1 m, at least 1); the first pose and teleports restart the climb. Catches rising steeper than
   45° only (no world geometry on the node). Tests: `tests/validation.rs`.
+  Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,
+  2/s, else `Rate`); a pose whose time is over 1 s from the clock is `Range`; the instance relays each pose's time
+  and keeps the newest for the snapshot.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
-  connect + hello + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
+  connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
   control stream and datagrams; it owns the `pose::Sender` (acked by `ServerDatagram::Ack`) and a `pose::Receiver`
-  per player (each applied pose acked at once, snapshot poses too) and sends `Event`s (`Joined`,
-  `PlayerJoined { player, avatar }`, `Avatar`, `PlayerLeft`, `Pose` with the full pose, `Ended(reason)`; 1,024
+  per player (each applied pose acked at once, snapshot poses too), pings once a second, and sends `Event`s
+  (`Joined`, `PlayerJoined { player, avatar }`, `Avatar`, `PlayerLeft`, `Pose { player, time, arrival, pose }` in
+  server µs, `Ended(reason)`; 1,024
   deep, relayed poses dropped when full). `Link::set_avatar` / `Network::set_avatar` (a `watch`, newest wins, sent
   once joined). Dropping the link sends `Leave`.
   `Runtime::add_network(link)`: `Network` resource (`status`: Joining/Joined(you)/Ended, `players`: `Remote { avatar,
@@ -689,7 +695,16 @@ What exists, by area. Read the section for the area you touch; update it when th
   placeholder, lean corpus), island id `1 << 32 | player`, swapped on avatar change/arrival, despawned on leave;
   `remote_system` (NetworkApply, after `network_system`) calls `remote::drive` (inverse of `pose::of`: origin with
   scale = eye height / own viewpoint, targets, look, fingers, platform values, `remote::unpack` of params only when
-  the real avatar is shown). No interpolation (#187). `Library`: `add` packages shown here (by
+  the real avatar is shown).
+  Timing (ADR 0148): `net::clock` (`Clock` shared by the net thread and `Link::server_time`, `Estimator`: offset of
+  the shortest round trip of the last 16 pongs, `expand` of u32 times); `Link::send` stamps poses with the server
+  time. `Remote::buffer` (`net::buffer::Buffer`): poses by sample time, played at `now − delay`; target = 95th
+  percentile of the last 64 needs (arrival minus the previous pose's time) + 10 ms, clamped 100 ms to 1 s, slewed
+  at +0.2/−0.05 s/s (direct for the first 30); extrapolates ≤ 100 ms then holds; teleports (over 50 m/s × Δt + 2 m)
+  step. `Playback::lerp` blends or steps per field into a reused `Pose`; `remote::blend` blends float params,
+  steps the rest. `remote_system` plays each buffer at `Network::server_time()`. Tests: `tests/jitter.rs`
+  (simulated delay, jitter and loss; numbers in the ADR).
+  `Library`: `add` packages shown here (by
   `Package::content`), else a `Loader` (`view --cache <dir>` of `<hex id>.civpkg`, `--key`; the viewer copies its
   own packages there). Content ids: `civbb_format::Package::id()` (BLAKE3 of the manifest CBOR),
   `package::read_named`, `package::generated_id` for corpus documents. The viewer calls `Network::set_avatar` with

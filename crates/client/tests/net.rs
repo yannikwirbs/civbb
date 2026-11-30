@@ -142,7 +142,7 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
             times[r].push(t.elapsed().as_secs_f64() * 1e3);
         }
         while let Some(e) = observer.poll() {
-            if let Event::Pose { player: from, pose } = e {
+            if let Event::Pose { player: from, pose, .. } = e {
                 assert_eq!(from, player);
                 (received, newest) = (received + 1, Some(pose));
             }

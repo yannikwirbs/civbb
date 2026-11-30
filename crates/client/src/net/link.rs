@@ -16,6 +16,8 @@ use quinn::rustls::pki_types::CertificateDer;
 use quinn::rustls::{self, RootCertStore};
 use tokio::sync::{mpsc, watch};
 
+use super::clock::{self, Clock, Estimator};
+
 /// Poses queued for the network thread; the simulation drops a pose rather than wait when it is full.
 const POSES: usize = 4;
 /// Events queued for the simulation: a few seconds of relayed poses from a full instance. Poses past it are dropped,
@@ -25,6 +27,8 @@ const EVENTS: usize = 1024;
 const CONNECT: Duration = Duration::from_secs(10);
 /// The name the node's development certificate is issued to (`civbb_node::dev::SERVER_NAME`).
 const SERVER_NAME: &str = "localhost";
+/// Time between pings once joined (ADR 0148).
+const PING: Duration = Duration::from_secs(1);
 
 /// Where to connect and what to join.
 #[derive(Clone, Debug)]
@@ -66,6 +70,10 @@ pub enum Event {
     Pose {
         /// Whose.
         player: PlayerId,
+        /// The server time it was sampled at, in microseconds.
+        time: i64,
+        /// The server time it arrived at.
+        arrival: i64,
         /// The full pose, its update applied.
         pose: Box<Pose>,
     },
@@ -75,9 +83,10 @@ pub enum Event {
 
 /// The simulation's end of the network thread. Dropping it leaves the instance and ends the thread.
 pub struct Link {
-    poses: mpsc::Sender<Pose>,
+    poses: mpsc::Sender<(i64, Pose)>,
     avatar: watch::Sender<Option<AvatarId>>,
     events: mpsc::Receiver<Event>,
+    clock: Arc<Clock>,
 }
 
 impl Link {
@@ -86,22 +95,35 @@ impl Link {
         let (poses, poses_rx) = mpsc::channel(POSES);
         let (events_tx, events) = mpsc::channel(EVENTS);
         let (avatar, avatar_rx) = watch::channel(None);
+        let clock = Arc::new(Clock::default());
+        let shared = clock.clone();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new().name("civbb-net".into()).spawn(move || {
             runtime.block_on(async move {
-                let reason = match session(to, poses_rx, avatar_rx, &events_tx).await {
+                let reason = match session(to, poses_rx, avatar_rx, &events_tx, &shared).await {
                     Ok(()) => "left".to_owned(),
                     Err(e) => e,
                 };
                 let _ = events_tx.send(Event::Ended(reason)).await;
             });
         })?;
-        Ok(Link { poses, avatar, events })
+        Ok(Link {
+            poses,
+            avatar,
+            events,
+            clock,
+        })
     }
 
-    /// Hands the player's pose to the network thread; `false` when its queue is full or the connection is over.
+    /// Hands the player's pose, stamped with the server time now, to the network thread; `false` when its queue is
+    /// full or the connection is over.
     pub fn send(&self, pose: Pose) -> bool {
-        self.poses.try_send(pose).is_ok()
+        self.poses.try_send((self.clock.now(), pose)).is_ok()
+    }
+
+    /// The server clock now, in microseconds: synced before [`Event::Joined`], refined by a ping a second.
+    pub fn server_time(&self) -> i64 {
+        self.clock.now()
     }
 
     /// Names the avatar the player wears, now or once joined; only the newest one is sent if several wait.
@@ -153,13 +175,30 @@ impl Control {
     }
 }
 
-/// Connects, says hello, joins, then relays poses both ways until the [`Link`] is dropped or the connection ends.
+/// Sends `m` on the control stream and returns the answer; a refusal is the error.
+async fn ask(
+    send: &mut quinn::SendStream,
+    control: &mut Control,
+    m: &ClientControl,
+    step: &str,
+) -> Result<ServerControl, String> {
+    send.write_all(&frame::encode(m)).await.map_err(|e| e.to_string())?;
+    match control.next().await? {
+        ServerControl::Refused { reason } => Err(format!("{step} refused: {reason:?}")),
+        answer => Ok(answer),
+    }
+}
+
+/// Connects, says hello, syncs the clock, joins, then relays poses both ways until the [`Link`] is dropped or the
+/// connection ends.
 async fn session(
     to: Connect,
-    mut poses: mpsc::Receiver<Pose>,
+    mut poses: mpsc::Receiver<(i64, Pose)>,
     mut avatar: watch::Receiver<Option<AvatarId>>,
     events: &mpsc::Sender<Event>,
+    clock: &Clock,
 ) -> Result<(), String> {
+    let mut estimator = Estimator::default();
     let local: SocketAddr = match to.addr {
         SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
         SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
@@ -175,17 +214,23 @@ async fn session(
             version: VERSION,
             build: env!("CARGO_PKG_VERSION").into(),
         };
+        match ask(&mut send, &mut control, &hello, "hello").await? {
+            ServerControl::Welcome { .. } => {}
+            other => return Err(format!("node answered the hello with {other:?}")),
+        }
+        // The clock is synced before the join, so every pose this client sends or receives has a server time.
+        let sent = clock.local();
+        let ping = ClientControl::Ping { time: sent as u64 };
+        match ask(&mut send, &mut control, &ping, "ping").await? {
+            ServerControl::Pong { server, .. } => clock.set(estimator.pong(sent, server as i64, clock.local())),
+            other => return Err(format!("node answered the ping with {other:?}")),
+        }
         let join = ClientControl::Join { instance: to.instance };
-        for (m, step) in [(hello, "hello"), (join, "join")] {
-            send.write_all(&frame::encode(&m)).await.map_err(|e| e.to_string())?;
-            match (step, control.next().await?) {
-                ("hello", ServerControl::Welcome { .. }) => {}
-                ("join", ServerControl::Joined { you, .. }) => {
-                    let _ = events.send(Event::Joined { you }).await;
-                }
-                (_, ServerControl::Refused { reason }) => return Err(format!("{step} refused: {reason:?}")),
-                (_, other) => return Err(format!("node answered the {step} with {other:?}")),
+        match ask(&mut send, &mut control, &join, "join").await? {
+            ServerControl::Joined { you, .. } => {
+                let _ = events.send(Event::Joined { you }).await;
             }
+            other => return Err(format!("node answered the join with {other:?}")),
         }
         Ok::<_, String>((conn, send, control))
     };
@@ -196,10 +241,11 @@ async fn session(
     let mut receivers: HashMap<PlayerId, pose::Receiver> = HashMap::new();
     // An avatar named before the join is sent now.
     avatar.mark_changed();
+    let mut pings = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
     loop {
         tokio::select! {
             pose = poses.recv() => {
-                let Some(pose) = pose else {
+                let Some((time, pose)) = pose else {
                     // The simulation dropped the link: leave and close.
                     let _ = send.write_all(&frame::encode(&ClientControl::Leave)).await;
                     let _ = send.finish();
@@ -208,8 +254,16 @@ async fn session(
                     return Ok(());
                 };
                 let update = sender.update(&pose);
-                let datagram = ClientDatagram::Pose { update: update.into() }.encode();
+                let datagram = ClientDatagram::Pose {
+                    time: time as u32,
+                    update: update.into(),
+                }
+                .encode();
                 conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
+            }
+            _ = pings.tick() => {
+                let m = frame::encode(&ClientControl::Ping { time: clock.local() as u64 });
+                send.write_all(&m).await.map_err(|e| e.to_string())?;
             }
             Ok(()) = avatar.changed() => {
                 let named = *avatar.borrow_and_update();
@@ -223,8 +277,8 @@ async fn session(
                     let _ = events.send(Event::PlayerJoined { player, avatar }).await;
                     // The join snapshot's pose is the first update of the node's relay: applied and acknowledged
                     // like a relayed one (ADR 0141).
-                    if let Some(update) = pose {
-                        receive(&conn, &mut receivers, events, player, &update)?;
+                    if let Some((time, update)) = pose {
+                        receive(&conn, &mut receivers, events, player, (time, clock), &update)?;
                     }
                 }
                 ServerControl::Avatar { player, avatar } => {
@@ -234,6 +288,9 @@ async fn session(
                     receivers.remove(&player);
                     let _ = events.send(Event::PlayerLeft(player)).await;
                 }
+                ServerControl::Pong { time, server } => {
+                    clock.set(estimator.pong(time as i64, server as i64, clock.local()));
+                }
                 ServerControl::Refused { reason } => return Err(format!("refused: {reason:?}")),
                 other => return Err(format!("node sent {other:?} after the join")),
             },
@@ -241,8 +298,8 @@ async fn session(
                 let d = d.map_err(|e| e.to_string())?;
                 match ServerDatagram::decode(&d) {
                     Ok(ServerDatagram::Ack { seq }) => sender.ack(seq),
-                    Ok(ServerDatagram::Pose { player, update }) => {
-                        receive(&conn, &mut receivers, events, player, &update)?;
+                    Ok(ServerDatagram::Pose { player, time, update }) => {
+                        receive(&conn, &mut receivers, events, player, (time, clock), &update)?;
                     }
                     // An undecodable datagram is dropped, as datagrams may be.
                     Err(_) => {}
@@ -252,15 +309,17 @@ async fn session(
     }
 }
 
-/// Applies a relayed pose update, acknowledges it and reports the pose; a stale one or one without its base is
-/// dropped unacknowledged.
+/// Applies a relayed pose update sampled at server time `time` (low 32 bits), acknowledges it and reports the pose
+/// with its time and arrival on `clock`; a stale one or one without its base is dropped unacknowledged.
 fn receive(
     conn: &quinn::Connection,
     receivers: &mut HashMap<PlayerId, pose::Receiver>,
     events: &mpsc::Sender<Event>,
     player: PlayerId,
+    (time, clock): (u32, &Clock),
     update: &pose::Update,
 ) -> Result<(), String> {
+    let arrival = clock.now();
     let Some(pose) = receivers.entry(player).or_default().receive(update) else {
         return Ok(());
     };
@@ -270,6 +329,12 @@ fn receive(
     };
     conn.send_datagram(ack.encode().into()).map_err(|e| e.to_string())?;
     // A full queue drops the pose: the next one supersedes it.
-    let _ = events.try_send(Event::Pose { player, pose });
+    let time = clock::expand(time, arrival);
+    let _ = events.try_send(Event::Pose {
+        player,
+        time,
+        arrival,
+        pose,
+    });
     Ok(())
 }

@@ -39,6 +39,12 @@ fn client_controls() -> Vec<(ClientControl, &'static str)> {
             ClientControl::Avatar { avatar: AVATAR },
             "04 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
         ),
+        (
+            ClientControl::Ping {
+                time: 0x0102_0304_0506_0708,
+            },
+            "05 0807060504030201",
+        ),
     ]
 }
 
@@ -64,9 +70,9 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
             ServerControl::PlayerJoined {
                 player: PlayerId(5),
                 avatar: Some(AVATAR),
-                pose: Some(heading(5).into()),
+                pose: Some((0x0a0b_0c0d, heading(5).into())),
             },
-            "03 0500 03 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 0500 00 02 0000 3412",
+            "03 0500 03 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 0d0c0b0a 0500 00 02 0000 3412",
         ),
         (
             ServerControl::Avatar {
@@ -101,6 +107,13 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
             },
             "05 05",
         ),
+        (
+            ServerControl::Pong {
+                time: 0x0102_0304_0506_0708,
+                server: 0x10,
+            },
+            "07 0807060504030201 1000000000000000",
+        ),
     ]
 }
 
@@ -120,9 +133,10 @@ fn client_datagrams() -> Vec<(ClientDatagram, &'static str)> {
     vec![
         (
             ClientDatagram::Pose {
+                time: 0x0a0b_0c0d,
                 update: heading(5).into(),
             },
-            "01 0500 00 02 0000 3412",
+            "01 0d0c0b0a 0500 00 02 0000 3412",
         ),
         (
             ClientDatagram::Ack {
@@ -138,9 +152,10 @@ fn server_datagrams() -> Vec<(ServerDatagram, &'static str)> {
         (
             ServerDatagram::Pose {
                 player: PlayerId(1),
+                time: 0x0a0b_0c0d,
                 update: heading(5).into(),
             },
-            "01 0100 0500 00 02 0000 3412",
+            "01 0100 0d0c0b0a 0500 00 02 0000 3412",
         ),
         (ServerDatagram::Ack { seq: 9 }, "02 0900"),
     ]
@@ -183,7 +198,7 @@ fn bounds_are_refused_before_reading() {
         })
     ));
     // A full update of only parameters (field bit 17), stating 129 bytes.
-    let params = ClientDatagram::decode(&hex("01 0000 00 808008 0000 8101"));
+    let params = ClientDatagram::decode(&hex("01 00000000 0000 00 808008 0000 8101"));
     assert!(matches!(
         params,
         Err(Error::TooLong {
@@ -197,7 +212,7 @@ fn bounds_are_refused_before_reading() {
         Err(Error::Truncated("ack seq"))
     );
     assert_eq!(
-        ClientDatagram::decode(&hex("01 0500 00 02 0000 34")),
+        ClientDatagram::decode(&hex("01 00000000 0500 00 02 0000 34")),
         Err(Error::Truncated("pose heading"))
     );
 }
@@ -212,11 +227,11 @@ fn non_canonical_and_unknown_bytes_fail() {
         Err(Error::Varint("acks"))
     );
     assert_eq!(
-        ClientDatagram::decode(&hex("01 0000 00 808010 0000")),
+        ClientDatagram::decode(&hex("01 00000000 0000 00 808010 0000")),
         Err(Error::Invalid("pose field bits"))
     );
     assert_eq!(
-        ClientDatagram::decode(&hex("01 0000 00 00 0100")),
+        ClientDatagram::decode(&hex("01 00000000 0000 00 00 0100")),
         Err(Error::Invalid("pose field bits"))
     );
     assert_eq!(
