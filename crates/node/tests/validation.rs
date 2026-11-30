@@ -1,6 +1,7 @@
 //! The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
 //! too far messages are counted by reason and never forwarded, valid traffic passes, repeated violations end the
-//! connection and avatar changes over the rate wait with the newest winning.
+//! connection and avatar changes over the rate wait with the newest winning. Flying is dropped where the node forbids
+//! it (ADR 0147, #159), while walking up a slope and jumping pass.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -125,11 +126,12 @@ impl Client {
     }
 }
 
-fn node() -> Node {
+fn node(flight: bool) -> Node {
     Node::start(Config {
         listen: "127.0.0.1:0".parse().expect("address"),
         instances: vec![InstanceId(1)],
         max_players: 80,
+        flight,
     })
     .expect("node starts")
 }
@@ -168,15 +170,56 @@ async fn dropped(node: &Node, count: impl Fn(Dropped) -> u64, n: u64) {
 
 /// A pose at `x` metres along the world's x axis.
 fn at(x: f32) -> Pose {
+    at_height(x, 0.0)
+}
+
+/// A pose at `x` metres along the world's x axis and `y` up.
+fn at_height(x: f32, y: f32) -> Pose {
     Pose {
-        root: Pose::root_from_metres([x, 0.0, 0.0]),
+        root: Pose::root_from_metres([x, y, 0.0]),
         ..Pose::default()
     }
 }
 
+/// A player walks, jumps and walks up a 30° slope, all applied; then rises straight up in 25 cm steps. Returns
+/// which of the rising poses the node acknowledged.
+async fn walk_jump_climb_then_rise(node: &Node) -> Vec<bool> {
+    let a = Client::join(node).await;
+    let mut tx = pose::Sender::default();
+    for x in 0..5 {
+        a.until_acked(&mut tx, &at(x as f32)).await;
+    }
+    for y in [0.3, 0.45, 0.3, 0.0] {
+        a.until_acked(&mut tx, &at_height(4.0, y)).await;
+    }
+    for i in 1..=10 {
+        a.until_acked(&mut tx, &at_height(4.0 + i as f32, i as f32 * 0.577))
+            .await;
+    }
+    let rising: Vec<u16> = (1..=8)
+        .map(|i| a.pose(&mut tx, &at_height(14.0, 5.77 + i as f32 * 0.25)))
+        .collect();
+    let acked = a.acks(&mut tx).await;
+    rising.iter().map(|seq| acked.contains(seq)).collect()
+}
+
+#[tokio::test]
+async fn flying_is_dropped_where_the_node_forbids_it() {
+    // Without flight: a jump's height and a step (1.26 m at scale 1) pass, rising further does not.
+    let grounded = node(false);
+    let acked = walk_jump_climb_then_rise(&grounded).await;
+    assert_eq!(acked, [true, true, true, true, true, false, false, false]);
+    assert_eq!(grounded.dropped().flight, 3);
+
+    let flying = node(true);
+    let acked = walk_jump_climb_then_rise(&flying).await;
+    assert_eq!(acked, [true; 8]);
+    assert_eq!(flying.dropped().flight, 0);
+}
+
 #[tokio::test]
 async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
-    let node = node();
+    let node = node(false);
     let a = Client::join(&node).await;
     let mut b = Client::join(&node).await;
     b.next().await.expect("A's announcement");
@@ -263,7 +306,7 @@ async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
 
 #[tokio::test]
 async fn repeated_violations_end_the_connection() {
-    let node = node();
+    let node = node(false);
     let mut c = Client::join(&node).await;
     // The node closes the connection after the 21st; sending then fails.
     for _ in 0..40 {
@@ -283,7 +326,7 @@ async fn repeated_violations_end_the_connection() {
 
 #[tokio::test]
 async fn avatar_changes_over_the_rate_wait_and_the_newest_wins() {
-    let node = node();
+    let node = node(false);
     let mut a = Client::join(&node).await;
     let mut b = Client::join(&node).await;
     b.next().await.expect("A's announcement");

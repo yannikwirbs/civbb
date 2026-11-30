@@ -6,16 +6,18 @@ use civbb_node::{Config, MAX_PLAYERS, Node};
 use civbb_protocol::InstanceId;
 
 const USAGE: &str = "usage:
-  civbb-node serve [--listen <addr:port>] [--instance <id>]... [--max-players N] [--cert <out.der>]
+  civbb-node serve [--listen <addr:port>] [--instance <id>]... [--max-players N] [--flight] [--cert <out.der>]
 
 Listens on --listen (default 0.0.0.0:7777) with a fresh self-signed development certificate, written as DER to
---cert so clients can trust it, and opens each --instance (default 1) for up to --max-players (default 80).";
+--cert so clients can trust it, and opens each --instance (default 1) for up to --max-players (default 80).
+--flight lets players fly (the client's test world allows it); without it the node drops flying movement.";
 
 fn parse(args: &[String]) -> Result<(Config, Option<String>), String> {
     let mut config = Config {
         listen: "0.0.0.0:7777".parse().expect("a valid literal address"),
         instances: Vec::new(),
         max_players: MAX_PLAYERS,
+        flight: false,
     };
     let mut cert = None;
     let mut it = args.iter();
@@ -28,6 +30,7 @@ fn parse(args: &[String]) -> Result<(Config, Option<String>), String> {
                 .push(InstanceId(value()?.parse().map_err(|e| format!("--instance: {e}"))?)),
             "--max-players" => config.max_players = value()?.parse().map_err(|e| format!("--max-players: {e}"))?,
             "--cert" => cert = Some(value()?.clone()),
+            "--flight" => config.flight = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }

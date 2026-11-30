@@ -664,7 +664,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   viseme, flags); the instance `peek`s a pose, drops root jumps over 50 m/s + 2 m unless a teleport is left (3, one
   per 2 s), then `keep`s it; acks of unknown players or never-sent updates are spoofed. Drops are unacknowledged
   and never relayed; malformed and out-of-range ones are strikes (20, one forgiven per second, then
-  `Refusal::Protocol`). `Node::dropped()` gives counts per reason. Tests: `tests/validation.rs`.
+  `Refusal::Protocol`). `Node::dropped()` gives counts per reason. Flight (ADR 0147): `Config::flight` (`serve
+  --flight`, off by default; the client's test world flies, so manual tests need it); without it `validate::Climb`
+  drops poses whose height minus horizontal path rises more than `(0.46 + 0.3) × scale + 0.5 m` above its lowest
+  (scale = eye height / 1 m, at least 1); the first pose and teleports restart the climb. Catches rising steeper than
+  45° only (no world geometry on the node). Tests: `tests/validation.rs`.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the

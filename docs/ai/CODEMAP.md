@@ -461,6 +461,7 @@ Internal deps: none
 - `docs/adr/0144-head-and-hands-without-calibration.md`: 0144: Head and hands drive the avatar without calibration; the avatar's size and the user's height as settings
 - `docs/adr/0145-vr-menu-pointer-ray.md`: 0145: The VR menu's pointer: a ray and a hit dot in the panel's matrices, overlay vertices with depth
 - `docs/adr/0146-node-validation.md`: 0146: What the node accepts: rates, pose ranges, speeds and drop counters
+- `docs/adr/0147-node-flight-check.md`: 0147: The node drops climbing past walking and jumping where flight is forbidden
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

@@ -101,6 +101,49 @@ pub fn too_fast(from: &Pose, to: &Pose, elapsed: Duration) -> bool {
     steps * f64::from(ROOT_STEP) > MAX_SPEED * elapsed.as_secs_f64() + SPEED_SLACK
 }
 
+/// Highest a jump lifts the root at scale 1, in metres: the client's `controller::JUMP` (3 m/s) under its
+/// `GRAVITY`.
+pub const JUMP_HEIGHT: f64 = 3.0 * 3.0 / (2.0 * 9.81);
+/// Highest step the client's controller climbs at scale 1 (`controller::STEP`), in metres.
+pub const STEP: f64 = 0.3;
+/// Eye height in metres taken as scale 1 when estimating a player's scale from its eye height; below the usual
+/// avatar's, so the estimate errs high.
+pub const EYE_AT_SCALE_1: f64 = 1.0;
+/// Rise allowed on top of a jump and a step, in metres.
+pub const CLIMB_SLACK: f64 = 0.5;
+
+/// Where a player without flight may climb (ADR 0147). Walking rises at most as far as it goes horizontally (the
+/// client's walkable slope is 45°), plus a jump and a step: over any stretch of applied poses, height minus
+/// horizontal path rises by no more than that. `low` is the lowest height minus path so far.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Climb {
+    path: f64,
+    low: f64,
+}
+
+impl Climb {
+    /// A climb starting at `pose`: the first one, or one after a teleport.
+    pub fn at(pose: &Pose) -> Climb {
+        Climb {
+            path: 0.0,
+            low: pose.root_metres()[1].into(),
+        }
+    }
+
+    /// The climb after moving from `from` to `to`, or `None` when that rises more than walking and a jump at the
+    /// player's scale allow: flying.
+    pub fn step(&self, from: &Pose, to: &Pose) -> Option<Climb> {
+        let d = |i: usize| (f64::from(to.root[i]) - f64::from(from.root[i])) * f64::from(ROOT_STEP);
+        let path = self.path + (d(0) * d(0) + d(2) * d(2)).sqrt();
+        let height = f64::from(to.root[1]) * f64::from(ROOT_STEP) - path;
+        let scale = (f64::from(to.platform.eye_height) / 1000.0 / EYE_AT_SCALE_1).max(1.0);
+        (height - self.low <= (JUMP_HEIGHT + STEP) * scale + CLIMB_SLACK).then_some(Climb {
+            path,
+            low: self.low.min(height),
+        })
+    }
+}
+
 /// Why the node dropped a message.
 #[derive(Debug, Clone, Copy)]
 pub enum Reason {
@@ -118,6 +161,8 @@ pub enum Reason {
     Spoofed,
     /// The instance's queue was full.
     Busy,
+    /// A rise past what walking and a jump allow, where the world forbids flight.
+    Flight,
 }
 
 /// Messages dropped since the node started, by reason.
@@ -137,11 +182,13 @@ pub struct Dropped {
     pub spoofed: u64,
     /// [`Reason::Busy`].
     pub busy: u64,
+    /// [`Reason::Flight`].
+    pub flight: u64,
 }
 
 /// The node's drop counters, shared by its connections and instances.
 #[derive(Debug, Default)]
-pub struct Counters([AtomicU64; 7]);
+pub struct Counters([AtomicU64; 8]);
 
 impl Counters {
     /// Counts one message dropped for `reason`.
@@ -151,7 +198,7 @@ impl Counters {
 
     /// The counts so far.
     pub fn dropped(&self) -> Dropped {
-        let [malformed, rate, range, speed, stale, spoofed, busy] =
+        let [malformed, rate, range, speed, stale, spoofed, busy, flight] =
             self.0.each_ref().map(|c| c.load(Ordering::Relaxed));
         Dropped {
             malformed,
@@ -161,6 +208,7 @@ impl Counters {
             stale,
             spoofed,
             busy,
+            flight,
         }
     }
 }

@@ -9,7 +9,7 @@ use civbb_protocol::pose::{self, Update};
 use civbb_protocol::{AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::validate::{self, Bucket, Counters, Reason};
+use crate::validate::{self, Bucket, Climb, Counters, Reason};
 
 /// QUIC application close code for a player whose control queue overflowed.
 pub const CLOSE_SLOW: u32 = 2;
@@ -66,6 +66,8 @@ struct Player {
     moved: Instant,
     /// Jumps past the speed limit it may still make.
     teleports: Bucket,
+    /// How far it climbed, for worlds without flight.
+    climb: Climb,
 }
 
 impl Player {
@@ -84,8 +86,14 @@ impl Player {
     }
 }
 
-/// Runs the instance until every sender of `events` is gone.
-pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<Event>, counters: Arc<Counters>) {
+/// Runs the instance until every sender of `events` is gone; `flight` is whether its world allows flying.
+pub async fn run(
+    id: InstanceId,
+    max_players: usize,
+    flight: bool,
+    mut events: mpsc::Receiver<Event>,
+    counters: Arc<Counters>,
+) {
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let mut next = 0u16;
     while let Some(event) = events.recv().await {
@@ -109,6 +117,7 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
                     avatar: None,
                     moved: Instant::now(),
                     teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
+                    climb: Climb::default(),
                 };
                 // The join snapshot (ADR 0141): every player's avatar and newest pose, the pose as the first update
                 // of the newcomer's relay, so later deltas build on it. Queued before any datagram is relayed.
@@ -133,19 +142,32 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
                 let Some(sender) = players.get_mut(&player) else {
                     continue;
                 };
-                // Stale updates, those whose base the node no longer has and jumps past the speed limit without a
-                // teleport left are dropped unacknowledged (ADR 0146).
+                // Stale updates, those whose base the node no longer has, jumps past the speed limit without a
+                // teleport left (ADR 0146) and climbs past walking and jumping where flight is forbidden (ADR 0147)
+                // are dropped unacknowledged. The first pose and a teleport start a new climb.
                 let Some(pose) = sender.poses.peek(&update) else {
                     counters.count(Reason::Stale);
                     continue;
                 };
-                if let Some(old) = sender.poses.newest()
-                    && validate::too_fast(old, &pose, sender.moved.elapsed())
-                    && !sender.teleports.take(1.0)
-                {
-                    counters.count(Reason::Speed);
-                    continue;
-                }
+                let climb = match sender.poses.newest() {
+                    None => Climb::at(&pose),
+                    Some(old) if validate::too_fast(old, &pose, sender.moved.elapsed()) => {
+                        if !sender.teleports.take(1.0) {
+                            counters.count(Reason::Speed);
+                            continue;
+                        }
+                        Climb::at(&pose)
+                    }
+                    Some(old) => match sender.climb.step(old, &pose) {
+                        Some(climb) => climb,
+                        None if flight => Climb::at(&pose),
+                        None => {
+                            counters.count(Reason::Flight);
+                            continue;
+                        }
+                    },
+                };
+                sender.climb = climb;
                 let pose = sender.poses.keep(update.seq, pose).clone();
                 sender.moved = Instant::now();
                 sender.send(ServerDatagram::Ack { seq: update.seq });
