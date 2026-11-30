@@ -2,10 +2,14 @@
 //! relayed to each other player against that player's acknowledged state.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use std::time::Instant;
 
 use civbb_protocol::pose::{self, Update};
 use civbb_protocol::{AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
 use tokio::sync::{mpsc, oneshot};
+
+use crate::validate::{self, Bucket, Counters, Reason};
 
 /// QUIC application close code for a player whose control queue overflowed.
 pub const CLOSE_SLOW: u32 = 2;
@@ -58,6 +62,10 @@ struct Player {
     relays: HashMap<PlayerId, pose::Sender>,
     /// The avatar it wears, once named.
     avatar: Option<AvatarId>,
+    /// When its newest pose was applied.
+    moved: Instant,
+    /// Jumps past the speed limit it may still make.
+    teleports: Bucket,
 }
 
 impl Player {
@@ -77,7 +85,7 @@ impl Player {
 }
 
 /// Runs the instance until every sender of `events` is gone.
-pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<Event>) {
+pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<Event>, counters: Arc<Counters>) {
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let mut next = 0u16;
     while let Some(event) = events.recv().await {
@@ -99,6 +107,8 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
                     poses: pose::Receiver::default(),
                     relays: HashMap::new(),
                     avatar: None,
+                    moved: Instant::now(),
+                    teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
                 };
                 // The join snapshot (ADR 0141): every player's avatar and newest pose, the pose as the first update
                 // of the newcomer's relay, so later deltas build on it. Queued before any datagram is relayed.
@@ -123,10 +133,21 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
                 let Some(sender) = players.get_mut(&player) else {
                     continue;
                 };
-                // Stale updates and those whose base the node no longer has are dropped unacknowledged.
-                let Some(pose) = sender.poses.receive(&update).cloned() else {
+                // Stale updates, those whose base the node no longer has and jumps past the speed limit without a
+                // teleport left are dropped unacknowledged (ADR 0146).
+                let Some(pose) = sender.poses.peek(&update) else {
+                    counters.count(Reason::Stale);
                     continue;
                 };
+                if let Some(old) = sender.poses.newest()
+                    && validate::too_fast(old, &pose, sender.moved.elapsed())
+                    && !sender.teleports.take(1.0)
+                {
+                    counters.count(Reason::Speed);
+                    continue;
+                }
+                let pose = sender.poses.keep(update.seq, pose).clone();
+                sender.moved = Instant::now();
                 sender.send(ServerDatagram::Ack { seq: update.seq });
                 for (&other, p) in players.iter_mut() {
                     if other != player {
@@ -141,8 +162,9 @@ pub async fn run(id: InstanceId, max_players: usize, mut events: mpsc::Receiver<
             Event::Acks { player, acks } => {
                 if let Some(p) = players.get_mut(&player) {
                     for (sender, seq) in acks {
-                        if let Some(relay) = p.relays.get_mut(&sender) {
-                            relay.ack(seq);
+                        match p.relays.get_mut(&sender) {
+                            Some(relay) if relay.sent(seq) => relay.ack(seq),
+                            _ => counters.count(Reason::Spoofed),
                         }
                     }
                 }

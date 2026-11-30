@@ -1,0 +1,166 @@
+//! What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
+//! the counters of what it drops by reason.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use civbb_protocol::pose::{Point, Pose, ROOT_STEP, Update};
+
+/// Pose updates per second a client may send: 30 Hz (design doc §12) with room for jitter.
+pub const POSES_PER_SECOND: f64 = 40.0;
+/// Pose updates a client may send at once after a quiet spell: two seconds at 30 Hz.
+pub const POSE_BURST: f64 = 60.0;
+/// Acknowledgements per second a client may send per player the instance holds (it acknowledges each relayed
+/// pose); also the burst.
+pub const ACKS_PER_PLAYER: f64 = 40.0;
+/// Avatar changes a client may make at once; later ones wait for the rate and the newest wins.
+pub const AVATAR_BURST: f64 = 5.0;
+/// Avatar changes per second after the burst.
+pub const AVATARS_PER_SECOND: f64 = 1.0;
+/// Malformed or out-of-range messages a client may send before the node closes its connection.
+pub const STRIKES: f64 = 20.0;
+/// Strikes forgiven per second.
+pub const STRIKES_PER_SECOND: f64 = 1.0;
+/// Furthest a goal or bend point may be from the island origin, in avatar-space metres.
+pub const REACH: f32 = 8.0;
+/// Fastest the root may move between applied updates, in m/s.
+pub const MAX_SPEED: f64 = 50.0;
+/// Distance the root may move on top of [`MAX_SPEED`], for updates that arrive bunched.
+pub const SPEED_SLACK: f64 = 2.0;
+/// Jumps past the speed limit (respawns, teleports) a player may make at once.
+pub const TELEPORTS: f64 = 3.0;
+/// Jumps past the speed limit per second after those.
+pub const TELEPORTS_PER_SECOND: f64 = 0.5;
+
+/// A token bucket: `burst` tokens at most, refilled at `rate` per second.
+#[derive(Debug)]
+pub struct Bucket {
+    tokens: f64,
+    burst: f64,
+    rate: f64,
+    at: Instant,
+}
+
+impl Bucket {
+    /// A full bucket.
+    pub fn new(burst: f64, rate: f64) -> Bucket {
+        Bucket {
+            tokens: burst,
+            burst,
+            rate,
+            at: Instant::now(),
+        }
+    }
+
+    /// Takes `n` tokens if the bucket holds them.
+    pub fn take(&mut self, n: f64) -> bool {
+        self.refill();
+        let ok = self.tokens >= n;
+        if ok {
+            self.tokens -= n;
+        }
+        ok
+    }
+
+    /// When the bucket will hold a token.
+    pub fn ready(&mut self) -> Instant {
+        self.refill();
+        self.at + Duration::from_secs_f64((1.0 - self.tokens).max(0.0) / self.rate)
+    }
+
+    fn refill(&mut self) {
+        let now = Instant::now();
+        self.tokens = (self.tokens + now.duration_since(self.at).as_secs_f64() * self.rate).min(self.burst);
+        self.at = now;
+    }
+}
+
+/// Whether every value `update` carries is one a client can mean. Fields it doesn't carry hold their defaults,
+/// which pass, and the fields of its base passed when they arrived.
+pub fn in_range(update: &Update) -> bool {
+    let p = &update.pose;
+    let near = |q: &Point| q.metres().iter().map(|m| m * m).sum::<f32>() <= REACH * REACH;
+    p.goals.iter().flatten().all(|g| near(&g.pos))
+        && p.bends.iter().flatten().all(near)
+        && p.fingers.iter().flatten().flatten().all(|&f| f != i8::MIN)
+        // The view pitch within ±90°.
+        && p.look.unsigned_abs() <= 16384
+        && p.platform.gestures.iter().all(|&g| g <= 7)
+        // `TrackingType` 0 to 6, `Viseme` 0 to 14, no flag bits beyond `ScaleModified`.
+        && p.platform.tracking <= 6
+        && p.platform.viseme <= 14
+        && p.platform.flags < 128
+}
+
+/// Whether the root moved from `from` to `to` faster than [`MAX_SPEED`] over `elapsed`.
+pub fn too_fast(from: &Pose, to: &Pose, elapsed: Duration) -> bool {
+    let steps = (0..3)
+        .map(|i| (f64::from(to.root[i]) - f64::from(from.root[i])).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    steps * f64::from(ROOT_STEP) > MAX_SPEED * elapsed.as_secs_f64() + SPEED_SLACK
+}
+
+/// Why the node dropped a message.
+#[derive(Debug, Clone, Copy)]
+pub enum Reason {
+    /// Bytes that are not a message, or past the protocol's bounds.
+    Malformed,
+    /// Over its kind's rate.
+    Rate,
+    /// A pose value out of range.
+    Range,
+    /// A root jump past the speed limit with no teleport left.
+    Speed,
+    /// A pose update not newer than the newest applied, or against a base the node no longer has.
+    Stale,
+    /// An acknowledgement of a player the client is not sent, or of an update it was not sent.
+    Spoofed,
+    /// The instance's queue was full.
+    Busy,
+}
+
+/// Messages dropped since the node started, by reason.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Dropped {
+    /// [`Reason::Malformed`].
+    pub malformed: u64,
+    /// [`Reason::Rate`].
+    pub rate: u64,
+    /// [`Reason::Range`].
+    pub range: u64,
+    /// [`Reason::Speed`].
+    pub speed: u64,
+    /// [`Reason::Stale`].
+    pub stale: u64,
+    /// [`Reason::Spoofed`].
+    pub spoofed: u64,
+    /// [`Reason::Busy`].
+    pub busy: u64,
+}
+
+/// The node's drop counters, shared by its connections and instances.
+#[derive(Debug, Default)]
+pub struct Counters([AtomicU64; 7]);
+
+impl Counters {
+    /// Counts one message dropped for `reason`.
+    pub fn count(&self, reason: Reason) {
+        self.0[reason as usize].fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The counts so far.
+    pub fn dropped(&self) -> Dropped {
+        let [malformed, rate, range, speed, stale, spoofed, busy] =
+            self.0.each_ref().map(|c| c.load(Ordering::Relaxed));
+        Dropped {
+            malformed,
+            rate,
+            range,
+            speed,
+            stale,
+            spoofed,
+            busy,
+        }
+    }
+}

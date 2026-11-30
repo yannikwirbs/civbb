@@ -1,0 +1,306 @@
+//! The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
+//! too far messages are counted by reason and never forwarded, valid traffic passes, repeated violations end the
+//! connection and avatar changes over the rate wait with the newest winning.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use civbb_node::{Config, Dropped, Node, dev};
+use civbb_protocol::message::MAX_ACKS;
+use civbb_protocol::pose::{self, Pose};
+use civbb_protocol::{
+    AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
+    VERSION, frame,
+};
+use tokio::time::timeout;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+/// A joined test client.
+struct Client {
+    conn: quinn::Connection,
+    send: quinn::SendStream,
+    recv: quinn::RecvStream,
+    buf: Vec<u8>,
+    you: PlayerId,
+}
+
+impl Client {
+    async fn join(node: &Node) -> Client {
+        let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
+        endpoint.set_default_client_config(dev::client_config(node.certificate.clone()).expect("client config"));
+        let conn = endpoint
+            .connect(node.addr, dev::SERVER_NAME)
+            .expect("connect")
+            .await
+            .expect("handshake");
+        let (send, recv) = conn.open_bi().await.expect("control stream");
+        let mut c = Client {
+            conn,
+            send,
+            recv,
+            buf: Vec::new(),
+            you: PlayerId(0),
+        };
+        c.control(ClientControl::Hello {
+            version: VERSION,
+            build: "test".into(),
+        })
+        .await;
+        assert_eq!(c.next().await, Some(ServerControl::Welcome { version: VERSION }));
+        c.control(ClientControl::Join {
+            instance: InstanceId(1),
+        })
+        .await;
+        match c.next().await {
+            Some(ServerControl::Joined { you, .. }) => c.you = you,
+            other => panic!("expected Joined, got {other:?}"),
+        }
+        c
+    }
+
+    async fn control(&mut self, m: ClientControl) {
+        self.send.write_all(&frame::encode(&m)).await.expect("send");
+    }
+
+    /// The next control message, `None` when the node finished the stream.
+    async fn next(&mut self) -> Option<ServerControl> {
+        timeout(WAIT, async {
+            loop {
+                if let Some((m, used)) = frame::decode(&self.buf).expect("valid frame") {
+                    self.buf.drain(..used);
+                    return Some(m);
+                }
+                let mut chunk = [0u8; 1024];
+                match self.recv.read(&mut chunk).await {
+                    Ok(Some(n)) => self.buf.extend_from_slice(&chunk[..n]),
+                    _ => return None,
+                }
+            }
+        })
+        .await
+        .expect("a control message in time")
+    }
+
+    fn datagram(&self, bytes: Vec<u8>) {
+        self.conn.send_datagram(bytes.into()).expect("datagram");
+    }
+
+    fn pose(&self, tx: &mut pose::Sender, pose: &Pose) -> u16 {
+        let update = tx.update(pose);
+        let seq = update.seq;
+        self.datagram(ClientDatagram::Pose { update: update.into() }.encode());
+        seq
+    }
+
+    /// Sends `pose` until the node acknowledges it.
+    async fn until_acked(&self, tx: &mut pose::Sender, pose: &Pose) {
+        timeout(WAIT, async {
+            loop {
+                let seq = self.pose(tx, pose);
+                while let Ok(Ok(d)) = timeout(Duration::from_millis(20), self.conn.read_datagram()).await {
+                    if let Ok(ServerDatagram::Ack { seq: acked }) = ServerDatagram::decode(&d) {
+                        tx.ack(acked);
+                        if acked == seq {
+                            return;
+                        }
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the node acknowledges the pose");
+    }
+
+    /// The sequence numbers the node acknowledges within 100 ms.
+    async fn acks(&self, tx: &mut pose::Sender) -> Vec<u16> {
+        let mut seqs = Vec::new();
+        while let Ok(Ok(d)) = timeout(Duration::from_millis(100), self.conn.read_datagram()).await {
+            if let Ok(ServerDatagram::Ack { seq }) = ServerDatagram::decode(&d) {
+                tx.ack(seq);
+                seqs.push(seq);
+            }
+        }
+        seqs
+    }
+}
+
+fn node() -> Node {
+    Node::start(Config {
+        listen: "127.0.0.1:0".parse().expect("address"),
+        instances: vec![InstanceId(1)],
+        max_players: 80,
+    })
+    .expect("node starts")
+}
+
+/// Applies and acknowledges every pose the client is relayed, keeping them, until the connection ends.
+fn receive_all(c: &Client) -> Arc<Mutex<Vec<Pose>>> {
+    let (conn, seen) = (c.conn.clone(), Arc::new(Mutex::new(Vec::new())));
+    let out = seen.clone();
+    tokio::spawn(async move {
+        let mut rx = pose::Receiver::default();
+        while let Ok(d) = conn.read_datagram().await {
+            if let Ok(ServerDatagram::Pose { player, update }) = ServerDatagram::decode(&d)
+                && let Some(p) = rx.receive(&update)
+            {
+                out.lock().expect("not poisoned").push(p.clone());
+                let ack = ClientDatagram::Ack {
+                    acks: vec![(player, update.seq)],
+                };
+                let _ = conn.send_datagram(ack.encode().into());
+            }
+        }
+    });
+    seen
+}
+
+/// Waits until `count` of the node's counters reaches `n`.
+async fn dropped(node: &Node, count: impl Fn(Dropped) -> u64, n: u64) {
+    timeout(WAIT, async {
+        while count(node.dropped()) < n {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{n} drops expected, counters {:?}", node.dropped()));
+}
+
+/// A pose at `x` metres along the world's x axis.
+fn at(x: f32) -> Pose {
+    Pose {
+        root: Pose::root_from_metres([x, 0.0, 0.0]),
+        ..Pose::default()
+    }
+}
+
+#[tokio::test]
+async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
+    let node = node();
+    let a = Client::join(&node).await;
+    let mut b = Client::join(&node).await;
+    b.next().await.expect("A's announcement");
+    let seen = receive_all(&b);
+    let mut tx = pose::Sender::default();
+    a.until_acked(&mut tx, &at(0.0)).await;
+
+    // Oversized: one acknowledgement past the protocol's bound; malformed: an unknown tag.
+    let mut big = ClientDatagram::Ack {
+        acks: vec![(b.you, 0); MAX_ACKS],
+    }
+    .encode();
+    assert_eq!(big[1..3], [0x80, 0x02], "the count's varint");
+    big[1] = 0x81;
+    big.extend_from_slice(&[0; 4]);
+    a.datagram(big);
+    a.datagram(vec![9, 0, 0]);
+    dropped(&node, |d| d.malformed, 2).await;
+
+    // Out of range: a gesture past 7 and a hand 10 m from the origin; neither acknowledged.
+    let mut bad = at(0.0);
+    bad.platform.gestures[0] = 9;
+    let gesture = a.pose(&mut tx, &bad);
+    let mut far = at(0.0);
+    far.goals[1] = Some(pose::Goal {
+        pos: pose::Point::from_metres([10.0, 0.0, 0.0]),
+        rot: 0,
+    });
+    let reach = a.pose(&mut tx, &far);
+    dropped(&node, |d| d.range, 2).await;
+    let acked = a.acks(&mut tx).await;
+    assert!(
+        !acked.contains(&gesture) && !acked.contains(&reach),
+        "acknowledged {acked:?}"
+    );
+
+    // Spoofed: acknowledgements of updates B never sent A and of a player that doesn't exist.
+    a.datagram(
+        ClientDatagram::Ack {
+            acks: vec![(b.you, 1234), (PlayerId(999), 0)],
+        }
+        .encode(),
+    );
+    dropped(&node, |d| d.spoofed, 2).await;
+
+    // Too far: three teleports pass, the fourth jump at once is dropped.
+    for i in 1..=3 {
+        a.until_acked(&mut tx, &at(1000.0 * i as f32)).await;
+    }
+    let jump = a.pose(&mut tx, &at(4000.0));
+    dropped(&node, |d| d.speed, 1).await;
+    assert!(!a.acks(&mut tx).await.contains(&jump));
+
+    // Too fast: 200 poses at once; the bucket's 60 and its refill pass, the rest is dropped.
+    for i in 0..200 {
+        a.pose(&mut tx, &at(3000.0 + i as f32 * 0.001));
+    }
+    dropped(&node, |d| d.rate, 100).await;
+    assert!(
+        a.acks(&mut tx).await.len() <= 80,
+        "far more poses applied than the rate allows"
+    );
+
+    // Valid traffic still passes, and B saw nothing that was dropped.
+    let last = at(3001.0);
+    a.until_acked(&mut tx, &last).await;
+    timeout(WAIT, async {
+        while seen.lock().expect("not poisoned").last() != Some(&last) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("B gets A's last pose");
+    for p in seen.lock().expect("not poisoned").iter() {
+        assert!(
+            p.platform.gestures[0] <= 7 && p.goals[1].is_none(),
+            "B was relayed {p:?}"
+        );
+        assert!(p.root_metres()[0] < 3500.0, "B was relayed the dropped jump");
+    }
+    let d = node.dropped();
+    assert_eq!((d.malformed, d.range, d.spoofed, d.speed), (2, 2, 2, 1), "{d:?}");
+}
+
+#[tokio::test]
+async fn repeated_violations_end_the_connection() {
+    let node = node();
+    let mut c = Client::join(&node).await;
+    // The node closes the connection after the 21st; sending then fails.
+    for _ in 0..40 {
+        if c.conn.send_datagram(vec![9].into()).is_err() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(
+        c.next().await,
+        Some(ServerControl::Refused {
+            reason: Refusal::Protocol
+        })
+    );
+    assert_eq!(c.next().await, None);
+}
+
+#[tokio::test]
+async fn avatar_changes_over_the_rate_wait_and_the_newest_wins() {
+    let node = node();
+    let mut a = Client::join(&node).await;
+    let mut b = Client::join(&node).await;
+    b.next().await.expect("A's announcement");
+    for i in 0..8 {
+        a.control(ClientControl::Avatar {
+            avatar: AvatarId([i; 32]),
+        })
+        .await;
+    }
+    // The burst's five at once, then only the newest of the rest.
+    for i in [0, 1, 2, 3, 4, 7] {
+        assert_eq!(
+            b.next().await,
+            Some(ServerControl::Avatar {
+                player: a.you,
+                avatar: AvatarId([i; 32]),
+            })
+        );
+    }
+}

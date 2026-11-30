@@ -7,6 +7,7 @@
 mod connection;
 pub mod dev;
 mod instance;
+mod validate;
 
 use std::collections::HashMap;
 use std::io;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 use civbb_protocol::InstanceId;
 use quinn::rustls::pki_types::CertificateDer;
 use tokio::sync::mpsc;
+pub use validate::Dropped;
 
 /// Players an instance holds unless configured otherwise (design doc §12: full instances of 80).
 pub const MAX_PLAYERS: usize = 80;
@@ -43,6 +45,7 @@ pub struct Node {
     /// Its self-signed certificate, which clients trust explicitly until the hub issues certificates (M1.7).
     pub certificate: CertificateDer<'static>,
     endpoint: quinn::Endpoint,
+    counters: Arc<validate::Counters>,
 }
 
 impl Node {
@@ -51,20 +54,22 @@ impl Node {
         let (certificate, server) = dev::server_config()?;
         let endpoint = quinn::Endpoint::server(server, config.listen)?;
         let addr = endpoint.local_addr()?;
+        let counters = Arc::new(validate::Counters::default());
         let mut instances = Instances::new();
         for id in config.instances {
             let (tx, rx) = mpsc::channel(INSTANCE_QUEUE);
-            tokio::spawn(instance::run(id, config.max_players, rx));
+            tokio::spawn(instance::run(id, config.max_players, rx, counters.clone()));
             instances.insert(id, tx);
         }
         let instances = Arc::new(instances);
         let accept = endpoint.clone();
+        let (shared, max_players) = (counters.clone(), config.max_players);
         tokio::spawn(async move {
             while let Some(incoming) = accept.accept().await {
-                let instances = instances.clone();
+                let (instances, counters) = (instances.clone(), shared.clone());
                 tokio::spawn(async move {
                     if let Ok(conn) = incoming.await {
-                        connection::serve(conn, instances).await;
+                        connection::serve(conn, instances, max_players, counters).await;
                     }
                 });
             }
@@ -73,7 +78,13 @@ impl Node {
             addr,
             certificate,
             endpoint,
+            counters,
         })
+    }
+
+    /// The messages dropped since the node started, by reason (ADR 0146).
+    pub fn dropped(&self) -> Dropped {
+        self.counters.dropped()
     }
 
     /// Closes every connection and stops accepting.
