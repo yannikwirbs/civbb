@@ -169,7 +169,9 @@ Internal deps: civbb-protocol
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied, acknowledged and
 - `src/lib.rs`: The node (design doc §12, §12b; ADR 0138): one QUIC endpoint and many instances, each an actor task.
 - `src/main.rs`: `civbb-node`: runs a node with the instances named on the command line until the process is stopped.
+- `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
+- `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
 
 ## `crates/pipeline` (civbb-pipeline)
 
@@ -458,6 +460,7 @@ Internal deps: none
 - `docs/adr/0143-touch-shared-y-button.md`: 0143: Touch controllers share Y for the menu and calibration
 - `docs/adr/0144-head-and-hands-without-calibration.md`: 0144: Head and hands drive the avatar without calibration; the avatar's size and the user's height as settings
 - `docs/adr/0145-vr-menu-pointer-ray.md`: 0145: The VR menu's pointer: a ray and a hit dot in the panel's matrices, overlay vertices with depth
+- `docs/adr/0146-node-validation.md`: 0146: What the node accepts: rates, pose ranges, speeds and drop counters
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

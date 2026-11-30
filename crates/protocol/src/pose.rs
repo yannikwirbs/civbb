@@ -480,10 +480,14 @@ impl Sender {
 
     /// The receiver has update `seq`; unknown or older numbers than the newest acknowledgement are ignored.
     pub fn ack(&mut self, seq: u16) {
-        let known = self.sent.iter().any(|(s, _)| *s == seq);
-        if known && self.acked.is_none_or(|a| newer(seq, a)) {
+        if self.sent(seq) && self.acked.is_none_or(|a| newer(seq, a)) {
             self.acked = Some(seq);
         }
+    }
+
+    /// Whether update `seq` is one this sender sent, among the last [`HISTORY`].
+    pub fn sent(&self, seq: u16) -> bool {
+        self.sent.iter().any(|(s, _)| *s == seq)
     }
 }
 
@@ -497,20 +501,31 @@ impl Receiver {
     /// The pose `update` stands for, kept as a future base; `None` when it is not newer than the newest state or
     /// its base is gone. Acknowledge `update.seq` only when this returns a pose.
     pub fn receive(&mut self, update: &Update) -> Option<&Pose> {
+        let pose = self.peek(update)?;
+        Some(self.keep(update.seq, pose))
+    }
+
+    /// The pose `update` stands for without keeping it, for checks before [`Receiver::keep`]; `None` as
+    /// [`Receiver::receive`].
+    pub fn peek(&self, update: &Update) -> Option<Pose> {
         if let Some((newest, _)) = self.states.back()
             && !newer(update.seq, *newest)
         {
             return None;
         }
-        let pose = match update.base() {
+        Some(match update.base() {
             None => update.apply(&Pose::default()),
             Some(b) => update.apply(&self.states.iter().find(|(s, _)| *s == b)?.1),
-        };
+        })
+    }
+
+    /// Keeps `pose`, which [`Receiver::peek`] gave for update `seq`, as the newest state.
+    pub fn keep(&mut self, seq: u16, pose: Pose) -> &Pose {
         if self.states.len() == HISTORY {
             self.states.pop_front();
         }
-        self.states.push_back((update.seq, pose));
-        self.states.back().map(|(_, p)| p)
+        self.states.push_back((seq, pose));
+        &self.states.back().expect("a state was just pushed").1
     }
 
     /// The newest pose received.

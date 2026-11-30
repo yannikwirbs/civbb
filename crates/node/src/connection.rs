@@ -3,11 +3,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use civbb_protocol::{ClientControl, ClientDatagram, Message, PlayerId, Refusal, ServerControl, frame, negotiate};
+use civbb_protocol::{
+    AvatarId, ClientControl, ClientDatagram, Message, PlayerId, Refusal, ServerControl, frame, negotiate,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::Instances;
 use crate::instance::Event;
+use crate::validate::{self, Bucket, Counters, Reason};
 
 /// Control messages queued for one client before it counts as too slow (`instance::CLOSE_SLOW`).
 const CONTROL_QUEUE: usize = 256;
@@ -51,8 +54,8 @@ async fn write(mut send: quinn::SendStream, mut out: mpsc::Receiver<ServerContro
     let _ = tokio::time::timeout(LINGER, send.stopped()).await;
 }
 
-/// Serves `conn` until it closes or breaks the protocol.
-pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>) {
+/// Serves `conn` until it closes or breaks the protocol, dropping what ADR 0146 doesn't accept.
+pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>, max_players: usize, counters: Arc<Counters>) {
     let Ok((send, recv)) = conn.accept_bi().await else {
         return;
     };
@@ -61,6 +64,13 @@ pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>) {
     let mut control = Control { recv, buf: Vec::new() };
     let mut greeted = false;
     let mut joined: Option<(PlayerId, mpsc::Sender<Event>)> = None;
+    let acks_per_second = validate::ACKS_PER_PLAYER * max_players.max(1) as f64;
+    let mut poses = Bucket::new(validate::POSE_BURST, validate::POSES_PER_SECOND);
+    let mut acks = Bucket::new(acks_per_second, acks_per_second);
+    let mut avatars = Bucket::new(validate::AVATAR_BURST, validate::AVATARS_PER_SECOND);
+    let mut strikes = Bucket::new(validate::STRIKES, validate::STRIKES_PER_SECOND);
+    // An avatar change over the rate waits here; a newer one replaces it.
+    let mut avatar: Option<AvatarId> = None;
     let refusal = loop {
         tokio::select! {
             m = control.next() => match m {
@@ -90,29 +100,57 @@ pub async fn serve(conn: quinn::Connection, instances: Arc<Instances>) {
                         Err(_) => break None,
                     }
                 }
-                Ok(Some(ClientControl::Avatar { avatar })) if joined.is_some() => {
-                    if let Some((player, events)) = &joined {
-                        let _ = events.send(Event::Avatar { player: *player, avatar }).await;
+                Ok(Some(ClientControl::Avatar { avatar: named })) if joined.is_some() => {
+                    match &joined {
+                        Some((player, events)) if avatar.is_none() && avatars.take(1.0) => {
+                            let _ = events.send(Event::Avatar { player: *player, avatar: named }).await;
+                        }
+                        _ => avatar = Some(named),
                     }
                 }
                 Ok(Some(ClientControl::Leave)) if joined.is_some() => {
+                    avatar = None;
                     if let Some((player, events)) = joined.take() {
                         let _ = events.send(Event::Leave { player }).await;
                     }
                 }
                 Ok(Some(_)) | Err(_) => break Some(Refusal::Protocol),
             },
+            () = tokio::time::sleep_until(avatars.ready().into()), if avatar.is_some() => {
+                if avatars.take(1.0)
+                    && let (Some(avatar), Some((player, events))) = (avatar.take(), &joined)
+                {
+                    let _ = events.send(Event::Avatar { player: *player, avatar }).await;
+                }
+            }
             d = conn.read_datagram(), if joined.is_some() => match d {
                 Ok(bytes) => {
-                    // Undecodable datagrams are dropped; #186 counts them.
-                    if let (Some((player, events)), Ok(d)) = (&joined, ClientDatagram::decode(&bytes)) {
-                        let player = *player;
-                        let event = match d {
-                            ClientDatagram::Pose { update } => Event::Pose { player, update },
-                            ClientDatagram::Ack { acks } => Event::Acks { player, acks },
-                        };
+                    let Some((player, events)) = &joined else {
+                        continue;
+                    };
+                    let player = *player;
+                    // Over the rate first, so a flood costs no strikes; then bytes and values.
+                    let event = match ClientDatagram::decode(&bytes) {
+                        Ok(ClientDatagram::Pose { .. }) if !poses.take(1.0) => Err(Reason::Rate),
+                        Ok(ClientDatagram::Ack { acks: a }) if !acks.take(a.len().max(1) as f64) => Err(Reason::Rate),
+                        Ok(ClientDatagram::Pose { update }) if !validate::in_range(&update) => Err(Reason::Range),
+                        Ok(ClientDatagram::Pose { update }) => Ok(Event::Pose { player, update }),
+                        Ok(ClientDatagram::Ack { acks }) => Ok(Event::Acks { player, acks }),
+                        Err(_) => Err(Reason::Malformed),
+                    };
+                    match event {
                         // A full instance queue drops the datagram rather than slowing the connection.
-                        let _ = events.try_send(event);
+                        Ok(event) => {
+                            if events.try_send(event).is_err() {
+                                counters.count(Reason::Busy);
+                            }
+                        }
+                        Err(reason) => {
+                            counters.count(reason);
+                            if matches!(reason, Reason::Malformed | Reason::Range) && !strikes.take(1.0) {
+                                break Some(Refusal::Protocol);
+                            }
+                        }
                     }
                 }
                 Err(_) => break None,
