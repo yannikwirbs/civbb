@@ -56,6 +56,7 @@ fn node(rt: &tokio::runtime::Runtime) -> Node {
             listen: "127.0.0.1:0".parse().expect("address"),
             instances: vec![InstanceId(1)],
             max_players: 80,
+            flight: false,
         })
     })
     .expect("node starts")

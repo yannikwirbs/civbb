@@ -33,6 +33,8 @@ pub struct Config {
     pub instances: Vec<InstanceId>,
     /// Players per instance.
     pub max_players: usize,
+    /// Whether the instances' worlds allow flying (ADR 0147); a server setting until worlds carry the rule.
+    pub flight: bool,
 }
 
 /// The instances by id: the queue of each one's actor.
@@ -58,7 +60,13 @@ impl Node {
         let mut instances = Instances::new();
         for id in config.instances {
             let (tx, rx) = mpsc::channel(INSTANCE_QUEUE);
-            tokio::spawn(instance::run(id, config.max_players, rx, counters.clone()));
+            tokio::spawn(instance::run(
+                id,
+                config.max_players,
+                config.flight,
+                rx,
+                counters.clone(),
+            ));
             instances.insert(id, tx);
         }
         let instances = Arc::new(instances);
