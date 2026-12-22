@@ -101,5 +101,8 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
 - The `.civpkg` files under `corpus/local/scorecard` are format v22 and no longer load. For a textured humanoid
   in a window, build one: `civbb keygen <dir>/key`, then `civbb build corpus/local/vrm/AliciaSolid_vrm-0.51.vrm
   --key <dir>/key -o <dir>/alicia.civpkg` (about 45 s in debug, mostly texture compression).
-- `PrintWindow` captures of a viewer were identical for seconds while its avatar moved (#202, cause unknown), in some
-  windows and runs only: never conclude "it doesn't move" from captures; measure bones (`Island::world`) or ask the owner.
+- `PrintWindow` captures of a viewer were once identical for seconds while its avatar moved (#202). Not reproduced since:
+  side by side and fully covered windows both changed in every capture, and matched `CopyFromScreen`. When a capture
+  looks frozen, compare the two (window topmost through `SetWindowPos`) and read the title's fps before concluding.
+- To script walking in a viewer window: `view ... --walk R,F,S`. The default camera is a fixed orbit looking towards -Z
+  from in front of the origin: a player walking towards +Z goes behind it.

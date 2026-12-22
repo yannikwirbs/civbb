@@ -58,6 +58,8 @@ pub struct Config {
     pub stations: Vec<Station>,
     /// Scripted trackers drive the player's avatar (ADR 0113).
     pub trackers: Option<Scripted>,
+    /// Scripted walking once the player is there: right and forward as the keys give them, for this many seconds.
+    pub walk: Option<([f32; 2], f32)>,
     /// How a gamepad's or, in VR, the right controller's stick turns the player (ADRs 0115, 0125).
     pub turning: Turning,
     /// In VR, what the left stick's forward is (ADR 0125).
@@ -289,6 +291,8 @@ pub(crate) struct Viewer {
     cursor: Option<(f64, f64)>,
     /// Keys held down, for the player's input (ADR 0106).
     held: HashSet<KeyCode>,
+    /// What is left of [`Config::walk`].
+    walk: Option<([f32; 2], f32)>,
     /// Gamepad events, if the platform has them (ADR 0115).
     pads: Option<gilrs::Gilrs>,
     /// The gamepads' sticks and settings.
@@ -355,6 +359,7 @@ impl Viewer {
             dragging: false,
             cursor: None,
             held: HashSet::new(),
+            walk: cfg.walk,
             pads: gilrs::Gilrs::new().ok(),
             pad: Pad::new(cfg.turning),
             msaa: cfg.msaa,
@@ -560,6 +565,13 @@ impl Viewer {
             key(KeyCode::KeyW) - key(KeyCode::KeyS),
             key(KeyCode::KeyD) - key(KeyCode::KeyA),
         );
+        let (forward, right) = match &mut self.walk {
+            Some(([r, f], left)) if *left > 0.0 && !self.shown.is_empty() => {
+                *left -= dt;
+                (*f, *r)
+            }
+            _ => (forward, right),
+        };
         let run = self.held.contains(&KeyCode::ShiftLeft) || self.held.contains(&KeyCode::ShiftRight);
         let open = self.runtime.world.resource::<ExpressionMenu>().radial.is_open();
         let mut input = self.runtime.world.resource_mut::<Input>();

@@ -847,6 +847,7 @@ mod tests {
                 world: Some(Package::new(civbb_corpus::world(), Vec::new())),
                 stations: Vec::new(),
                 trackers: None,
+                walk: None,
                 turning: crate::gamepad::Turning::default(),
                 steer: crate::vr::Steer::Head,
                 vignette: 0.0,

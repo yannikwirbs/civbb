@@ -24,7 +24,8 @@ const USAGE: &str = "usage:
   civbb-client bench [--avatars N] [--threads T[,T...]] [--frames F] [--warmup W]
                      [--avatar lean|bloated | --package <package.civpkg> --key <public-key-file>]
   civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
-                    [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--turn smooth|snap]
+                    [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--walk R,F,S]
+                    [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]]
   civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
@@ -48,7 +49,8 @@ pixels of both Quest 3 eyes. --world shows the generated test world (ground, sta
 through it (ADR 0110); E sits on its bench and gets up again, = and - scale the avatar (ADR 0114). X cycles
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
 world allows it (the test world does; ADR 0119). --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
-calibrated on the first frame (ADRs 0113, 0144). A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
+calibrated on the first frame (ADRs 0113, 0144). --walk walks for S seconds, right by R and forward by F (-1 to 1, as
+the keys do), then hands back to the keys. A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
 smooth, the default, or snap in 30-degree steps), jumps (A), crouches (B), lies prone (Y), uses the bench (X),
 cycles floor poses (D-pad down), flies (D-pad up) and
 cycles the camera (View/Back) alongside keyboard and mouse (ADR 0115). Tab or the pad's Start opens and closes the
@@ -208,7 +210,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut packages, mut key, mut corpus, mut copies, mut frames, mut lod) = (Vec::new(), None, None, 1, None, 0);
     let mut warmup = 60;
     let mut world = false;
-    let mut trackers = None;
+    let (mut trackers, mut walk) = (None, None);
     let mut turning = Turning::default();
     let mut steer = Steer::Head;
     let (mut vignette, mut seated, mut one_handed) = (None, false, None);
@@ -232,6 +234,11 @@ fn run_view(args: &[String]) -> ExitCode {
             "--trackers" => (it.next().and_then(|v| v.parse().ok()))
                 .and_then(Scripted::new)
                 .map(|s| trackers = Some(s)),
+            "--walk" => (it.next())
+                .and_then(|v| v.split(',').map(|n| n.parse::<f32>().ok()).collect::<Option<Vec<_>>>())
+                .and_then(|v| <[f32; 3]>::try_from(v).ok())
+                .filter(|[r, f, s]| r.abs() <= 1.0 && f.abs() <= 1.0 && *s >= 0.0)
+                .map(|[r, f, s]| walk = Some(([r, f], s))),
             "--turn" => (match it.next().map(String::as_str) {
                 Some("smooth") => Some(Turning::Smooth(gamepad::SMOOTH)),
                 Some("snap") => Some(Turning::Snap(gamepad::SNAP)),
@@ -351,6 +358,7 @@ fn run_view(args: &[String]) -> ExitCode {
         world: world.then(|| Package::new(civbb_corpus::world(), Vec::new())),
         stations: if world { vec![test_station()] } else { Vec::new() },
         trackers,
+        walk,
         turning,
         steer,
         vignette: vignette.unwrap_or(if xr { 1.0 } else { 0.0 }),
@@ -594,6 +602,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         world: None,
         stations: Vec::new(),
         trackers: None,
+        walk: None,
         turning: Turning::default(),
         steer: Steer::Head,
         vignette: 0.0,
