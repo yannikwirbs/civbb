@@ -46,6 +46,27 @@ fn corpus_round_trips_through_glb() {
 /// `X_*` extensions are checked: malformed JSON, unknown bones, node indices outside the scene and clip
 /// indices past the clips fail the import with the extension's name.
 #[test]
+fn what_the_exporter_left_out_is_a_warning() {
+    let with = |extras: Value| {
+        let mut bytes = br#"{"asset":{"version":"2.0","extras":"#.to_vec();
+        bytes.extend(extras.to_string().bytes());
+        bytes.extend(br#"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"root"}]}"#);
+        import(&bytes, &Limits::default(), no_files).map(|i| i.warnings)
+    };
+    let got = with(json!({"civbb_dropped": {"ParticleSystem": 3, "unbuilt\nModularAvatarMergeArmature": 1}}))
+        .expect("imports");
+    assert_eq!(
+        got,
+        [
+            "not exported: ParticleSystem (3)",
+            "not exported: unbuiltModularAvatarMergeArmature (1)"
+        ]
+    );
+    // Another shape is somebody else's extras.
+    assert_eq!(with(json!({"civbb_dropped": 1})).expect("imports"), [""; 0]);
+}
+
+#[test]
 fn hostile_source_extensions_are_rejected() {
     let reject = |expected: &str, ext: Value| {
         let (mut doc, bin) = triangle_doc();

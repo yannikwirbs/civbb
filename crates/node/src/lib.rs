@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use civbb_protocol::InstanceId;
+pub use connection::JOIN;
 use quinn::rustls::pki_types::CertificateDer;
 use tokio::sync::mpsc;
 pub use validate::Dropped;
@@ -24,6 +25,8 @@ pub use validate::Dropped;
 pub const MAX_PLAYERS: usize = 80;
 /// Events queued for one instance; poses past it are dropped, joins and leaves wait.
 const INSTANCE_QUEUE: usize = 1024;
+/// Connections past every instance's capacity that may still connect, to be told the node is full.
+const SPARE_CONNECTIONS: usize = 64;
 
 /// What a node hosts.
 #[derive(Debug, Clone)]
@@ -87,7 +90,12 @@ impl Node {
         let accept = endpoint.clone();
         let (shared, max_players) = (counters.clone(), config.max_players);
         tokio::spawn(async move {
+            let most = instances.len() * max_players + SPARE_CONNECTIONS;
             while let Some(incoming) = accept.accept().await {
+                if accept.open_connections() >= most {
+                    incoming.refuse();
+                    continue;
+                }
                 let (instances, counters) = (instances.clone(), shared.clone());
                 tokio::spawn(async move {
                     if let Ok(conn) = incoming.await {

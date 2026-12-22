@@ -386,3 +386,43 @@ async fn pings_get_the_node_clock_within_their_rate() {
     }
     dropped(&node, |d| d.rate, 3).await;
 }
+
+/// A connection on which nothing was sent yet.
+async fn connect(node: &Node) -> quinn::Connection {
+    let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
+    endpoint.set_default_client_config(dev::client_config(node.certificate.clone()).expect("client config"));
+    let connecting = endpoint.connect(node.addr, dev::SERVER_NAME).expect("connect");
+    connecting.await.expect("handshake")
+}
+
+#[tokio::test]
+async fn a_client_gets_one_stream_and_little_buffer_and_must_join_in_time() {
+    let node = node(false);
+    let short = Duration::from_millis(200);
+    let conn = connect(&node).await;
+    let (mut control, _recv) = conn.open_bi().await.expect("the control stream");
+    assert!(timeout(short, conn.open_bi()).await.is_err(), "a second stream opened");
+    assert!(
+        timeout(short, conn.open_uni()).await.is_err(),
+        "a one-way stream opened"
+    );
+    // A valid hello, then silence: connected but never joined.
+    let hello = ClientControl::Hello {
+        version: VERSION,
+        build: "test".into(),
+    };
+    control.write_all(&frame::encode(&hello)).await.expect("hello");
+    // Another that never even opens its control stream.
+    let silent = connect(&node).await;
+    let joined = Client::join(&node).await;
+    let late = civbb_node::JOIN + Duration::from_secs(4);
+    let (a, b) = tokio::join!(timeout(late, conn.closed()), timeout(late, silent.closed()));
+    assert!(
+        a.is_ok() && b.is_ok(),
+        "idle connections outlived the join deadline: {a:?} {b:?}"
+    );
+    assert!(
+        joined.conn.close_reason().is_none(),
+        "a joined player is not subject to the deadline"
+    );
+}

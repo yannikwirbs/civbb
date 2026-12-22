@@ -43,9 +43,12 @@ namespace Civbb.Exporter
 
         public bool HasDescriptor => descriptor != null;
 
-        public string Report() => descriptor == null ? "no VRChat descriptor"
-            : $"VRChat: {string.Join(", ", notes)}" + (skipped.Count > 0
-                ? $"; skipped {string.Join(", ", skipped.Select(s => $"{s.Key} {s.Value}"))}" : "");
+        public string Report() => (descriptor == null ? "no VRChat descriptor" : $"VRChat: {string.Join(", ", notes)}") +
+            (skipped.Count > 0 ? $"; skipped {string.Join(", ", skipped.Select(s => $"{s.Key} {s.Value}"))}" : "");
+
+        /// What was skipped as a JSON object of counts, for the source package: the compiler repeats it in its report.
+        public string Dropped() => skipped.Count == 0 ? null
+            : $"{{{string.Join(",", skipped.Select(s => $"{Json.Str(s.Key)}:{s.Value}"))}}}";
 
         void Skip(string what) => skipped[what] = skipped.TryGetValue(what, out int n) ? n + 1 : 1;
 
@@ -538,17 +541,31 @@ namespace Civbb.Exporter
                 $"\"freeze\":{Bool(P(so, "FreezeToWorld").boolValue)},\"rebake\":{Bool(P(so, "RebakeOffsetsWhenUnfrozen").boolValue)}}}}}";
         }
 
-        /// Counts VRChat components this exporter does not carry (head chops, audio, station, ...).
+        /// Counts every component this exporter does not carry, so no part of an avatar is lost silently: VRChat's (head
+        /// chops, audio, station, ...), Unity's (particles, lights, audio, cloth, ...), missing scripts, and those of
+        /// build-time tools (Modular Avatar, NDMF, VRCFury), whose avatar is not in its final form yet (#97).
         public void CountOthers()
         {
             var known = new HashSet<string> { "VRCAvatarDescriptor", "VRCPhysBone", "VRCPhysBoneCollider", "VRCContactSender",
                 "VRCContactReceiver", "VRCPositionConstraint", "VRCRotationConstraint", "VRCScaleConstraint",
-                "VRCParentConstraint", "VRCAimConstraint", "VRCLookAtConstraint", "PipelineManager" };
+                "VRCParentConstraint", "VRCAimConstraint", "VRCLookAtConstraint", "PipelineManager",
+                "Transform", "Animator", "SkinnedMeshRenderer", "MeshRenderer", "MeshFilter", "PositionConstraint",
+                "RotationConstraint", "ScaleConstraint", "ParentConstraint", "AimConstraint", "LookAtConstraint" };
             foreach (var c in root.GetComponentsInChildren<Component>(true))
             {
-                if (c != null && c.GetType().FullName.StartsWith("VRC.") && !known.Contains(c.GetType().Name))
+                if (c == null)
                 {
-                    Skip(c.GetType().Name);
+                    Skip("missing script");
+                    continue;
+                }
+                var type = c.GetType();
+                if (type.FullName.StartsWith("nadena.") || type.FullName.StartsWith("VF."))
+                {
+                    Skip($"unbuilt {type.Name}");
+                }
+                else if (!known.Contains(type.Name))
+                {
+                    Skip(type.Name);
                 }
             }
         }
