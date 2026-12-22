@@ -76,3 +76,8 @@ run that takes minutes.
   it. Run a new timing test alone and under load.
 - cargo-fuzz turns on debug assertions through RUSTFLAGS; a profile override `overflow-checks = false` alone changes
   nothing (cargo passes the flag only when the profile has `debug-assertions = true`). Replay the crash inputs.
+- Tokio's timers fire on a 15.6 ms grid on an idle Windows PC: a test or load generator that must send at 30 Hz paces
+  itself with `std::thread::sleep` on a thread of its own (multi-thread runtime), and code under test counts time by the
+  clock, not by timer ticks.
+- A test that counts acknowledgements breaks when they are batched, and its upper bounds become empty: count the node's
+  drops (`Node::dropped`) instead.
