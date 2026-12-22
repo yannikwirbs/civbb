@@ -28,6 +28,8 @@ pub struct Report {
     pub format_version: u32,
     /// The package's platform.
     pub platform: Platform,
+    /// What the exporter and the importer left out or approximated.
+    pub warnings: Vec<String>,
     /// Counts after import and after each stage, in compiler order.
     pub stages: Vec<Stage>,
     /// Size of the signed package.
@@ -111,10 +113,12 @@ pub fn compile(
     ));
     snapshot("compress", &imported);
     let avatar = imported.avatar.name.clone();
+    let warnings = std::mem::take(&mut imported.warnings);
     let bytes = package(imported, platform).encode_signed(key);
     times.push(format!("package {:.2}", since.elapsed().as_secs_f64()));
     log(format!("stage seconds: {}", times[1..].join(", ")));
     let report = Report {
+        warnings,
         report: REPORT_VERSION,
         avatar,
         compiler: COMPILER.into(),
@@ -142,6 +146,13 @@ impl Report {
             "{}, format v{}, {:?}, report v{}. Signed package: {} bytes.\n",
             self.compiler, self.format_version, self.platform, self.report, self.package_bytes
         );
+        if !self.warnings.is_empty() {
+            let _ = writeln!(md, "Left out or approximated:\n");
+            for w in &self.warnings {
+                let _ = writeln!(md, "- {w}");
+            }
+            let _ = writeln!(md);
+        }
         let levels = self.stages.iter().map(|s| s.stats.lod.len()).max().unwrap_or(1);
         let row = |label: &str, f: fn(&Stats) -> usize| -> Row { (label.into(), Box::new(f)) };
         let mut rows: Vec<Row> = vec![

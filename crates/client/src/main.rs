@@ -25,7 +25,7 @@ const USAGE: &str = "usage:
                      [--avatar lean|bloated | --package <package.civpkg> --key <key-file>]
   civbb-client view [<package.civpkg>... --key <key-file> | --avatar lean|bloated] [--copies N] [--frames F]
                     [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--turn smooth|snap]
-                    [--msaa N] [--vignette 0..1] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
+                    [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]]
   civbb-client measure <package.civpkg> --key <key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <key-file> [--images <dir>]
@@ -40,7 +40,8 @@ makes one from glTF or VRM), or of a corpus avatar (default bloated), with anima
 load in the background and appear as they are ready. Drag to
 orbit, scroll to zoom; CPU and GPU frame times are in the title. With --frames it exits after W + F frames
 (default W 60; the first creates the swapchain) and prints a summary of the last F. --lod draws every mesh at level L of its LOD chain (0 is full, default; past a mesh's last level, its
-last). --world shows the generated test world (ground, stairs, ramps, a platform, a wall) and the player walks
+last). --offscreen draws the --frames to a target of that size, without a window and unpaced: 4128x2208 has the
+pixels of both Quest 3 eyes. --world shows the generated test world (ground, stairs, ramps, a platform, a wall) and the player walks
 through it (ADR 0110); E sits on its bench and gets up again, = and - scale the avatar (ADR 0114). X cycles
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
 world allows it (the test world does; ADR 0119). --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
@@ -210,6 +211,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut vignette, mut seated, mut one_handed) = (None, false, None);
     let mut msaa = view::MSAA;
     let mut xr = false;
+    let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -257,6 +259,10 @@ fn run_view(args: &[String]) -> ExitCode {
                 xr = true;
                 Some(())
             }
+            "--offscreen" => (it.next().and_then(|v| v.split_once('x')))
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                .filter(|&(w, h): &(u32, u32)| w > 0 && h > 0)
+                .map(|size| offscreen = Some(size)),
             "--connect" => (it.next().and_then(|v| v.to_socket_addrs().ok()))
                 // IPv4 first: a node listens on 0.0.0.0 by default, and `localhost` resolves to ::1 first.
                 .and_then(|addrs| addrs.min_by_key(|a| a.is_ipv6()))
@@ -274,6 +280,10 @@ fn run_view(args: &[String]) -> ExitCode {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
+    }
+    if offscreen.is_some() && (xr || frames.is_none()) {
+        eprintln!("civbb-client: --offscreen needs --frames and no --xr\n{USAGE}");
+        return ExitCode::from(2);
     }
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
     let find = (cache.clone()).zip(key.clone()).map(|(dir, key)| {
@@ -347,9 +357,10 @@ fn run_view(args: &[String]) -> ExitCode {
         connect,
         find,
     };
-    let ran = match xr {
-        true => civbb_client::xr::run(cfg).map(|(s, pacing)| (s, Some(pacing))),
-        false => view::run(cfg).map(|s| (s, None)),
+    let ran = match offscreen {
+        _ if xr => civbb_client::xr::run(cfg).map(|(s, pacing)| (s, Some(pacing))),
+        Some((w, h)) => view::run_headless(cfg, w, h).map_or_else(|e| Err(e.to_string()), |(s, _)| Ok((s, None))),
+        None => view::run(cfg).map(|s| (s, None)),
     };
     match ran {
         Ok((s, pacing)) => {

@@ -111,6 +111,7 @@ pub fn import(
         deltas_left: limits.caps.shape_deltas,
         shapes_left: limits.caps.blend_shapes,
     };
+    im.dropped();
     im.buffers(gltf.blob.as_deref())?;
     let name = im.hierarchy()?;
     for m in im.doc.materials() {
@@ -209,6 +210,25 @@ pub fn import(
         blobs: im.blobs,
         warnings: im.warnings,
     })
+}
+
+impl Importer<'_> {
+    /// Warns about what the exporter says it left out (`asset.extras.civbb_dropped`: counts by component type).
+    fn dropped(&mut self) {
+        const MOST: usize = 64;
+        #[derive(serde::Deserialize)]
+        struct Extras {
+            civbb_dropped: BTreeMap<String, u32>,
+        }
+        let extras = self.doc.as_json().asset.extras.as_ref();
+        let Some(e) = extras.and_then(|raw| serde_json::from_str::<Extras>(raw.get()).ok()) else {
+            return;
+        };
+        for (what, n) in e.civbb_dropped.iter().take(MOST) {
+            let what: String = what.chars().filter(|c| !c.is_control()).take(MOST).collect();
+            self.warnings.push(format!("not exported: {what} ({n})"));
+        }
+    }
 }
 
 /// Parses and validates the document. gltf-json's validation indexes each primitive's POSITION accessor before

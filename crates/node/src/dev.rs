@@ -28,7 +28,9 @@ pub fn server_config() -> io::Result<(CertificateDer<'static>, quinn::ServerConf
         .map_err(io::Error::other)?;
     config.alpn_protocols = vec![ALPN.to_vec()];
     let crypto = QuicServerConfig::try_from(config).map_err(io::Error::other)?;
-    Ok((certificate, quinn::ServerConfig::with_crypto(Arc::new(crypto))))
+    let mut server = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+    server.transport_config(Arc::new(crate::connection::transport()));
+    Ok((certificate, server))
 }
 
 /// A client config that trusts only `certificate` and speaks the protocol's ALPN.

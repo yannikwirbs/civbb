@@ -152,7 +152,14 @@ fn client_config(certificate: &[u8]) -> Result<quinn::ClientConfig, String> {
         .with_no_client_auth();
     config.alpn_protocols = vec![ALPN.to_vec()];
     let crypto = QuicClientConfig::try_from(config).map_err(|e| e.to_string())?;
-    Ok(quinn::ClientConfig::new(Arc::new(crypto)))
+    // The client opens the only stream; a node has none to open.
+    let mut transport = quinn::TransportConfig::default();
+    transport
+        .max_concurrent_bidi_streams(0u32.into())
+        .max_concurrent_uni_streams(0u32.into());
+    let mut client = quinn::ClientConfig::new(Arc::new(crypto));
+    client.transport_config(Arc::new(transport));
+    Ok(client)
 }
 
 /// The control stream's receiving half and the bytes read past the last whole frame.

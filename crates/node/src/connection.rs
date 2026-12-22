@@ -16,8 +16,30 @@ use crate::{Clock, Instances};
 const CONTROL_QUEUE: usize = 256;
 /// How long a refused client gets to receive the refusal before the connection closes.
 const LINGER: Duration = Duration::from_secs(2);
+/// How long a connection may exist without being in an instance: before its join and after leaving.
+pub const JOIN: Duration = Duration::from_secs(5);
+/// Unread control bytes a client may have in flight: a few of the largest frames.
+const STREAM_WINDOW: u32 = 64 * 1024;
+/// Datagrams queued for one client before older ones are dropped: about half a second of a full instance's poses.
+/// Quinn's default of 1 MiB would play a slow receiver poses from many seconds ago.
+const SEND_BUFFER: usize = 64 * 1024;
+/// Datagrams received from one client and not read yet.
+const RECEIVE_BUFFER: usize = 64 * 1024;
 /// QUIC application close code after a refusal that ends the connection.
 const CLOSE_REFUSED: u32 = 1;
+
+/// What a client may make the node hold (ADR 0149): one control stream, and small windows. Quinn's defaults allow 200
+/// streams of 1.25 MB each before the client has even joined.
+pub fn transport() -> quinn::TransportConfig {
+    let mut t = quinn::TransportConfig::default();
+    t.max_concurrent_bidi_streams(1u32.into())
+        .max_concurrent_uni_streams(0u32.into())
+        .stream_receive_window(STREAM_WINDOW.into())
+        .receive_window(STREAM_WINDOW.into())
+        .datagram_receive_buffer_size(Some(RECEIVE_BUFFER))
+        .datagram_send_buffer_size(SEND_BUFFER);
+    t
+}
 
 /// Reads frames from the control stream; the buffer never holds more than one frame and one read.
 struct Control {
@@ -62,7 +84,9 @@ pub async fn serve(
     counters: Arc<Counters>,
     clock: Clock,
 ) {
-    let Ok((send, recv)) = conn.accept_bi().await else {
+    let mut deadline = tokio::time::Instant::now() + JOIN;
+    let Ok(Ok((send, recv))) = tokio::time::timeout_at(deadline, conn.accept_bi()).await else {
+        conn.close(CLOSE_REFUSED.into(), b"no control stream");
         return;
     };
     let (out, queue) = mpsc::channel(CONTROL_QUEUE);
@@ -124,12 +148,14 @@ pub async fn serve(
                 }
                 Ok(Some(ClientControl::Leave)) if joined.is_some() => {
                     avatar = None;
+                    deadline = tokio::time::Instant::now() + JOIN;
                     if let Some((player, events)) = joined.take() {
                         let _ = events.send(Event::Leave { player }).await;
                     }
                 }
                 Ok(Some(_)) | Err(_) => break Some(Refusal::Protocol),
             },
+            () = tokio::time::sleep_until(deadline), if joined.is_none() => break Some(Refusal::Protocol),
             () = tokio::time::sleep_until(avatars.ready().into()), if avatar.is_some() => {
                 if avatars.take(1.0)
                     && let (Some(avatar), Some((player, events))) = (avatar.take(), &joined)

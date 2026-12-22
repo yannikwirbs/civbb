@@ -44,6 +44,7 @@ namespace Civbb.Exporter
             Put("X_contacts", vrc.Contacts());
             Put("X_expressions", vrc.Expressions());
             vrc.CountOthers();
+            w.Dropped = vrc.Dropped();
             return (w.Finish(), $"{w.Report()}; {animator.report}; {constraints.report}; {vrc.Report()}");
         }
 
@@ -59,6 +60,8 @@ namespace Civbb.Exporter
             readonly Dictionary<Transform, int> nodeIndex = new Dictionary<Transform, int>();
             readonly Dictionary<Material, int> materialIndex = new Dictionary<Material, int>();
             readonly Dictionary<string, int> textureIndex = new Dictionary<string, int>();
+            /// `asset.extras.civbb_dropped`: components left out, by type.
+            public string Dropped;
             public readonly SortedDictionary<string, string> extensions = new SortedDictionary<string, string>();
             int primitives, vertices, triangles, shapes, multiFrameShapes, skippedTextures, skippedSubmeshes,
                 extraMaterials, missingBones, humanBones;
@@ -654,7 +657,8 @@ namespace Civbb.Exporter
                 {
                     bin.WriteByte(0);
                 }
-                var json = new StringBuilder("{\"asset\":{\"version\":\"2.0\",\"generator\":\"civbb-unity-exporter\"}");
+                var json = new StringBuilder("{\"asset\":{\"version\":\"2.0\",\"generator\":\"civbb-unity-exporter\"" +
+                    (Dropped == null ? "" : $",\"extras\":{{\"civbb_dropped\":{Dropped}}}") + "}");
                 var used = extensions.Keys.Concat(materials.Count > 0 ? new[] { "X_toon_material" } : new string[0]).ToList();
                 if (used.Count > 0)
                 {
