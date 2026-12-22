@@ -7,6 +7,16 @@ use crate::wire::{Error, Reader, put_blob, put_u16, put_u32, put_u64, put_varint
 pub const MAX_BUILD: usize = 64;
 /// Most acknowledgements in one datagram: with its header under QUIC's 1,200-byte minimum datagram size.
 pub const MAX_ACKS: usize = 256;
+/// Longest Opus frame of a voice datagram: twice what 20 ms take at 32 kbit/s.
+pub const MAX_VOICE: usize = 160;
+
+/// Reads a voice datagram's Opus frame.
+fn voice_frame(r: &mut Reader<'_>) -> Result<Vec<u8>, Error> {
+    match r.blob(MAX_VOICE, "voice frame")? {
+        [] => Err(Error::Invalid("voice frame")),
+        frame => Ok(frame.to_vec()),
+    }
+}
 
 /// An instance on a node; the hub hands it out (M1.7), a node's config until then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -345,6 +355,15 @@ pub enum ClientDatagram {
         /// Player and update sequence number, at most [`MAX_ACKS`].
         acks: Vec<(PlayerId, u16)>,
     },
+    /// 20 ms of the player's voice (ADR 0159); nothing is sent while it is silent.
+    Voice {
+        /// Counts the frames sent, wrapping: a gap is a loss.
+        seq: u16,
+        /// When its first sample was recorded, as in a pose.
+        time: u32,
+        /// The Opus frame, 1 to [`MAX_VOICE`] bytes.
+        frame: Vec<u8>,
+    },
 }
 
 impl Message for ClientDatagram {
@@ -364,6 +383,12 @@ impl Message for ClientDatagram {
                     put_u16(out, *seq);
                 }
             }
+            ClientDatagram::Voice { seq, time, frame } => {
+                out.push(3);
+                put_u16(out, *seq);
+                put_u32(out, *time);
+                put_blob(out, frame, MAX_VOICE, "voice frame");
+            }
         }
     }
 
@@ -381,6 +406,11 @@ impl Message for ClientDatagram {
                 }
                 ClientDatagram::Ack { acks }
             }
+            3 => ClientDatagram::Voice {
+                seq: r.u16("voice seq")?,
+                time: r.u32("voice time")?,
+                frame: voice_frame(r)?,
+            },
             tag => {
                 return Err(Error::UnknownTag {
                     what: "client datagram",
@@ -408,6 +438,17 @@ pub enum ServerDatagram {
         /// The update's sequence number.
         seq: u16,
     },
+    /// 20 ms of another player's voice, as it sent them.
+    Voice {
+        /// Whose.
+        player: PlayerId,
+        /// The speaker's frame count.
+        seq: u16,
+        /// When its first sample was recorded, as in a pose.
+        time: u32,
+        /// The Opus frame, 1 to [`MAX_VOICE`] bytes.
+        frame: Vec<u8>,
+    },
 }
 
 impl Message for ServerDatagram {
@@ -423,6 +464,18 @@ impl Message for ServerDatagram {
                 out.push(2);
                 put_u16(out, *seq);
             }
+            ServerDatagram::Voice {
+                player,
+                seq,
+                time,
+                frame,
+            } => {
+                out.push(3);
+                put_u16(out, player.0);
+                put_u16(out, *seq);
+                put_u32(out, *time);
+                put_blob(out, frame, MAX_VOICE, "voice frame");
+            }
         }
     }
 
@@ -434,6 +487,12 @@ impl Message for ServerDatagram {
                 update: Box::new(Update::read(r)?),
             },
             2 => ServerDatagram::Ack { seq: r.u16("ack seq")? },
+            3 => ServerDatagram::Voice {
+                player: PlayerId(r.u16("player")?),
+                seq: r.u16("voice seq")?,
+                time: r.u32("voice time")?,
+                frame: voice_frame(r)?,
+            },
             tag => {
                 return Err(Error::UnknownTag {
                     what: "server datagram",

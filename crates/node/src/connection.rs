@@ -120,6 +120,7 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
     let mut joined: Option<Joined> = None;
     let acks_per_second = validate::ACKS_PER_PLAYER * manager.max_players.max(1) as f64;
     let mut poses = Bucket::new(validate::POSE_BURST, validate::POSES_PER_SECOND);
+    let mut voices = Bucket::new(validate::VOICE_BURST, validate::VOICES_PER_SECOND);
     let mut acks = Bucket::new(acks_per_second, acks_per_second);
     let mut avatars = Bucket::new(validate::AVATAR_BURST, validate::AVATARS_PER_SECOND);
     let mut pings = Bucket::new(validate::PING_BURST, validate::PINGS_PER_SECOND);
@@ -203,12 +204,17 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                     // Over the rate first, so a flood costs no strikes; then bytes and values.
                     let event = match ClientDatagram::decode(&bytes) {
                         Ok(ClientDatagram::Pose { .. }) if !poses.take(1.0) => Err(Reason::Rate),
+                        Ok(ClientDatagram::Voice { .. }) if !voices.take(1.0) => Err(Reason::Rate),
                         Ok(ClientDatagram::Ack { acks: a }) if !acks.take(a.len().max(1) as f64) => Err(Reason::Rate),
                         Ok(ClientDatagram::Pose { time, update })
                             if !validate::in_range(&update) || !validate::on_time(time, clock.now()) =>
                         {
                             Err(Reason::Range)
                         }
+                        Ok(ClientDatagram::Voice { time, .. }) if !validate::on_time(time, clock.now()) => {
+                            Err(Reason::Range)
+                        }
+                        Ok(ClientDatagram::Voice { seq, time, frame }) => Ok(Event::Voice { player, seq, time, frame }),
                         Ok(ClientDatagram::Pose { time, update }) => Ok(Event::Pose { player, time, update }),
                         Ok(ClientDatagram::Ack { acks }) => Ok(Event::Acks { player, acks }),
                         Err(_) => Err(Reason::Malformed),

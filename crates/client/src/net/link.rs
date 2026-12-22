@@ -325,8 +325,8 @@ async fn session(
                     Ok(ServerDatagram::Pose { player, time, update }) => {
                         receive(&mut receivers, &mut acks, events, player, (time, clock), &update);
                     }
-                    // An undecodable datagram is dropped, as datagrams may be.
-                    Err(_) => {}
+                    // Played from #222 on. An undecodable datagram is dropped, as datagrams may be.
+                    Ok(ServerDatagram::Voice { .. }) | Err(_) => {}
                 }
             }
         }

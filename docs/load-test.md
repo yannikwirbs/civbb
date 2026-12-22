@@ -45,5 +45,19 @@ Against the estimate: the spread-out instance is 11 % over (18.9 updates per sec
 instead of 100, plus 10 % of headers), which is close enough. A crowd is 74 % over: #219 caps it. The latency is the wait for
 the tick and, for far senders, for their slot.
 
+### 2026-12-22, with voice (#221, ADR 0159)
+
+`--players 80 --seconds 8 --speakers N`: N players, spread over the groups, each send an 80-byte frame every 20 ms.
+
+| Speakers | Heard per player | Poses/s per pair | Packets/s out | Out MB/s | In MB/s | CPU cores | Voice latency ms p50 / p95 / p99 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 0 | 18.9 | 10,309 | 10.51 | 1.23 | 0.55 | |
+| 8 | 7.3 | 19.8 | 39,924 | 15.68 | 2.17 | 1.21 | 0.38 / 2.44 / 6.03 |
+| 80 | 12.0 | 18.9 | 51,726 | 17.25 | 2.92 | 1.64 | 0.22 / 2.43 / 8.62 |
+| 80, one crowd | 12.0 | 29.9 | 58,309 | 23.32 | 3.23 | 1.67 | 0.23 / 9.04 / 19.13 |
+
+The CPU without voice reads higher than in the table above (0.38), so compare within this one. In one of five runs with
+speakers a player was disconnected ("timed out"); not reproduced in the next three, see #227.
+
 Per server, before voice: at 0.4 to 0.6 cores a ten-core machine has the CPU for about 17 to 26 full instances, but one
 Gbit/s of uplink fills after 7 (crowds) to 11 (spread out). Bandwidth is the limit, not CPU.

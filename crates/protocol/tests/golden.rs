@@ -2,7 +2,7 @@
 //! that decoding hostile bytes fails cleanly and that whatever decodes re-encodes to the same bytes.
 
 use civbb_protocol::frame::{self, MAX_FRAME};
-use civbb_protocol::message::{MAX_ACKS, MAX_BUILD};
+use civbb_protocol::message::{MAX_ACKS, MAX_BUILD, MAX_VOICE};
 use civbb_protocol::pose::{MAX_PARAMS, Pose, Update};
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, Error, InstanceId, Message, PlayerId, Refusal, ServerControl,
@@ -150,6 +150,14 @@ fn client_datagrams() -> Vec<(ClientDatagram, &'static str)> {
             },
             "02 02 0100 0700 0200 0201",
         ),
+        (
+            ClientDatagram::Voice {
+                seq: 0x0102,
+                time: 0x0a0b_0c0d,
+                frame: vec![0x78, 1, 2],
+            },
+            "03 0201 0d0c0b0a 03 780102",
+        ),
     ]
 }
 
@@ -164,6 +172,15 @@ fn server_datagrams() -> Vec<(ServerDatagram, &'static str)> {
             "01 0100 0d0c0b0a 0500 00 02 0000 3412",
         ),
         (ServerDatagram::Ack { seq: 9 }, "02 0900"),
+        (
+            ServerDatagram::Voice {
+                player: PlayerId(1),
+                seq: 0x0102,
+                time: 0x0a0b_0c0d,
+                frame: vec![0x78, 1, 2],
+            },
+            "03 0100 0201 0d0c0b0a 03 780102",
+        ),
     ]
 }
 
@@ -204,6 +221,18 @@ fn bounds_are_refused_before_reading() {
         })
     ));
     // A full update of only parameters (field bit 17), stating 129 bytes.
+    // Voice: 161 bytes are too many, none too few.
+    let voice = |frame: Vec<u8>| ClientDatagram::decode(&[&hex("03 0000 00000000")[..], &frame].concat());
+    assert_eq!(
+        voice([&hex("a101")[..], &[7; MAX_VOICE + 1]].concat()),
+        Err(Error::TooLong {
+            what: "voice frame",
+            len: 161,
+            max: MAX_VOICE
+        })
+    );
+    assert!(voice([&hex("a001")[..], &[7; MAX_VOICE]].concat()).is_ok());
+    assert_eq!(voice(vec![0]), Err(Error::Invalid("voice frame")));
     let params = ClientDatagram::decode(&hex("01 00000000 0000 00 808008 0000 8101"));
     assert!(matches!(
         params,

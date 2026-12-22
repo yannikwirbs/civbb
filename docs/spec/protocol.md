@@ -49,8 +49,9 @@ bits above bit 1 fail the message.
 `Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`, 6 `Closed`.
 
 `ClientDatagram`: tag 1 `Pose { time: u32, update: Update }`, tag 2 `Ack { acks: varint count (at most 256) of
-(player: u16, seq: u16) }`. `ServerDatagram`: tag 1 `Pose { player: u16, time: u32, update: Update }`, tag 2
-`Ack { seq: u16 }`.
+(player: u16, seq: u16) }`, tag 3 `Voice { seq: u16, time: u32, frame: bytes(160) }`. `ServerDatagram`: tag 1 `Pose { player: u16, time: u32, update: Update }`, tag 2
+`Ack { seq: u16 }`, tag 3 `Voice { player: u16, seq: u16, time: u32, frame: bytes(160) }`. An empty voice frame fails the
+message.
 
 ## Time
 
@@ -92,6 +93,13 @@ bases updates on its newest acknowledged state still among its last 64, else sen
 each client's updates, answers the newest one applied with `ServerDatagram::Ack` at its next tick, and re-encodes them
 for each receiver against what that receiver acknowledged (`ClientDatagram::Ack`). A receiver is sent the newest pose
 of each sender at a rate that depends on their distance (ADR 0156), so it does not see every pose.
+
+## Voice
+
+A `Voice` datagram (ADR 0159) holds one Opus frame of 20 ms at 48 kHz, mono; `time` is the server time of its first
+sample (see Time), `seq` counts the speaker's frames, wrapping. A silent player sends none. The node never decodes a
+frame: it forwards each at once, with the speaker's id, to the players who hear the speaker, which are those for whom it
+is among the 12 nearest players talking within 25 m. It accepts 55 frames a second per player, 25 at once.
 
 ## Session
 

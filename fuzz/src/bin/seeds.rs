@@ -68,6 +68,7 @@ fn main() {
         ClientControl::Ping { time: 5 }.encode(),
         ServerControl::Pong { time: 5, server: 1_000_000 }.encode(),
         ClientDatagram::Ack { acks: vec![(PlayerId(1), 9)] }.encode(),
+        ClientDatagram::Voice { seq: 1, time: 1_000_000, frame: vec![0x78; 80] }.encode(),
         ClientControl::Hello { version: 1, build: "dev".into() }.encode(),
         ClientControl::Join { instance: InstanceId(7) }.encode(),
         ServerControl::Joined { instance: InstanceId(7), you: PlayerId(1) }.encode(),

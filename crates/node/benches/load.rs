@@ -1,8 +1,9 @@
 //! Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
 //! instance costs it: egress on the wire, CPU, and the latency of a relayed pose.
 //!
-//! `cargo bench -p civbb-node --bench load -- [--players 20,40,80] [--seconds 10] [--spacing 8]` prints one table row per player
-//! count. Method and results: `docs/load-test.md`.
+//! `cargo bench -p civbb-node --bench load -- [--players 20,40,80] [--seconds 10] [--spacing 8]
+//! [--speakers 0]` prints one table row per player count.
+//! Method and results: `docs/load-test.md`.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -22,6 +23,9 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 /// Time between a player's poses, and between its acknowledgements (ADR 0149).
 const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
+/// Time between a speaker's frames, and their size: Opus at 32 kbit/s (ADR 0159).
+const FRAME: Duration = Duration::from_millis(20);
+const FRAME_BYTES: usize = 80;
 /// Time for joins, congestion windows and acknowledged bases to settle before measuring.
 const WARM_UP: Duration = Duration::from_secs(4);
 /// IPv4 and UDP headers, which QUIC's own byte counts leave out.
@@ -132,6 +136,8 @@ struct State {
     bytes: u64,
     /// Microseconds from sampling each pose at its sender to receiving it here.
     latencies: Vec<u32>,
+    /// The same for each voice frame.
+    voice: Vec<u32>,
 }
 
 struct Player {
@@ -198,6 +204,7 @@ impl Player {
                         s.acks.insert(player, update.seq);
                     }
                 }
+                Ok(ServerDatagram::Voice { time, .. }) => s.voice.push(now.wrapping_sub(time)),
                 Err(e) => eprintln!("load: a bad datagram: {e:?}"),
             }
         }
@@ -295,6 +302,23 @@ fn drive(players: &[Arc<Player>], spacing: f32, time: Time, stop: &AtomicBool) {
     }
 }
 
+/// Sends the voices of `speakers` players, spread over the groups and over each 20 ms, until `stop`.
+fn speak(players: &[Arc<Player>], speakers: usize, time: Time, stop: &AtomicBool) {
+    let start = Instant::now();
+    for k in 0u32.. {
+        std::thread::sleep((start + FRAME / speakers as u32 * k).saturating_duration_since(Instant::now()));
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let i = k as usize % speakers;
+        players[i * players.len() / speakers].send(ClientDatagram::Voice {
+            seq: (k as usize / speakers) as u16,
+            time: time.now(),
+            frame: vec![i as u8; FRAME_BYTES],
+        });
+    }
+}
+
 /// UDP datagrams and bytes, headers included: from the node, to the node.
 fn wire(players: &[Arc<Player>]) -> [u64; 4] {
     players.iter().fold([0; 4], |a, p| {
@@ -309,7 +333,7 @@ fn wire(players: &[Arc<Player>]) -> [u64; 4] {
     })
 }
 
-async fn measure(count: usize, seconds: u64, spacing: f32) -> Result<(), Error> {
+async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize) -> Result<(), Error> {
     let server = Server::start(count)?;
     let mut time = None;
     let mut players = Vec::new();
@@ -323,6 +347,10 @@ async fn measure(count: usize, seconds: u64, spacing: f32) -> Result<(), Error> 
         let (players, stop) = (players.clone(), stop.clone());
         move || drive(&players, spacing, time, &stop)
     });
+    let speech = (speakers > 0).then(|| {
+        let (players, stop) = (players.clone(), stop.clone());
+        std::thread::spawn(move || speak(&players, speakers.min(count), time, &stop))
+    });
     tokio::time::sleep(WARM_UP).await;
 
     let cpu = server.cpu()?;
@@ -330,11 +358,13 @@ async fn measure(count: usize, seconds: u64, spacing: f32) -> Result<(), Error> 
         let mut s = p.state();
         (s.sent, s.received, s.applied, s.bytes) = (0, 0, 0, 0);
         s.latencies.clear();
+        s.voice.clear();
     }
     let (began, before) = (Instant::now(), wire(&players));
     tokio::time::sleep(Duration::from_secs(seconds)).await;
     let (took, after) = (began.elapsed().as_secs_f64(), wire(&players));
-    let (mut sent, mut received, mut applied, mut bytes, mut latencies) = (0, 0, 0, 0, Vec::new());
+    let (mut sent, mut received, mut applied, mut bytes, mut latencies, mut voice) =
+        (0, 0, 0, 0, Vec::new(), Vec::new());
     for p in players.iter() {
         let mut s = p.state();
         sent += s.sent;
@@ -342,10 +372,14 @@ async fn measure(count: usize, seconds: u64, spacing: f32) -> Result<(), Error> 
         applied += s.applied;
         bytes += s.bytes;
         latencies.append(&mut s.latencies);
+        voice.append(&mut s.voice);
     }
     let cpu_after = server.cpu()?;
     stop.store(true, Ordering::Relaxed);
     driver.join().map_err(|_| "the driver panicked")?;
+    if let Some(speech) = speech {
+        speech.join().map_err(|_| "the speakers panicked")?;
+    }
     if let Some(reason) = players.iter().find_map(|p| p.conn.close_reason()) {
         return Err(format!("a player was disconnected: {reason}").into());
     }
@@ -372,12 +406,23 @@ async fn measure(count: usize, seconds: u64, spacing: f32) -> Result<(), Error> 
         at(0.95),
         at(0.99),
     );
+    if !voice.is_empty() {
+        voice.sort_unstable();
+        let at = |q: f64| f64::from(voice[((voice.len() - 1) as f64 * q) as usize]) / 1000.0;
+        println!(
+            "voice: {speakers} speakers, {:.2} heard per player, latency ms {:.2} / {:.2} / {:.2}",
+            voice.len() as f64 / took / count as f64 * FRAME.as_secs_f64(),
+            at(0.5),
+            at(0.95),
+            at(0.99),
+        );
+    }
     Ok(())
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    let (mut counts, mut seconds, mut spacing) = (vec![20, 40, 80], 10, 8.0);
+    let (mut counts, mut seconds, mut spacing, mut speakers) = (vec![20, 40, 80], 10, 8.0, 0);
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -389,6 +434,7 @@ async fn main() -> Result<(), Error> {
             }
             "--seconds" => seconds = args.next().ok_or("--seconds needs a number")?.parse()?,
             "--spacing" => spacing = args.next().ok_or("--spacing needs metres")?.parse()?,
+            "--speakers" => speakers = args.next().ok_or("--speakers needs a number")?.parse()?,
             other => return Err(format!("unknown argument {other}").into()),
         }
     }
@@ -401,7 +447,7 @@ async fn main() -> Result<(), Error> {
         if count < 2 {
             return Err("an instance needs two players".into());
         }
-        measure(count, seconds, spacing).await?;
+        measure(count, seconds, spacing, speakers).await?;
     }
     Ok(())
 }

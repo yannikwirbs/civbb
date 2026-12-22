@@ -12,6 +12,7 @@ mod interest;
 pub mod manager;
 mod metrics;
 mod validate;
+mod voice;
 
 use std::io;
 use std::net::SocketAddr;
