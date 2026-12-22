@@ -45,6 +45,8 @@ def main():
         data = json.load(sys.stdin)
     except json.JSONDecodeError:
         data = {}
+    if mode == "hook" and data.get("agent_id"):  # a subagent: the transcript is its coordinator's (ADR 0160)
+        return
     n = context_tokens(data.get("transcript_path", ""))
     if mode == "statusline":
         print(f"ctx {n // 1000 if n else 0}k/{LIMIT // 1000}k")

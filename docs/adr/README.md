@@ -43,4 +43,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0157: the connection cap of 0149 point 3 (the node's player limit plus 64).
 - 0155 supersedes 0154 and ends the SDK recordings of 0046, 0047, 0049 and 0068 (existing tests stay).
 - 0148: the pose datagram sizes in the consequences of 0139 (4 bytes more for the sample time) and, for version 1 only, the version rule of 0137 point 6 (version 1 changed in place before any release).
+- 0160: "No subagent definitions for now" in 0092 (sprints with parallel workers).
 - 0159: speaking as an input of 0156's rates, and 0156's order of senders within a tick (it rotates).
