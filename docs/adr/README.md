@@ -39,5 +39,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0150: the phases 0004 gives LOD switching (#63), lights and shadows (#62) and the build-time tools of #97.
 - 0152 supersedes point 4 of 0087 once others than invited testers publish (the hub migrates packages).
 - 0153: the Phase 2 and 3 contents of 0004 (two spikes first, two script languages) and the language order of D2 (0001).
-- 0154 pauses the SDK recordings of 0046, 0047, 0049 and 0068 (no new ones until the legal review, #215).
+- 0155 supersedes 0154 and ends the SDK recordings of 0046, 0047, 0049 and 0068 (existing tests stay).
 - 0148: the pose datagram sizes in the consequences of 0139 (4 bytes more for the sample time) and, for version 1 only, the version rule of 0137 point 6 (version 1 changed in place before any release).
