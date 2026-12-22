@@ -1,14 +1,15 @@
-//! One instance's actor: its players, joins and leaves announced to the others, poses applied, acknowledged and
-//! relayed to each other player against that player's acknowledged state.
+//! One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
+//! every tick acknowledged and relayed to the players they are due for, against each one's acknowledged state.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
-use civbb_protocol::pose::{self, Update};
+use civbb_protocol::pose::{self, Pose, Update};
 use civbb_protocol::{AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::interest::{Rate, TICK};
 use crate::validate::{self, Bucket, Climb, Counters, Reason};
 
 /// QUIC application close code for a player whose control queue overflowed.
@@ -55,18 +56,41 @@ pub enum Event {
     },
 }
 
+/// A player's newest pose, as the ticks relay it.
+#[derive(Clone)]
+struct Newest {
+    pose: Arc<Pose>,
+    /// When it was sampled, in server microseconds (low 32 bits).
+    time: u32,
+    /// How many poses the player had before it.
+    index: u64,
+}
+
+/// One player's poses as another receives them.
+#[derive(Default)]
+struct Relay {
+    poses: pose::Sender,
+    /// The last pose sent, by [`Newest::index`].
+    sent: Option<u64>,
+    rate: Rate,
+    /// The first tick that may send again.
+    next: u64,
+}
+
 struct Player {
     conn: quinn::Connection,
     out: mpsc::Sender<ServerControl>,
     /// The player's own pose stream.
     poses: pose::Receiver,
     /// The other players' poses as this player receives them, by sender.
-    relays: HashMap<PlayerId, pose::Sender>,
+    relays: HashMap<PlayerId, Relay>,
     /// The avatar it wears, once named.
     avatar: Option<AvatarId>,
-    /// When its newest pose was applied, and the time it was sampled at.
+    /// Its newest pose, and when that was applied.
+    newest: Option<Newest>,
     moved: Instant,
-    time: u32,
+    /// Its newest applied update, until acknowledged.
+    applied: Option<u16>,
     /// Jumps past the speed limit it may still make.
     teleports: Bucket,
     /// How far it climbed, for worlds without flight.
@@ -89,6 +113,51 @@ impl Player {
     }
 }
 
+/// Sends every player the acknowledgement of its newest pose and the new poses of others that are due at `tick`: all
+/// at once, so that QUIC packs them into few packets. Returns whether poses wait for a later tick.
+fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
+    let newest: Vec<_> = (players.iter())
+        .filter_map(|(&id, p)| Some((id, p.newest.clone()?)))
+        .map(|(id, n)| (id, n.pose.root_metres(), n))
+        .collect();
+    let mut waiting = false;
+    for (&receiver, p) in players.iter_mut() {
+        if let Some(seq) = p.applied.take() {
+            p.send(ServerDatagram::Ack { seq });
+        }
+        let ears = p.newest.as_ref().map(|n| n.pose.root_metres());
+        for (sender, root, n) in &newest {
+            if *sender == receiver {
+                continue;
+            }
+            let relay = p.relays.entry(*sender).or_default();
+            if relay.sent == Some(n.index) {
+                continue;
+            }
+            // Who has not moved yet hears everyone at the full rate.
+            let distance = ears.map_or(0.0, |e| (0..3).map(|i| (e[i] - root[i]).powi(2)).sum::<f32>().sqrt());
+            let rate = relay.rate.at(distance);
+            if rate != relay.rate {
+                relay.rate = rate;
+                relay.next = rate.slot(tick, *sender, receiver);
+            }
+            if tick < relay.next {
+                waiting = true;
+                continue;
+            }
+            relay.next = rate.slot(tick + 1, *sender, receiver);
+            relay.sent = Some(n.index);
+            let update = relay.poses.share(&n.pose).into();
+            p.send(ServerDatagram::Pose {
+                player: *sender,
+                time: n.time,
+                update,
+            });
+        }
+    }
+    waiting
+}
+
 /// Runs the instance until every sender of `events` is gone; `flight` is whether its world allows flying.
 pub async fn run(
     id: InstanceId,
@@ -99,7 +168,24 @@ pub async fn run(
 ) {
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let mut next = 0u16;
-    while let Some(event) = events.recv().await {
+    let start = tokio::time::Instant::now();
+    let mut ticks = tokio::time::interval_at(start, TICK);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // Whether anything is there to send; an instance where nothing happens does not tick.
+    let mut waiting = false;
+    loop {
+        let event = tokio::select! {
+            event = events.recv() => match event {
+                Some(event) => event,
+                None => return,
+            },
+            _ = ticks.tick(), if waiting => {
+                // Ticks are counted by the clock, so coarse timers and skipped ticks don't stretch the rates.
+                let tick = start.elapsed().as_nanos() / TICK.as_nanos();
+                waiting = relay(&mut players, tick as u64);
+                continue;
+            }
+        };
         match event {
             Event::Join { conn, out, reply } => {
                 if players.len() >= max_players.min(usize::from(u16::MAX)) {
@@ -118,8 +204,9 @@ pub async fn run(
                     poses: pose::Receiver::default(),
                     relays: HashMap::new(),
                     avatar: None,
+                    newest: None,
                     moved: Instant::now(),
-                    time: 0,
+                    applied: None,
                     teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
                     climb: Climb::default(),
                 };
@@ -127,11 +214,15 @@ pub async fn run(
                 // of the newcomer's relay, so later deltas build on it. Queued before any datagram is relayed.
                 player.tell(ServerControl::Joined { instance: id, you });
                 for (&other, p) in &players {
-                    let pose = (p.poses.newest()).map(|pose| player.relays.entry(other).or_default().update(pose));
+                    let pose = p.newest.as_ref().map(|n| {
+                        let relay = player.relays.entry(other).or_default();
+                        relay.sent = Some(n.index);
+                        (n.time, Box::new(relay.poses.share(&n.pose)))
+                    });
                     player.tell(ServerControl::PlayerJoined {
                         player: other,
                         avatar: p.avatar,
-                        pose: pose.map(|u| (p.time, Box::new(u))),
+                        pose,
                     });
                     p.tell(ServerControl::PlayerJoined {
                         player: you,
@@ -172,25 +263,20 @@ pub async fn run(
                     },
                 };
                 sender.climb = climb;
-                let pose = Arc::new(sender.poses.keep(update.seq, pose).clone());
-                (sender.moved, sender.time) = (Instant::now(), time);
-                sender.send(ServerDatagram::Ack { seq: update.seq });
-                for (&other, p) in players.iter_mut() {
-                    if other != player {
-                        let update = p.relays.entry(player).or_default().share(&pose);
-                        p.send(ServerDatagram::Pose {
-                            player,
-                            time,
-                            update: update.into(),
-                        });
-                    }
-                }
+                sender.newest = Some(Newest {
+                    pose: Arc::new(sender.poses.keep(update.seq, pose).clone()),
+                    time,
+                    index: sender.newest.as_ref().map_or(0, |n| n.index + 1),
+                });
+                sender.moved = Instant::now();
+                sender.applied = Some(update.seq);
+                waiting = true;
             }
             Event::Acks { player, acks } => {
                 if let Some(p) = players.get_mut(&player) {
                     for (sender, seq) in acks {
                         match p.relays.get_mut(&sender) {
-                            Some(relay) if relay.sent(seq) => relay.ack(seq),
+                            Some(relay) if relay.poses.sent(seq) => relay.poses.ack(seq),
                             _ => counters.count(Reason::Spoofed),
                         }
                     }

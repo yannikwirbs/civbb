@@ -209,11 +209,13 @@ async fn walk_jump_climb_then_rise(node: &Node) -> Vec<bool> {
         a.until_acked(&mut tx, &at_height(4.0 + i as f32, i as f32 * 0.577))
             .await;
     }
-    let rising: Vec<u16> = (1..=8)
-        .map(|i| a.pose(&mut tx, &at_height(14.0, 5.77 + i as f32 * 0.25)))
-        .collect();
-    let acked = a.acks(&mut tx).await;
-    rising.iter().map(|seq| acked.contains(seq)).collect()
+    let mut acked = Vec::new();
+    // One at a time: the node acknowledges only the newest of poses that arrive within a tick.
+    for i in 1..=8 {
+        let seq = a.pose(&mut tx, &at_height(14.0, 5.77 + i as f32 * 0.25));
+        acked.push(a.acks(&mut tx).await.contains(&seq));
+    }
+    acked
 }
 
 #[tokio::test]
@@ -292,11 +294,7 @@ async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
     for i in 0..200 {
         a.pose(&mut tx, &at(3000.0 + i as f32 * 0.001));
     }
-    dropped(&node, |d| d.rate, 100).await;
-    assert!(
-        a.acks(&mut tx).await.len() <= 80,
-        "far more poses applied than the rate allows"
-    );
+    dropped(&node, |d| d.rate, 120).await;
 
     // Valid traffic still passes, and B saw nothing that was dropped.
     let last = at(3001.0);

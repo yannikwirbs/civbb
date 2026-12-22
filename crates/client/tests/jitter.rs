@@ -44,6 +44,8 @@ struct Net {
     delay: i64,
     jitter: i64,
     loss: f64,
+    /// Time between the poses the node relays (ADR 0156), 0 for every one.
+    every: i64,
 }
 
 /// What playback did over one stretch.
@@ -52,6 +54,8 @@ struct Stats {
     /// Largest and mean distance between the played root and the sent motion at the playback time, metres.
     max: f64,
     mean: f64,
+    /// Largest such distance in the stretch's first second, left out of the others.
+    early: f64,
     /// Frames past the newest pose (extrapolated or held).
     past: usize,
     frames: usize,
@@ -82,6 +86,7 @@ fn simulate(stretches: &[Net], seed: u64) -> Vec<Stats> {
     // The sender: arrival and sample time of each pose that is not lost.
     let mut arrivals = Vec::new();
     let (mut since, interval) = (0i64, 1_000_000 / 30);
+    let mut relayed = i64::MIN / 2;
     let mut now = 0;
     while now < end {
         now += FRAME;
@@ -91,6 +96,11 @@ fn simulate(stretches: &[Net], seed: u64) -> Vec<Stats> {
         }
         since = (since - interval).min(interval);
         let net = stretches[net_at(now).0];
+        // Half a pose of slack: the node's slots don't drift with the frames poses are sampled on.
+        if now - relayed < net.every - interval / 2 {
+            continue;
+        }
+        relayed = now;
         if rng.unit() < net.loss {
             continue;
         }
@@ -130,6 +140,8 @@ fn simulate(stretches: &[Net], seed: u64) -> Vec<Stats> {
                 s.mean += error;
                 s.frames += 1;
                 s.past += usize::from(past);
+            } else {
+                s.early = s.early.max(error);
             }
             s.delay = buffer.delay() as f64 / 1e3;
             s.target = buffer.target() as f64 / 1e3;
@@ -149,18 +161,21 @@ fn playback_follows_the_sent_motion_and_the_delay_follows_the_network() {
         delay: 1_000,
         jitter: 2_000,
         loss: 0.0,
+        every: 0,
     };
     let internet = Net {
         seconds: 10.0,
         delay: 40_000,
         jitter: 40_000,
         loss: 0.05,
+        every: 0,
     };
     let bad = Net {
         seconds: 10.0,
         delay: 80_000,
         jitter: 150_000,
         loss: 0.1,
+        every: 0,
     };
     let stretches = [lan, internet, bad, lan];
     let stats = simulate(&stretches, 0x9e37_79b9_7f4a_7c15);
@@ -195,6 +210,43 @@ fn playback_follows_the_sent_motion_and_the_delay_follows_the_network() {
     // A calm network brings the delay back down to the floor.
     assert_eq!(calm.delay, MIN_DELAY as f64 / 1e3, "{calm:?}");
     assert!(calm.max < 0.005, "{calm:?}");
+}
+
+#[test]
+fn playback_follows_the_rates_of_interest_management() {
+    // The tick of the node adds up to 17 ms to a home connection.
+    let at = |every| Net {
+        seconds: 10.0,
+        delay: 20_000,
+        jitter: 27_000,
+        loss: 0.0,
+        every,
+    };
+    let stretches = [at(0), at(66_667), at(200_000), at(0)];
+    let stats = simulate(&stretches, 0x9e37_79b9_7f4a_7c15);
+    for (net, s) in stretches.iter().zip(&stats) {
+        eprintln!(
+            "every {:>3} ms: error max {:.1} mm mean {:.2} mm, first second {:.1} mm, {:.1} % of frames past the \
+             newest pose, delay {:.0} ms (target {:.0})",
+            net.every / 1000,
+            s.max * 1e3,
+            s.mean * 1e3,
+            s.early * 1e3,
+            s.past as f64 * 100.0 / s.frames as f64,
+            s.delay,
+            s.target
+        );
+    }
+    let [full, half, low, near] = &stats[..] else {
+        unreachable!()
+    };
+    assert!(full.max < 0.005 && full.past == 0, "{full:?}");
+    assert!(half.max < 0.01 && half.early < 0.01, "{half:?}");
+    // The sway's chord over 200 ms is 25 mm; crossing into the band is extrapolated until the delay has grown.
+    assert!(low.max < 0.04 && low.early < 0.1, "{low:?}");
+    assert!((200.0..350.0).contains(&low.delay), "{low:?}");
+    // Coming near again shrinks the delay back to the floor.
+    assert_eq!(near.delay, MIN_DELAY as f64 / 1e3, "{near:?}");
 }
 
 #[test]
