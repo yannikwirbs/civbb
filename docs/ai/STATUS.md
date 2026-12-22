@@ -14,7 +14,7 @@ gives the before and after. Deltas need no change when a receiver skips states: 
 buffer follows lower rates on its own (5 Hz: about 200 ms + transit); keep relaying each pose's `time` unchanged. Pose
 datagrams are 153 B full 10-point, 46 desktop, plus 55 to 60 B of packet around each.
 
-Then, before M1.6: the first half of #202 (two viewer windows on this PC, looked at; nobody has yet). Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert
+Then, before M1.6: the rest of #202's first half (its last comment: what two windows showed, one open question). Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert
 <dir>/node.der`, then `civbb-client view <pkg> --key <key>.pub --world --connect localhost:7777 --cert <dir>/node.der
 --cache <dir>/cache` (and `--avatar lean` with the same `--key <key>.pub` and `--cache` for the second; `--trackers 10` gives
 scripted motion).

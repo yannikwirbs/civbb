@@ -28,8 +28,12 @@ const RECEIVE_BUFFER: usize = 64 * 1024;
 /// QUIC application close code after a refusal that ends the connection.
 const CLOSE_REFUSED: u32 = 1;
 
+/// Milliseconds without a packet after which a connection is dropped and its player leaves. Clients ping every second
+/// (ADR 0148); with Quinn's default of 30 s a crashed player stood around that long.
+const SILENT_MS: u32 = 10_000;
+
 /// What a client may make the node hold (ADR 0149): one control stream, and small windows. Quinn's defaults allow 200
-/// streams of 1.25 MB each before the client has even joined.
+/// streams of 1.25 MB each before the client has even joined. A client silent for [`SILENT_MS`] is gone.
 pub fn transport() -> quinn::TransportConfig {
     let mut t = quinn::TransportConfig::default();
     t.max_concurrent_bidi_streams(1u32.into())
@@ -37,7 +41,8 @@ pub fn transport() -> quinn::TransportConfig {
         .stream_receive_window(STREAM_WINDOW.into())
         .receive_window(STREAM_WINDOW.into())
         .datagram_receive_buffer_size(Some(RECEIVE_BUFFER))
-        .datagram_send_buffer_size(SEND_BUFFER);
+        .datagram_send_buffer_size(SEND_BUFFER)
+        .max_idle_timeout(Some(quinn::IdleTimeout::from(quinn::VarInt::from_u32(SILENT_MS))));
     t
 }
 
