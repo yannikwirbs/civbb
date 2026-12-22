@@ -145,6 +145,7 @@ fn node(flight: bool) -> Node {
         instances: vec![InstanceId(1)],
         max_players: 80,
         flight,
+        ..Config::default()
     })
     .expect("node starts")
 }

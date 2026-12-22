@@ -1,75 +1,159 @@
-//! `civbb-node`: runs a node with the instances named on the command line until the process is stopped.
+//! `civbb-node`: runs a node (`serve`) and manages a running one over its admin API.
 
+mod settings;
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
-use civbb_node::{Config, MAX_PLAYERS, Node};
-use civbb_protocol::InstanceId;
+use civbb_node::Node;
+use civbb_node::admin::{self, Instance, Open, Player};
+use settings::{Admin, Settings};
 
 const USAGE: &str = "usage:
-  civbb-node serve [--listen <addr:port>] [--instance <id>]... [--max-players N] [--flight] [--cert <out.der>]
+  civbb-node serve [--config <node.toml>] [--listen <addr:port>] [--instance <id>]... [--max-players N] [--flight]
+                   [--cert <out.der>]
+  civbb-node instances                     [--config <node.toml>]
+  civbb-node players <instance>            [--config <node.toml>]
+  civbb-node open <instance> [--max-players N] [--config <node.toml>]
+  civbb-node close <instance>              [--config <node.toml>]
+  civbb-node metrics                       [--config <node.toml>]
 
-Listens on --listen (default 0.0.0.0:7777) with a fresh self-signed development certificate, written as DER to
---cert so clients can trust it, and opens each --instance (default 1) for up to --max-players (default 80).
---flight lets players fly (the client's test world allows it); without it the node drops flying movement.";
+serve listens on --listen (default 0.0.0.0:7777) with a fresh self-signed development certificate, written as DER to
+--cert so clients can trust it, and opens each --instance for up to --max-players (default 80). Without a config file
+and --instance it opens instance 1. --flight lets players fly (the client's test world allows it); without it the node
+drops flying movement. Flags win over the config file, whose settings crates/node/node.example.toml lists.
 
-fn parse(args: &[String]) -> Result<(Config, Option<String>), String> {
-    let mut config = Config {
-        listen: "0.0.0.0:7777".parse().expect("a valid literal address"),
-        instances: Vec::new(),
-        max_players: MAX_PLAYERS,
-        flight: false,
-    };
-    let mut cert = None;
-    let mut it = args.iter();
-    while let Some(flag) = it.next() {
-        let mut value = || it.next().ok_or(format!("{flag} needs a value"));
-        match flag.as_str() {
-            "--listen" => config.listen = value()?.parse().map_err(|e| format!("--listen: {e}"))?,
-            "--instance" => config
-                .instances
-                .push(InstanceId(value()?.parse().map_err(|e| format!("--instance: {e}"))?)),
-            "--max-players" => config.max_players = value()?.parse().map_err(|e| format!("--max-players: {e}"))?,
-            "--cert" => cert = Some(value()?.clone()),
-            "--flight" => config.flight = true,
-            other => return Err(format!("unknown argument {other}")),
-        }
-    }
-    if config.instances.is_empty() {
-        config.instances.push(InstanceId(1));
-    }
-    Ok((config, cert))
-}
+The other commands talk to the running node whose config file (default node.toml) has an [admin] section.";
 
-#[tokio::main]
-async fn main() -> ExitCode {
+type Error = Box<dyn std::error::Error>;
+
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) != Some("serve") {
-        eprintln!("{USAGE}");
-        return ExitCode::FAILURE;
-    }
-    let (config, cert) = match parse(&args[1..]) {
-        Ok(parsed) => parsed,
-        Err(e) => {
-            eprintln!("civbb-node: {e}\n{USAGE}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let instances = config.instances.clone();
-    let node = match Node::start(config) {
-        Ok(node) => node,
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("civbb-node: {e}");
-            return ExitCode::FAILURE;
+            ExitCode::FAILURE
         }
-    };
-    if let Some(path) = cert
-        && let Err(e) = std::fs::write(&path, node.certificate.as_ref())
-    {
-        eprintln!("civbb-node: writing {path}: {e}");
-        return ExitCode::FAILURE;
     }
-    let ids: Vec<u64> = instances.iter().map(|i| i.0).collect();
-    eprintln!("civbb-node: listening on {}, instances {ids:?}", node.addr);
-    std::future::pending::<()>().await;
-    ExitCode::SUCCESS
+}
+
+fn run(args: &[String]) -> Result<(), Error> {
+    let Some((command, rest)) = args.split_first() else {
+        return Err(USAGE.into());
+    };
+    if command == "serve" {
+        return serve(settings::serve(rest)?);
+    }
+    let call = settings::call(rest)?;
+    let id = || call.instance.ok_or("which instance?");
+    match command.as_str() {
+        "instances" => {
+            for i in json::<Vec<Instance>>(&ask(&call.admin, "GET", "/instances", None)?)? {
+                println!(
+                    "instance {}: {} of {} players, {}",
+                    i.instance, i.players, i.max_players, i.address
+                );
+            }
+        }
+        "players" => {
+            let path = format!("/instances/{}/players", id()?);
+            for p in json::<Vec<Player>>(&ask(&call.admin, "GET", &path, None)?)? {
+                let avatar = p.avatar.as_deref().unwrap_or("none");
+                println!(
+                    "player {}: {}, {:.1} ms, avatar {avatar}",
+                    p.player, p.address, p.rtt_ms
+                );
+            }
+        }
+        "open" => {
+            let open = Open {
+                instance: id()?,
+                max_players: call.max_players,
+            };
+            let i: Instance = json(&ask(&call.admin, "POST", "/instances", Some(&open))?)?;
+            println!(
+                "opened instance {} for {} players at {}",
+                i.instance, i.max_players, i.address
+            );
+        }
+        "close" => {
+            ask(&call.admin, "DELETE", &format!("/instances/{}", id()?), None)?;
+        }
+        "metrics" => print!("{}", ask(&call.admin, "GET", "/metrics", None)?),
+        other => return Err(format!("unknown command {other}\n{USAGE}").into()),
+    }
+    Ok(())
+}
+
+fn json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Error> {
+    Ok(serde_json::from_str(text)?)
+}
+
+/// One request to the running node; an error unless it succeeds.
+fn ask(admin: &Admin, method: &str, path: &str, body: Option<&Open>) -> Result<String, Error> {
+    let file = admin.token_file.display();
+    let token = fs::read_to_string(&admin.token_file).map_err(|e| format!("{file}: {e}"))?;
+    let (status, body) = admin::request(admin.listen, token.trim(), method, path, body)
+        .map_err(|e| format!("no answer from {}: {e}", admin.listen))?;
+    match status {
+        200..=299 => Ok(body),
+        401 => Err(format!("the node does not take the token in {file}").into()),
+        404 => Err("no such instance".into()),
+        409 => Err("the instance exists already".into()),
+        503 => Err("the node is full".into()),
+        _ => Err(format!("the node answered {status}: {body}").into()),
+    }
+}
+
+/// The admin token in `path`: 32 random bytes as hex, made at the first start and readable by its owner only.
+fn token(path: &Path) -> io::Result<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Ok(text) if text.trim().len() < 32 => {
+            return Err(io::Error::other("a token needs at least 32 characters"));
+        }
+        read => return read.map(|t| t.trim().to_owned()),
+    }
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(token.as_bytes())?;
+    Ok(token)
+}
+
+/// Runs a node until the process is stopped or its admin API fails.
+fn serve(settings: Settings) -> Result<(), Error> {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    if let Some(cores) = settings.limits.cores {
+        runtime.worker_threads(cores.get());
+    }
+    runtime.enable_all().build()?.block_on(async {
+        let ids = settings.instances.clone();
+        let node = Node::start(settings.config())?;
+        if let Some(path) = &settings.cert {
+            fs::write(path, node.certificate.as_ref()).map_err(|e| format!("writing {}: {e}", path.display()))?;
+        }
+        let Some(admin) = &settings.admin else {
+            eprintln!("civbb-node: listening on {}, instances {ids:?}", node.addr);
+            return std::future::pending().await;
+        };
+        let file = admin.token_file.display();
+        let token = token(&admin.token_file).map_err(|e| format!("{file}: {e}"))?;
+        let listener = (tokio::net::TcpListener::bind(admin.listen).await)
+            .map_err(|e| format!("admin address {}: {e}", admin.listen))?;
+        eprintln!(
+            "civbb-node: listening on {}, instances {ids:?}, admin API on {} with the token in {file}",
+            node.addr,
+            listener.local_addr()?
+        );
+        let address = settings.public_address.clone().unwrap_or(node.addr.to_string());
+        Ok(admin::serve(listener, node.manager.clone(), token, address).await?)
+    })
 }

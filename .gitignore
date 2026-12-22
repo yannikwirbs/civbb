@@ -17,3 +17,6 @@
 .claude/settings.local.json
 .claude/*.lock
 __pycache__/
+# A node run from the repo: its settings and admin token (crates/node/node.example.toml).
+/node.toml
+*.token

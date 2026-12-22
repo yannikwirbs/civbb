@@ -46,7 +46,7 @@ Every encoding is canonical: a message has exactly one byte form.
 `avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
 bits above bit 1 fail the message.
 
-`Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`.
+`Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`, 6 `Closed`.
 
 `ClientDatagram`: tag 1 `Pose { time: u32, update: Update }`, tag 2 `Ack { acks: varint count (at most 256) of
 (player: u16, seq: u16) }`. `ServerDatagram`: tag 1 `Pose { player: u16, time: u32, update: Update }`, tag 2
@@ -108,5 +108,6 @@ of each sender at a rate that depends on their distance (ADR 0156), so it does n
    player's poses to the others as `ServerDatagram::Pose` with the sender's id (see Pose updates).
 6. After the join a client sends `ClientControl::Avatar` whenever it names or changes its avatar; the node keeps
    the newest and announces it to the others as `ServerControl::Avatar`.
-7. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
+7. When an instance is closed, its players are sent `Refused(Closed)` and the connection closes.
+8. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
    closes.

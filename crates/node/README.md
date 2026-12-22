@@ -4,6 +4,8 @@ The node (design doc §12, §12b; ADR 0138): one process that hosts many instanc
 over QUIC. Glue crate: depends on `civbb-protocol`, never on `civbb-render`. Licence: AGPL-3.0-only (D3).
 
 - `Node::start`: binds a `quinn` endpoint with a development certificate (`dev`) and opens the configured instances.
+- `manager`: opens and closes instances within the node's limits, seats players (ADR 0157).
+- `admin`: the HTTP API over it, with a token; `metrics`: counters and their Prometheus text.
 - `connection`: one task per client: hello and version negotiation, join, leave on the control stream; pose
   datagrams forwarded to the instance.
 - `instance`: one actor task per instance: assigns player ids, announces joins and leaves, applies poses and relays
@@ -17,5 +19,15 @@ over QUIC. Glue crate: depends on `civbb-protocol`, never on `civbb-render`. Lic
 cargo run -p civbb-node -- serve --listen 127.0.0.1:7777 --instance 1 --cert target/node.der
 ```
 
-`cargo bench -p civbb-node --bench load` measures a full instance (`docs/load-test.md`). The manager's API and metrics
-(#189) come next.
+With a config file (copy `node.example.toml` to `node.toml`) the node has an admin API, which the other commands use:
+
+```sh
+civbb-node serve --config node.toml
+civbb-node open 2 --max-players 20
+civbb-node instances
+civbb-node players 2
+civbb-node close 2
+civbb-node metrics
+```
+
+`cargo bench -p civbb-node --bench load` measures a full instance (`docs/load-test.md`).

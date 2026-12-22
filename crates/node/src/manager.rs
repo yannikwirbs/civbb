@@ -1,0 +1,201 @@
+//! The instances of a node and its capacity (ADR 0157): opening and closing instances, seats for players, and the
+//! limits that refuse either.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use civbb_protocol::InstanceId;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
+
+use crate::instance::{self, Event, PlayerInfo};
+use crate::metrics::Metrics;
+
+/// Events queued for one instance; poses past it are dropped, joins and leaves wait.
+const INSTANCE_QUEUE: usize = 1024;
+
+/// What a node takes on at most.
+#[derive(Debug, Clone)]
+pub struct Limits {
+    /// Instances open at once.
+    pub instances: usize,
+    /// Players in all instances together.
+    pub players: usize,
+    /// Bytes per second sent, headers included: while more goes out, nobody joins and no instance opens. Those
+    /// already in stay, so set it below what the uplink carries.
+    pub egress: Option<u64>,
+}
+
+impl Default for Limits {
+    /// Eight full instances, about what a Gbit/s of uplink carries (`docs/load-test.md`).
+    fn default() -> Self {
+        Limits {
+            instances: 8,
+            players: 8 * crate::MAX_PLAYERS,
+            egress: None,
+        }
+    }
+}
+
+/// Why an instance was not opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenError {
+    /// The id is in use.
+    Exists,
+    /// The node is at one of its [`Limits`].
+    Full,
+}
+
+/// An open instance, as the node lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstanceInfo {
+    /// Its id.
+    pub instance: InstanceId,
+    /// Players in it.
+    pub players: usize,
+    /// Players it holds at most.
+    pub max_players: usize,
+}
+
+struct Instance {
+    events: mpsc::Sender<Event>,
+    players: Arc<AtomicUsize>,
+    max_players: usize,
+}
+
+/// The node's instances and what is left of its capacity.
+pub struct Manager {
+    instances: Mutex<BTreeMap<InstanceId, Instance>>,
+    limits: Limits,
+    /// One permit per player the node still takes.
+    seats: Arc<Semaphore>,
+    /// Players per instance at most.
+    pub(crate) max_players: usize,
+    flight: bool,
+    pub(crate) metrics: Arc<Metrics>,
+}
+
+impl Manager {
+    pub(crate) fn new(mut limits: Limits, max_players: usize, flight: bool) -> Manager {
+        limits.players = limits.players.min(Semaphore::MAX_PERMITS);
+        Manager {
+            instances: Mutex::default(),
+            seats: Arc::new(Semaphore::new(limits.players)),
+            limits,
+            max_players,
+            flight,
+            metrics: Arc::default(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<InstanceId, Instance>> {
+        self.instances.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn egress_left(&self) -> bool {
+        self.limits
+            .egress
+            .is_none_or(|most| self.metrics.egress.load(Relaxed) < most)
+    }
+
+    /// Opens an instance for `max_players`, or the node's own maximum if that is less or none is given. Must run on
+    /// the node's Tokio runtime.
+    pub fn open(&self, id: InstanceId, max_players: Option<usize>) -> Result<InstanceInfo, OpenError> {
+        let mut instances = self.lock();
+        if instances.contains_key(&id) {
+            return Err(OpenError::Exists);
+        }
+        if instances.len() >= self.limits.instances || self.seats.available_permits() == 0 || !self.egress_left() {
+            return Err(OpenError::Full);
+        }
+        let max_players = max_players.unwrap_or(self.max_players).min(self.max_players);
+        let (events, queue) = mpsc::channel(INSTANCE_QUEUE);
+        let players = Arc::new(AtomicUsize::new(0));
+        let metrics = self.metrics.clone();
+        tokio::spawn(instance::run(
+            id,
+            max_players,
+            self.flight,
+            queue,
+            metrics,
+            players.clone(),
+        ));
+        instances.insert(
+            id,
+            Instance {
+                events,
+                players,
+                max_players,
+            },
+        );
+        Ok(InstanceInfo {
+            instance: id,
+            players: 0,
+            max_players,
+        })
+    }
+
+    /// Closes an instance: its players are told so and disconnected. `false` if there is none.
+    pub async fn close(&self, id: InstanceId) -> bool {
+        let removed = self.lock().remove(&id);
+        match removed {
+            Some(i) => i.events.send(Event::Close).await.is_ok(),
+            None => false,
+        }
+    }
+
+    /// The open instances by id.
+    pub fn instances(&self) -> Vec<InstanceInfo> {
+        (self.lock().iter())
+            .map(|(&instance, i)| InstanceInfo {
+                instance,
+                players: i.players.load(Relaxed),
+                max_players: i.max_players,
+            })
+            .collect()
+    }
+
+    /// The players in an instance, `None` if there is no such instance.
+    pub async fn players(&self, id: InstanceId) -> Option<Vec<PlayerInfo>> {
+        let (reply, answer) = oneshot::channel();
+        self.events(id)?.send(Event::List { reply }).await.ok()?;
+        answer.await.ok()
+    }
+
+    /// The metrics in Prometheus' text format.
+    pub fn metrics(&self) -> String {
+        self.metrics
+            .text(self.lock().len(), self.limits.players - self.seats.available_permits())
+    }
+
+    /// The queue of an instance's actor.
+    pub(crate) fn events(&self, id: InstanceId) -> Option<mpsc::Sender<Event>> {
+        self.lock().get(&id).map(|i| i.events.clone())
+    }
+
+    /// A player's place on the node until dropped, `None` when the node is full.
+    pub(crate) fn seat(&self) -> Option<OwnedSemaphorePermit> {
+        if !self.egress_left() {
+            return None;
+        }
+        self.seats.clone().try_acquire_owned().ok()
+    }
+
+    /// Connections the node accepts: its players and some more, to be told that it is full.
+    pub(crate) fn connections(&self) -> usize {
+        const SPARE: usize = 64;
+        self.limits.players.saturating_add(SPARE)
+    }
+}
+
+/// Keeps [`Metrics::egress`] up to date from the bytes the connections count once a second.
+pub(crate) async fn watch_egress(metrics: Arc<Metrics>) {
+    const WINDOW: u64 = 3;
+    let mut before = 0;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(WINDOW)).await;
+        let sent = metrics.sent.load(Relaxed);
+        metrics.egress.store((sent - before) / WINDOW, Relaxed);
+        before = sent;
+    }
+}

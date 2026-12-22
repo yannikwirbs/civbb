@@ -6,11 +6,13 @@ use std::time::Duration;
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, Message, PlayerId, Refusal, ServerControl, frame, negotiate,
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
+use crate::Clock;
 use crate::instance::Event;
-use crate::validate::{self, Bucket, Counters, Reason};
-use crate::{Clock, Instances};
+use crate::manager::Manager;
+use crate::metrics::Meter;
+use crate::validate::{self, Bucket, Reason};
 
 /// Control messages queued for one client before it counts as too slow (`instance::CLOSE_SLOW`).
 const CONTROL_QUEUE: usize = 256;
@@ -81,14 +83,31 @@ async fn write(mut send: quinn::SendStream, mut out: mpsc::Receiver<ServerContro
     let _ = tokio::time::timeout(LINGER, send.stopped()).await;
 }
 
-/// Serves `conn` until it closes or breaks the protocol, dropping what ADR 0146 doesn't accept.
-pub async fn serve(
-    conn: quinn::Connection,
-    instances: Arc<Instances>,
-    max_players: usize,
-    counters: Arc<Counters>,
-    clock: Clock,
-) {
+/// Being in an instance: as which player, its queue, and the seat taken on the node.
+struct Joined {
+    player: PlayerId,
+    events: mpsc::Sender<Event>,
+    _seat: OwnedSemaphorePermit,
+}
+
+/// Serves `conn` until it ends and counts its traffic.
+pub async fn serve(conn: quinn::Connection, manager: Arc<Manager>, clock: Clock) {
+    let mut meter = Meter::new(conn.clone());
+    let session = session(conn, &manager, clock);
+    tokio::pin!(session);
+    let mut second = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        tokio::select! {
+            () = &mut session => break,
+            _ = second.tick() => meter.sample(&manager.metrics),
+        }
+    }
+    meter.sample(&manager.metrics);
+}
+
+/// Speaks with a client until it closes or breaks the protocol, dropping what ADR 0146 doesn't accept.
+async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
+    let counters = &manager.metrics.dropped;
     let mut deadline = tokio::time::Instant::now() + JOIN;
     let Ok(Ok((send, recv))) = tokio::time::timeout_at(deadline, conn.accept_bi()).await else {
         conn.close(CLOSE_REFUSED.into(), b"no control stream");
@@ -98,8 +117,8 @@ pub async fn serve(
     let writer = tokio::spawn(write(send, queue));
     let mut control = Control { recv, buf: Vec::new() };
     let mut greeted = false;
-    let mut joined: Option<(PlayerId, mpsc::Sender<Event>)> = None;
-    let acks_per_second = validate::ACKS_PER_PLAYER * max_players.max(1) as f64;
+    let mut joined: Option<Joined> = None;
+    let acks_per_second = validate::ACKS_PER_PLAYER * manager.max_players.max(1) as f64;
     let mut poses = Bucket::new(validate::POSE_BURST, validate::POSES_PER_SECOND);
     let mut acks = Bucket::new(acks_per_second, acks_per_second);
     let mut avatars = Bucket::new(validate::AVATAR_BURST, validate::AVATARS_PER_SECOND);
@@ -119,26 +138,30 @@ pub async fn serve(
                     Err(reason) => break Some(reason),
                 },
                 Ok(Some(ClientControl::Join { instance })) if greeted && joined.is_none() => {
-                    let Some(events) = instances.get(&instance) else {
+                    let Some(events) = manager.events(instance) else {
                         let _ = out.send(ServerControl::Refused { reason: Refusal::NoInstance }).await;
+                        continue;
+                    };
+                    let Some(seat) = manager.seat() else {
+                        let _ = out.send(ServerControl::Refused { reason: Refusal::Full }).await;
                         continue;
                     };
                     let (reply, answer) = oneshot::channel();
                     let join = Event::Join { conn: conn.clone(), out: out.clone(), reply };
                     if events.send(join).await.is_err() {
-                        break None;
+                        break Some(Refusal::Closed);
                     }
                     match answer.await {
-                        Ok(Ok(player)) => joined = Some((player, events.clone())),
+                        Ok(Ok(player)) => joined = Some(Joined { player, events, _seat: seat }),
                         Ok(Err(reason)) => {
                             let _ = out.send(ServerControl::Refused { reason }).await;
                         }
-                        Err(_) => break None,
+                        Err(_) => break Some(Refusal::Closed),
                     }
                 }
                 Ok(Some(ClientControl::Avatar { avatar: named })) if joined.is_some() => {
                     match &joined {
-                        Some((player, events)) if avatar.is_none() && avatars.take(1.0) => {
+                        Some(Joined { player, events, .. }) if avatar.is_none() && avatars.take(1.0) => {
                             let _ = events.send(Event::Avatar { player: *player, avatar: named }).await;
                         }
                         _ => avatar = Some(named),
@@ -154,23 +177,26 @@ pub async fn serve(
                 Ok(Some(ClientControl::Leave)) if joined.is_some() => {
                     avatar = None;
                     deadline = tokio::time::Instant::now() + JOIN;
-                    if let Some((player, events)) = joined.take() {
+                    if let Some(Joined { player, events, .. }) = joined.take() {
                         let _ = events.send(Event::Leave { player }).await;
                     }
                 }
                 Ok(Some(_)) | Err(_) => break Some(Refusal::Protocol),
             },
+            () = async { if let Some(j) = &joined { j.events.closed().await } }, if joined.is_some() => {
+                break Some(Refusal::Closed);
+            }
             () = tokio::time::sleep_until(deadline), if joined.is_none() => break Some(Refusal::Protocol),
             () = tokio::time::sleep_until(avatars.ready().into()), if avatar.is_some() => {
                 if avatars.take(1.0)
-                    && let (Some(avatar), Some((player, events))) = (avatar.take(), &joined)
+                    && let (Some(avatar), Some(Joined { player, events, .. })) = (avatar.take(), &joined)
                 {
                     let _ = events.send(Event::Avatar { player: *player, avatar }).await;
                 }
             }
             d = conn.read_datagram(), if joined.is_some() => match d {
                 Ok(bytes) => {
-                    let Some((player, events)) = &joined else {
+                    let Some(Joined { player, events, .. }) = &joined else {
                         continue;
                     };
                     let player = *player;
@@ -206,7 +232,7 @@ pub async fn serve(
             },
         }
     };
-    if let Some((player, events)) = joined {
+    if let Some(Joined { player, events, .. }) = joined {
         let _ = events.send(Event::Leave { player }).await;
     }
     if let Some(reason) = refusal {

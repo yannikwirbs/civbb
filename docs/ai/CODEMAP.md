@@ -168,14 +168,20 @@ The node: one process hosting many instances, relaying their players' traffic ov
 Internal deps: civbb-protocol
 
 - `benches/load.rs`: Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
+- `src/admin.rs`: The admin API (ADR 0157): HTTP with JSON on a local address, every request carrying the node's token. The CLI
 - `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 - `src/dev.rs`: Development TLS: a fresh self-signed certificate per node start, and the client config that trusts one.
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 - `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 - `src/lib.rs`: The node (design doc §12, §12b; ADR 0138): one QUIC endpoint and many instances, each an actor task.
-- `src/main.rs`: `civbb-node`: runs a node with the instances named on the command line until the process is stopped.
+- `src/main.rs`: `civbb-node`: runs a node (`serve`) and manages a running one over its admin API.
+- `src/manager.rs`: The instances of a node and its capacity (ADR 0157): opening and closing instances, seats for players, and the
+- `src/metrics.rs`: What the node counts: dropped messages, bytes on the wire and tick times, and their Prometheus text.
+- `src/settings.rs`: The binary's settings: the config file (`node.example.toml` lists every key) and the command line's flags over it.
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
+- `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
+- `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
 - `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
 
 ## `crates/pipeline` (civbb-pipeline)
@@ -476,6 +482,7 @@ Internal deps: none
 - `docs/adr/0154-no-new-sdk-recordings-until-reviewed.md`: 0154: No new recordings from the VRChat SDK until the legal review
 - `docs/adr/0155-no-vrchat-sdk-on-our-side.md`: 0155: No VRChat SDK on our side
 - `docs/adr/0156-interest-management-by-distance-on-a-tick.md`: 0156: Interest management: rates by distance, sent on a 60 Hz tick
+- `docs/adr/0157-node-manager-admin-api-and-limits.md`: 0157: The node's manager: limits, a local admin API and a config file
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
