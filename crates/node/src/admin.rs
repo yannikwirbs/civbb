@@ -177,12 +177,13 @@ pub fn request(
     let mut stream = TcpStream::connect_timeout(&address, WAIT)?;
     stream.set_read_timeout(Some(WAIT))?;
     let body = body.map(serde_json::to_string).transpose()?.unwrap_or_default();
-    write!(
-        stream,
+    // In one write: the node may refuse and close before a body sent later arrives, which resets the connection.
+    let request = format!(
         "{method} {path} HTTP/1.0\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\n\
          Content-Length: {}\r\n\r\n{body}",
         body.len()
-    )?;
+    );
+    stream.write_all(request.as_bytes())?;
     let mut answer = String::new();
     stream.read_to_string(&mut answer)?;
     let bad = || io::Error::new(io::ErrorKind::InvalidData, "not an HTTP answer");
