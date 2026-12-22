@@ -31,6 +31,10 @@ fn build_validate_inspect() {
     std::fs::write(dir.join("lean.glb"), glb).unwrap();
 
     assert!(stdout(&civbb(&dir, &["keygen", "dev.key"])).contains("public key"));
+    let public = std::fs::read_to_string(dir.join("dev.key.pub")).unwrap();
+    assert_eq!(public.trim_end().len(), 64, "{public}");
+    // A key made before there were public key files gets its own from the next build.
+    std::fs::remove_file(dir.join("dev.key.pub")).unwrap();
     assert!(
         !civbb(&dir, &["keygen", "dev.key"]).status.success(),
         "keygen overwrote a key"
@@ -60,6 +64,7 @@ fn build_validate_inspect() {
         ),
         "{built}"
     );
+    assert_eq!(std::fs::read_to_string(dir.join("dev.key.pub")).unwrap(), public);
     let report: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("lean.report.json")).unwrap()).unwrap();
     assert_eq!(report["report"], 1);

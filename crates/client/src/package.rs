@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
-use civbb_format::package::{ContentKind, Header, Platform};
-use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, SigningKey, validate};
+use civbb_format::package::{ContentKind, Header, PackageError, Platform};
+use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, VerifyingKey, validate};
 use civbb_protocol::AvatarId;
 
 use crate::island::Model;
@@ -79,23 +79,56 @@ pub fn generated_id(document: &Document) -> AvatarId {
     AvatarId(package.with_document(document).id().0)
 }
 
-/// Reads, verifies and validates a package signed by the key whose seed is in `key`, and decodes its textures.
+/// The public keys in the file `path`, one per line in hex, as `civbb keygen` writes them: whom this client trusts to
+/// sign packages. A signing key is refused, so that nobody hands one out to show an avatar (ADR 0152).
+fn trusted_keys(path: &Path) -> Result<Vec<VerifyingKey>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() == 32 {
+        return Err(format!(
+            "{0}: this is a secret signing key; pass its public key, {0}.pub",
+            path.display()
+        ));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| format!("{}: not a public key file", path.display()))?;
+    let keys: Vec<VerifyingKey> = (text.lines().map(str::trim).filter(|l| !l.is_empty()))
+        .map(|l| public_key(l).ok_or_else(|| format!("{}: not a public key: {l}", path.display())))
+        .collect::<Result<_, _>>()?;
+    if keys.is_empty() {
+        return Err(format!("{}: no public key", path.display()));
+    }
+    Ok(keys)
+}
+
+/// The Ed25519 public key written as 64 hex digits.
+fn public_key(hex: &str) -> Option<VerifyingKey> {
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut bytes = [0; 32];
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
+    }
+    VerifyingKey::from_bytes(&bytes).ok()
+}
+
+/// Reads, verifies and validates a package signed by one of the public keys in the file `keys`, and decodes its
+/// textures.
 #[allow(clippy::type_complexity)]
-pub fn read(path: &Path, key: &Path) -> Result<(Document, Vec<Option<TextureImage>>), String> {
-    read_named(path, key).map(|(_, avatar, textures)| (avatar, textures))
+pub fn read(path: &Path, keys: &Path) -> Result<(Document, Vec<Option<TextureImage>>), String> {
+    read_named(path, keys).map(|(_, avatar, textures)| (avatar, textures))
 }
 
 /// [`read`], with the package's content id.
 #[allow(clippy::type_complexity)]
-pub fn read_named(path: &Path, key: &Path) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>), String> {
-    let seed: [u8; 32] = std::fs::read(key)
-        .map_err(|e| format!("{}: {e}", key.display()))?
-        .try_into()
-        .map_err(|_| format!("{}: a key file holds exactly 32 bytes", key.display()))?;
+pub fn read_named(path: &Path, keys: &Path) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>), String> {
+    let keys = trusted_keys(keys)?;
     let limits = ReadLimits::default();
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let key = SigningKey::from_bytes(&seed).verifying_key();
-    let pkg = civbb_format::Package::decode_verified(&bytes, &key, &limits).map_err(|e| e.to_string())?;
+    let pkg = (keys.iter())
+        .map(|key| civbb_format::Package::decode_verified(&bytes, key, &limits))
+        .find(|r| !matches!(r, Err(PackageError::BadSignature)))
+        .unwrap_or(Err(PackageError::BadSignature))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let avatar = pkg.document(&limits).map_err(|e| e.to_string())?;
     validate(&avatar, &Caps::default(), |id| pkg.blob(id).is_some()).map_err(|errors| {
         let list: Vec<String> = errors.iter().map(ToString::to_string).collect();

@@ -51,7 +51,7 @@ while IFS='|' read -r name _; do
     continue
   fi
   rm -rf "$dir/flip"
-  if ! ./target/release/civbb-client parity "$ref/$name" "$dir/pkg.civpkg" --key "$ref/key" --images "$dir/flip" \
+  if ! ./target/release/civbb-client parity "$ref/$name" "$dir/pkg.civpkg" --key "$ref/key.pub" --images "$dir/flip" \
     > "$dir/parity.json" 2> "$dir/parity.log" < /dev/null; then
     echo "$name: parity failed ($dir/parity.log)"
     continue

@@ -15,7 +15,7 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   so find the window by title. At 165 Hz `--frames 900` ends in 5 s: start the viewer and capture in one
   PowerShell call (`Start-Process -PassThru`, sleep, capture, `Stop-Process`).
 - Viewing pipeline content: `civbb keygen <scratchpad>/key`, `civbb build <src> --key <key> -o <scratchpad>/x.civpkg`,
-  then `civbb-client view <pkg> --key <key>`. Booth GLBs converted from FBX carry no textures (Yumeka: 0), so
+  then `civbb-client view <pkg> --key <key>.pub`. Booth GLBs converted from FBX carry no textures (Yumeka: 0), so
   they draw white; AliciaSolid (VRM) has textures.
 - Debug-build frame times mean nothing: the viewer took 45 ms CPU per frame in debug for what takes 1.5 ms in
   release (validation layer, unoptimised workspace crates).
