@@ -40,7 +40,7 @@ exporter as `"civbb.unity-exporter": "file:../../../../tools/unity-exporter"` in
 one was created with:
 
 ```
-"$(unity editors path 6000.3.28f1)/Editor/Unity.exe" -batchmode -nographics -quit -createProject D:/Documents/Repos/CIVBB/corpus/local/unity-export -logFile <log>
+"$(unity editors path 6000.3.28f1 --format human)/Editor/Unity.exe" -batchmode -nographics -quit -createProject D:/Documents/Repos/CIVBB/corpus/local/unity-export -logFile <log>
 ```
 
 then add `"civbb.unity-exporter": "file:../../../../tools/unity-exporter"` to its `Packages/manifest.json`.
@@ -49,7 +49,7 @@ run` always adds `-quit`, so the import runs through the Editor binary without `
 the package exists (ADR 0042; it survives the domain reload the SDK triggers):
 
 ```
-"$(unity editors path 2022.3.22f1)/Editor/Unity.exe" -batchmode -nographics -projectPath D:/Documents/Repos/CIVBB/corpus/local/unity-export-vrc -logFile <log> -executeMethod Civbb.Exporter.Batch.Import -civbbPackage <abs path>.unitypackage
+"$(unity editors path 2022.3.22f1 --format human)/Editor/Unity.exe" -batchmode -nographics -projectPath D:/Documents/Repos/CIVBB/corpus/local/unity-export-vrc -logFile <log> -executeMethod Civbb.Exporter.Batch.Import -civbbPackage <abs path>.unitypackage
 unity run corpus/local/unity-export-vrc --no-tail --log-file <log> -- -executeMethod Civbb.Exporter.Batch.Export
 unity run corpus/local/unity-export-vrc --no-tail --log-file <log> -- -executeMethod Civbb.Exporter.Batch.Export -civbbAvatar Assets/<prefab> -civbbOut <abs path>.glb [-civbbLayers "Base=Assets/<controller>;Gesture=...;FX=..."]
 ```
@@ -94,7 +94,7 @@ to 0 (ADR 0062), where our runtime samples time-driven material effects.
 ## Compile check without a licence
 
 ```
-D="$(unity editors path 6000.3.28f1)/Editor/Data"
+D="$(unity editors path 6000.3.28f1 --format human)/Editor/Data"
 "$D/NetCoreRuntime/dotnet.exe" "$D/DotNetSdkRoslyn/csc.dll" -nologo -noconfig -nostdlib -target:library \
   -langversion:9 -out:<scratch>/exporter.dll $(for f in $D/Managed/UnityEngine/*.dll; do echo -r:$f; done) \
   -r:$D/NetStandard/ref/2.1.0/netstandard.dll tools/unity-exporter/Editor/*.cs
