@@ -1,11 +1,12 @@
 //! The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 //! the simulation by bounded queues that the simulation only ever tries, so a frame never waits on the network.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
     ALPN, AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, ServerControl, ServerDatagram,
@@ -29,6 +30,9 @@ const CONNECT: Duration = Duration::from_secs(10);
 const SERVER_NAME: &str = "localhost";
 /// Time between pings once joined (ADR 0148).
 const PING: Duration = Duration::from_secs(1);
+/// Time between acknowledgement datagrams, each with the newest update applied per player: one datagram per pose
+/// would be 2,370 a second in a full instance. A base one interval older costs a delta nothing.
+const ACKS: Duration = Duration::from_millis(33);
 
 /// Where to connect and what to join.
 #[derive(Clone, Debug)]
@@ -241,6 +245,9 @@ async fn session(
     let mut receivers: HashMap<PlayerId, pose::Receiver> = HashMap::new();
     // An avatar named before the join is sent now.
     avatar.mark_changed();
+    let mut acks = BTreeMap::new();
+    let mut ack = tokio::time::interval(ACKS);
+    ack.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut pings = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
     loop {
         tokio::select! {
@@ -261,6 +268,15 @@ async fn session(
                 .encode();
                 conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
             }
+            _ = ack.tick(), if !acks.is_empty() => {
+                let mut newest: Vec<_> = std::mem::take(&mut acks).into_iter().collect();
+                while !newest.is_empty() {
+                    let rest = newest.split_off(newest.len().min(MAX_ACKS));
+                    let datagram = ClientDatagram::Ack { acks: newest }.encode();
+                    conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
+                    newest = rest;
+                }
+            }
             _ = pings.tick() => {
                 let m = frame::encode(&ClientControl::Ping { time: clock.local() as u64 });
                 send.write_all(&m).await.map_err(|e| e.to_string())?;
@@ -278,7 +294,7 @@ async fn session(
                     // The join snapshot's pose is the first update of the node's relay: applied and acknowledged
                     // like a relayed one (ADR 0141).
                     if let Some((time, update)) = pose {
-                        receive(&conn, &mut receivers, events, player, (time, clock), &update)?;
+                        receive(&mut receivers, &mut acks, events, player, (time, clock), &update);
                     }
                 }
                 ServerControl::Avatar { player, avatar } => {
@@ -286,6 +302,7 @@ async fn session(
                 }
                 ServerControl::PlayerLeft { player } => {
                     receivers.remove(&player);
+                    acks.remove(&player);
                     let _ = events.send(Event::PlayerLeft(player)).await;
                 }
                 ServerControl::Pong { time, server } => {
@@ -299,7 +316,7 @@ async fn session(
                 match ServerDatagram::decode(&d) {
                     Ok(ServerDatagram::Ack { seq }) => sender.ack(seq),
                     Ok(ServerDatagram::Pose { player, time, update }) => {
-                        receive(&conn, &mut receivers, events, player, (time, clock), &update)?;
+                        receive(&mut receivers, &mut acks, events, player, (time, clock), &update);
                     }
                     // An undecodable datagram is dropped, as datagrams may be.
                     Err(_) => {}
@@ -309,25 +326,22 @@ async fn session(
     }
 }
 
-/// Applies a relayed pose update sampled at server time `time` (low 32 bits), acknowledges it and reports the pose
+/// Applies a relayed pose update sampled at server time `time` (low 32 bits), notes it in `acks` and reports the pose
 /// with its time and arrival on `clock`; a stale one or one without its base is dropped unacknowledged.
 fn receive(
-    conn: &quinn::Connection,
     receivers: &mut HashMap<PlayerId, pose::Receiver>,
+    acks: &mut BTreeMap<PlayerId, u16>,
     events: &mpsc::Sender<Event>,
     player: PlayerId,
     (time, clock): (u32, &Clock),
     update: &pose::Update,
-) -> Result<(), String> {
+) {
     let arrival = clock.now();
     let Some(pose) = receivers.entry(player).or_default().receive(update) else {
-        return Ok(());
+        return;
     };
     let pose = Box::new(pose.clone());
-    let ack = ClientDatagram::Ack {
-        acks: vec![(player, update.seq)],
-    };
-    conn.send_datagram(ack.encode().into()).map_err(|e| e.to_string())?;
+    acks.insert(player, update.seq);
     // A full queue drops the pose: the next one supersedes it.
     let time = clock::expand(time, arrival);
     let _ = events.try_send(Event::Pose {
@@ -336,5 +350,4 @@ fn receive(
         arrival,
         pose,
     });
-    Ok(())
 }

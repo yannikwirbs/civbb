@@ -172,12 +172,12 @@ pub async fn run(
                     },
                 };
                 sender.climb = climb;
-                let pose = sender.poses.keep(update.seq, pose).clone();
+                let pose = Arc::new(sender.poses.keep(update.seq, pose).clone());
                 (sender.moved, sender.time) = (Instant::now(), time);
                 sender.send(ServerDatagram::Ack { seq: update.seq });
                 for (&other, p) in players.iter_mut() {
                     if other != player {
-                        let update = p.relays.entry(player).or_default().update(&pose);
+                        let update = p.relays.entry(player).or_default().share(&pose);
                         p.send(ServerDatagram::Pose {
                             player,
                             time,

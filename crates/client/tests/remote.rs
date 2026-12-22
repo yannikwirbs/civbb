@@ -197,20 +197,25 @@ fn two_networked_players_see_each_other_walk_and_leave() {
     let id = package.content.expect("named");
     let mut a = online(&node, &package, &[&package]);
     let mut b = online(&node, &package, &[&package]);
-    // Until both show the other's avatar and B walked a metre where A sees it.
+    // Until both show the other's avatar and B walked a metre where A sees it. Stepped by the wall clock, which the
+    // playback delay runs on: at 2 m/s, half a metre is 250 ms behind.
     let start = Instant::now();
+    let mut last = start;
     loop {
         assert!(start.elapsed() < WAIT, "{:?} {:?}", remotes(&mut a), remotes(&mut b));
-        a.step(DT);
-        b.step(DT);
-        std::thread::sleep(Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(5));
+        let dt = last.elapsed().as_secs_f32();
+        last = Instant::now();
+        a.step(dt);
+        b.step(dt);
         let (ra, rb) = (remotes(&mut a), remotes(&mut b));
         let walked = b.islands()[0].origin.pos;
         if let ([(seen_b, at)], [(seen_a, _)]) = (&ra[..], &rb[..])
             && seen_b.avatar == Some(id)
             && seen_a.avatar == Some(id)
             && walked[2] > 1.0
-            && (at.pos[2] - walked[2]).abs() < 0.3
+            && at.pos[2] > 1.0
+            && (at.pos[2] - walked[2]).abs() < 0.5
         {
             break;
         }

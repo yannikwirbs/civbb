@@ -70,3 +70,10 @@ path = "src/bin/seeds.rs"
 test = false
 doc = false
 bench = false
+
+# As in the main workspace (#153): `basisu`'s XUASTC-to-BC7 weight wraps in u32 and always comes back to 0..=16, so
+# release is correct; with the check on, every crash found there is this one and hides real ones. cargo-fuzz turns the
+# checks on through RUSTFLAGS; cargo passes `overflow-checks=off` only when the profile has debug assertions on.
+[profile.release.package.basisu]
+debug-assertions = true
+overflow-checks = false
