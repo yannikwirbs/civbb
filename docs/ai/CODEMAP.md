@@ -193,10 +193,12 @@ Internal deps: civbb-protocol
 - `src/metrics.rs`: What the node counts: dropped messages, bytes on the wire and tick times, and their Prometheus text.
 - `src/settings.rs`: The binary's settings: the config file (`node.example.toml` lists every key) and the command line's flags over it.
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
+- `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
 - `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
 - `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
+- `tests/voice.rs`: Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it;
 
 ## `crates/pipeline` (civbb-pipeline)
 
@@ -498,6 +500,7 @@ Internal deps: none
 - `docs/adr/0156-interest-management-by-distance-on-a-tick.md`: 0156: Interest management: rates by distance, sent on a 60 Hz tick
 - `docs/adr/0157-node-manager-admin-api-and-limits.md`: 0157: The node's manager: limits, a local admin API and a config file
 - `docs/adr/0158-audio-output-and-mixer.md`: 0158: Audio output: cpal, a wait-free mixer at 48 kHz, protection on the sum
+- `docs/adr/0159-voice-forwarding.md`: 0159: Voice through the node: the nearest twelve speakers, forwarded at once
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

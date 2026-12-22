@@ -641,7 +641,25 @@ What exists, by area. Read the section for the area you touch; update it when th
   component's node apart from the root transform, Proximity from a sender's second frame (ADR 0047). Format v13
   (`rebake` ADR 0046, contact shapes ADR 0047, PhysBone `version` ADR 0049, `Toon::light` ADR 0050).
 
+## Audio (`civbb-audio`)
+
+- ADR 0158, 48 kHz stereo f32. `mixer::mixer() -> (Control, Mixer)`: `Control::add(Spec { stereo, normalise, capacity },
+  gain) -> Option<Source>`; `Source::push` (whole frames that fit), `room`, `queued`, `set_gain` (atomic, 0 to 4, ramped
+  over a 480-frame block); a dropped source plays out. `Mixer::render(&mut [f32])` is the callback: no allocation, frees
+  go back to `Control` through a ring (`tests/alloc.rs`); 64 sources, later ones wait. `level.rs`: `Normaliser` (voice to
+  -20 dBFS RMS, at most +12 dB, held in pauses), `Limiter` (look-ahead 2 ms, `DELAY` 95 frames, ceiling -1 dBFS).
+- `device::Output::start(mixer, report)`: thread `civbb-audio` holds the cpal stream on the default device, reopens it
+  when cpal ends it (WASAPI: `StreamInvalidated` on a new default), steps the mixer by the clock without a device, retries
+  each second; `latency()`. The callback thread joins Windows' "Pro Audio" class. Client: `view --tone` only so far.
+  Loopback check (audible): `cargo test -p civbb-audio --test device -- --ignored --nocapture` (440 Hz back, 32 ms).
+
 ## Network (`protocol`, `node`)
+
+- Voice (ADR 0159): `ClientDatagram::Voice { seq, time, frame }`, `ServerDatagram::Voice { player, .. }` (`MAX_VOICE` 160
+  bytes). Node `voice.rs`: `choose` (12 nearest talking within 25 m, hysteresis), called by `instance::listen` when someone
+  starts and every 100 ms; `Event::Voice` forwards at once; `relay` leaves `voice::ROOM` of the datagram queue and starts
+  each tick with another sender; `Rate::at(distance, speaking)`. `validate::VOICES_PER_SECOND`. Tests `tests/voice.rs`
+  (one through a slow UDP line). The client drops voice datagrams until #222.
 
 - `civbb-protocol` (ADR 0137, spec `docs/spec/protocol.md`): version 1, hand-written bounded canonical codec
   (`wire::Reader`, varints minimal, no trailing bytes), `ClientControl`/`ServerControl` framed on one bidirectional

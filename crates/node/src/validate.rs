@@ -21,7 +21,11 @@ pub const AVATARS_PER_SECOND: f64 = 1.0;
 pub const PING_BURST: f64 = 5.0;
 /// Pings per second after the burst; those past it get no pong.
 pub const PINGS_PER_SECOND: f64 = 2.0;
-/// Furthest a pose's time may be from the node's clock, in microseconds: a synced client is off by under half a
+/// Voice frames per second a client may send: 50 of 20 ms with room for clocks that run fast.
+pub const VOICES_PER_SECOND: f64 = 55.0;
+/// Voice frames a client may send at once: half a second held up on the way.
+pub const VOICE_BURST: f64 = 25.0;
+/// Furthest a pose's or voice frame's time may be from the node's clock, in microseconds: a synced client is off by under half a
 /// round trip.
 pub const TIME_SLACK: i64 = 1_000_000;
 /// Malformed or out-of-range messages a client may send before the node closes its connection.

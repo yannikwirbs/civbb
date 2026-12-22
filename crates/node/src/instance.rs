@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use civbb_protocol::pose::{self, Pose, Update};
 use civbb_protocol::{AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
 use tokio::sync::{mpsc, oneshot};
@@ -14,6 +15,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::interest::{Rate, TICK};
 use crate::metrics::Metrics;
 use crate::validate::{self, Bucket, Climb, Reason};
+use crate::voice;
 
 /// QUIC application close code for a player whose control queue overflowed.
 pub const CLOSE_SLOW: u32 = 2;
@@ -37,6 +39,17 @@ pub enum Event {
         time: u32,
         /// The update.
         update: Box<Update>,
+    },
+    /// A frame of a player's voice, bounded.
+    Voice {
+        /// Whose.
+        player: PlayerId,
+        /// Its count of frames, relayed as is, as are the rest.
+        seq: u16,
+        /// When it was recorded, in server microseconds (low 32 bits).
+        time: u32,
+        /// The Opus frame.
+        frame: Vec<u8>,
     },
     /// The relayed updates a player applied.
     Acks {
@@ -114,6 +127,10 @@ struct Player {
     moved: Instant,
     /// Its newest applied update, until acknowledged.
     applied: Option<u16>,
+    /// When its last voice frame came.
+    spoke: Option<Instant>,
+    /// Whose voices it hears ([`voice::choose`]).
+    hears: Vec<PlayerId>,
     /// Jumps past the speed limit it may still make.
     teleports: Bucket,
     /// How far it climbed, for worlds without flight.
@@ -129,27 +146,63 @@ impl Player {
         }
     }
 
-    /// Sends a datagram. Datagrams past QUIC's send buffer replace older ones: a slow receiver loses poses, the node
-    /// holds nothing for it.
-    fn send(&self, m: ServerDatagram) {
-        let _ = self.conn.send_datagram(m.encode().into());
+    /// Whether it talks at `now`.
+    fn talking(&self, now: Instant) -> bool {
+        self.spoke.is_some_and(|at| now.duration_since(at) < voice::TALKING)
+    }
+
+    /// Where it stands, once it said so.
+    fn place(&self) -> Option<[f32; 3]> {
+        self.newest.as_ref().map(|n| n.pose.root_metres())
+    }
+
+    /// Sends a datagram. Datagrams past QUIC's send buffer replace older ones; the node holds nothing for a slow
+    /// receiver.
+    fn send(&self, m: impl Into<Bytes>) {
+        let _ = self.conn.send_datagram(m.into());
+    }
+}
+
+/// Metres between two places; none for who has no place yet, who hears everyone as if near.
+fn distance(from: Option<[f32; 3]>, to: [f32; 3]) -> f32 {
+    from.map_or(0.0, |f| (0..3).map(|i| (f[i] - to[i]).powi(2)).sum::<f32>().sqrt())
+}
+
+/// Chooses whom each player hears among those talking at `now`. Who has sent no pose is nowhere and not heard.
+fn listen(players: &mut BTreeMap<PlayerId, Player>, now: Instant) {
+    let talking: Vec<_> = (players.iter())
+        .filter(|(_, p)| p.talking(now))
+        .filter_map(|(&id, p)| Some((id, p.place()?)))
+        .collect();
+    for (&id, p) in players.iter_mut() {
+        let ears = p.place();
+        let others = talking.iter().filter(|(speaker, _)| *speaker != id);
+        voice::choose(
+            &mut p.hears,
+            others.map(|&(speaker, place)| (speaker, distance(ears, place))),
+        );
     }
 }
 
 /// Sends every player the acknowledgement of its newest pose and the new poses of others that are due at `tick`: all
-/// at once, so that QUIC packs them into few packets. Returns whether poses wait for a later tick.
+/// at once, so that QUIC packs them into few packets. Poses leave [`voice::ROOM`] in the queue; the rest wait. Returns
+/// whether poses wait for a later tick.
 fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
+    let now = Instant::now();
     let newest: Vec<_> = (players.iter())
-        .filter_map(|(&id, p)| Some((id, p.newest.clone()?)))
-        .map(|(id, n)| (id, n.pose.root_metres(), n))
+        .filter_map(|(&id, p)| Some((id, p.newest.clone()?, p.talking(now))))
+        .map(|(id, n, talking)| (id, n.pose.root_metres(), n, talking))
         .collect();
+    // Each tick starts with another sender, so that a receiver without room for all misses each in turn.
+    let (last, first) = newest.split_at(tick as usize % newest.len().max(1));
     let mut waiting = false;
     for (&receiver, p) in players.iter_mut() {
         if let Some(seq) = p.applied.take() {
-            p.send(ServerDatagram::Ack { seq });
+            p.send(ServerDatagram::Ack { seq }.encode());
         }
-        let ears = p.newest.as_ref().map(|n| n.pose.root_metres());
-        for (sender, root, n) in &newest {
+        let ears = p.place();
+        let mut room = p.conn.datagram_send_buffer_space().saturating_sub(voice::ROOM);
+        for (sender, root, n, talking) in first.iter().chain(last) {
             if *sender == receiver {
                 continue;
             }
@@ -157,25 +210,27 @@ fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
             if relay.sent == Some(n.index) {
                 continue;
             }
-            // Who has not moved yet hears everyone at the full rate.
-            let distance = ears.map_or(0.0, |e| (0..3).map(|i| (e[i] - root[i]).powi(2)).sum::<f32>().sqrt());
-            let rate = relay.rate.at(distance);
+            let speaking = *talking && p.hears.contains(sender);
+            let rate = relay.rate.at(distance(ears, *root), speaking);
             if rate != relay.rate {
                 relay.rate = rate;
                 relay.next = rate.slot(tick, *sender, receiver);
             }
-            if tick < relay.next {
+            if tick < relay.next || room == 0 {
                 waiting = true;
                 continue;
             }
             relay.next = rate.slot(tick + 1, *sender, receiver);
             relay.sent = Some(n.index);
             let update = relay.poses.share(&n.pose).into();
-            p.send(ServerDatagram::Pose {
+            let pose = ServerDatagram::Pose {
                 player: *sender,
                 time: n.time,
                 update,
-            });
+            }
+            .encode();
+            room = room.saturating_sub(pose.len());
+            p.send(pose);
         }
     }
     waiting
@@ -199,6 +254,8 @@ pub async fn run(
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // Whether anything is there to send; an instance where nothing happens does not tick.
     let mut waiting = false;
+    // When it was last chosen who hears whom.
+    let mut chosen = Instant::now();
     loop {
         let event = tokio::select! {
             event = events.recv() => match event {
@@ -235,6 +292,8 @@ pub async fn run(
                     newest: None,
                     moved: Instant::now(),
                     applied: None,
+                    spoke: None,
+                    hears: Vec::new(),
                     teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
                     climb: Climb::default(),
                 };
@@ -300,6 +359,34 @@ pub async fn run(
                 sender.moved = Instant::now();
                 sender.applied = Some(update.seq);
                 waiting = true;
+            }
+            // Forwarded at once: a tick would add up to 17 ms to every word.
+            Event::Voice {
+                player,
+                seq,
+                time,
+                frame,
+            } => {
+                let now = Instant::now();
+                let Some(speaker) = players.get_mut(&player) else {
+                    continue;
+                };
+                let starts = !speaker.talking(now);
+                speaker.spoke = Some(now);
+                if starts || now.duration_since(chosen) >= voice::CHOOSE {
+                    listen(&mut players, now);
+                    chosen = now;
+                }
+                let voice = ServerDatagram::Voice {
+                    player,
+                    seq,
+                    time,
+                    frame,
+                };
+                let bytes = Bytes::from(voice.encode());
+                for p in players.values().filter(|p| p.hears.contains(&player)) {
+                    p.send(bytes.clone());
+                }
             }
             Event::Acks { player, acks } => {
                 if let Some(p) = players.get_mut(&player) {

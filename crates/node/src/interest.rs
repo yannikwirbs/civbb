@@ -1,7 +1,7 @@
 //! Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 //! them, and at which ticks.
 //!
-//! Visibility, friendship (M1.7) and who is speaking (M1.6) become further inputs of [`Rate::at`].
+//! Visibility and friendship (M1.7) become further inputs of [`Rate::at`].
 
 use std::time::Duration;
 
@@ -29,8 +29,12 @@ pub enum Rate {
 }
 
 impl Rate {
-    /// The rate for a sender `distance` metres away that was heard at `self` so far.
-    pub fn at(self, distance: f32) -> Rate {
+    /// The rate for a sender `distance` metres away that was heard at `self` so far. One whose voice the receiver hears
+    /// moves at the full rate: people look at who talks.
+    pub fn at(self, distance: f32, speaking: bool) -> Rate {
+        if speaking {
+            return Rate::Full;
+        }
         let past = |edge: f32, slower: bool| distance > if slower { edge } else { edge * HYSTERESIS };
         if past(FAR, self == Rate::Low) {
             Rate::Low
@@ -77,7 +81,8 @@ mod tests {
             (Rate::Low, 9.0, Rate::Full),
             (Rate::Full, 100.0, Rate::Low),
         ] {
-            assert_eq!(before.at(distance), want, "{before:?} at {distance} m");
+            assert_eq!(before.at(distance, false), want, "{before:?} at {distance} m");
+            assert_eq!(before.at(distance, true), Rate::Full);
         }
     }
 

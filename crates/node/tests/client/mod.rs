@@ -24,10 +24,15 @@ pub struct Client {
 
 impl Client {
     pub async fn connect(node: &Node) -> Client {
+        Client::connect_through(node, node.addr).await
+    }
+
+    /// Connects to the node through `addr`, which forwards to it.
+    pub async fn connect_through(node: &Node, addr: std::net::SocketAddr) -> Client {
         let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
         endpoint.set_default_client_config(dev::client_config(node.certificate.clone()).expect("client config"));
         let conn = endpoint
-            .connect(node.addr, dev::SERVER_NAME)
+            .connect(addr, dev::SERVER_NAME)
             .expect("connect")
             .await
             .expect("handshake");
@@ -48,6 +53,13 @@ impl Client {
             time,
             update: update.into(),
         };
+        self.conn.send_datagram(m.encode().into()).expect("datagram");
+    }
+
+    /// Sends a voice frame stamped with the node's clock.
+    pub fn voice(&self, seq: u16, frame: Vec<u8>) {
+        let time = self.clock.now() as u32;
+        let m = ClientDatagram::Voice { seq, time, frame };
         self.conn.send_datagram(m.encode().into()).expect("datagram");
     }
 
@@ -80,7 +92,12 @@ impl Client {
 
     /// Hello and join instance 1; returns the client's player id.
     pub async fn join(node: &Node) -> (Client, PlayerId) {
-        let mut c = Client::connect(node).await;
+        Client::connect(node).await.enter().await
+    }
+
+    /// [`Client::join`] of a connected client.
+    pub async fn enter(self) -> (Client, PlayerId) {
+        let mut c = self;
         c.send(ClientControl::Hello {
             version: VERSION,
             build: "test".into(),
