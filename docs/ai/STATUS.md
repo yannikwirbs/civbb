@@ -8,6 +8,10 @@ recheck (#174) only.
 
 ## Next
 
+Either `/continue` with #222, or `/sprint` (ADR 0160, set up but never run) with #222 and #51 as the first two workers
+(ADR numbers 0161 and 0162). #51's worker also does the export half of #226 (its comment says why); playback stays in
+#226. #223 to #225 need #222 first; #200 suits a third worker. A fresh `target/debug` is 12 GB (one per worktree).
+
 #222 (voice from microphone to speaker), then M1.6 in order (#223 to #226, #227 when a session has room). Its pieces are
 there: `civbb-audio` (ADR 0158) and voice datagrams through the node (ADR 0159). It decides where Opus is decoded (the
 callback may not allocate or wait) and adds libopus, a native dependency: read LESSONS-parsers.md and check both Linux CI
@@ -52,8 +56,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-22 (52): Unity's licence is active again; #208 closed (dropped-component list verified). Next: #190.
 - 2026-12-22 (53): M1.5 closed. #190 load test, #188 interest management on a 60 Hz tick (ADR 0156: 80 players 26 to
   10.5 MB/s, 3.8 to under 0.4 cores), #189 node manager (ADR 0157). Filed #219 to #226. Next: #202's first half, #220.
 - 2026-12-22 (54): #202's first half done (`view --walk`). #220 closed: `civbb-audio` (ADR 0158), `view --tone`. #221
   closed: voice datagrams, the nearest 12 within 25 m (ADR 0159). Filed #227. Next: #222.
+- 2026-12-23 (55): `/sprint` set up (ADR 0160), no sprint run yet. The node's admin client no longer has its connection
+  reset on a refusal (a flaky test). Next: #222, alone or as a sprint with #51.
