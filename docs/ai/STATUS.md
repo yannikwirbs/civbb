@@ -8,14 +8,19 @@ recheck (#174) only.
 
 ## Next
 
-First the rest of #202's first half (its last comment: what two windows showed, one open question). Two viewers on one
-PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
-<key>.pub --world --connect localhost:7777 --cert <dir>/node.der --cache <dir>/cache` (and `--avatar lean` with the same
-`--key <key>.pub` and `--cache` for the second; `--trackers 10` gives scripted motion). Since then poses reach far players
-at 15 or 5 Hz (over 10 and 25 m, ADR 0156): only simulated so far, so walk one player away and look at it.
+#222 (voice from microphone to speaker), then M1.6 in order (#223 to #226, #227 when a session has room). Its pieces are
+there: `civbb-audio` (ADR 0158) and voice datagrams through the node (ADR 0159). It decides where Opus is decoded (the
+callback may not allocate or wait) and adds libopus, a native dependency: read LESSONS-parsers.md and check both Linux CI
+jobs and the fuzz build. `net/link.rs` drops `ServerDatagram::Voice` until then.
 
-Then M1.6 in order from #220 (the `civbb-audio` crate; #220 to #226 were split from design doc §13 on 2026-12-22). After
-a change to what the node relays, run the load test alone (`docs/load-test.md`, 20 s for 80 players).
+Never tried live: changing Windows' default output while sound plays (the output thread should move to the new device within
+a moment). The test tone is too short for it; try it once #222 plays voices, with the owner.
+
+#202's first half is done (its last comment); the rest needs the owner and a friend. Two viewers on one PC: `civbb-node
+serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key <key>.pub --world
+--connect localhost:7777 --cert <dir>/node.der --cache <dir>/cache` (and `--avatar lean` for the second; `--trackers 10`
+gives scripted motion, `--walk R,F,S` walks). After a change to what the node relays, run the load test alone
+(`docs/load-test.md`; `--speakers N` adds voice).
 
 No performance work in Phase 1 without a number from the gate scene that asks for it (ADR 0150): 39 real avatars take
 0.56 ms of CPU and 0.98 ms of GPU at headset resolution (#209, `view ... --offscreen 4128x2208 --frames N`).
@@ -47,8 +52,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-22 (51): design review: ADRs 0152 (creators compile, hub signs), 0153 (spikes, smaller later phases), 0155 (no
-  VRChat SDK on our side). #201 closed. Filed #213 to #217. Next: #190.
 - 2026-12-22 (52): Unity's licence is active again; #208 closed (dropped-component list verified). Next: #190.
 - 2026-12-22 (53): M1.5 closed. #190 load test, #188 interest management on a 60 Hz tick (ADR 0156: 80 players 26 to
   10.5 MB/s, 3.8 to under 0.4 cores), #189 node manager (ADR 0157). Filed #219 to #226. Next: #202's first half, #220.
+- 2026-12-22 (54): #202's first half done (`view --walk`). #220 closed: `civbb-audio` (ADR 0158), `view --tone`. #221
+  closed: voice datagrams, the nearest 12 within 25 m (ADR 0159). Filed #227. Next: #222.
