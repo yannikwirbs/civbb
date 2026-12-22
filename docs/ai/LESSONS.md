@@ -103,3 +103,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   The `lean` avatar has capsule hands without fingers: use a built Unity export (e.g. Taro) to see hands and finger
   tracking. A running `civbb-client.exe` locks `target/release/civbb-client.exe`: a release rebuild then ends in
   "Access is denied (os error 5)" while `tail` still exits 0; close the viewer first.
+- Cargo never removes old build output: `target/debug` reached 148 GB in two months. When the disk gets tight, check that
+  no build runs and delete `target/debug` only (`target/scratch` and loose files in `target` are earlier sessions' notes).
