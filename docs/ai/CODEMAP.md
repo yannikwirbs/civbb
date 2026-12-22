@@ -472,6 +472,7 @@ Internal deps: none
 - `docs/adr/0152-creators-compile-the-hub-checks-and-signs.md`: 0152: Creators compile their avatars; the hub checks and signs them
 - `docs/adr/0153-smaller-later-phases-after-two-spikes.md`: 0153: Later phases are planned after two spikes, with less in them
 - `docs/adr/0154-no-new-sdk-recordings-until-reviewed.md`: 0154: No new recordings from the VRChat SDK until the legal review
+- `docs/adr/0155-no-vrchat-sdk-on-our-side.md`: 0155: No VRChat SDK on our side
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

@@ -1,6 +1,6 @@
 # 0154: No new recordings from the VRChat SDK until the legal review
 
-Status: accepted
+Status: superseded by 0155
 Date: 2026-12-22
 
 ## Context
