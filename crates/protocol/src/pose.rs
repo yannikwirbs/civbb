@@ -2,6 +2,7 @@
 //! as updates holding only the fields changed since a state the receiver acknowledged.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use crate::wire::{Error, Reader, put_blob, put_u16, put_varint};
 
@@ -457,24 +458,30 @@ pub fn newer(a: u16, b: u16) -> bool {
 #[derive(Debug, Default)]
 pub struct Sender {
     next: u16,
-    sent: VecDeque<(u16, Pose)>,
+    sent: VecDeque<(u16, Arc<Pose>)>,
     acked: Option<u16>,
 }
 
 impl Sender {
     /// The update for `pose`, remembered as a future base.
     pub fn update(&mut self, pose: &Pose) -> Update {
+        self.share(&Arc::new(pose.clone()))
+    }
+
+    /// [`Sender::update`] keeping a handle on `pose` rather than a copy: a node relays one pose to every receiver, and
+    /// each receiver's history would otherwise hold its own.
+    pub fn share(&mut self, pose: &Arc<Pose>) -> Update {
         let seq = self.next;
         self.next = seq.wrapping_add(1);
         let base = self
             .acked
             .and_then(|a| self.sent.iter().find(|(s, _)| *s == a))
-            .map(|(s, p)| (*s, p));
+            .map(|(s, p)| (*s, &**p));
         let update = Update::new(seq, pose, base);
         if self.sent.len() == HISTORY {
             self.sent.pop_front();
         }
-        self.sent.push_back((seq, pose.clone()));
+        self.sent.push_back((seq, Arc::clone(pose)));
         update
     }
 

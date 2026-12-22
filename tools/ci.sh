@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # GitHub Actions result of a pushed commit: one line per workflow run; for a failed job, only its error lines.
+# Only runs a push or pull request started, plus the newest scheduled one: nightly runs pile up on an idle HEAD and
+# would push the ones that matter off the list.
 # Never blocks unless --wait is given (then run it in the background). Default commit: HEAD.
 # Usage: tools/ci.sh [--wait] [commit]
 set -u
@@ -7,8 +9,12 @@ repo=yannikwirbs/civbb
 wait=
 if [ "${1:-}" = --wait ]; then wait=1; shift; fi
 sha=$(git rev-parse "${1:-HEAD}") || exit 2
-runs=$(gh run list --repo $repo --commit "$sha" --json databaseId,workflowName,status,conclusion \
-  --jq '.[] | "\(.databaseId) \(.workflowName) \(.status) \(.conclusion)"')
+list() {
+  gh run list --repo $repo --commit "$sha" --limit 200 --json databaseId,workflowName,status,conclusion,event \
+    --jq '([.[] | select(.event != "schedule")] + [.[] | select(.event == "schedule")][:1])[]
+      | "\(.databaseId) \(.workflowName) \(.status) \(.conclusion)"'
+}
+runs=$(list)
 if [ -z "$runs" ]; then
   echo "ci: no runs for ${sha:0:7} (not pushed, or GitHub has not listed them yet)"
   exit 0
@@ -17,8 +23,7 @@ if [ -n "$wait" ]; then
   for id in $(echo "$runs" | awk '$3 != "completed" {print $1}'); do
     gh run watch "$id" --repo $repo --exit-status > /dev/null 2>&1
   done
-  runs=$(gh run list --repo $repo --commit "$sha" --json databaseId,workflowName,status,conclusion \
-    --jq '.[] | "\(.databaseId) \(.workflowName) \(.status) \(.conclusion)"')
+  runs=$(list)
 fi
 rc=0
 while read -r id name status conclusion; do
