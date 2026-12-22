@@ -22,20 +22,23 @@ const MEASURE_SIZE: (u32, u32) = (1280, 720);
 
 const USAGE: &str = "usage:
   civbb-client bench [--avatars N] [--threads T[,T...]] [--frames F] [--warmup W]
-                     [--avatar lean|bloated | --package <package.civpkg> --key <key-file>]
-  civbb-client view [<package.civpkg>... --key <key-file> | --avatar lean|bloated] [--copies N] [--frames F]
+                     [--avatar lean|bloated | --package <package.civpkg> --key <public-key-file>]
+  civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
                     [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]]
-  civbb-client measure <package.civpkg> --key <key-file> [--avatars N] [--frames F] [--warmup W]
-  civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <key-file> [--images <dir>]
-  civbb-client rig <package.civpkg> --key <key-file>
+  civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
+  civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <public-key-file> [--images <dir>]
+  civbb-client rig <package.civpkg> --key <public-key-file>
 
 bench steps N avatars (default 100, bloated, or a verified runtime package) for W + F frames (default 60 + 300) at each worker count (default 1,
 2, 4 ... up to the logical core count) and prints a JSON report to stdout. Build with --release for meaningful
 numbers.
 
-view shows N copies (default 1) of each runtime package, verified against the key that signed them (`civbb build`
+A public key file (`civbb keygen` and `civbb build` write it as <key-file>.pub) holds the keys trusted to sign
+packages, one per line in hex.
+
+view shows N copies (default 1) of each runtime package, signed by a trusted key (`civbb build`
 makes one from glTF or VRM), or of a corpus avatar (default bloated), with animator and dynamics running. Packages
 load in the background and appear as they are ready. Drag to
 orbit, scroll to zoom; CPU and GPU frame times are in the title. With --frames it exits after W + F frames
@@ -68,7 +71,7 @@ puts moving, turning (sideways), running (a full push) and the menu (the stick's
 at that address, trusting only the certificate `civbb-node serve --cert` wrote, and sends the player's pose at 30
 Hz; the title shows the connection, and a refusal or disconnect is printed while the player keeps running (ADR 0140).
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
-others in --cache, a directory of packages named <content id in hex>.civpkg, signed by --key; the viewer copies its
+others in --cache, a directory of packages named <content id in hex>.civpkg, signed by a key in --key; the viewer copies its
 own packages there. Players whose avatar is not found show the lean corpus avatar (ADR 0141).
 
 measure runs a package's avatar through bench on one worker (N avatars, default 100, W + F frames, default 60 +

@@ -18,7 +18,8 @@ const USAGE: &str = "usage:
   civbb validate <package.civpkg> --key <key-file>
   civbb inspect <source or package.civpkg> [--key <key-file>]
 
-A key file holds a 32-byte Ed25519 seed. Packages are verified against the key that signed them.
+A key file holds a 32-byte Ed25519 seed: keep it secret. keygen and build write its public key next to it, as
+<key-file>.pub; `civbb-client` and other people verify packages with that one.
 --report writes the per-avatar report as JSON and, next to it, Markdown (`r.md`); --measure adds CPU and GPU
 times from `civbb-client measure`, which must sit next to `civbb` and be a release build, and FLIP parity of the
 compiled avatar against the import before any stage from `civbb-client parity`, with images of the rest state and
@@ -105,6 +106,7 @@ fn run(args: &[String]) -> Result<(), Error> {
         "build" => {
             let key_path = a.key.as_deref().ok_or(Error::Usage)?;
             let key = read_key(key_path)?;
+            let public_path = write_public(key_path, &key)?;
             let platform = if a.quest { Platform::Quest } else { Platform::Desktop };
             let imported = import_file(&a.input)?;
             let out = a.out.unwrap_or_else(|| a.input.with_extension("civpkg"));
@@ -130,11 +132,11 @@ fn run(args: &[String]) -> Result<(), Error> {
             println!("wrote {} ({} bytes)", out.display(), bytes.len());
             if let Some(path) = a.report {
                 if let Some(source) = source {
-                    report.timings = Some(measure(&out, key_path)?);
+                    report.timings = Some(measure(&out, &public_path)?);
                     let reference = out.with_extension("source.civpkg");
                     fs::write(&reference, source).map_err(|e| format!("{}: {e}", reference.display()))?;
                     let images = path.with_extension("parity");
-                    let parity = parity(&reference, &out, key_path, &images);
+                    let parity = parity(&reference, &out, &public_path, &images);
                     let _ = fs::remove_file(&reference);
                     report.parity = parity?;
                 }
@@ -183,10 +185,28 @@ fn keygen(path: &Path) -> Result<(), Error> {
         .open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     f.write_all(&seed).map_err(|e| e.to_string())?;
-    let public = SigningKey::from_bytes(&seed).verifying_key();
-    let hex: String = public.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
-    println!("wrote {}; public key {hex}", path.display());
+    let public = write_public(path, &SigningKey::from_bytes(&seed))?;
+    println!(
+        "wrote {} (keep it secret) and its public key {}",
+        path.display(),
+        public.display()
+    );
     Ok(())
+}
+
+/// Writes the public key of `key` in hex to `<path>.pub`, unless that file exists (it may list more keys), and
+/// returns its path.
+fn write_public(path: &Path, key: &SigningKey) -> Result<PathBuf, Error> {
+    let mut public = path.as_os_str().to_owned();
+    public.push(".pub");
+    let public = PathBuf::from(public);
+    if !public.exists() {
+        let hex: String = (key.verifying_key().as_bytes().iter())
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        fs::write(&public, hex + "\n").map_err(|e| format!("{}: {e}", public.display()))?;
+    }
+    Ok(public)
 }
 
 /// Runs `civbb-client measure` on the written package; the client binary sits next to this one (ADR 0032).

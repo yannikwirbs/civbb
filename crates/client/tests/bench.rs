@@ -78,8 +78,16 @@ fn bench_runs_a_verified_package() {
         package.encode_signed(&SigningKey::from_bytes(&[5; 32])),
     )
     .unwrap();
-    std::fs::write(dir.join("key"), [5u8; 32]).unwrap();
-    std::fs::write(dir.join("other"), [6u8; 32]).unwrap();
+    let public = |seed: u8| {
+        let key = SigningKey::from_bytes(&[seed; 32]).verifying_key();
+        key.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>() + "\n"
+    };
+    std::fs::write(dir.join("key"), public(5)).unwrap();
+    std::fs::write(dir.join("other"), public(6)).unwrap();
+    std::fs::write(dir.join("both"), public(6) + &public(5)).unwrap();
+    std::fs::write(dir.join("secret"), [5u8; 32]).unwrap();
+    std::fs::write(dir.join("broken"), "not a key\n").unwrap();
+    std::fs::write(dir.join("empty"), "\n").unwrap();
     let run = |key: &str| {
         let pkg = dir.join("lean.civpkg");
         let key = dir.join(key);
@@ -106,7 +114,18 @@ fn bench_runs_a_verified_package() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["avatar"], "lean");
-    assert!(!run("other").status.success(), "a package signed by another key");
+    assert!(run("both").status.success(), "signed by the second trusted key");
+    for (key, why) in [
+        ("other", "signature invalid"),
+        ("secret", "secret signing key"),
+        ("broken", "not a public key"),
+        ("empty", "no public key"),
+    ] {
+        let out = run(key);
+        assert!(!out.status.success(), "{key}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(why), "{key}: {stderr}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

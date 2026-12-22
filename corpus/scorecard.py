@@ -22,6 +22,7 @@ LOCAL = ROOT / "corpus" / "local"
 BIN = ROOT / "target" / "release"
 OUT = LOCAL / "scorecard"
 KEY = LOCAL / "unity-ref" / "key"
+PUBLIC_KEY = LOCAL / "unity-ref" / "key.pub"  # written by `civbb build`
 
 
 def run(*args):
@@ -34,7 +35,7 @@ def run(*args):
 
 
 def measure_json(pkg, avatars=100):
-    m = json.loads(run("civbb-client", "measure", pkg, "--key", KEY, "--avatars", avatars))
+    m = json.loads(run("civbb-client", "measure", pkg, "--key", PUBLIC_KEY, "--avatars", avatars))
     # `measure` pins its worker to a performance core (ADR 0080); unpinned numbers are core-class noise.
     if not m["cpu"].get("pinned"):
         raise RuntimeError(f"{pkg}: measure ran unpinned")
@@ -97,9 +98,9 @@ def main():
         unity_rest = unity_worst = float("nan")
         current = "no reference"
         if (ref / "rig.json").exists():
-            rig = run("civbb-client", "rig", source, "--key", KEY)
+            rig = run("civbb-client", "rig", source, "--key", PUBLIC_KEY)
             current = "yes" if json.loads(rig) == json.loads((ref / "rig.json").read_text(encoding="utf-8")) else "stale"
-            p = json.loads(run("civbb-client", "parity", ref, compiled, "--key", KEY))
+            p = json.loads(run("civbb-client", "parity", ref, compiled, "--key", PUBLIC_KEY))
             (d / "unity-parity.json").write_text(json.dumps(p, indent=1), encoding="utf-8")
             unity_rest = views_mean(p["states"][0])
             unity_worst = max(views_mean(s) for s in p["states"])

@@ -23,7 +23,7 @@ def pinned_cpu():
     """The logical CPU `measure` pins its worker to, from a one-frame run of any scorecard package."""
     pkg = next((LOCAL / "scorecard").glob("*/compiled.civpkg"))
     exe = ROOT / "target" / "release" / "civbb-client"
-    out = subprocess.run([str(exe), "measure", str(pkg), "--key", str(LOCAL / "unity-ref" / "key"), "--avatars", "1",
+    out = subprocess.run([str(exe), "measure", str(pkg), "--key", str(LOCAL / "unity-ref" / "key.pub"), "--avatars", "1",
                           "--frames", "1", "--warmup", "0"], capture_output=True, text=True, check=True).stdout
     pinned = json.loads(out)["cpu"]["pinned"]
     if not pinned:

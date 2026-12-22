@@ -10,7 +10,7 @@ use civbb_format::cost::Measured;
 use civbb_format::package::{ContentKind, Header, Platform};
 use civbb_format::{BlobId, FORMAT_VERSION, Package, SigningKey};
 
-/// A fresh directory holding `spec`'s avatar as `avatar.civpkg`, signed with the key in `key`.
+/// A fresh directory holding `spec`'s avatar as `avatar.civpkg`, signed by the public key in `key`.
 fn package_dir(name: &str, spec: &civbb_corpus::Spec) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("civbb-measure-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -32,7 +32,9 @@ fn package_dir(name: &str, spec: &civbb_corpus::Spec) -> PathBuf {
         package.encode_signed(&SigningKey::from_bytes(&seed)),
     )
     .unwrap();
-    std::fs::write(dir.join("key"), seed).unwrap();
+    let public = SigningKey::from_bytes(&seed).verifying_key();
+    let hex: String = public.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    std::fs::write(dir.join("key"), hex).unwrap();
     dir
 }
 

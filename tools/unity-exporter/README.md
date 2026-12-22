@@ -82,9 +82,9 @@ The host project needs the avatars' shader families (gitignored, installed 2026-
 
 ```
 civbb build corpus/local/unity-glb/<name>.glb --key <key> --unstaged -o <dir>/source.civpkg
-civbb-client rig <dir>/source.civpkg --key <key> > <dir>/rig.json
+civbb-client rig <dir>/source.civpkg --key <key>.pub > <dir>/rig.json
 tools/unity-batch.sh --graphics corpus/local/unity-export-vrc Civbb.Exporter.Reference.Render   -civbbAvatar "<prefab asset path>" -civbbOut <abs dir>
-civbb-client parity <dir> <dir>/source.civpkg --key <key> --images <dir>/flip
+civbb-client parity <dir> <dir>/source.civpkg --key <key>.pub --images <dir>/flip
 ```
 
 `Render` needs a graphics device (`--graphics` drops `-nographics`) and writes `<state>-<view>.png` next to
