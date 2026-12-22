@@ -2,15 +2,18 @@
 //! every tick acknowledged and relayed to the players they are due for, against each one's acknowledged state.
 
 use std::collections::{BTreeMap, HashMap};
+use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 use civbb_protocol::pose::{self, Pose, Update};
 use civbb_protocol::{AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::interest::{Rate, TICK};
-use crate::validate::{self, Bucket, Climb, Counters, Reason};
+use crate::metrics::Metrics;
+use crate::validate::{self, Bucket, Climb, Reason};
 
 /// QUIC application close code for a player whose control queue overflowed.
 pub const CLOSE_SLOW: u32 = 2;
@@ -54,6 +57,26 @@ pub enum Event {
         /// Who.
         player: PlayerId,
     },
+    /// Who is here?
+    List {
+        /// Gets the answer.
+        reply: oneshot::Sender<Vec<PlayerInfo>>,
+    },
+    /// Ends the instance. Its connection tasks see the queue close and tell their clients.
+    Close,
+}
+
+/// A player as the admin API lists it.
+#[derive(Debug, Clone)]
+pub struct PlayerInfo {
+    /// Its id in the instance.
+    pub player: PlayerId,
+    /// The address it connects from.
+    pub address: SocketAddr,
+    /// The round trip to it.
+    pub rtt: Duration,
+    /// The avatar it wears, once named.
+    pub avatar: Option<AvatarId>,
 }
 
 /// A player's newest pose, as the ticks relay it.
@@ -158,14 +181,17 @@ fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
     waiting
 }
 
-/// Runs the instance until every sender of `events` is gone; `flight` is whether its world allows flying.
+/// Runs the instance until [`Event::Close`]; `flight` is whether its world allows flying, `count` is kept at the number
+/// of players.
 pub async fn run(
     id: InstanceId,
     max_players: usize,
     flight: bool,
     mut events: mpsc::Receiver<Event>,
-    counters: Arc<Counters>,
+    metrics: Arc<Metrics>,
+    count: Arc<AtomicUsize>,
 ) {
+    let counters = &metrics.dropped;
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let mut next = 0u16;
     let start = tokio::time::Instant::now();
@@ -182,7 +208,9 @@ pub async fn run(
             _ = ticks.tick(), if waiting => {
                 // Ticks are counted by the clock, so coarse timers and skipped ticks don't stretch the rates.
                 let tick = start.elapsed().as_nanos() / TICK.as_nanos();
+                let began = Instant::now();
                 waiting = relay(&mut players, tick as u64);
+                metrics.tick(began.elapsed());
                 continue;
             }
         };
@@ -231,6 +259,7 @@ pub async fn run(
                     });
                 }
                 players.insert(you, player);
+                count.store(players.len(), Relaxed);
                 let _ = reply.send(Ok(you));
             }
             Event::Pose { player, time, update } => {
@@ -292,8 +321,19 @@ pub async fn run(
                     }
                 }
             }
+            Event::Close => return,
+            Event::List { reply } => {
+                let list = players.iter().map(|(&player, p)| PlayerInfo {
+                    player,
+                    address: p.conn.remote_address(),
+                    rtt: p.conn.rtt(),
+                    avatar: p.avatar,
+                });
+                let _ = reply.send(list.collect());
+            }
             Event::Leave { player } => {
                 if players.remove(&player).is_some() {
+                    count.store(players.len(), Relaxed);
                     for p in players.values_mut() {
                         p.relays.remove(&player);
                         p.tell(ServerControl::PlayerLeft { player });

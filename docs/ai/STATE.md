@@ -661,7 +661,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   Avatars and the join snapshot (ADR 0141): `AvatarId` = 32-byte BLAKE3 of the package manifest's CBOR bytes;
   `ClientControl::Avatar` after the join and on change, kept per player, announced as `ServerControl::Avatar`;
   `PlayerJoined { player, avatar, pose }` (flags byte) is the snapshot, its pose a full update from the newcomer's
-  relay sender (client applies and acks it like a datagram); live joins carry no pose. Binary: `civbb-node serve [--listen] [--instance]... [--max-players] [--cert out.der]`. Tests:
+  relay sender (client applies and acks it like a datagram); live joins carry no pose. Tests:
   `tests/loopback.rs` (join, relay, leave, drop, refusals).
   Validation (ADR 0146, `validate.rs`): token buckets per connection (poses 40/s burst 60, ack entries 40/s per
   max player, avatar changes burst 5 then 1/s, held with the newest winning); `in_range` per update (goals and bends
@@ -680,6 +680,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,
   2/s, else `Rate`); a pose whose time is over 1 s from the clock is `Range`; the instance relays each pose's time
   and keeps the newest for the snapshot.
+  Manager (ADR 0157): `Node::manager` (`manager::Manager`: `open`, `close`, `instances`, `players`, `metrics`) with
+  `Limits { instances, players, egress }` (seats are semaphore permits; egress measured over 3 s refuses joins and new
+  instances); `Event::Close` ends an actor, its connection tasks see the queue close and send `Refusal::Closed`.
+  `admin::serve` (axum, bearer token, routes in its module doc) and `admin::request` (the CLI's client);
+  `metrics::Metrics` (drops, wire bytes counted once a second by each connection's `Meter`, tick histogram). Binary: `settings.rs` (TOML + flags,
+  `node.example.toml`), commands `serve|instances|players|open|close|metrics`. Tests: `tests/manager.rs`; the shared test
+  client is `tests/client/mod.rs`.
   Load test (#190): `benches/load.rs`, numbers in `docs/load-test.md` (80 players: 10.5 MB/s, 0.38 cores; one crowd
   16.6 MB/s, #219).
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread

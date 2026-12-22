@@ -70,6 +70,8 @@ pub enum Refusal {
     Denied,
     /// The client broke the protocol (undecodable or out-of-order message).
     Protocol,
+    /// The instance was closed.
+    Closed,
 }
 
 impl Refusal {
@@ -84,6 +86,7 @@ impl Refusal {
             Refusal::Full => out.push(3),
             Refusal::Denied => out.push(4),
             Refusal::Protocol => out.push(5),
+            Refusal::Closed => out.push(6),
         }
     }
 
@@ -97,6 +100,7 @@ impl Refusal {
             3 => Refusal::Full,
             4 => Refusal::Denied,
             5 => Refusal::Protocol,
+            6 => Refusal::Closed,
             tag => return Err(Error::UnknownTag { what: "refusal", tag }),
         })
     }

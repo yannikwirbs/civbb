@@ -1,0 +1,192 @@
+//! The admin API (ADR 0157): HTTP with JSON on a local address, every request carrying the node's token. The CLI
+//! uses it, Prometheus scrapes it, and the hub will create instances through it (M1.7).
+//!
+//! | Request | Answer |
+//! | --- | --- |
+//! | `GET /instances` | 200, `[Instance]` |
+//! | `POST /instances` with an [`Open`] | 201 and the `Instance`; 409 `exists`; 503 `full` |
+//! | `DELETE /instances/{id}` | 204; 404 |
+//! | `GET /instances/{id}/players` | 200, `[Player]`; 404 |
+//! | `GET /metrics` | 200, Prometheus text |
+
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{Path, Request, State};
+use axum::http::StatusCode;
+use axum::http::header::AUTHORIZATION;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get};
+use axum::{Json, Router};
+use civbb_protocol::InstanceId;
+use serde::{Deserialize, Serialize};
+
+use crate::manager::{InstanceInfo, Manager, OpenError};
+
+/// How long [`request`] waits for the node.
+const WAIT: Duration = Duration::from_secs(10);
+
+/// A request to open an instance.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Open {
+    /// Its id.
+    pub instance: u64,
+    /// Players it holds at most; the node's maximum if absent or larger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_players: Option<usize>,
+}
+
+/// An open instance.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Instance {
+    /// Its id.
+    pub instance: u64,
+    /// Players in it.
+    pub players: usize,
+    /// Players it holds at most.
+    pub max_players: usize,
+    /// Where clients connect to join it.
+    pub address: String,
+}
+
+/// A player in an instance.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Player {
+    /// Its id in the instance.
+    pub player: u16,
+    /// The address it connects from.
+    pub address: SocketAddr,
+    /// The round trip to it, in milliseconds.
+    pub rtt_ms: f64,
+    /// The avatar it wears, as hex, once named.
+    pub avatar: Option<String>,
+}
+
+struct Api {
+    manager: Arc<Manager>,
+    token: String,
+    address: String,
+}
+
+impl Api {
+    fn instance(&self, i: InstanceInfo) -> Instance {
+        Instance {
+            instance: i.instance.0,
+            players: i.players,
+            max_players: i.max_players,
+            address: self.address.clone(),
+        }
+    }
+}
+
+/// Serves the API on `listener` for requests bearing `token`; `address` is where clients reach the node.
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    manager: Arc<Manager>,
+    token: String,
+    address: String,
+) -> io::Result<()> {
+    let api = Arc::new(Api {
+        manager,
+        token,
+        address,
+    });
+    let app = Router::new()
+        .route("/instances", get(instances).post(open))
+        .route("/instances/{id}", delete(close))
+        .route("/instances/{id}/players", get(players))
+        .route("/metrics", get(metrics))
+        // Around the fallback too: without the token nothing tells which paths exist.
+        .layer(middleware::from_fn_with_state(api.clone(), authorise))
+        .with_state(api);
+    axum::serve(listener, app).await
+}
+
+async fn authorise(State(api): State<Arc<Api>>, request: Request, next: Next) -> Response {
+    let given = (request.headers().get(AUTHORIZATION)).and_then(|v| v.as_bytes().strip_prefix(b"Bearer "));
+    if given.is_some_and(|t| same(t, api.token.as_bytes())) {
+        next.run(request).await
+    } else {
+        StatusCode::UNAUTHORIZED.into_response()
+    }
+}
+
+/// Whether two tokens are equal, in a time that does not tell where they differ.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+async fn instances(State(api): State<Arc<Api>>) -> Json<Vec<Instance>> {
+    Json(api.manager.instances().into_iter().map(|i| api.instance(i)).collect())
+}
+
+async fn open(State(api): State<Arc<Api>>, Json(open): Json<Open>) -> Response {
+    match api.manager.open(InstanceId(open.instance), open.max_players) {
+        Ok(i) => {
+            eprintln!(
+                "civbb-node: opened instance {} for {} players",
+                open.instance, i.max_players
+            );
+            (StatusCode::CREATED, Json(api.instance(i))).into_response()
+        }
+        Err(OpenError::Exists) => (StatusCode::CONFLICT, "exists").into_response(),
+        Err(OpenError::Full) => (StatusCode::SERVICE_UNAVAILABLE, "full").into_response(),
+    }
+}
+
+async fn close(State(api): State<Arc<Api>>, Path(id): Path<u64>) -> StatusCode {
+    if api.manager.close(InstanceId(id)).await {
+        eprintln!("civbb-node: closed instance {id}");
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    }
+}
+
+async fn players(State(api): State<Arc<Api>>, Path(id): Path<u64>) -> Response {
+    let Some(players) = api.manager.players(InstanceId(id)).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let players: Vec<Player> = (players.into_iter())
+        .map(|p| Player {
+            player: p.player.0,
+            address: p.address,
+            rtt_ms: p.rtt.as_secs_f64() * 1000.0,
+            avatar: p.avatar.map(|a| a.0.iter().map(|b| format!("{b:02x}")).collect()),
+        })
+        .collect();
+    Json(players).into_response()
+}
+
+async fn metrics(State(api): State<Arc<Api>>) -> String {
+    api.manager.metrics()
+}
+
+/// One request to a node's admin API: the status and the body. HTTP/1.0, so the body ends with the connection.
+pub fn request(
+    address: SocketAddr,
+    token: &str,
+    method: &str,
+    path: &str,
+    body: Option<&Open>,
+) -> io::Result<(u16, String)> {
+    let mut stream = TcpStream::connect_timeout(&address, WAIT)?;
+    stream.set_read_timeout(Some(WAIT))?;
+    let body = body.map(serde_json::to_string).transpose()?.unwrap_or_default();
+    write!(
+        stream,
+        "{method} {path} HTTP/1.0\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer)?;
+    let bad = || io::Error::new(io::ErrorKind::InvalidData, "not an HTTP answer");
+    let (head, body) = answer.split_once("\r\n\r\n").ok_or_else(bad)?;
+    let status = head.split(' ').nth(1).and_then(|s| s.parse().ok()).ok_or_else(bad)?;
+    Ok((status, body.to_owned()))
+}

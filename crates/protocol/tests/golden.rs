@@ -108,6 +108,12 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
             "05 05",
         ),
         (
+            ServerControl::Refused {
+                reason: Refusal::Closed,
+            },
+            "05 06",
+        ),
+        (
             ServerControl::Pong {
                 time: 0x0102_0304_0506_0708,
                 server: 0x10,
@@ -242,10 +248,10 @@ fn non_canonical_and_unknown_bytes_fail() {
         })
     );
     assert_eq!(
-        ServerControl::decode(&hex("05 06")),
+        ServerControl::decode(&hex("05 07")),
         Err(Error::UnknownTag {
             what: "refusal",
-            tag: 6
+            tag: 7
         })
     );
     assert_eq!(ClientControl::decode(&hex("03 00")), Err(Error::Trailing(1)));

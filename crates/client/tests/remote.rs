@@ -156,6 +156,7 @@ fn node(rt: &tokio::runtime::Runtime) -> Node {
             instances: vec![InstanceId(1)],
             max_players: 80,
             flight: false,
+            ..Config::default()
         })
     })
     .expect("node starts")

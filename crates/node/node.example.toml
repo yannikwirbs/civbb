@@ -1,0 +1,29 @@
+# A node's settings (`civbb-node serve --config node.toml`). Values shown are the defaults unless noted.
+
+# The UDP address players connect to.
+listen = "0.0.0.0:7777"
+# What clients are told to connect to, when that differs from `listen` (default: `listen`).
+# public_address = "node.example.org:7777"
+# Where to write the self-signed development certificate (default: nowhere).
+# cert = "node.der"
+# Instances opened at start (default: none with a config file).
+instances = [1]
+# Whether players may fly.
+flight = false
+
+# A node past one of these refuses new instances and players as full. A full instance of 80 costs about 10 to 17 MB/s
+# of egress and half a core (docs/load-test.md).
+[limits]
+instances = 8
+players = 640
+players_per_instance = 80
+# While more than this many Mbit/s go out, nobody joins (default: no limit). Set it below what the uplink carries.
+# egress_mbit = 800
+# Processor cores to use (default: all).
+# cores = 4
+
+# The admin API, for the CLI and Prometheus (default: none). Plain HTTP: keep it on a local address, or behind a proxy
+# with TLS. Requests carry `Authorization: Bearer <token>`; the file is made at the first start.
+[admin]
+listen = "127.0.0.1:7778"
+token_file = "node.token"

@@ -3,15 +3,17 @@
 
 use std::time::Duration;
 
-use civbb_node::{Clock, Config, Node, dev};
+use civbb_node::{Config, Node};
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
-    VERSION, frame,
+    VERSION,
 };
 use tokio::time::timeout;
 
-const WAIT: Duration = Duration::from_secs(5);
+mod client;
+
+use client::{Client, WAIT, send_until_acked};
 
 fn node(max_players: usize) -> Node {
     Node::start(Config {
@@ -19,96 +21,9 @@ fn node(max_players: usize) -> Node {
         instances: vec![InstanceId(1)],
         max_players,
         flight: false,
+        ..Config::default()
     })
     .expect("node starts")
-}
-
-/// A test client: one connection, its control stream and a read buffer.
-struct Client {
-    conn: quinn::Connection,
-    send: quinn::SendStream,
-    recv: quinn::RecvStream,
-    buf: Vec<u8>,
-    clock: Clock,
-}
-
-impl Client {
-    async fn connect(node: &Node) -> Client {
-        let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
-        endpoint.set_default_client_config(dev::client_config(node.certificate.clone()).expect("client config"));
-        let conn = endpoint
-            .connect(node.addr, dev::SERVER_NAME)
-            .expect("connect")
-            .await
-            .expect("handshake");
-        let (send, recv) = conn.open_bi().await.expect("control stream");
-        Client {
-            conn,
-            send,
-            recv,
-            buf: Vec::new(),
-            clock: node.clock(),
-        }
-    }
-
-    /// Sends a pose update stamped with the node's clock.
-    fn pose(&self, update: pose::Update) {
-        let time = self.clock.now() as u32;
-        let m = ClientDatagram::Pose {
-            time,
-            update: update.into(),
-        };
-        self.conn.send_datagram(m.encode().into()).expect("datagram");
-    }
-
-    async fn send(&mut self, m: ClientControl) {
-        self.send.write_all(&frame::encode(&m)).await.expect("send");
-    }
-
-    /// The next control message, `None` when the node finished the stream.
-    async fn next(&mut self) -> Option<ServerControl> {
-        timeout(WAIT, async {
-            loop {
-                if let Some((m, used)) = frame::decode(&self.buf).expect("valid frame") {
-                    self.buf.drain(..used);
-                    return Some(m);
-                }
-                let mut chunk = [0u8; 1024];
-                match self.recv.read(&mut chunk).await {
-                    Ok(Some(n)) => self.buf.extend_from_slice(&chunk[..n]),
-                    _ => return None,
-                }
-            }
-        })
-        .await
-        .expect("a control message in time")
-    }
-
-    async fn expect(&mut self, m: ServerControl) {
-        assert_eq!(self.next().await, Some(m));
-    }
-
-    /// Hello and join instance 1; returns the client's player id.
-    async fn join(node: &Node) -> (Client, PlayerId) {
-        let mut c = Client::connect(node).await;
-        c.send(ClientControl::Hello {
-            version: VERSION,
-            build: "test".into(),
-        })
-        .await;
-        c.expect(ServerControl::Welcome { version: VERSION }).await;
-        c.send(ClientControl::Join {
-            instance: InstanceId(1),
-        })
-        .await;
-        match c.next().await {
-            Some(ServerControl::Joined {
-                instance: InstanceId(1),
-                you,
-            }) => (c, you),
-            other => panic!("expected Joined, got {other:?}"),
-        }
-    }
 }
 
 #[tokio::test]
@@ -188,27 +103,6 @@ fn joined(player: PlayerId) -> ServerControl {
         avatar: None,
         pose: None,
     }
-}
-
-/// Sends `pose` until the node acknowledges it, so the node holds it as the player's newest.
-async fn send_until_acked(c: &Client, tx: &mut pose::Sender, pose: &Pose) {
-    timeout(WAIT, async {
-        loop {
-            let update = tx.update(pose);
-            let seq = update.seq;
-            c.pose(update);
-            while let Ok(Ok(d)) = timeout(Duration::from_millis(20), c.conn.read_datagram()).await {
-                if let Ok(ServerDatagram::Ack { seq: acked }) = ServerDatagram::decode(&d) {
-                    tx.ack(acked);
-                    if acked == seq {
-                        return;
-                    }
-                }
-            }
-        }
-    })
-    .await
-    .expect("the node acknowledges the pose");
 }
 
 #[tokio::test]
