@@ -167,6 +167,7 @@ The node: one process hosting many instances, relaying their players' traffic ov
 
 Internal deps: civbb-protocol
 
+- `benches/load.rs`: Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
 - `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 - `src/dev.rs`: Development TLS: a fresh self-signed certificate per node start, and the client config that trusts one.
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied, acknowledged and
@@ -487,3 +488,4 @@ Internal deps: none
 - `docs/ai/STATUS.md`: Status
 - `docs/design-doc.md`: CIVBB — Design Doc
 - `docs/iteration-baseline.md`: Iteration baseline
+- `docs/load-test.md`: Load test of a full instance
