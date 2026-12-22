@@ -36,6 +36,8 @@ Add a line to the matching file whenever something costs more than one attempt.
   `python -I -X utf8`); use it for scripts that read untrusted downloads, not for own analysis scripts.
   `xargs ... python -I -` leaves Python in the REPL, and so does `python -` with an empty heredoc (the Bash call hangs
   to its timeout); write the script to a file instead.
+- `gh run list` returns 20 runs unless `--limit` says more: on an idle HEAD the nightly runs fill it and a red push run
+  disappears (`main` was red unseen for three weeks). The same holds for `gh issue list` (30).
 - GitHub CI: `tools/ci.sh` (it copes with runs not yet listed right after a push and with `--log-failed` printing
   nothing while a job runs). The Bash tool rejects `sleep N; cmd` waits; `tools/ci.sh --wait` in a background call.
   File issues with `tools/issue.sh new` (body on stdin): long `gh issue create` bodies with backticks and

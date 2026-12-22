@@ -71,3 +71,8 @@ run that takes minutes.
   off-centre round trip (pixel to world to pixel) as well as through sectors.
 - A/B frame times of two runtimes stepped in turn after a pacing sleep: the one stepped first pays for waking the
   core (0.037 against 0.009 ms medians for identical work, #183). Alternate which goes first each frame.
+- A test that mixes simulated steps with wall-clock parts (network, jitter buffer) must step by the elapsed time. With a
+  fixed `DT` and a short sleep it ran four times too fast: it failed alone and passed only when the gate's load slowed
+  it. Run a new timing test alone and under load.
+- cargo-fuzz turns on debug assertions through RUSTFLAGS; a profile override `overflow-checks = false` alone changes
+  nothing (cargo passes the flag only when the profile has `debug-assertions = true`). Replay the crash inputs.

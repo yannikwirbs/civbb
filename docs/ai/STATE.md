@@ -671,6 +671,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   drops poses whose height minus horizontal path rises more than `(0.46 + 0.3) × scale + 0.5 m` above its lowest
   (scale = eye height / 1 m, at least 1); the first pose and teleports restart the climb. Catches rising steeper than
   45° only (no world geometry on the node). Tests: `tests/validation.rs`.
+  Limits (ADR 0149): `connection::transport()` (one bidirectional stream, 64 KiB windows and datagram queues), `JOIN`
+  (5 s outside an instance closes the connection), connections capped at capacity + 64; relays share one `Arc<Pose>`
+  (`pose::Sender::share`).
   Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,
   2/s, else `Rate`); a pose whose time is over 1 s from the clock is `Range`; the instance relays each pose's time
   and keeps the newest for the snapshot.
@@ -678,7 +681,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
   control stream and datagrams; it owns the `pose::Sender` (acked by `ServerDatagram::Ack`) and a `pose::Receiver`
-  per player (each applied pose acked at once, snapshot poses too), pings once a second, and sends `Event`s
+  per player (the newest applied update per player acked every 33 ms in one datagram, snapshot poses too, ADR 0149), pings once a second, and sends `Event`s
   (`Joined`, `PlayerJoined { player, avatar }`, `Avatar`, `PlayerLeft`, `Pose { player, time, arrival, pose }` in
   server µs, `Ended(reason)`; 1,024
   deep, relayed poses dropped when full). `Link::set_avatar` / `Network::set_avatar` (a `watch`, newest wins, sent

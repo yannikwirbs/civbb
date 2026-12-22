@@ -2,6 +2,10 @@
 
 Oct 27, 2026 · @Keynoh
 
+> Later decisions replace parts of this document; where an accepted ADR says so, the ADR is right. The largest: §4 and
+> §5 scheduler (ADRs 0103, 0105), §4 and §7 bone solver, which is not XPBD (0049), §4 Jolt, deferred to Phase 2 (0110),
+> §12 pose sizes (0139, 0148), §14 services and data stores in Phase 1 (0151), §21 roadmap figure (0004, 0150).
+
 ## 1. Summary and goals
 
 CIVBB (codename for "Chatting in VR but Better") is an open-source, heavily AI-assisted hobby project to build a social VR platform on a custom Rust + Vulkan engine, where every system VRChat runs on one main thread (avatar animation, dynamics, scripts, draw submission) runs as parallel per-avatar jobs. Creators bring their existing VRChat SDK projects through a one-click exporter, and a server-side content compiler turns them into an optimised native format. Compatibility comes from translation at upload time, not from emulating Unity at runtime. That is what lets old content get the new performance.
