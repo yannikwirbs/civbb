@@ -282,6 +282,55 @@ async fn late_joiners_get_avatars_and_poses_and_avatar_changes_reach_everyone() 
     }
 }
 
+/// Players 5, 15 and 40 m from a receiver send at 30 Hz: it hears them at 30, 15 and 5 Hz (ADR 0156), and one that
+/// comes near at the full rate from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn receivers_hear_senders_at_rates_by_distance() {
+    const POSES: u32 = 90;
+    let node = node(80);
+    let (listener, _) = Client::join(&node).await;
+    send_until_acked(&listener, &mut pose::Sender::default(), &Pose::default()).await;
+    let mut senders = Vec::new();
+    for _ in 0..3 {
+        let (c, id) = Client::join(&node).await;
+        senders.push((c, id, pose::Sender::default()));
+    }
+    for (round, metres) in [[5.0, 15.0, 40.0], [15.0, 40.0, 5.0]].into_iter().enumerate() {
+        let conn = listener.conn.clone();
+        let count = tokio::spawn(async move {
+            let mut heard = std::collections::HashMap::<PlayerId, u32>::new();
+            while let Ok(Ok(d)) = timeout(Duration::from_millis(500), conn.read_datagram()).await {
+                if let Ok(ServerDatagram::Pose { player, .. }) = ServerDatagram::decode(&d) {
+                    *heard.entry(player).or_default() += 1;
+                }
+            }
+            heard
+        });
+        let start = std::time::Instant::now();
+        for i in 0..POSES {
+            for ((c, _, tx), x) in senders.iter_mut().zip(metres) {
+                c.pose(tx.update(&Pose {
+                    root: Pose::root_from_metres([x, 0.0, i as f32 * 0.01]),
+                    ..Pose::default()
+                }));
+            }
+            // Not Tokio's timer, which is too coarse for 30 Hz on Windows.
+            let next = start + Duration::from_secs(1) * (i + 1) / 30;
+            std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
+        }
+        let heard = count.await.expect("the listener task");
+        for ((_, id, _), x) in senders.iter().zip(metres) {
+            // Of 90 poses in three seconds. The full rate may lose a few that share a tick.
+            let want = match x {
+                5.0 => 80..=90,
+                15.0 => 42..=48,
+                _ => 14..=18,
+            };
+            assert!(want.contains(&heard[id]), "round {round}: {} from {x} m", heard[id]);
+        }
+    }
+}
+
 #[tokio::test]
 async fn refusals() {
     let node = node(1);

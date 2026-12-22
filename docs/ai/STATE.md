@@ -654,8 +654,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   mutation test in `tests/golden.rs`; fuzz target `protocol_decode` (decoded messages must re-encode identically).
 - `civbb-node` (ADR 0138, AGPL-3.0-only): `Node::start(Config)` on a Tokio runtime, self-signed dev certificate
   (`dev::server_config`, `dev::client_config` for test clients, server name `localhost`); `connection::serve` per
-  client, `instance::run` actor per instance (fixed at start): applies each player's updates (`ServerDatagram::Ack`
-  back) and re-encodes them per receiver against its `ClientDatagram::Ack`s; a full control queue disconnects.
+  client, `instance::run` actor per instance (fixed at start): applies each player's updates as
+  they arrive; `instance::relay` on a 60 Hz tick sends each player the `Ack` of its newest and, per sender, the newest
+  pose if due, encoded against that receiver's `ClientDatagram::Ack`s (`interest.rs`, ADR 0156: 30 Hz to 10 m, 15 to
+  25 m, 5 beyond, 15 % hysteresis, slots per pair; no tick while nothing waits); a full control queue disconnects.
   Avatars and the join snapshot (ADR 0141): `AvatarId` = 32-byte BLAKE3 of the package manifest's CBOR bytes;
   `ClientControl::Avatar` after the join and on change, kept per player, announced as `ServerControl::Avatar`;
   `PlayerJoined { player, avatar, pose }` (flags byte) is the snapshot, its pose a full update from the newcomer's
@@ -678,6 +680,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,
   2/s, else `Rate`); a pose whose time is over 1 s from the clock is `Range`; the instance relays each pose's time
   and keeps the newest for the snapshot.
+  Load test (#190): `benches/load.rs`, numbers in `docs/load-test.md` (80 players: 10.5 MB/s, 0.38 cores; one crowd
+  16.6 MB/s, #219).
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the

@@ -1,7 +1,7 @@
 //! Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
 //! instance costs it: egress on the wire, CPU, and the latency of a relayed pose.
 //!
-//! `cargo bench -p civbb-node --bench load -- [--players 20,40,80] [--seconds 10]` prints one table row per player
+//! `cargo bench -p civbb-node --bench load -- [--players 20,40,80] [--seconds 10] [--spacing 8]` prints one table row per player
 //! count. Method and results: `docs/load-test.md`.
 
 use std::collections::HashMap;
@@ -81,12 +81,12 @@ impl Drop for Server {
     }
 }
 
-/// Player `i`'s pose at `t` seconds. Groups of five stand in a square grid 8 m apart, everyone wandering about
+/// Player `i`'s pose at `t` seconds. Groups of five stand in a square grid `spacing` metres apart, everyone wandering about
 /// 0.5 m/s. Of five players one has full-body tracking, two have a headset and controllers, two are on desktop.
-fn pose(i: usize, players: usize, t: f32) -> Pose {
+fn pose(i: usize, players: usize, spacing: f32, t: f32) -> Pose {
     let side = (players.div_ceil(5) as f32).sqrt().ceil() as usize;
     let (group, seat) = (i / 5, i % 5);
-    let corner = [(group % side) as f32 * 8.0, (group / side) as f32 * 8.0];
+    let corner = [(group % side) as f32 * spacing, (group / side) as f32 * spacing];
     let (seat_angle, turn) = (seat as f32 * std::f32::consts::TAU / 5.0, t + i as f32);
     let wave = |k: usize| (t * 2.0 + (i + k) as f32).sin() * 0.3;
     let goal = |k: usize| Goal {
@@ -275,7 +275,7 @@ async fn join(server: &Server, time: &mut Option<Time>) -> Result<Arc<Player>, E
 
 /// Sends every player's poses and acknowledgements at 30 Hz, evenly spread over the period as independent players'
 /// are, until `stop`. A thread of its own: Tokio's timers are as coarse as 15.6 ms on Windows.
-fn drive(players: &[Arc<Player>], time: Time, stop: &AtomicBool) {
+fn drive(players: &[Arc<Player>], spacing: f32, time: Time, stop: &AtomicBool) {
     let start = Instant::now();
     let n = players.len();
     let slot = PERIOD / (2 * n as u32);
@@ -288,7 +288,7 @@ fn drive(players: &[Arc<Player>], time: Time, stop: &AtomicBool) {
         // Pose slots alternate with the acknowledgements of the player half a period away.
         let i = (k / 2) as usize % n;
         if k % 2 == 0 {
-            players[i].pose(&pose(i, n, (due - start).as_secs_f32()), time);
+            players[i].pose(&pose(i, n, spacing, (due - start).as_secs_f32()), time);
         } else {
             players[(i + n / 2) % n].ack();
         }
@@ -309,7 +309,7 @@ fn wire(players: &[Arc<Player>]) -> [u64; 4] {
     })
 }
 
-async fn measure(count: usize, seconds: u64) -> Result<(), Error> {
+async fn measure(count: usize, seconds: u64, spacing: f32) -> Result<(), Error> {
     let server = Server::start(count)?;
     let mut time = None;
     let mut players = Vec::new();
@@ -321,7 +321,7 @@ async fn measure(count: usize, seconds: u64) -> Result<(), Error> {
     let stop = Arc::new(AtomicBool::new(false));
     let driver = std::thread::spawn({
         let (players, stop) = (players.clone(), stop.clone());
-        move || drive(&players, time, &stop)
+        move || drive(&players, spacing, time, &stop)
     });
     tokio::time::sleep(WARM_UP).await;
 
@@ -377,7 +377,7 @@ async fn measure(count: usize, seconds: u64) -> Result<(), Error> {
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    let (mut counts, mut seconds) = (vec![20, 40, 80], 10);
+    let (mut counts, mut seconds, mut spacing) = (vec![20, 40, 80], 10, 8.0);
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -388,6 +388,7 @@ async fn main() -> Result<(), Error> {
                 counts = list.split(',').map(str::parse).collect::<Result<_, _>>()?;
             }
             "--seconds" => seconds = args.next().ok_or("--seconds needs a number")?.parse()?,
+            "--spacing" => spacing = args.next().ok_or("--spacing needs metres")?.parse()?,
             other => return Err(format!("unknown argument {other}").into()),
         }
     }
@@ -400,7 +401,7 @@ async fn main() -> Result<(), Error> {
         if count < 2 {
             return Err("an instance needs two players".into());
         }
-        measure(count, seconds).await?;
+        measure(count, seconds, spacing).await?;
     }
     Ok(())
 }

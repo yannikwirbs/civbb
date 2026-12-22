@@ -10,8 +10,9 @@ What one instance costs a node (#190), against design doc §12's estimate for 80
   connection over loopback. No packet loss and no bandwidth limit; the generator competes with the node for cores.
 - Every player sends a pose and an acknowledgement at 30 Hz, the players evenly spread over the period. All move all
   the time (no idle players): of five, one has 10-point tracking, two have a headset and controllers, two are on
-  desktop; 64 synced bits. Groups of five stand in a square grid 8 m apart.
-- 4 s of warm-up, then 10 s measured. Packets and bytes are counted by the players' QUIC stacks, plus 28 B of IPv4 and
+  desktop; 64 synced bits. Groups of five stand in a square grid 8 m apart
+  (`--spacing 2` makes it one crowd, everybody within about 10 m).
+- 4 s of warm-up, then 6 to 10 s measured. Packets and bytes are counted by the players' QUIC stacks, plus 28 B of IPv4 and
   UDP headers each. CPU is the node process's CPU time over wall time.
 - Latency runs from the sender's sampling to the receiver's decoding, so it includes the generator's own share.
 
@@ -30,3 +31,19 @@ Measured on the reference PC (i5-12600K, Windows 11). Run it with nothing else r
 Against the estimate: a pose is smaller than assumed (80 B, not 100), but every one is sent (30 per second and pair,
 not 15) in a packet of its own, whose headers add 56 B. Egress is 2.7 times the estimate, and at 3.8 cores per full
 instance a server hosts a few of them, not dozens. #188 addresses both.
+
+### 2026-12-22, rates by distance on a 60 Hz tick (#188, ADR 0156)
+
+| Players | Poses/s per pair | B per pose | Packets/s out | Poses per packet | Payload MB/s | Out MB/s | In MB/s | CPU cores | CPU ms per 1/30 s | Latency ms p50 / p95 / p99 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 | 27.3 | 80 | 1,233 | 8.4 | 0.83 | 0.94 | 0.17 | 0.05 | 1.6 | 9.8 / 18.2 / 30.5 |
+| 40 | 22.5 | 80 | 2,839 | 12.3 | 2.80 | 3.08 | 0.42 | 0.18 | 5.8 | 10.7 / 29.3 / 33.1 |
+| 80 | 18.9 | 80 | 10,349 | 11.6 | 9.57 | 10.51 | 1.24 | 0.38 | 12.7 | 12.7 / 31.2 / 33.9 |
+| 80, one crowd | 30.0 | 80 | 15,606 | 12.1 | 15.15 | 16.56 | 1.55 | 0.58 | 19.3 | 10.0 / 17.6 / 19.0 |
+
+Against the estimate: the spread-out instance is 11 % over (18.9 updates per second and pair instead of 15, at 80 B
+instead of 100, plus 10 % of headers), which is close enough. A crowd is 74 % over: #219 caps it. The latency is the wait for
+the tick and, for far senders, for their slot.
+
+Per server, before voice: at 0.4 to 0.6 cores a ten-core machine has the CPU for about 17 to 26 full instances, but one
+Gbit/s of uplink fills after 7 (crowds) to 11 (spread out). Bandwidth is the limit, not CPU.

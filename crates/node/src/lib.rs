@@ -7,6 +7,7 @@
 mod connection;
 pub mod dev;
 mod instance;
+mod interest;
 mod validate;
 
 use std::collections::HashMap;

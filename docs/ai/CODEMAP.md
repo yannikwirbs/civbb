@@ -170,7 +170,8 @@ Internal deps: civbb-protocol
 - `benches/load.rs`: Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
 - `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 - `src/dev.rs`: Development TLS: a fresh self-signed certificate per node start, and the client config that trusts one.
-- `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied, acknowledged and
+- `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
+- `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 - `src/lib.rs`: The node (design doc §12, §12b; ADR 0138): one QUIC endpoint and many instances, each an actor task.
 - `src/main.rs`: `civbb-node`: runs a node with the instances named on the command line until the process is stopped.
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
@@ -474,6 +475,7 @@ Internal deps: none
 - `docs/adr/0153-smaller-later-phases-after-two-spikes.md`: 0153: Later phases are planned after two spikes, with less in them
 - `docs/adr/0154-no-new-sdk-recordings-until-reviewed.md`: 0154: No new recordings from the VRChat SDK until the legal review
 - `docs/adr/0155-no-vrchat-sdk-on-our-side.md`: 0155: No VRChat SDK on our side
+- `docs/adr/0156-interest-management-by-distance-on-a-tick.md`: 0156: Interest management: rates by distance, sent on a 60 Hz tick
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

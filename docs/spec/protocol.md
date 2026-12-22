@@ -89,8 +89,9 @@ Platform: `gestures` 2 × `u8`, `gesture_weights` 2 × `u8` (× 255), `velocity`
 A receiver applies an update to its stored state `seq - back` (or the default pose when `back` is 0) and drops it
 when that state is gone or `seq` is not newer than its newest; it acknowledges only updates it applied. A sender
 bases updates on its newest acknowledged state still among its last 64, else sends a full state. The node applies
-each client's updates (answering `ServerDatagram::Ack`) and re-encodes them for each receiver against what that
-receiver acknowledged (`ClientDatagram::Ack`).
+each client's updates, answers the newest one applied with `ServerDatagram::Ack` at its next tick, and re-encodes them
+for each receiver against what that receiver acknowledged (`ClientDatagram::Ack`). A receiver is sent the newest pose
+of each sender at a rate that depends on their distance (ADR 0156), so it does not see every pose.
 
 ## Session
 
