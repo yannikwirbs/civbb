@@ -70,7 +70,7 @@ A minimal Unity project that records Unity's behaviour as JSON test data (ADR 00
 
 ```
 unity run tools/unity-truth --no-tail --log-file <log> -- -executeMethod Muscles.Record -civbbOut <abs path>/crates/anim/tests/unity
-"$(unity editors path 6000.3.28f1)/Editor/Unity.exe" -batchmode -nographics -projectPath tools/unity-truth   -executeMethod Constraints.Record -logFile <log> -civbbOut <abs path>/crates/anim/tests/unity
+"$(unity editors path 6000.3.28f1 --format human)/Editor/Unity.exe" -batchmode -nographics -projectPath tools/unity-truth   -executeMethod Constraints.Record -logFile <log> -civbbOut <abs path>/crates/anim/tests/unity
 ```
 
 The first run imports the project (under a minute). The log ends with `CIVBB muscles recorded to ...`; Unity

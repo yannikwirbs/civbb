@@ -12,7 +12,7 @@ project=$(cd "$1" && pwd -W) || exit 2
 method=$2
 shift 2
 version=$(sed -n 's/^m_EditorVersion: //p' "$project/ProjectSettings/ProjectVersion.txt" | tr -d '\r')
-editor="$(unity editors path "$version" | tr -d '\r')/Editor/Unity.exe"
+editor="$(unity editors path "$version" --format tsv | tr -d '\r' | sed -n 's/^path\t//p')/Editor/Unity.exe"
 log="$project/Logs/batch-${method##*.}.log"
 mkdir -p "$project/Logs"
 start=$SECONDS

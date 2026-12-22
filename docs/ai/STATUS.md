@@ -36,8 +36,6 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 ## Blockers and needs-user
 
-- **#208: Unity's licence on this PC has lapsed**; no Unity batch run works until the owner refreshes it in the Hub. The
-  exporter's dropped-component list is unverified until then.
 - **#207**: one to three avatar projects as people really wear them, in `corpus/local/worn/`.
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
@@ -51,8 +49,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-30 (49): #187 (ADR 0148) clock sync and the jitter buffer.
 - 2026-12-22 (50): project review. `main` had been red unseen for three weeks: fixed, with `tools/ci.sh`. ADRs 0149
   (node limits, batched acks), 0150 (order of Phase 1), 0151 (hub in Rust). Next: #190.
 - 2026-12-22 (51): design review: ADRs 0152 (creators compile, hub signs), 0153 (spikes, smaller later phases), 0155 (no
   VRChat SDK on our side). #201 closed. Filed #213 to #217. Next: #190.
+- 2026-12-22 (52): Unity's licence is active again; #208 closed (dropped-component list verified). Next: #190.
