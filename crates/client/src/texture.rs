@@ -3,10 +3,14 @@
 use std::io::Cursor;
 
 use civbb_format::Document;
-use civbb_format::material::ImageFormat;
+use civbb_format::material::{ImageFormat, Texture};
 
 /// Largest texture side the viewer decodes; larger textures are left out.
 const MAX_TEXTURE_SIDE: u32 = 8192;
+
+/// Most bytes one avatar's textures may decode to; those past it are left out. A package of a few megabytes could
+/// otherwise claim 128 GiB (512 textures of the largest size). Real avatars take up to 1 GiB, uncompressed.
+const MAX_TEXTURE_BYTES: usize = 2 << 30;
 
 /// A decoded texture image.
 #[derive(Clone)]
@@ -19,6 +23,16 @@ pub struct TextureImage {
     pub texels: Texels,
 }
 
+impl TextureImage {
+    /// Size of its texels in memory.
+    fn bytes(&self) -> usize {
+        match &self.texels {
+            Texels::Rgba8(texels) => texels.len(),
+            Texels::Bc7(levels) => levels.iter().map(Vec::len).sum(),
+        }
+    }
+}
+
 /// Texels as the renderer uploads them.
 #[derive(Clone)]
 pub enum Texels {
@@ -29,46 +43,70 @@ pub enum Texels {
 }
 
 /// Decodes the avatar's texture blobs with bounded sizes: PNG and JPEG to RGBA8, KTX2 transcoded to BC7; `blob`
-/// returns a blob's bytes. Textures that are missing, too large or broken are `None` and draw untextured.
+/// returns a blob's bytes. Textures that are missing, too large, broken or past [`MAX_TEXTURE_BYTES`] are `None` and
+/// draw untextured.
 pub fn decode_textures<'b>(
     avatar: &Document,
     blob: impl Fn(civbb_format::BlobId) -> Option<&'b [u8]>,
+) -> Vec<Option<TextureImage>> {
+    decode_within(avatar, blob, MAX_TEXTURE_BYTES)
+}
+
+/// [`decode_textures`] into at most `budget` bytes.
+fn decode_within<'b>(
+    avatar: &Document,
+    blob: impl Fn(civbb_format::BlobId) -> Option<&'b [u8]>,
+    mut budget: usize,
 ) -> Vec<Option<TextureImage>> {
     avatar
         .textures
         .iter()
         .map(|t| {
-            let bytes = blob(t.blob)?;
-            let format = match t.format {
-                ImageFormat::Png => image::ImageFormat::Png,
-                ImageFormat::Jpeg => image::ImageFormat::Jpeg,
-                ImageFormat::Ktx2 => {
-                    return transcode_ktx2(bytes)
-                        .map_err(|e| eprintln!("civbb-client: texture {:?} left out: {e}", t.name))
-                        .ok();
-                }
+            let image = decode(t, blob(t.blob)?)?;
+            let Some(left) = budget.checked_sub(image.bytes()) else {
+                eprintln!(
+                    "civbb-client: texture {:?} left out: the avatar's textures are too large",
+                    t.name
+                );
+                budget = 0;
+                return None;
             };
-            let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
-            let mut limits = image::Limits::default();
-            limits.max_image_width = Some(MAX_TEXTURE_SIDE);
-            limits.max_image_height = Some(MAX_TEXTURE_SIDE);
-            reader.limits(limits);
-            match reader.decode() {
-                Ok(image) => {
-                    let rgba = image.into_rgba8();
-                    Some(TextureImage {
-                        width: rgba.width(),
-                        height: rgba.height(),
-                        texels: Texels::Rgba8(rgba.into_raw()),
-                    })
-                }
-                Err(e) => {
-                    eprintln!("civbb-client: texture {:?} left out: {e}", t.name);
-                    None
-                }
-            }
+            budget = left;
+            Some(image)
         })
         .collect()
+}
+
+/// One texture blob decoded, or `None` with the reason on stderr.
+fn decode(t: &Texture, bytes: &[u8]) -> Option<TextureImage> {
+    let format = match t.format {
+        ImageFormat::Png => image::ImageFormat::Png,
+        ImageFormat::Jpeg => image::ImageFormat::Jpeg,
+        ImageFormat::Ktx2 => {
+            return transcode_ktx2(bytes)
+                .map_err(|e| eprintln!("civbb-client: texture {:?} left out: {e}", t.name))
+                .ok();
+        }
+    };
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_TEXTURE_SIDE);
+    limits.max_image_height = Some(MAX_TEXTURE_SIDE);
+    reader.limits(limits);
+    match reader.decode() {
+        Ok(image) => {
+            let rgba = image.into_rgba8();
+            Some(TextureImage {
+                width: rgba.width(),
+                height: rgba.height(),
+                texels: Texels::Rgba8(rgba.into_raw()),
+            })
+        }
+        Err(e) => {
+            eprintln!("civbb-client: texture {:?} left out: {e}", t.name);
+            None
+        }
+    }
 }
 
 /// Transcodes a Basis Universal KTX2 texture to BC7, every mip level (ADR 0029). Untrusted input: the container
@@ -158,4 +196,37 @@ pub fn transcode_ktx2(bytes: &[u8]) -> Result<TextureImage, String> {
         height,
         texels: Texels::Bc7(levels),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use civbb_format::BlobId;
+    use civbb_format::material::ColorSpace;
+
+    use super::*;
+
+    #[test]
+    fn textures_past_the_budget_are_left_out() {
+        let mut png = Vec::new();
+        image::RgbaImage::new(4, 4)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+        let texture = Texture {
+            name: "t".into(),
+            format: ImageFormat::Png,
+            color_space: ColorSpace::Srgb,
+            blob: BlobId::of(&png),
+        };
+        avatar.textures = vec![texture; 4];
+        // 64 bytes each: two fit into 150, and nothing after the first that does not.
+        let shown = |budget| {
+            decode_within(&avatar, |_| Some(&png[..]), budget)
+                .iter()
+                .map(Option::is_some)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shown(150), [true, true, false, false]);
+        assert_eq!(shown(256), [true; 4]);
+    }
 }
