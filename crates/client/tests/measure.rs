@@ -109,6 +109,7 @@ fn headless_frames_draw_two_packages_in_the_test_world_without_validation_errors
         world: Some(package::Package::new(civbb_corpus::world(), vec![])),
         stations: Vec::new(),
         trackers: None,
+        walk: None,
         turning: Default::default(),
         steer: Default::default(),
         vignette: 0.0,
