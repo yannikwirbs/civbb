@@ -28,7 +28,7 @@ jobs:
         with:
           tool: cargo-nextest
       - uses: Swatinem/rust-cache@v2
-      # gilrs (gamepads, ADR 0115) links libudev on Linux.
+      # gilrs (gamepads, ADR 0115) links libudev on Linux, cpal (audio, ADR 0158) alsa.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev libasound2-dev
       - run: cargo xtask ci

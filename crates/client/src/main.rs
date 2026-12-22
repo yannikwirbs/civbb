@@ -5,6 +5,8 @@ use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use civbb_audio::device::Output;
+use civbb_audio::{RATE, mixer};
 use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
 use civbb_client::net::Connect;
@@ -24,7 +26,7 @@ const USAGE: &str = "usage:
   civbb-client bench [--avatars N] [--threads T[,T...]] [--frames F] [--warmup W]
                      [--avatar lean|bloated | --package <package.civpkg> --key <public-key-file>]
   civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
-                    [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--walk R,F,S]
+                    [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--walk R,F,S] [--tone]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]]
@@ -50,7 +52,7 @@ through it (ADR 0110); E sits on its bench and gets up again, = and - scale the 
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
 world allows it (the test world does; ADR 0119). --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
 calibrated on the first frame (ADRs 0113, 0144). --walk walks for S seconds, right by R and forward by F (-1 to 1, as
-the keys do), then hands back to the keys. A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
+the keys do), then hands back to the keys. --tone plays a two-second test tone (ADR 0158). A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
 smooth, the default, or snap in 30-degree steps), jumps (A), crouches (B), lies prone (Y), uses the bench (X),
 cycles floor poses (D-pad down), flies (D-pad up) and
 cycles the camera (View/Back) alongside keyboard and mouse (ADR 0115). Tab or the pad's Start opens and closes the
@@ -215,7 +217,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let mut steer = Steer::Head;
     let (mut vignette, mut seated, mut one_handed) = (None, false, None);
     let mut msaa = view::MSAA;
-    let mut xr = false;
+    let (mut xr, mut tone) = (false, false);
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
     let mut it = args.iter();
@@ -267,6 +269,10 @@ fn run_view(args: &[String]) -> ExitCode {
             "--msaa" => it.next().and_then(|v| v.parse().ok()).map(|n| msaa = n),
             "--xr" => {
                 xr = true;
+                Some(())
+            }
+            "--tone" => {
+                tone = true;
                 Some(())
             }
             "--offscreen" => (it.next().and_then(|v| v.split_once('x')))
@@ -368,6 +374,7 @@ fn run_view(args: &[String]) -> ExitCode {
         connect,
         find,
     };
+    let _playing = tone.then(test_tone);
     let ran = match offscreen {
         _ if xr => civbb_client::xr::run(cfg).map(|(s, pacing)| (s, Some(pacing))),
         Some((w, h)) => view::run_headless(cfg, w, h).map_or_else(|e| Err(e.to_string()), |(s, _)| Ok((s, None))),
@@ -403,6 +410,21 @@ fn run_view(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Two seconds of 440 Hz at -20 dBFS on the default output (ADR 0158); plays until dropped.
+fn test_tone() -> Option<Output> {
+    let (mut control, mixer) = mixer::mixer();
+    let spec = mixer::Spec {
+        stereo: false,
+        normalise: false,
+        capacity: RATE as usize * 2,
+    };
+    let tone = (0..RATE * 2).map(|i| 0.1 * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin());
+    control.add(spec, 1.0)?.push(&tone.collect::<Vec<_>>());
+    Output::start(mixer, |line| eprintln!("civbb-client: audio: {line}"))
+        .inspect_err(|e| eprintln!("civbb-client: audio thread not started: {e}"))
+        .ok()
 }
 
 /// The test world's bench (ADR 0114).

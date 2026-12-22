@@ -1,0 +1,20 @@
+[package]
+name = "civbb-audio"
+description = "Audio: a mixer stepped by the audio thread, loudness protection and the output device (ADR 0158)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Audio devices on every platform; its `realtime` feature is off (MPL-2.0), `device.rs` raises the thread itself.
+cpal = "0.18.2"
+# The wait-free ring between a source's producer and the audio callback.
+rtrb = "0.4.1"
+
+# The audio thread's scheduling class; already in the lock through winit.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
+
+[lints]
+workspace = true

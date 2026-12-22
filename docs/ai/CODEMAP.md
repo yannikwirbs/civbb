@@ -44,11 +44,25 @@ Internal deps: civbb-core, civbb-format
 - `tests/root_motion.rs`: A humanoid clip's root-motion settings against Unity (#52, ADR 0063): one clip whose body pose moves and turns,
 - `tests/vrc_constraint.rs`: VRChat constraint options (ADR 0040, 0046): every case recorded from the VRChat SDK's own constraint runtime
 
+## `crates/audio` (civbb-audio)
+
+Audio: a mixer stepped by the audio thread, loudness protection and the output device (ADR 0158).
+
+Internal deps: none
+
+- `src/device.rs`: The output device (ADR 0158): a thread keeps a stream open on the system's default device, opens it again when the
+- `src/level.rs`: Loudness protection on the listener's side (design doc §13): the normaliser of one voice and the hard limiter on the
+- `src/lib.rs`: Audio (design doc §13, ADR 0158): sources mixed to stereo by the audio callback, a normaliser per voice, a hard
+- `src/mixer.rs`: The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
+- `tests/alloc.rs`: The audio callback's rule (ADR 0158): rendering allocates and frees nothing, not when sources come or go either. A
+- `tests/device.rs`: The output thread (ADR 0158), with a device or without: sources drain in real time and dropping it ends it. The
+- `tests/mixer.rs`: The mixer stepped by hand, without a device (ADR 0158): sums and gains, what a source does at its end, the
+
 ## `crates/client` (civbb-client)
 
 Client: wires the avatar systems into per-avatar islands and frames; a headless benchmark and a desktop viewer in Phase 0.
 
-Internal deps: civbb-anim, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-protocol, civbb-render, civbb-ui, civbb-xr
+Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-protocol, civbb-render, civbb-ui, civbb-xr
 
 - `src/affinity.rs`: Pins the calling thread to a performance core, so one-worker timings on hybrid CPUs do not depend on where the
 - `src/bench.rs`: Headless CPU benchmark: N avatar islands stepped for a number of frames at each worker count (design doc §21).
@@ -483,6 +497,7 @@ Internal deps: none
 - `docs/adr/0155-no-vrchat-sdk-on-our-side.md`: 0155: No VRChat SDK on our side
 - `docs/adr/0156-interest-management-by-distance-on-a-tick.md`: 0156: Interest management: rates by distance, sent on a 60 Hz tick
 - `docs/adr/0157-node-manager-admin-api-and-limits.md`: 0157: The node's manager: limits, a local admin API and a config file
+- `docs/adr/0158-audio-output-and-mixer.md`: 0158: Audio output: cpal, a wait-free mixer at 48 kHz, protection on the sum
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
