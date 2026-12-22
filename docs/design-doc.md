@@ -4,7 +4,17 @@ Oct 27, 2026 · @Keynoh
 
 > Later decisions replace parts of this document; where an accepted ADR says so, the ADR is right. The largest: §4 and
 > §5 scheduler (ADRs 0103, 0105), §4 and §7 bone solver, which is not XPBD (0049), §4 Jolt, deferred to Phase 2 (0110),
-> §12 pose sizes (0139, 0148), §14 services and data stores in Phase 1 (0151), §21 roadmap figure (0004, 0150).
+> §12 pose sizes (0139, 0148), §14 services and data stores in Phase 1 (0151), §21 roadmap figure (0004, 0150),
+> §2, §9 and §15 where avatars are compiled (0152), §11 languages and §21 merge rule (0153).
+>
+> How to read the sections today:
+>
+> | Sections | Standing |
+> | --- | --- |
+> | 1, 2, 3, 16, 20, 22 | The goals, constraints, threat model and risks: current |
+> | 4 to 7, 9, 10 (avatars), 12 | Mostly built: the ADRs and `docs/ai/STATE.md` say how, this says why |
+> | 8, 10 (worlds, shaders), 11, 13, 17, 18, 19 | Plans, not built; a phase starts by checking them |
+> | 12b (tiers, fees), 14 (services), 14b, 15 (compile farm) | Parked or replaced (0151, 0152, 0153); build nothing from them |
 
 ## 1. Summary and goals
 

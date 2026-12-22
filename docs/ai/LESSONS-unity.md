@@ -35,6 +35,7 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
   `.shader.meta` files on GitHub (ADR 0043). Saved properties include leftovers of earlier shaders: fingerprint by
   GUID or name before marker properties.
 - Grepping Unity logs for `CIVBB` matches every path under the repo; grep `CIVBB (exported|failed|imported)`.
+- **Record nothing new from the VRChat SDK's runtime** until #215 is answered (ADR 0154); the notes on it below are for reading the existing tests.
 - The VRChat SDK's runtime components are drivable by reflection without an SDK reference: VRChat constraints have
   public fields (`FreezeToWorld`, `IsActive`, `GlobalWeight`, ...; sources via `GetSource`/`SetSource`) and need
   `ApplyConfigurationChanges()` after edits; contact receivers expose their value as the public `paramValue`. Dump a

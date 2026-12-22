@@ -14,10 +14,9 @@ gives the before and after. Deltas need no change when a receiver skips states: 
 buffer follows lower rates on its own (5 Hz: about 200 ms + transit); keep relaying each pose's `time` unchanged. Pose
 datagrams are 153 B full 10-point, 46 desktop, plus 55 to 60 B of packet around each.
 
-Then, before M1.6: #201 (public-key verification, small) and the first half of #202 (two viewer windows on this PC,
-looked at; nobody has yet). Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert
-<dir>/node.der`, then `civbb-client view <pkg> --key <key> --world --connect localhost:7777 --cert <dir>/node.der
---cache <dir>/cache` (and `--avatar lean` with the same `--key` and `--cache` for the second; `--trackers 10` gives
+Then, before M1.6: the first half of #202 (two viewer windows on this PC, looked at; nobody has yet). Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert
+<dir>/node.der`, then `civbb-client view <pkg> --key <key>.pub --world --connect localhost:7777 --cert <dir>/node.der
+--cache <dir>/cache` (and `--avatar lean` with the same `--key <key>.pub` and `--cache` for the second; `--trackers 10` gives
 scripted motion).
 
 No performance work in Phase 1 without a number from the gate scene that asks for it (ADR 0150): 39 real avatars take
@@ -27,6 +26,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 - M1.1 to M1.3 code done (#195 open in M1.3). M1.4 code done, waiting for the owner. M1.5: #180 to #187 and #159 done.
 - The December review (`docs/ai/reviews/2026-12-review.md`) reordered Phase 1: ADRs 0149 to 0151, issues #201 to #212.
+- Direction (ADRs 0152, 0153): creators compile, the hub checks and signs; spikes #213 (UdonSharp) and #214 (Quest) come
+  before Phases 2 and 3 are split; in M1.8, #97 and #109 come first.
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
   Last full run: `corpus/local/unity-ref/scores/s175`.
@@ -36,6 +37,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 - **#208: Unity's licence on this PC has lapsed**; no Unity batch run works until the owner refreshes it in the Hub. The
   exporter's dropped-component list is unverified until then.
+- **#215**: legal review. Until it is answered, record nothing new from the VRChat SDK's runtime (ADR 0154).
 - **#207**: one to three avatar projects as people really wear them, in `corpus/local/worn/`.
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
@@ -49,7 +51,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-11-30 (48): #186 (ADR 0146) node validation, #159 (ADR 0147) flight check.
 - 2026-11-30 (49): #187 (ADR 0148) clock sync and the jitter buffer.
 - 2026-12-22 (50): project review. `main` had been red unseen for three weeks: fixed, with `tools/ci.sh`. ADRs 0149
   (node limits, batched acks), 0150 (order of Phase 1), 0151 (hub in Rust). Next: #190.
+- 2026-12-22 (51): design review: ADRs 0152 (creators compile, hub signs), 0153 (spikes, smaller later phases), 0154 (SDK
+  recordings paused). #201 closed. Filed #213 to #216. Next: #190.
