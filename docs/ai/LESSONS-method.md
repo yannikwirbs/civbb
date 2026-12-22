@@ -81,3 +81,7 @@ run that takes minutes.
   clock, not by timer ticks.
 - A test that counts acknowledgements breaks when they are batched, and its upper bounds become empty: count the node's
   drops (`Node::dropped`) instead.
+- Tests that pace many clients with `std::thread::sleep` (Tokio's timer is too coarse on Windows) need
+  `#[tokio::test(flavor = "multi_thread")]`: on one thread the sleep also stops the clients' QUIC tasks, and everything goes
+  out at the end. Messages of different connections arrive in any order under load: make the expected result independent
+  of who comes first, and run the test binary eight times at once before trusting it (#221).
