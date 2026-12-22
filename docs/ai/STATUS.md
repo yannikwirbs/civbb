@@ -3,28 +3,26 @@
 Read at the start of every session; update at the end. Keep it short: the queue lives in GitHub issues, what
 exists in `STATE.md`, what each session did in `SESSIONS.md`, superseded ADRs in `docs/adr/README.md`. No history here.
 
-**Milestone:** M1.5 Protocol, instance server and nodes (https://github.com/yannikwirbs/civbb/milestones); M1.4 is
-open for the owner's headset recheck (#174) only.
+**Milestone:** M1.6 Voice (https://github.com/yannikwirbs/civbb/milestones); M1.4 is open for the owner's headset
+recheck (#174) only.
 
 ## Next
 
-#190's load generator first, then #188, then #189 (ADR 0150). Read #188's last comment: the relay moves from "each
-pose to everyone at once" to a tick per instance (`crates/node/src/instance.rs`, `Event::Pose` arm); the generator
-gives the before and after. Deltas need no change when a receiver skips states: bases are per receiver. The jitter
-buffer follows lower rates on its own (5 Hz: about 200 ms + transit); keep relaying each pose's `time` unchanged. Pose
-datagrams are 153 B full 10-point, 46 desktop, plus 55 to 60 B of packet around each.
+First the rest of #202's first half (its last comment: what two windows showed, one open question). Two viewers on one
+PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
+<key>.pub --world --connect localhost:7777 --cert <dir>/node.der --cache <dir>/cache` (and `--avatar lean` with the same
+`--key <key>.pub` and `--cache` for the second; `--trackers 10` gives scripted motion). Since then poses reach far players
+at 15 or 5 Hz (over 10 and 25 m, ADR 0156): only simulated so far, so walk one player away and look at it.
 
-Then, before M1.6: the rest of #202's first half (its last comment: what two windows showed, one open question). Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert
-<dir>/node.der`, then `civbb-client view <pkg> --key <key>.pub --world --connect localhost:7777 --cert <dir>/node.der
---cache <dir>/cache` (and `--avatar lean` with the same `--key <key>.pub` and `--cache` for the second; `--trackers 10` gives
-scripted motion).
+Then M1.6 in order from #220 (the `civbb-audio` crate; #220 to #226 were split from design doc §13 on 2026-12-22). After
+a change to what the node relays, run the load test alone (`docs/load-test.md`, 20 s for 80 players).
 
 No performance work in Phase 1 without a number from the gate scene that asks for it (ADR 0150): 39 real avatars take
 0.56 ms of CPU and 0.98 ms of GPU at headset resolution (#209, `view ... --offscreen 4128x2208 --frames N`).
 
 ## Now
 
-- M1.1 to M1.3 code done (#195 open in M1.3). M1.4 code done, waiting for the owner. M1.5: #180 to #187 and #159 done.
+- M1.1 to M1.3 code done (#195 open in M1.3). M1.4 code done, waiting for the owner. M1.5 done.
 - The December review (`docs/ai/reviews/2026-12-review.md`) reordered Phase 1: ADRs 0149 to 0151, issues #201 to #212.
 - Direction (ADRs 0152, 0153): creators compile, the hub checks and signs; spikes #213 (UdonSharp) and #214 (Quest) come
   before Phases 2 and 3 are split; in M1.8, #217, #97 and #109 come first. No VRChat SDK on our side, no
@@ -49,8 +47,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-22 (50): project review. `main` had been red unseen for three weeks: fixed, with `tools/ci.sh`. ADRs 0149
-  (node limits, batched acks), 0150 (order of Phase 1), 0151 (hub in Rust). Next: #190.
 - 2026-12-22 (51): design review: ADRs 0152 (creators compile, hub signs), 0153 (spikes, smaller later phases), 0155 (no
   VRChat SDK on our side). #201 closed. Filed #213 to #217. Next: #190.
 - 2026-12-22 (52): Unity's licence is active again; #208 closed (dropped-component list verified). Next: #190.
+- 2026-12-22 (53): M1.5 closed. #190 load test, #188 interest management on a 60 Hz tick (ADR 0156: 80 players 26 to
+  10.5 MB/s, 3.8 to under 0.4 cores), #189 node manager (ADR 0157). Filed #219 to #226. Next: #202's first half, #220.
