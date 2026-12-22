@@ -4,7 +4,7 @@ A short map that stays current. Detailed reasoning lives in `design-doc.md` and 
 
 ## Paths through the system
 
-- **Build path:** creator source package → `pipeline` (validate, normalise, compile, optimise, measure, sign) → runtime package (signed CBOR manifest + BLAKE3-addressed blobs) → storage/CDN.
+- **Build path:** creator source package → `pipeline` (validate, normalise, compile, optimise, measure, sign) → runtime package (signed CBOR manifest + BLAKE3-addressed blobs) → hub, which checks it, signs it and stores it. The first part runs on the creator's machine (ADR 0152).
 - **Runtime paths:** client ⇄ node over QUIC (shared instance state), client → hub API (accounts, join tokens), client ← CDN (content only).
 
 ## Crates and layers

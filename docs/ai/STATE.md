@@ -252,7 +252,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Parity
 
-- FLIP parity (ADR 0033): `civbb-client parity <reference> <test> --key <k> [--images <dir>]` renders both avatars
+- FLIP parity (ADR 0033): `civbb-client parity <reference> <test> --key <k>.pub [--images <dir>]` renders both avatars
   with the reference's rig (640x640, front/left/back/right framed from the bind-pose bounds) in every state
   (`civbb_client::parity::states`: rest, then each state entry set away from its start in turn, 60 frames each so
   states settle, ADR 0055; the stage tests call it too), reads
@@ -323,7 +323,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Culling (ADR 0077, #99): `civbb_client::cull` bounds each mesh instance by per-joint bind-space spheres moved by
   the frame's skinning matrices (padded for blendshapes) and drops instances outside the view frustum before
   skinning and drawing. The GPU culling pass with hierarchical Z is Phase 2 (#59).
-- Viewer (ADR 0024): `civbb-client view [<pkg>... --key <key> | --avatar lean|bloated] [--copies N] [--frames F]
+- Viewer (ADR 0024): `civbb-client view [<pkg>... --key <key>.pub | --avatar lean|bloated] [--copies N] [--frames F]
   [--warmup W] [--lod L]`; N copies of each package; packages load on the I/O pool while frames run and spawn when
   done (#134, ADR 0104), the first one frames the camera and the grid; a failed load ends the viewer with its error.
   The title shows triangles per copy (all packages); `--frames` summarises the F frames after a 60-frame warm-up that
@@ -459,14 +459,15 @@ What exists, by area. Read the section for the area you touch; update it when th
   contact systems in `Avatars`/`CrossAvatar`, `Permits` and `Workers` resources; the bench and viewer use it, #131).
   Packages (#134, ADR 0104): `package::Package` (validated `Document`, `Arc<Model>`, decoded textures kept in RAM,
   process-unique `id`) behind `Handle = Arc<Package>`; `package::spawn(load)` runs a load on bevy's `IoTaskPool`
-  (cores / 4 threads, not pinned), `package::read` verifies and decodes a file. `Runtime::spawn_package(&handle, id,
+  (cores / 4 threads, not pinned), `package::read` verifies and decodes a file
+  against a public key file (hex, one key per line; `civbb keygen` and `build` write `<key>.pub`; a signing key is refused). `Runtime::spawn_package(&handle, id,
   local, origin)` adds `Spawned(seq)` + `Shows(handle)` + the island; `Runtime::despawn(e)`. Despawn reorders the
   ECS table: extract sorts by `Spawned`; the contact pass needs no order (receiver value = max over senders).
   `frame::workers()` is the shared pool (pool threads kept to the fastest core class, `affinity::keep_to_performance_cores`);
   `Runtime::with_workers` and `frame::step_on` take another. The executor is single-threaded (one system per set so
   far); bevy's `ComputeTaskPool` is a global `OnceLock` and unused. bevy_ecs has
   default features off: the derive macros need it as a direct dependency of each crate that derives.
-  `civbb-client bench [--package <pkg> --key <key>]` prints JSON (#23, #57).
+  `civbb-client bench [--package <pkg> --key <key>.pub]` prints JSON (#23, #57).
 - Desktop player (#141, #142; ADRs 0106, 0107): `player.rs`, `Runtime::add_player` (`Input`, `Player`, `Camera`
   resources; a system in `PosesIn` moves the player's island through the `WorldMesh` resource, the viewer's first
   copy). WASD, Shift runs (walk 2, run 4, strafe 2 m/s), Space jumps (3 m/s, gravity 9.81), mouse look, V

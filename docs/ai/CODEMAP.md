@@ -469,6 +469,9 @@ Internal deps: none
 - `docs/adr/0149-node-resource-limits.md`: 0149: What one connection may make the node hold, and batched acknowledgements
 - `docs/adr/0150-migration-and-meeting-before-more-performance.md`: 0150: Migration and meeting people come before more performance
 - `docs/adr/0151-phase-1-hub-in-rust-on-sqlite.md`: 0151: The Phase 1 hub is one Rust service on SQLite
+- `docs/adr/0152-creators-compile-the-hub-checks-and-signs.md`: 0152: Creators compile their avatars; the hub checks and signs them
+- `docs/adr/0153-smaller-later-phases-after-two-spikes.md`: 0153: Later phases are planned after two spikes, with less in them
+- `docs/adr/0154-no-new-sdk-recordings-until-reviewed.md`: 0154: No new recordings from the VRChat SDK until the legal review
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
