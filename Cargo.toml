@@ -21,6 +21,7 @@ undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
 civbb-anim = { path = "crates/anim" }
+civbb-audio = { path = "crates/audio" }
 civbb-core = { path = "crates/core" }
 civbb-dynamics = { path = "crates/dynamics" }
 civbb-format = { path = "crates/format" }
