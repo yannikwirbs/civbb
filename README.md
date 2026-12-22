@@ -2,7 +2,7 @@
 
 *Chatting in VR but Better* (codename). An open-source social VR platform on a custom Rust + Vulkan engine where every per-avatar system runs as parallel jobs, and existing avatar projects are compiled into an optimised native format instead of emulated.
 
-Status: **pre-alpha.** Nothing to play yet. Phase 0 sets out to prove the core idea: popular, heavy avatars can be compiled into a much cheaper form that looks and behaves the same. Behaviour is proven against Unity and the VRChat SDK; the comparison with Unity's CPU cost and visual parity against Unity's renders are still open ([M0.11](https://github.com/yannikwirbs/civbb/milestone/15), ADR 0078).
+Status: **pre-alpha.** Nothing to play yet. Phase 0 proved the core idea on 13 avatar exports: compiled, their animators run 3 to 42 times cheaper than in Unity, and none looks clearly wrong at rest next to Unity's render ([ADR 0084](docs/adr/0084-phase-0-gate-passed.md)). Phase 1, a PC client with desktop and VR modes, an instance server, voice and a minimal hub, is in progress.
 
 - Progress: [milestones](https://github.com/yannikwirbs/civbb/milestones) · [current status](docs/ai/STATUS.md)
 - Spec: [design doc](docs/design-doc.md) · [architecture](docs/ARCHITECTURE.md) · [decisions (ADRs)](docs/adr/)

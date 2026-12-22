@@ -46,7 +46,7 @@ Use these helpers, not raw command lines: each prints one line on success and on
 3. New gotchas: `docs/ai/LESSONS.md` if general, else the matching `LESSONS-<topic>.md`.
 4. Commit and push; don't wait for CI. The owner starts the next session with `/continue`.
 
-## Hard rules (from the design doc; the doc wins on conflict)
+## Hard rules (from the design doc; it wins on conflict, except where an accepted ADR supersedes it)
 
 - Layering (enforced by `cargo xtask arch`): `format`, `protocol`, `wit` depend on nothing internal. Engine crates (`core`, `render`, `anim`, `dynamics`, `audio`, `xr`, `ui`, `script-host`) depend only on `core` and `format`. `client`, `node`, `pipeline` are glue; nothing depends on them. `node` never depends on `render`.
 - Untrusted content is data, never code. Parsers of untrusted input are Rust, bounded, and fuzzable.

@@ -17,6 +17,8 @@ A short map that stays current. Detailed reasoning lives in `design-doc.md` and 
 
 `cargo xtask arch` enforces this. Crates are created when their first issue starts, not ahead of time. `cargo xtask rules` and clippy enforce the source guardrails (ADR 0079): `// SAFETY:` on every `unsafe` block, no file over 1,000 lines, no `unwrap()` outside tests. Shared vector, quaternion and matrix helpers live in `core::math`.
 
-## Phase 0 shape
+## Runtime shape
 
-`pipeline` imports glTF/VRM, compiles to `format` types and writes runtime packages. `anim` and `dynamics` are pure step functions over per-avatar data (ADR 0003); `client` wires them into one island per avatar, run in parallel by `core::jobs` (rayon) with per-system counters (ADR 0020). `client` in Phase 0 is a desktop viewer with a headless benchmark mode. Phase 0's gate is not passed yet (ADR 0078): milestone M0.11 comes before Phase 1.
+`pipeline` imports glTF, VRM and Unity exports, compiles them to `format` types and writes runtime packages. `anim` and `dynamics` are pure step functions over per-avatar data. `client` holds a `bevy_ecs` world whose `Frame` schedule steps one island per avatar in parallel on its own fork-join pool (ADRs 0103, 0105); a snapshot goes to the render thread, while the network thread talks QUIC and only ever exchanges queues with the simulation (ADR 0140). `node` is one actor per instance that validates and relays quantised poses (ADRs 0138, 0139, 0146, 0149). Remote players are ordinary islands driven by a jitter buffer (ADRs 0142, 0148).
+
+Not there yet: `audio`, `wit`, `script-host` and the hub (`crates/hub`, ADR 0151).

@@ -466,6 +466,9 @@ Internal deps: none
 - `docs/adr/0146-node-validation.md`: 0146: What the node accepts: rates, pose ranges, speeds and drop counters
 - `docs/adr/0147-node-flight-check.md`: 0147: The node drops climbing past walking and jumping where flight is forbidden
 - `docs/adr/0148-clock-sync-and-jitter-buffer.md`: 0148: Server clock sync and the adaptive jitter buffer
+- `docs/adr/0149-node-resource-limits.md`: 0149: What one connection may make the node hold, and batched acknowledgements
+- `docs/adr/0150-migration-and-meeting-before-more-performance.md`: 0150: Migration and meeting people come before more performance
+- `docs/adr/0151-phase-1-hub-in-rust-on-sqlite.md`: 0151: The Phase 1 hub is one Rust service on SQLite
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
