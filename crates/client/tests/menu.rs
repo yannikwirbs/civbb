@@ -164,7 +164,10 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
     let mut runtime = Runtime::default();
     runtime.add_player();
     runtime.add_menu();
-    runtime.world.insert_resource(WorldRules { flight: true });
+    runtime.world.insert_resource(WorldRules {
+        flight: true,
+        ..Default::default()
+    });
     let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
     runtime.world.resource_mut::<Player>().island = Some(e);
     runtime.world.resource_mut::<ExpressionMenu>().screen = SCREEN;
@@ -190,7 +193,10 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
     press(&mut runtime, 5, 3);
     assert!(!runtime.world.resource::<Player>().flying);
     // A world without flight drops Fly from the open page: four sectors left.
-    runtime.world.insert_resource(WorldRules { flight: false });
+    runtime.world.insert_resource(WorldRules {
+        flight: false,
+        ..Default::default()
+    });
     press(&mut runtime, 4, 2);
     assert_eq!(runtime.world.resource::<Player>().floor_pose, Some(FloorPose::Lying));
 }

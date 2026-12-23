@@ -10,6 +10,7 @@ use civbb_audio::mixer::{Spec, mixer};
 const MONO: Spec = Spec {
     stereo: false,
     normalise: false,
+    spatial: false,
     capacity: RATE as usize * 2,
 };
 

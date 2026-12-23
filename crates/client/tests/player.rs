@@ -276,14 +276,20 @@ fn flight_toggles_only_where_the_world_allows_it() {
     for allowed in [false, true] {
         let mut runtime = Runtime::default();
         runtime.add_player();
-        runtime.world.insert_resource(WorldRules { flight: allowed });
+        runtime.world.insert_resource(WorldRules {
+            flight: allowed,
+            ..Default::default()
+        });
         let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
         runtime.world.resource_mut::<Player>().island = Some(e);
         runtime.world.resource_mut::<Input>().fly = true;
         runtime.step(DT);
         assert_eq!(runtime.world.resource::<Player>().flying, allowed);
         // A world that stops allowing it brings the player down.
-        runtime.world.insert_resource(WorldRules { flight: false });
+        runtime.world.insert_resource(WorldRules {
+            flight: false,
+            ..Default::default()
+        });
         runtime.step(DT);
         assert!(!runtime.world.resource::<Player>().flying);
     }

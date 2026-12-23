@@ -5,11 +5,13 @@
 
 pub mod capture;
 pub mod device;
+mod ear;
 pub mod level;
 pub mod mixer;
 pub mod opus;
 pub mod playout;
 pub mod resample;
+pub mod spatial;
 pub mod speaker;
 
 /// Frames per second of every source and of the output.

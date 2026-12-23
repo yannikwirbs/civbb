@@ -51,14 +51,18 @@ Audio: a mixer stepped by the audio thread, loudness protection and the output d
 
 Internal deps: none
 
+- `benches/callback.rs`: What the audio callback costs per 10 ms (#223, ADR 0165): voices that are only mixed, heard from a place, and heard from
+- `build.rs`: Makes the table of ear responses `src/spatial.rs` includes (ADR 0165): from the measurements of a dummy head in the
 - `src/capture.rs`: What a microphone gives, cut into frames for Opus (ADR 0161): one channel at 48 kHz, each frame with the time it was
 - `src/device.rs`: The output device (ADR 0158) and the microphone (ADR 0161): for each a thread keeps a stream open on the system's
+- `src/ear.rs`: How sound reaches the left ear of a rigid sphere, for `build.rs` and [`crate::spatial`] alike: the build takes this delay
 - `src/level.rs`: Loudness protection on the listener's side (design doc §13): the normaliser of one voice and the hard limiter on the
 - `src/lib.rs`: Audio (design doc §13, ADR 0158): sources mixed to stereo by the audio callback, a normaliser per voice, a hard
 - `src/mixer.rs`: The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
 - `src/opus.rs`: Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes.
 - `src/playout.rs`: The jitter buffer of one speaker (ADR 0161): holds its packets until their time on the server clock plus a delay that
 - `src/resample.rs`: A windowed-sinc resampler for one channel (ADR 0161): brings a microphone to 48 kHz and plays a voice a little faster
+- `src/spatial.rs`: Where a source is heard from (design doc §13, ADR 0165): each ear's response to its direction, measured on a dummy head,
 - `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, and the source kept filled just far enough
 - `tests/alloc.rs`: The audio callback's rule (ADR 0158): rendering allocates and frees nothing, not when sources come or go either. A
 - `tests/capture.rs`: What a device records becomes 20 ms frames of one channel at 48 kHz with the right times (ADR 0161), whatever its format.
@@ -66,6 +70,7 @@ Internal deps: none
 - `tests/mixer.rs`: The mixer stepped by hand, without a device (ADR 0158): sums and gains, what a source does at its end, the
 - `tests/opus.rs`: Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
 - `tests/playout.rs`: The jitter buffer of a voice (ADR 0161) under simulated networks: the delay is what the network needs and no more, lost
+- `tests/spatial.rs`: Where sources are heard from (#223, ADR 0165), stepped by hand: which ear hears a sound first and louder, how it fades
 - `tests/speaker.rs`: A voice from packets to the mixer (ADR 0161), stepped by hand: it plays without a gap, as far behind as the jitter buffer
 
 ## `crates/client` (civbb-client)
@@ -526,6 +531,7 @@ Internal deps: none
 - `docs/adr/0162-avatar-audio-in-the-package.md`: 0162: Avatar audio in the package
 - `docs/adr/0163-scene-ranges-freed-and-grown-in-place.md`: 0163: Scene ranges are freed when avatars leave, and a full scene grows in place
 - `docs/adr/0164-sprint-worktrees-are-kept-and-seeded.md`: 0164: Sprint worktrees are kept between issues, and new ones start with main's built dependencies
+- `docs/adr/0165-voices-from-where-they-are.md`: 0165: Voices from where they are: measured ear responses in our mixer, not Steam Audio yet
 - `docs/adr/0167-places-of-joining-players.md`: 0167: Joining players take a free place around the origin
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

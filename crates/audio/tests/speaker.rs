@@ -3,13 +3,20 @@
 
 use std::f32::consts::TAU;
 
-use civbb_audio::mixer::mixer;
+use civbb_audio::level::Limiter;
+use civbb_audio::mixer::{Spec, mixer};
 use civbb_audio::opus::{Encoder, FRAME};
+use civbb_audio::spatial::Place;
 use civbb_audio::speaker::Speaker;
 use civbb_audio::{CHANNELS, RATE};
 
 /// What the mixer takes at once: 10 ms.
 const BLOCK: usize = RATE as usize / 100;
+
+const AHEAD: Place = Place {
+    towards: [0.0, 0.0, -1.0],
+    gain: 1.0,
+};
 
 /// A tone gliding between 300 and 1,500 Hz every second, so that every moment of it can be told from the others.
 fn tone(seconds: usize) -> Vec<f32> {
@@ -27,6 +34,7 @@ fn tone(seconds: usize) -> Vec<f32> {
 fn heard(sound: &[f32], lost: impl Fn(usize) -> bool) -> Vec<f32> {
     let (mut control, mut mixer) = mixer();
     let mut speaker = Speaker::new(&mut control).expect("room for a speaker");
+    speaker.place(AHEAD);
     let mut encoder = Encoder::default();
     let mut packets = (sound.as_chunks::<FRAME>().0.iter().enumerate())
         .filter_map(|(i, frame)| Some((i, encoder.encode(frame)?.to_vec())))
@@ -45,6 +53,23 @@ fn heard(sound: &[f32], lost: impl Fn(usize) -> bool) -> Vec<f32> {
         }
     }
     all
+}
+
+/// `sound` as the ear hears it from straight ahead, without the voice's way there: what [`heard`] is to be compared with.
+fn from_ahead(sound: &[f32]) -> Vec<f32> {
+    let (mut control, mut mixer) = mixer();
+    let spec = Spec {
+        stereo: false,
+        normalise: false,
+        spatial: true,
+        capacity: sound.len(),
+    };
+    let mut source = control.add(spec, 1.0).expect("room for a source");
+    source.push(sound);
+    source.place(AHEAD);
+    let mut out = vec![0.0; (sound.len() + Limiter::DELAY) * CHANNELS];
+    mixer.render(&mut out);
+    out.iter().step_by(CHANNELS).skip(Limiter::DELAY).copied().collect()
 }
 
 /// How many samples `heard` is behind `said` around its sample `at`, and how alike they are there, over 100 ms.
@@ -67,6 +92,7 @@ fn behind(said: &[f32], heard: &[f32], at: usize) -> (usize, f32) {
 fn a_voice_plays_without_gaps_and_ends_softly() {
     let said = tone(4);
     let heard = heard(&said, |_| false);
+    let said = from_ahead(&said);
     let ms = |samples: usize| samples as f32 * 1e3 / RATE as f32;
     for at in (RATE as usize..said.len() - RATE as usize / 5).step_by(4_000) {
         let (lag, alike) = behind(&said, &heard, at);
@@ -103,6 +129,7 @@ fn lost_packets_do_not_move_the_voice() {
     let holed = heard(&said, |i| {
         LOST.iter().enumerate().any(|(n, &l)| (l..=l + n).contains(&i))
     });
+    let said = from_ahead(&said);
     for (n, last) in LOST.iter().enumerate().map(|(n, l)| (n + 1, l + n)) {
         // The window of `behind` ends before the next loss is heard.
         for frame in (last + SETTLED..last + SETTLED + 10).step_by(2) {

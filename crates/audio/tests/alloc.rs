@@ -5,6 +5,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use civbb_audio::mixer::{Spec, mixer};
+use civbb_audio::spatial::Place;
 
 /// The system allocator, counting the current thread's calls.
 struct Counting;
@@ -42,10 +43,15 @@ fn rendering_allocates_and_frees_nothing() {
                 let spec = Spec {
                     stereo: i % 2 == 0,
                     normalise: i % 3 == 0,
+                    spatial: i % 5 < 2,
                     capacity: 960,
                 };
                 let mut s = control.add(spec, 0.5).expect("the last round's sources ended");
                 s.push(&[0.3; 960]);
+                s.place(Place {
+                    towards: [i as f32 - 10.0, round as f32, 1.0],
+                    gain: 1.0,
+                });
                 s
             })
             .collect();
@@ -56,6 +62,13 @@ fn rendering_allocates_and_frees_nothing() {
             counted += CALLS.get() - before;
         };
         step();
+        // Half of them move while they sound.
+        for s in sources.iter().step_by(2) {
+            s.place(Place {
+                towards: [1.0, 0.0, 0.0],
+                gain: 0.5,
+            });
+        }
         drop(sources);
         step();
         step();

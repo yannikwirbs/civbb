@@ -14,7 +14,7 @@ use civbb_format::Document;
 use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
-use civbb_format::math::Transform;
+use civbb_format::math::{Transform, Vec3};
 use civbb_format::mesh::MeshIndex;
 use civbb_format::state::{EntryIndex, EntryKind, Platform};
 
@@ -260,6 +260,12 @@ impl Island {
     /// Every node's world placement after the last step.
     pub fn world(&self) -> &[Pose] {
         &self.world
+    }
+
+    /// Where the humanoid head is in the world after the last step; `None` without one or before the first step.
+    pub fn head(&self) -> Option<Vec3> {
+        let (head, _) = self.model.head.as_ref()?;
+        self.world.get(*head as usize).map(|p| p.pos)
     }
 
     /// When the head is hidden ([`Island::hide_head`]), per node whether it shrinks, and the head's world placement.
