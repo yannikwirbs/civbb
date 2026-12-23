@@ -51,7 +51,7 @@ pub fn of(island: &Island, player: &Player, input: &Input, own: f32) -> Pose {
     }
 }
 
-/// The wire's platform values from the player's (ADR 0107); voice and visemes stay 0 until there is voice (M1.6).
+/// The wire's platform values from the player's (ADR 0107); visemes stay 0 until there is lip sync.
 fn platform(values: &[(Value, f32)]) -> Platform {
     let unit = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let mut p = Platform::default();
@@ -74,6 +74,8 @@ fn platform(values: &[(Value, f32)]) -> Platform {
             Value::Afk => p.flags |= flag(Platform::AFK),
             Value::VrMode => p.flags |= flag(Platform::VR),
             Value::InStation => p.flags |= flag(Platform::IN_STATION),
+            Value::Voice => p.voice = unit(v),
+            Value::MuteSelf => p.flags |= flag(Platform::MUTE_SELF),
             _ => {}
         }
     }

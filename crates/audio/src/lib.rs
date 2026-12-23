@@ -3,10 +3,14 @@
 //!
 //! Everything runs at [`RATE`]; devices with other rates are converted by the platform.
 
+pub mod capture;
 pub mod device;
 pub mod level;
 pub mod mixer;
 pub mod opus;
+pub mod playout;
+pub mod resample;
+pub mod speaker;
 
 /// Frames per second of every source and of the output.
 pub const RATE: u32 = 48_000;

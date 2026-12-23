@@ -210,7 +210,7 @@ pub fn drive(island: &mut Island, pose: &Pose, own: f32, entries: Option<&[Entry
 
 /// The platform values of the wire's `p` for an avatar at `scale` (ADR 0107's, as [`crate::player::Player`] gives
 /// them).
-fn platform_values(p: &Platform, scale: f32) -> [(Value, f32); 20] {
+fn platform_values(p: &Platform, scale: f32) -> [(Value, f32); 22] {
     use Value::*;
     let flag = |bit: u8| f32::from(u8::from(p.flags & bit != 0));
     let unit = |v: u8| f32::from(v) / 255.0;
@@ -233,6 +233,8 @@ fn platform_values(p: &Platform, scale: f32) -> [(Value, f32); 20] {
         (GestureRightWeight, unit(p.gesture_weights[1])),
         (InStation, flag(Platform::IN_STATION)),
         (Seated, flag(Platform::SEATED)),
+        (Voice, unit(p.voice)),
+        (MuteSelf, flag(Platform::MUTE_SELF)),
         (ScaleFactor, scale),
         (ScaleFactorInverse, 1.0 / scale),
         (EyeHeight, eye),

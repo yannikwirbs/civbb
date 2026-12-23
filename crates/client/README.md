@@ -28,5 +28,7 @@ it.
 - `net`: the network thread (`Link`, QUIC on its own Tokio runtime) and the `Network` resource, whose system sends
   the player's pose at 30 Hz and applies what arrived; `view --connect <host:port> --cert <node.der>` joins a node
   (ADR 0140).
+- `voice`: the voice thread (ADR 0161): microphone to node, others to the mixer. `view --connect ... --voice push|open` also
+  opens the microphone; T talks, or mutes an open one. Others are always heard.
 
-Decisions are in ADRs 0020, 0024, 0032 and 0140.
+Decisions are in ADRs 0020, 0024, 0032, 0140 and 0161.

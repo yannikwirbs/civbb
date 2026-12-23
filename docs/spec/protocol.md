@@ -97,9 +97,10 @@ of each sender at a rate that depends on their distance (ADR 0156), so it does n
 ## Voice
 
 A `Voice` datagram (ADR 0159) holds one Opus frame of 20 ms at 48 kHz, mono; `time` is the server time of its first
-sample (see Time), `seq` counts the speaker's frames, wrapping. A silent player sends none. The node never decodes a
-frame: it forwards each at once, with the speaker's id, to the players who hear the speaker, which are those for whom it
-is among the 12 nearest players talking within 25 m. It accepts 55 frames a second per player, 25 at once.
+sample (see Time), `seq` counts the frames the speaker sent, wrapping. A silent player sends none, so time
+that passes without the count is a pause, and a gap in both is loss. The node never decodes a frame: it forwards each at
+once, with the speaker's id, to the players who hear the speaker, which are those for whom it is among the 12 nearest
+players talking within 25 m. It accepts 55 frames a second per player, 25 at once.
 
 ## Session
 

@@ -715,6 +715,7 @@ dependencies = [
 name = "civbb-fuzz"
 version = "0.0.0"
 dependencies = [
+ "civbb-audio",
  "civbb-client",
  "civbb-corpus",
  "civbb-format",
