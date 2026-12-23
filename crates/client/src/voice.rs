@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use civbb_audio::capture::{self, Frames};
-use civbb_audio::device::{Microphone, Output, prioritise};
-use civbb_audio::mixer::{Control, SOURCES, mixer};
+use civbb_audio::device::{Microphone, prioritise};
+use civbb_audio::mixer::{Control, SOURCES};
 use civbb_audio::opus::{Encoder, MAX_PACKET, power};
 use civbb_audio::spatial::Place;
 use civbb_audio::speaker::{Speaker, WAKE};
@@ -26,12 +26,15 @@ use crate::island::Island;
 use crate::net::link::Line;
 use crate::net::remote::RemotePlayer;
 use crate::player::{Input, Player, WorldRules};
+use crate::sounds;
 use crate::vr::{HeadsetPoses, from_play_space};
 
 const _: () = assert!(MAX_PACKET <= MAX_VOICE);
 
 /// A speaker not heard for this long gives its source back.
 const FORGET: Duration = Duration::from_secs(60);
+/// Speakers with a source at once: the avatars' sounds have the rest of the mixer's.
+const VOICES: usize = SOURCES - sounds::MIXED;
 /// Without a frame from the microphone for this long the level is 0.
 const QUIET: Duration = Duration::from_millis(100);
 /// `Voice` per RMS: speech at -14 dBFS is 1.
@@ -61,12 +64,12 @@ struct Shared {
     places: Mutex<(bool, Vec<(PlayerId, Place)>)>,
 }
 
-/// The voice thread and the devices it uses, until dropped.
+/// The voice thread and the microphone it uses, until dropped.
 #[derive(Resource)]
 pub struct Voice {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
-    devices: Option<(Output, Option<Microphone>)>,
+    microphone: Option<Microphone>,
     talk: Talk,
     muted: bool,
     /// The talk key is down.
@@ -84,7 +87,7 @@ impl Voice {
         let mut voice = Voice {
             shared,
             thread: Some(thread),
-            devices: None,
+            microphone: None,
             talk,
             muted: false,
             held: false,
@@ -93,11 +96,9 @@ impl Voice {
         Ok(voice)
     }
 
-    /// [`Voice::start`] on the default output and, unless `talk` is off, the default microphone.
-    pub fn on_devices(line: Line, talk: Talk) -> std::io::Result<Voice> {
+    /// [`Voice::start`] with, unless `talk` is off, the default microphone.
+    pub fn on_microphone(line: Line, control: Control, talk: Talk) -> std::io::Result<Voice> {
         let report = |line: &str| eprintln!("civbb-client: audio: {line}");
-        let (control, mixer) = mixer();
-        let output = Output::start(mixer, report)?;
         let (microphone, frames) = if talk == Talk::Off {
             (None, None)
         } else {
@@ -105,7 +106,7 @@ impl Voice {
             (Some(Microphone::start(framer, report)?), Some(frames))
         };
         let mut voice = Voice::start(line, control, frames, talk)?;
-        voice.devices = Some((output, microphone));
+        voice.microphone = microphone;
         Ok(voice)
     }
 
@@ -156,7 +157,7 @@ pub(crate) fn voice_system(mut voice: ResMut<Voice>, input: Res<Input>, mut play
 }
 
 /// The listener's head: where it is, and its right, up and back. The headset's while it is tracked, else the camera's.
-fn head(camera: &Camera, headset: Option<&HeadsetPoses>) -> (Vec3, [Vec3; 3]) {
+pub(crate) fn head(camera: &Camera, headset: Option<&HeadsetPoses>) -> (Vec3, [Vec3; 3]) {
     if let (Some(stage), Some(head)) = (camera.stage, headset.and_then(|h| h.0.head)) {
         let head = from_play_space(&stage, &head);
         let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -217,10 +218,13 @@ fn run(mut line: Line, mut control: Control, mut microphone: Option<Frames>, sha
             shared.level.store(0, Relaxed);
         }
         while let Some(h) = line.poll() {
-            if !speakers.contains_key(&h.player)
-                && speakers.len() < SOURCES
-                && let Some(speaker) = Speaker::new(&mut control)
-            {
+            let new = !speakers.contains_key(&h.player);
+            if new && speakers.len() >= VOICES {
+                // Whoever was heard longest ago gives way.
+                let quiet = speakers.iter().min_by_key(|(_, (_, heard))| *heard).map(|(p, _)| *p);
+                quiet.map(|p| speakers.remove(&p));
+            }
+            if new && let Some(speaker) = Speaker::new(&mut control) {
                 speakers.insert(h.player, (speaker, Instant::now()));
             }
             if let Some((speaker, heard)) = speakers.get_mut(&h.player) {

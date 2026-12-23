@@ -73,6 +73,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "clip_play"
+path = "fuzz_targets/clip_play.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "seeds"
 path = "src/bin/seeds.rs"
 test = false

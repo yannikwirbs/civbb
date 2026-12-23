@@ -11,7 +11,7 @@ use civbb_audio::{CHANNELS, RATE};
 const SPATIAL: Spec = Spec {
     stereo: false,
     normalise: false,
-    spatial: true,
+    spatial: 1.0,
     capacity: RATE as usize * 4,
 };
 const AHEAD: [f32; 3] = [0.0, 0.0, -1.0];
@@ -250,6 +250,29 @@ fn stereo_sources_are_heard_from_one_place() {
         render(&mut mixer, 5000)
     });
     assert_eq!(mono, both);
+}
+
+#[test]
+fn half_spatial_is_between_the_two() {
+    let sound = buzz();
+    let heard = |spatial: f32| {
+        let (mut control, mut mixer) = mixer();
+        let place = Place {
+            towards: LEFT,
+            gain: 1.0,
+        };
+        let _s = source(&mut control, Spec { spatial, ..SPATIAL }, &sound, place);
+        let out = render(&mut mixer, sound.len());
+        [0, 1].map(|ear| out[1000..].iter().map(|f| f[ear]).collect::<Vec<f32>>())
+    };
+    let differ = |ears: &[Vec<f32>; CHANNELS]| (db(&ears[0]) - db(&ears[1]), later(ears));
+    let [(none, _), (half, time), (whole, all)] = [1e-6, 0.5, 1.0].map(|spatial| differ(&heard(spatial)));
+    eprintln!("left ear louder by {none:.1}, {half:.1}, {whole:.1} dB, earlier by {time} of {all}");
+    assert!(none.abs() < 0.1 && (0.2 * whole..0.8 * whole).contains(&half));
+    assert!((all / 2 - time).abs() <= 2);
+    // Not at all spatial, it is heard as it is; next to that, as loud.
+    let [flat, next] = [0.0, 1e-6].map(|spatial| db(&heard(spatial)[0]));
+    assert!((flat - next).abs() < 0.2, "{flat} and {next} dB");
 }
 
 #[test]

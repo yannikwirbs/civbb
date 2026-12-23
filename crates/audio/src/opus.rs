@@ -1,4 +1,5 @@
-//! Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes.
+//! Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes, also
+//! for clips (ADR 0169).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -64,7 +65,7 @@ impl Encoder {
     }
 }
 
-/// Decodes one voice. Packets are untrusted: whatever they hold, exactly one frame comes out.
+/// Decodes one voice or clip. Packets are untrusted: whatever they hold, exactly one frame comes out.
 pub struct Decoder {
     /// `None` after a packet made the codec panic: silent from then on.
     inner: Option<ropus::Decoder>,
@@ -72,16 +73,26 @@ pub struct Decoder {
 
 impl Default for Decoder {
     fn default() -> Self {
-        Decoder {
-            inner: ropus::Decoder::new(RATE, Channels::Mono).ok(),
-        }
+        Decoder::new(1)
     }
 }
 
 impl Decoder {
-    /// Decodes `packet` into `out`. A lost packet (`None`) or a broken one is concealed: the voice goes on for a moment
+    /// A decoder of `channels`, 1 or 2; two come interleaved, left first.
+    pub fn new(channels: usize) -> Self {
+        let layout = if channels == 1 {
+            Channels::Mono
+        } else {
+            Channels::Stereo
+        };
+        Decoder {
+            inner: ropus::Decoder::new(RATE, layout).ok(),
+        }
+    }
+
+    /// Decodes `packet` into `out`, which holds [`FRAME`] samples of each channel. A lost packet (`None`) or a broken one is concealed: the voice goes on for a moment
     /// and fades. Returns whether `packet` was decoded.
-    pub fn decode(&mut self, packet: Option<&[u8]>, out: &mut [f32; FRAME]) -> bool {
+    pub fn decode(&mut self, packet: Option<&[u8]>, out: &mut [f32]) -> bool {
         out.fill(0.0);
         let packet = packet.unwrap_or_default();
         if self.run(packet, out) {
@@ -92,7 +103,7 @@ impl Decoder {
     }
 
     /// Runs the codec on `packet`, or conceals when it is empty; false when it refuses.
-    fn run(&mut self, packet: &[u8], out: &mut [f32; FRAME]) -> bool {
+    fn run(&mut self, packet: &[u8], out: &mut [f32]) -> bool {
         let done = guarded(&mut self.inner, |codec| {
             codec.decode_float(packet, out, DecodeMode::Normal).is_ok()
         });

@@ -28,6 +28,8 @@ workspace = true
 
 [dev-dependencies]
 basisu = "0.1.0"
+bevy_ecs.workspace = true
+civbb-audio.workspace = true
 civbb-client = { path = "../client" }
 civbb-corpus.workspace = true
 civbb-render = { path = "../render" }

@@ -1,8 +1,8 @@
 //! The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
 //! [`Control`] and each [`Source`] reach it from other threads through wait-free rings.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rtrb::{Consumer, Producer, RingBuffer};
 
@@ -26,8 +26,9 @@ pub struct Spec {
     pub stereo: bool,
     /// A voice: brought to one loudness before its gain (design doc §13, loudness protection).
     pub normalise: bool,
-    /// Heard from its [`Place`], silent until it has one; left and right are mixed to one.
-    pub spatial: bool,
+    /// How far it is heard from its [`Place`]: 0 not at all, left and right as they are; 1 wholly. Above 0 it is silent
+    /// until it has a place, and left and right are mixed to one.
+    pub spatial: f32,
     /// Frames its ring holds.
     pub capacity: usize,
 }
@@ -85,11 +86,16 @@ struct Slot {
     spatial: Option<Box<Spatial>>,
 }
 
-/// Adds sources; frees what the mixer is done with.
+/// Adds sources; frees what the mixer is done with. Its clones add to the same mixer, from any thread but the callback's.
+#[derive(Clone)]
 pub struct Control {
+    ends: Arc<Mutex<Ends>>,
+    callback: Arc<AtomicU32>,
+}
+
+struct Ends {
     added: Producer<Slot>,
     done: Consumer<Slot>,
-    callback: Arc<AtomicU32>,
 }
 
 impl Control {
@@ -101,10 +107,6 @@ impl Control {
     /// A new source at `gain`, or `None` while [`SOURCES`] others wait for the mixer to take them. With as many playing,
     /// it is heard once one of them ends.
     pub fn add(&mut self, spec: Spec, gain: f32) -> Option<Source> {
-        while self.done.pop().is_ok() {}
-        if self.added.is_full() {
-            return None;
-        }
         let channels = if spec.stereo { CHANNELS } else { 1 };
         let (samples, consumer) = RingBuffer::new(spec.capacity * channels);
         let source = Source {
@@ -120,9 +122,12 @@ impl Control {
             reached: f32::from_bits(source.gain.load(Ordering::Relaxed)),
             gain: source.gain.clone(),
             normaliser: spec.normalise.then(Normaliser::default),
-            spatial: spec.spatial.then(|| Box::new(Spatial::new(&source.place))),
+            spatial: (spec.spatial > 0.0).then(|| Box::new(Spatial::new(&source.place, spec.spatial.min(1.0)))),
         };
-        self.added.push(slot).ok()?;
+        // The callback never takes this lock.
+        let mut ends = self.ends.lock().unwrap_or_else(PoisonError::into_inner);
+        while ends.done.pop().is_ok() {}
+        ends.added.push(slot).ok()?;
         Some(source)
     }
 }
@@ -152,8 +157,8 @@ pub fn mixer() -> (Control, Mixer) {
         ears: Ears::default(),
         callback: callback.clone(),
     };
-    let control = Control { added, done, callback };
-    (control, mixer)
+    let ends = Arc::new(Mutex::new(Ends { added, done }));
+    (Control { ends, callback }, mixer)
 }
 
 impl Mixer {

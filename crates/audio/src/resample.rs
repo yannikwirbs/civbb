@@ -22,22 +22,16 @@ pub struct Resampler {
 impl Resampler {
     /// A resampler for `step` input samples per output sample. Above 1 it also takes out what the output cannot hold.
     pub fn new(step: f64) -> Self {
-        let cutoff = (1.0 / step).min(1.0);
-        let tap = |phase: usize, k: usize| {
-            let x = k as f64 - CENTRE as f64 - phase as f64 / PHASES as f64;
-            let sinc = if x == 0.0 {
-                1.0
-            } else {
-                (PI * cutoff * x).sin() / (PI * cutoff * x)
-            };
-            let window = 0.5 + 0.5 * (PI * x / (TAPS / 2) as f64).clamp(-PI, PI).cos();
-            (cutoff * sinc * window) as f32
-        };
         Resampler {
             window: [0.0; TAPS],
             ahead: 0.0,
-            table: (0..=PHASES).map(|p| std::array::from_fn(|k| tap(p, k))).collect(),
+            table: table(step),
         }
+    }
+
+    /// Goes on with the filter [`Resampler::new`] makes for `step`.
+    pub fn retune(&mut self, step: f64) {
+        self.table = table(step);
     }
 
     /// Takes the next input sample and gives the outputs it completes, `step` input samples apart.
@@ -54,4 +48,20 @@ impl Resampler {
         }
         self.ahead -= 1.0;
     }
+}
+
+/// The filter for `step`, per fraction of a sample.
+fn table(step: f64) -> Box<[[f32; TAPS]]> {
+    let cutoff = (1.0 / step).min(1.0);
+    let tap = |phase: usize, k: usize| {
+        let x = k as f64 - CENTRE as f64 - phase as f64 / PHASES as f64;
+        let sinc = if x == 0.0 {
+            1.0
+        } else {
+            (PI * cutoff * x).sin() / (PI * cutoff * x)
+        };
+        let window = 0.5 + 0.5 * (PI * x / (TAPS / 2) as f64).clamp(-PI, PI).cos();
+        (cutoff * sinc * window) as f32
+    };
+    (0..=PHASES).map(|p| std::array::from_fn(|k| tap(p, k))).collect()
 }

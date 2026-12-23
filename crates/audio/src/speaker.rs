@@ -37,7 +37,7 @@ impl Speaker {
         let spec = Spec {
             stereo: false,
             normalise: true,
-            spatial: true,
+            spatial: 1.0,
             // What is kept queued, as much silence before a frame, and the frame.
             capacity: 2 * (CALLBACK + AHEAD) + 2 * FRAME,
         };

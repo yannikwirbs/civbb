@@ -28,6 +28,7 @@ const USAGE: &str = "usage:
                      [--avatar lean|bloated | --package <package.civpkg> --key <public-key-file>]
   civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
                     [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--walk R,F,S] [--tone]
+                    [--avatar-sounds 0..1]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]
@@ -54,7 +55,8 @@ through it (ADR 0110); E sits on its bench and gets up again, = and - scale the 
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
 world allows it (the test world does; ADR 0119). --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
 calibrated on the first frame (ADRs 0113, 0144). --walk walks for S seconds, right by R and forward by F (-1 to 1, as
-the keys do), then hands back to the keys. --tone plays a two-second test tone (ADR 0158). A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
+the keys do), then hands back to the keys. --tone plays a two-second test tone (ADR 0158).
+--avatar-sounds is the volume of the avatars' sounds (default 1, 0 turns them off; ADR 0169). A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
 smooth, the default, or snap in 30-degree steps), jumps (A), crouches (B), lies prone (Y), uses the bench (X),
 cycles floor poses (D-pad down), flies (D-pad up) and
 cycles the camera (View/Back) alongside keyboard and mouse (ADR 0115). Tab or the pad's Start opens and closes the
@@ -196,7 +198,7 @@ fn parse(args: &[String]) -> Option<(Config, Option<(String, String)>)> {
 /// Loads the package at `path` for the viewer: built-in locomotion and proxy substitutes added (ADR 0108; parity and
 /// `measure` show packages as built), meshes at LOD `lod`; copied into `cache` under its content id (ADR 0141).
 fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Result<Handle, String> {
-    let (id, mut avatar, textures) = read_named(path, key)?;
+    let (id, mut avatar, textures, clips) = read_named(path, key)?;
     if let Some(dir) = cache {
         let cached = dir.join(format!("{}.civpkg", hex(id)));
         if !cached.exists() {
@@ -210,7 +212,7 @@ fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Res
         let triangles: usize = avatar.meshes.iter().map(|m| m.indices.len() / 3).sum();
         println!("{}: LOD {lod}, {triangles} triangles", avatar.name);
     }
-    Ok(Package::named(avatar, textures, Some(id)))
+    Ok(Package::sounding(avatar, textures, clips, Some(id)))
 }
 
 fn run_view(args: &[String]) -> ExitCode {
@@ -225,7 +227,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut xr, mut tone) = (false, false);
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
-    let mut talk = Talk::Off;
+    let (mut talk, mut sounds) = (Talk::Off, 1.0);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let parsed = match arg.as_str() {
@@ -298,6 +300,9 @@ fn run_view(args: &[String]) -> ExitCode {
                 _ => None,
             })
             .map(|t| talk = t),
+            "--avatar-sounds" => (it.next().and_then(|v| v.parse::<f32>().ok()))
+                .filter(|v| (0.0..=1.0).contains(v))
+                .map(|v| sounds = v),
             s if !s.starts_with('-') => {
                 packages.push(s.to_owned());
                 Some(())
@@ -389,6 +394,8 @@ fn run_view(args: &[String]) -> ExitCode {
         msaa,
         connect,
         talk,
+        // Offscreen frames are not paced, and nobody listens.
+        sounds: offscreen.is_none().then_some(sounds),
         find,
     };
     let _playing = tone.then(test_tone);
@@ -435,7 +442,7 @@ fn test_tone() -> Option<Output> {
     let spec = mixer::Spec {
         stereo: false,
         normalise: false,
-        spatial: false,
+        spatial: 0.0,
         capacity: RATE as usize * 2,
     };
     let tone = (0..RATE * 2).map(|i| 0.1 * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin());
@@ -651,6 +658,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         msaa: view::MSAA,
         connect: None,
         talk: Talk::Off,
+        sounds: None,
         find: None,
     };
     let gpu = match view::run_headless(view, width, height) {

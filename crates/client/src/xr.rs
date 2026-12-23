@@ -855,6 +855,7 @@ mod tests {
                 one_handed: None,
                 msaa: crate::view::MSAA,
                 connect: None,
+                sounds: None,
                 talk: crate::voice::Talk::Off,
                 find: None,
             };

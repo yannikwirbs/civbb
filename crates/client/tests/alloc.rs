@@ -6,9 +6,14 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use civbb_anim::ik::{Goal, Targets};
+use civbb_audio::clip::Clip;
+use civbb_audio::mixer::mixer;
 use civbb_client::frame::{self, Runtime};
+use civbb_client::package::Package;
+use civbb_client::sounds::AvatarSounds;
 use civbb_client::{Island, Model};
 use civbb_core::math::Pose;
+use civbb_format::audio::{AudioSource, Rolloff};
 
 /// The system allocator, counting allocations made on the current thread.
 struct Counting;
@@ -142,4 +147,43 @@ fn frames_do_not_allocate_after_warm_up() {
             "{name}: heap allocations in 200 runtime frames"
         );
     }
+}
+
+/// Picking the sounds of six avatars with six sources each, turned up and down while they play (ADR 0169).
+#[test]
+fn sounds_do_not_allocate_after_warm_up() {
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    let source = AudioSource {
+        node: 0,
+        clip: Some(0),
+        play_on_active: true,
+        looping: true,
+        volume: 0.5,
+        pitch: 1.0,
+        spatial_blend: 1.0,
+        rolloff: Rolloff::Logarithmic,
+        min_distance: 1.0,
+        max_distance: 10.0,
+        doppler: 0.0,
+    };
+    avatar.audio.sources = vec![source; 6];
+    let clip = Arc::new(Clip::new(1, 0, 4800, [&[0xf8u8][..]; 5].into_iter()));
+    let package = Package::sounding(avatar, Vec::new(), vec![clip], None);
+    let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
+    let (control, _mixer) = mixer();
+    let (sounds, _band) = AvatarSounds::new(control, 1.0);
+    runtime.add_sounds(sounds);
+    for id in 0..6 {
+        let pos = [id as f32, 0.0, 0.0];
+        runtime.spawn_package(&package, id, false, Pose { pos, ..Pose::IDENTITY });
+    }
+    for _ in 0..10 {
+        runtime.step(1.0 / 90.0);
+    }
+    let before = allocations();
+    for f in 0..200 {
+        runtime.world.resource_mut::<AvatarSounds>().volume = (f % 3) as f32 / 2.0;
+        runtime.step(1.0 / 90.0);
+    }
+    assert_eq!(allocations() - before, 0, "heap allocations in 200 frames");
 }

@@ -7,20 +7,24 @@ use civbb_anim::eyes::{self, Eyes};
 use civbb_anim::ik::{Solver, Targets};
 use civbb_anim::material;
 use civbb_anim::{Constraints, Controller, Instance, Slot, Target};
+use civbb_audio::clip::Clip;
 use civbb_core::math::{Pose, world_poses_into};
 use civbb_core::{Counters, System};
 use civbb_dynamics::contact::{Participant, Receiver};
 use civbb_dynamics::{ContactRig, ContactState, State};
 use civbb_format::Document;
 use civbb_format::animator::{PosePart, PoseSource};
+use civbb_format::audio::AudioSource;
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::mesh::MeshIndex;
 use civbb_format::state::{EntryIndex, EntryKind, Platform};
 
+use crate::sounds::sources::{Playing, Sources};
+
 /// An avatar's systems compiled once, shared by every island showing that avatar.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Model {
     controller: Option<Controller>,
     constraints: Constraints,
@@ -51,6 +55,9 @@ pub struct Model {
     eye_point: Option<eyes::Head>,
     /// The entry that says the user's own eyes are tracked, if the avatar has it.
     eye_tracking: Option<EntryIndex>,
+    audio: Vec<AudioSource>,
+    /// The avatar's clips; empty until [`Model::with_clips`].
+    clips: Vec<Arc<Clip>>,
 }
 
 /// A state entry a system writes, with its kind to coerce the value to.
@@ -165,7 +172,20 @@ impl Model {
             swaps,
             head,
             hands: crate::touch::receivers(avatar),
+            audio: avatar.audio.sources.clone(),
+            clips: Vec::new(),
         }
+    }
+
+    /// With the avatar's `clips`, in the document's order; without them its audio sources are silent.
+    pub fn with_clips(mut self, clips: Vec<Arc<Clip>>) -> Self {
+        self.clips = clips;
+        self
+    }
+
+    /// The avatar's audio clips.
+    pub fn clips(&self) -> &[Arc<Clip>] {
+        &self.clips
     }
 
     /// Renderers whose material properties are animated, in mesh order, each with the avatar materials its
@@ -209,6 +229,8 @@ pub struct Island {
     world: Vec<Pose>,
     /// The constraint pass's world placements, kept between frames.
     constraint_scratch: civbb_anim::constraint::Scratch,
+    /// What the audio sources are doing (ADR 0169).
+    sounds: Sources,
 }
 
 impl Island {
@@ -231,6 +253,7 @@ impl Island {
             active: vec![false; n],
             world: Vec::with_capacity(n),
             constraint_scratch: Default::default(),
+            sounds: Sources::new(&model.audio),
             model,
         }
     }
@@ -280,6 +303,14 @@ impl Island {
     pub fn head(&self) -> Option<Vec3> {
         let (head, _) = self.model.head.as_ref()?;
         self.world.get(*head as usize).map(|p| p.pos)
+    }
+
+    /// The sounds playing after the last step, and where each is.
+    pub(crate) fn sounds(&self) -> impl Iterator<Item = (Playing<'_>, Vec3)> {
+        (self.sounds.playing(&self.model.audio, &self.model.clips)).map(|p| {
+            let node = p.source.node as usize;
+            (p, self.world[node].pos)
+        })
     }
 
     /// When the head is hidden ([`Island::hide_head`]), per node whether it shrinks, and the head's world placement.
@@ -431,6 +462,7 @@ impl Island {
             constraint_scratch,
             targets,
             eyes,
+            sounds,
             ..
         } = self;
         let m = &**model;
@@ -491,6 +523,9 @@ impl Island {
                 active[i] = own_active[i] && m.parents[i].is_none_or(|p| active[p as usize]);
             }
         });
+        // In the step itself, so that no event is lost however often an island steps between frames.
+        let events = animator.as_ref().map_or(&[][..], |a| &a.audio);
+        sounds.step(&m.audio, &m.clips, events, active, dt);
     }
 
     /// This island's part in the contact pass, after [`Island::step`].

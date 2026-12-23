@@ -30,5 +30,7 @@ it.
   (ADR 0140).
 - `voice`: the voice thread (ADR 0161): microphone to node, others to the mixer. `view --connect ... --voice push|open` also
   opens the microphone; T talks, or mutes an open one. Others are always heard.
+- `sounds`: the avatars' audio sources (ADR 0169): `sounds/sources.rs` tracks in each island step what plays, a system picks
+  what is heard within the limits, a thread decodes it into the mixer. `view --avatar-sounds 0` turns them off.
 
-Decisions are in ADRs 0020, 0024, 0032, 0140 and 0161.
+Decisions are in ADRs 0020, 0024, 0032, 0140, 0161 and 0169.

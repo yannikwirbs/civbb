@@ -43,7 +43,7 @@ fn rendering_allocates_and_frees_nothing() {
                 let spec = Spec {
                     stereo: i % 2 == 0,
                     normalise: i % 3 == 0,
-                    spatial: i % 5 < 2,
+                    spatial: [0.5, 1.0, 0.0, 0.0, 0.0][i % 5],
                     capacity: 960,
                 };
                 let mut s = control.add(spec, 0.5).expect("the last round's sources ended");

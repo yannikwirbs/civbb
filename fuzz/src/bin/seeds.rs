@@ -80,12 +80,17 @@ fn main() {
     }
     // Half a second of a voice-like buzz, as `voice_decode` reads it: length, two offsets of 0 and the packet.
     let (mut encoder, mut voice) = (civbb_audio::opus::Encoder::default(), Vec::new());
+    let mut packets = Vec::new();
     for f in 0..25 {
         let frame = std::array::from_fn(|i| ((f * civbb_audio::opus::FRAME + i) % 320) as f32 / 640.0 - 0.25);
         let packet = encoder.encode(&frame).expect("a buzz is no silence");
         voice.extend([packet.len() as u8, 0, 0]);
         voice.extend(packet);
+        packets.push(packet.to_vec());
     }
     write("voice_decode", "buzz.bin", &voice);
+    // The same as a clip, as `clip_play` reads it: from the beginning, looping, at speed 1.
+    let blob = civbb_format::audio::OpusClip::write(1, 312, 25 * 960 - 312, &packets).expect("a clip");
+    write("clip_play", "buzz.bin", &[&[0, 65], &blob[..]].concat());
     println!("seeds written to {}", dir.display());
 }
