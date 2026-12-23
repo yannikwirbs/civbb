@@ -85,3 +85,6 @@ run that takes minutes.
   `#[tokio::test(flavor = "multi_thread")]`: on one thread the sleep also stops the clients' QUIC tasks, and everything goes
   out at the end. Messages of different connections arrive in any order under load: make the expected result independent
   of who comes first, and run the test binary eight times at once before trusting it (#221).
+- A test that compares what a codec or another chaotic process gives must not sit near its threshold: Linux rounds
+  differently and `lost_packets_do_not_move_the_voice` failed there only (24 of 33 for 27, limit 26.4). Try a dozen inputs
+  scaled by 1 + n * 1e-5 here before trusting it, and check only where the process has settled.

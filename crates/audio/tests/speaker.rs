@@ -90,18 +90,30 @@ fn a_voice_plays_without_gaps_and_ends_softly() {
     assert!(end < 0.02, "cut off at {end}");
 }
 
+/// After a loss the codec bends a pure tone for a while, by how much hangs on the last bits of the input. Once it has
+/// settled, the voice must be where it is without losses.
 #[test]
 fn lost_packets_do_not_move_the_voice() {
+    // One, two in a row, and three, a second apart.
+    const LOST: [usize; 3] = [40, 90, 140];
+    /// Frames the codec takes to settle.
+    const SETTLED: usize = 35;
     let said = tone(4);
-    // One in twenty, two in a row, and three.
-    let heard = heard(&said, |i| i % 20 == 0 || matches!(i, 65 | 66 | 105..=107));
-    let mut close = 0;
-    let places: Vec<_> = (RATE as usize / 2..said.len() - RATE as usize / 5)
-        .step_by(4_800)
-        .collect();
-    for &at in &places {
-        let (lag, alike) = behind(&said, &heard, at);
-        close += usize::from(alike > 0.7 && (2_400..2_900).contains(&lag));
+    let whole = heard(&said, |_| false);
+    let holed = heard(&said, |i| {
+        LOST.iter().enumerate().any(|(n, &l)| (l..=l + n).contains(&i))
+    });
+    for (n, last) in LOST.iter().enumerate().map(|(n, l)| (n + 1, l + n)) {
+        // The window of `behind` ends before the next loss is heard.
+        for frame in (last + SETTLED..last + SETTLED + 10).step_by(2) {
+            let at = (frame + 3) * FRAME;
+            let ((wanted, _), (lag, alike)) = (behind(&said, &whole, at), behind(&said, &holed, at));
+            assert!(alike > 0.9, "{alike} alike, {} frames after {n} lost", frame - last);
+            assert!(
+                lag.abs_diff(wanted) <= RATE as usize * 5 / 1000,
+                "{lag} samples behind instead of {wanted}, {} frames after {n} lost",
+                frame - last
+            );
+        }
     }
-    assert!(close * 10 >= places.len() * 8, "{close} of {}", places.len());
 }
