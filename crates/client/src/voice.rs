@@ -1,32 +1,37 @@
 //! Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
 //! it encodes and sends what the microphone gave while the player talks, and keeps every speaker's source filled. Each frame
-//! says where the listener hears each speaker from (ADR 0165).
+//! says where the listener hears each speaker from (ADR 0165) and how loud, and moves the speakers' mouths (ADR 0172).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use civbb_audio::capture::{self, Frames};
-use civbb_audio::device::{Microphone, prioritise};
+use civbb_audio::device::{Device, Microphone, prioritise};
+use civbb_audio::lips::{Lips, Mouth};
 use civbb_audio::mixer::{Control, SOURCES};
-use civbb_audio::opus::{Encoder, MAX_PACKET, power};
+use civbb_audio::opus::{Encoder, MAX_PACKET};
 use civbb_audio::spatial::Place;
 use civbb_audio::speaker::{Speaker, WAKE};
-use civbb_core::math::{cross, dot, length, normalize, rotate, sub, unit};
+use civbb_core::math::{cross, dot, normalize, rotate, sub, unit};
+use civbb_format::face::Viseme;
 use civbb_format::math::Vec3;
 use civbb_protocol::PlayerId;
 use civbb_protocol::message::MAX_VOICE;
 
 use crate::extract::Camera;
 use crate::frame::Shows;
+use crate::hearing::Hearing;
 use crate::island::Island;
+use crate::menu::Overlay;
 use crate::net::link::Line;
 use crate::net::remote::RemotePlayer;
 use crate::player::{Input, Player, WorldRules};
 use crate::sounds;
+use crate::talking::Talker;
 use crate::vr::{HeadsetPoses, from_play_space};
 
 const _: () = assert!(MAX_PACKET <= MAX_VOICE);
@@ -37,8 +42,8 @@ const FORGET: Duration = Duration::from_secs(60);
 const VOICES: usize = SOURCES - sounds::MIXED;
 /// Without a frame from the microphone for this long the level is 0.
 const QUIET: Duration = Duration::from_millis(100);
-/// `Voice` per RMS: speech at -14 dBFS is 1.
-const LEVEL: f32 = 5.0;
+/// Whoever moved the mouth this long ago still talks: longer than the pauses between words.
+const TALKING: Duration = Duration::from_millis(400);
 
 /// When the microphone is sent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,16 +57,44 @@ pub enum Talk {
     Open,
 }
 
-/// What the player's side and the voice thread share.
+/// How a speaker is to be heard: from where, and how loud on top of the distance.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    /// Where it is and what distance leaves of it.
+    pub place: Place,
+    /// The listener's volume for it, 0 when muted.
+    pub gain: f32,
+}
+
+impl From<Place> for Spot {
+    fn from(place: Place) -> Self {
+        Spot { place, gain: 1.0 }
+    }
+}
+
+/// What a speaker is doing, heard or not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Speaking {
+    /// Its mouth now.
+    pub mouth: Mouth,
+    /// Whether it talks, short pauses included.
+    pub talking: bool,
+}
+
+/// What the player's side and the voice thread share. The thread only tries the locks, so it never waits for a frame.
 #[derive(Default)]
 struct Shared {
     stop: AtomicBool,
     open: AtomicBool,
-    /// The bits of an `f32`.
+    /// The player's own mouth: the bits of its level, and its viseme's place in [`Viseme::ALL`].
     level: AtomicU32,
-    /// Where each speaker is heard from, and whether the voice thread has not seen that yet. It only tries the lock, so it
-    /// never waits for a frame.
-    places: Mutex<(bool, Vec<(PlayerId, Place)>)>,
+    viseme: AtomicU8,
+    /// How each speaker is heard, and whether the voice thread has not seen that yet.
+    spots: Mutex<(bool, Vec<(PlayerId, Spot)>)>,
+    /// What each speaker is doing.
+    speaking: Mutex<Vec<(PlayerId, Speaking)>>,
+    /// The frames of a microphone opened since the thread last looked.
+    frames: Mutex<Option<Frames>>,
 }
 
 /// The voice thread and the microphone it uses, until dropped.
@@ -70,6 +103,10 @@ pub struct Voice {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
     microphone: Option<Microphone>,
+    /// The microphone chosen; `None`: the default one.
+    device: Option<Device>,
+    /// The frames come from the caller: no microphone is opened.
+    given: bool,
     talk: Talk,
     muted: bool,
     /// The talk key is down.
@@ -80,14 +117,18 @@ impl Voice {
     /// Starts the thread between `line` and the mixer behind `control`. `microphone` is where captured frames arrive.
     pub fn start(line: Line, control: Control, microphone: Option<Frames>, talk: Talk) -> std::io::Result<Voice> {
         let shared = Arc::new(Shared::default());
+        let given = microphone.is_some();
+        *lock(&shared.frames) = microphone;
         let theirs = shared.clone();
         let thread = std::thread::Builder::new()
             .name("civbb-voice".into())
-            .spawn(move || run(line, control, microphone, &theirs))?;
+            .spawn(move || run(line, control, &theirs))?;
         let mut voice = Voice {
             shared,
             thread: Some(thread),
             microphone: None,
+            device: None,
+            given,
             talk,
             muted: false,
             held: false,
@@ -98,16 +139,66 @@ impl Voice {
 
     /// [`Voice::start`] with, unless `talk` is off, the default microphone.
     pub fn on_microphone(line: Line, control: Control, talk: Talk) -> std::io::Result<Voice> {
-        let report = |line: &str| eprintln!("civbb-client: audio: {line}");
-        let (microphone, frames) = if talk == Talk::Off {
-            (None, None)
-        } else {
-            let (framer, frames) = capture::frames();
-            (Some(Microphone::start(framer, None, report)?), Some(frames))
-        };
-        let mut voice = Voice::start(line, control, frames, talk)?;
-        voice.microphone = microphone;
+        let mut voice = Voice::start(line, control, None, talk)?;
+        voice.open_microphone()?;
         Ok(voice)
+    }
+
+    /// Opens the chosen microphone unless `talk` is off or something records already.
+    fn open_microphone(&mut self) -> std::io::Result<()> {
+        if self.talk == Talk::Off || self.given || self.microphone.is_some() {
+            return Ok(());
+        }
+        let (framer, frames) = capture::frames();
+        let report = |line: &str| eprintln!("civbb-client: audio: {line}");
+        let device = self.device.as_ref().map(|d| d.id.clone());
+        self.microphone = Some(Microphone::start(framer, device, report)?);
+        *lock(&self.shared.frames) = Some(frames);
+        Ok(())
+    }
+
+    /// When the microphone is sent.
+    pub fn talk(&self) -> Talk {
+        self.talk
+    }
+
+    /// Changes when the microphone is sent, unmuted: opens it, or closes it for [`Talk::Off`].
+    pub fn set_talk(&mut self, talk: Talk) {
+        (self.talk, self.muted) = (talk, false);
+        if talk == Talk::Off
+            && let Some(microphone) = self.microphone.take()
+        {
+            // Closing a device takes longer than a frame has.
+            std::thread::spawn(move || drop(microphone));
+        }
+        if let Err(e) = self.open_microphone() {
+            eprintln!("civbb-client: audio: no microphone: {e}");
+        }
+        self.press(self.held);
+    }
+
+    /// The microphone chosen; `None`: the default one.
+    pub fn device(&self) -> Option<&Device> {
+        self.device.as_ref()
+    }
+
+    /// Records with `device`, or the default one, from now on.
+    pub fn choose(&mut self, device: Option<Device>) {
+        if let Some(microphone) = &self.microphone {
+            microphone.choose(device.as_ref().map(|d| d.id.clone()));
+        }
+        self.device = device;
+    }
+
+    /// Whether an open microphone is muted.
+    pub fn muted(&self) -> bool {
+        self.muted
+    }
+
+    /// Mutes an open microphone or lets it be heard, as the talk key does.
+    pub fn mute(&mut self, muted: bool) {
+        self.muted = muted;
+        self.press(self.held);
     }
 
     /// Whether the talk key is `down` now.
@@ -137,18 +228,33 @@ impl Voice {
         self.shared.open.store(false, Relaxed);
     }
 
-    /// Says where each player is heard from now, in place of what was said before. Who has never been placed is not heard.
-    pub fn place(&self, players: impl IntoIterator<Item = (PlayerId, Place)>) {
-        let mut places = self.shared.places.lock().unwrap_or_else(PoisonError::into_inner);
-        places.0 = true;
-        places.1.clear();
-        places.1.extend(players);
+    /// Says how each player is heard from now on, in place of what was said before. Who has never been placed is not heard.
+    pub fn place<S: Into<Spot>>(&self, players: impl IntoIterator<Item = (PlayerId, S)>) {
+        let mut spots = lock(&self.shared.spots);
+        spots.0 = true;
+        spots.1.clear();
+        spots
+            .1
+            .extend(players.into_iter().map(|(player, spot)| (player, spot.into())));
     }
 
-    /// How loud the player is being sent now, 0 to 1.
-    pub fn level(&self) -> f32 {
-        f32::from_bits(self.shared.level.load(Relaxed))
+    /// The player's own mouth now; at rest while nothing is sent.
+    pub fn mouth(&self) -> Mouth {
+        Mouth {
+            viseme: Viseme::ALL[usize::from(self.shared.viseme.load(Relaxed))],
+            level: f32::from_bits(self.shared.level.load(Relaxed)),
+        }
     }
+
+    /// What `player` is doing, heard or not; `None` if nothing came from it lately.
+    pub fn speaking(&self, player: PlayerId) -> Option<Speaking> {
+        let speaking = lock(&self.shared.speaking);
+        speaking.iter().find(|(p, _)| *p == player).map(|(_, s)| *s)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Drop for Voice {
@@ -163,7 +269,23 @@ impl Drop for Voice {
 /// The system of `NetworkApply` before the network's: passes the talk key on and gives the player its platform values.
 pub(crate) fn voice_system(mut voice: ResMut<Voice>, input: Res<Input>, mut player: ResMut<Player>) {
     voice.press(input.talk);
-    (player.voice, player.muted) = (voice.level(), !voice.open());
+    (player.voice, player.muted) = (voice.mouth().level, !voice.open());
+}
+
+/// The system of `NetworkApply` after the remote players': every mouth moves as its voice does here (ADR 0172), the player's
+/// own as it is sent. A muted player's moves too.
+pub(crate) fn mouth_system(
+    voice: Res<Voice>,
+    player: Res<Player>,
+    mut islands: Query<(Entity, &mut Island, Option<&RemotePlayer>)>,
+) {
+    for (e, mut island, remote) in &mut islands {
+        if let Some(remote) = remote {
+            island.speak(voice.speaking(remote.player).map_or(Mouth::REST, |s| s.mouth));
+        } else if player.island == Some(e) {
+            island.speak(voice.mouth());
+        }
+    }
 }
 
 /// The listener's head: where it is, and its right, up and back. The headset's while it is tracked, else the camera's.
@@ -179,13 +301,21 @@ pub(crate) fn head(camera: &Camera, headset: Option<&HeadsetPoses>) -> (Vec3, [V
 }
 
 /// The system of `Extract` that places each remote player's voice at its head as this frame shows it, heard from the camera
-/// or headset and as far as the world lets voices carry.
+/// or headset, as far as the world lets voices carry and as loud as the player wants it; the overlay shows who talks.
 pub(crate) fn place_system(
     voice: Res<Voice>,
     (camera, headset, rules): (Res<Camera>, Option<Res<HeadsetPoses>>, Res<WorldRules>),
+    (hearing, player): (Res<Hearing>, Res<Player>),
     players: Query<(&Island, &Shows, &RemotePlayer)>,
+    islands: Query<&Island>,
+    mut overlay: Option<ResMut<Overlay>>,
 ) {
     let (ear, axes) = head(&camera, headset.as_deref());
+    let own = player.island.and_then(|e| islands.get(e).ok()?.head());
+    let mut talkers = overlay.as_mut().map(|o| &mut o.talkers);
+    if let Some(talkers) = &mut talkers {
+        talkers.clear();
+    }
     voice.place(players.iter().map(|(island, shows, remote)| {
         let mouth = island.head().unwrap_or_else(|| {
             let viewpoint = shows.0.avatar.avatar().map_or([0.0; 3], |a| a.viewpoint);
@@ -194,29 +324,53 @@ pub(crate) fn place_system(
         let way = sub(mouth, ear);
         let place = Place {
             towards: axes.map(|a| dot(a, way)),
-            gain: rules.voice.gain(length(way)),
+            gain: hearing.distance(rules.voice, mouth, ear, own),
         };
-        (remote.player, place)
+        let gain = hearing.gain(remote.player);
+        if let Some(talkers) = &mut talkers
+            && voice.speaking(remote.player).is_some_and(|s| s.talking)
+        {
+            let heard = place.gain * gain > 0.0;
+            talkers.push(Talker::above(
+                mouth,
+                island.origin.scale,
+                [ear, axes[0], axes[1]],
+                heard,
+            ));
+        }
+        (remote.player, Spot { place, gain })
     }));
 }
 
-fn run(mut line: Line, mut control: Control, mut microphone: Option<Frames>, shared: &Shared) {
+/// Someone heard: when its last packet came, and when its mouth last moved.
+struct Heard {
+    speaker: Speaker,
+    at: Instant,
+    talked: Option<Instant>,
+}
+
+fn run(mut line: Line, mut control: Control, shared: &Shared) {
     prioritise();
     let (mut encoder, mut seq) = (Encoder::default(), 0u16);
-    let mut speakers: HashMap<PlayerId, (Speaker, Instant)> = HashMap::new();
-    let mut places = Vec::new();
+    let mut speakers: HashMap<PlayerId, Heard> = HashMap::new();
+    let mut spots = Vec::new();
+    let (mut microphone, mut lips): (Option<Frames>, _) = (None, Lips::default());
+    let own = |mouth: Mouth| {
+        shared.level.store(mouth.level.to_bits(), Relaxed);
+        shared.viseme.store(mouth.viseme as u8, Relaxed);
+    };
     let mut captured = Instant::now();
     while !shared.stop.load(Relaxed) {
         std::thread::sleep(WAKE);
+        if let Ok(mut new) = shared.frames.try_lock()
+            && new.is_some()
+        {
+            microphone = new.take();
+        }
         while let Some(frame) = microphone.as_mut().and_then(Frames::pop) {
             captured = Instant::now();
             let open = shared.open.load(Relaxed);
-            let level = if open {
-                (power(&frame.samples).sqrt() * LEVEL).min(1.0)
-            } else {
-                0.0
-            };
-            shared.level.store(level.to_bits(), Relaxed);
+            own(if open { lips.read(&frame.samples) } else { Mouth::REST });
             if open && let Some(packet) = encoder.encode(&frame.samples) {
                 let time = line.server_time() - frame.at.elapsed().as_micros() as i64;
                 // One that finds the queue full is counted, so the listeners conceal it.
@@ -225,45 +379,64 @@ fn run(mut line: Line, mut control: Control, mut microphone: Option<Frames>, sha
             }
         }
         if captured.elapsed() > QUIET {
-            shared.level.store(0, Relaxed);
+            own(Mouth::REST);
         }
         while let Some(h) = line.poll() {
             let new = !speakers.contains_key(&h.player);
             if new && speakers.len() >= VOICES {
                 // Whoever was heard longest ago gives way.
-                let quiet = speakers.iter().min_by_key(|(_, (_, heard))| *heard).map(|(p, _)| *p);
+                let quiet = speakers.iter().min_by_key(|(_, s)| s.at).map(|(p, _)| *p);
                 quiet.map(|p| speakers.remove(&p));
             }
             if new && let Some(speaker) = Speaker::new(&mut control) {
-                speakers.insert(h.player, (speaker, Instant::now()));
+                let heard = Heard {
+                    speaker,
+                    at: Instant::now(),
+                    talked: None,
+                };
+                speakers.insert(h.player, heard);
             }
-            if let Some((speaker, heard)) = speakers.get_mut(&h.player) {
-                speaker.push(h.seq, h.time, h.arrival, h.frame);
-                *heard = Instant::now();
+            if let Some(heard) = speakers.get_mut(&h.player) {
+                heard.speaker.push(h.seq, h.time, h.arrival, h.frame);
+                heard.at = Instant::now();
             }
         }
-        if let Ok(mut new) = shared.places.try_lock()
+        if let Ok(mut new) = shared.spots.try_lock()
             && std::mem::take(&mut new.0)
         {
-            std::mem::swap(&mut places, &mut new.1);
+            std::mem::swap(&mut spots, &mut new.1);
         }
-        for (player, place) in &places {
-            if let Some((speaker, _)) = speakers.get(player) {
-                speaker.place(*place);
+        for (player, spot) in &spots {
+            if let Some(Heard { speaker, .. }) = speakers.get(player) {
+                speaker.set_gain(spot.gain);
+                speaker.place(spot.place);
             }
         }
         let (now, callback) = (line.server_time(), control.callback());
-        speakers.retain(|_, (speaker, heard)| {
-            speaker.fill(now, callback);
-            heard.elapsed() < FORGET
+        speakers.retain(|_, heard| {
+            heard.speaker.fill(now, callback);
+            if heard.speaker.mouth().viseme != Viseme::Sil {
+                heard.talked = Some(Instant::now());
+            }
+            heard.at.elapsed() < FORGET
         });
+        if let Ok(mut speaking) = shared.speaking.try_lock() {
+            speaking.clear();
+            speaking.extend(speakers.iter().map(|(player, heard)| {
+                let doing = Speaking {
+                    mouth: heard.speaker.mouth(),
+                    talking: heard.talked.is_some_and(|t| t.elapsed() < TALKING),
+                };
+                (*player, doing)
+            }));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use civbb_core::math::Pose;
+    use civbb_core::math::{Pose, length};
 
     #[test]
     fn the_listener_is_the_camera_or_the_headset() {

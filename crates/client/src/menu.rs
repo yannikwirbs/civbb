@@ -3,7 +3,9 @@
 //! into the [`Overlay`] that the extract step hands to the renderer. The client appends its own locomotion page (ADR
 //! 0121): floor poses and flight, set on the [`Player`], and the comfort settings (ADR 0131). In VR the pointing
 //! controller ticks when the pointer moves onto another sector and pulses on a press (ADR 0133); its ray and the hit
-//! are drawn (ADR 0145).
+//! are drawn (ADR 0145). A page after that one holds what concerns voices ([`voice`], ADR 0172).
+
+mod voice;
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -11,7 +13,7 @@ use std::thread::JoinHandle;
 
 use bevy_ecs::prelude::*;
 use civbb_anim::defaults::POSE;
-use civbb_core::math::{Pose, add, conj, cross, dot, mul, rotate, scale, sub, unit};
+use civbb_core::math::{Pose, add, conj, cross, dot, length, mul, rotate, scale, sub, unit};
 use civbb_format::expressions::{Control, ControlKind, Menu};
 use civbb_format::math::{Mat4, Quat, Vec3};
 use civbb_format::state::EntryIndex;
@@ -24,7 +26,9 @@ use civbb_xr::Pulse;
 use crate::comfort::Comfort;
 use crate::frame::Shows;
 use crate::island::Island;
+use crate::net::remote::RemotePlayer;
 use crate::player::{FloorPose, Player, RESIZE, WorldRules};
+use crate::talking::Talker;
 use crate::vr::{CURLED, Haptics, HeadsetPoses, Vr};
 
 /// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
@@ -71,10 +75,11 @@ pub struct ExpressionMenu {
     text: Option<Text>,
     fonts: Option<JoinHandle<Text>>,
     writes: Writes,
-    /// The avatar's menu with the locomotion page, and what it was built for: package id, floor poses, flight, VR.
+    voice: voice::Page,
+    /// The avatar's menu with the client's pages, and what it was built for: package id, floor poses, flight, VR.
     menu: Option<Menu>,
     built: Option<(u64, bool, bool, bool)>,
-    /// The island's parameters followed by the locomotion page's [`LOCOMOTION`] entries.
+    /// The island's parameters followed by the locomotion page's [`LOCOMOTION`] entries and the voice page's.
     params: Vec<f32>,
 }
 
@@ -274,6 +279,8 @@ pub struct Overlay {
     pub ray: Option<Ray>,
     /// Whether the microphone is on, shown in a corner of the view ([`crate::microphone`]); `None`: not shown.
     pub microphone: Option<bool>,
+    /// The marks above the heads of those who talk ([`crate::talking`]).
+    pub talkers: Vec<Talker>,
 }
 
 /// The menu system of [`civbb_core::schedule::Step::PosesIn`]: opens, closes and drives the player avatar's menu
@@ -283,7 +290,8 @@ pub(crate) fn menu_system(
     mut menu: ResMut<ExpressionMenu>,
     (mut player, mut comfort, haptics): (ResMut<Player>, ResMut<Comfort>, Option<ResMut<Haptics>>),
     (rules, headset, mut vr): (Res<WorldRules>, Option<Res<HeadsetPoses>>, Option<ResMut<Vr>>),
-    mut q: Query<(&Shows, &mut Island)>,
+    mut q: Query<(&Shows, &mut Island, Option<&RemotePlayer>)>,
+    mut controls: voice::Controls,
     mut overlay: ResMut<Overlay>,
 ) {
     let m = &mut *menu;
@@ -306,7 +314,16 @@ pub(crate) fn menu_system(
         (pointer, toggle) = m.headset(&h.0, vr.as_ref().and_then(|v| v.one_handed));
         (m.pointer.pos, screen) = (pointer.pos, [PANEL; 2]);
     }
-    let Some((e, (shows, mut island))) = player.island.and_then(|e| Some((e, q.get_mut(e).ok()?))) else {
+    if toggle && !m.radial.is_open() {
+        let own = player
+            .island
+            .and_then(|e| q.get(e).ok()?.1.head())
+            .unwrap_or(player.pos);
+        let away = |i: &Island| length(sub(i.head().unwrap_or(i.origin.pos), own));
+        let others = q.iter().filter_map(|(_, i, remote)| Some((remote?.player, away(i))));
+        m.voice.open(&controls, others);
+    }
+    let Some((e, (shows, mut island, _))) = player.island.and_then(|e| Some((e, q.get_mut(e).ok()?))) else {
         return;
     };
     // The locomotion page's entries come after the island's own.
@@ -314,9 +331,14 @@ pub(crate) fn menu_system(
     let poses = island.model().controller().and_then(|c| c.state.find(POSE)).is_some();
     let built = Some((shows.0.id, poses, rules.flight, vr.is_some()));
     if m.built != built {
+        m.voice.release();
+    }
+    if m.voice.refresh(&mut controls) || m.built != built {
         let own = (shows.0.avatar.avatar()).and_then(|r| r.expressions.as_ref());
-        let page = with_locomotion(own.map(|x| &x.menu), first, poses, rules.flight, vr.is_some());
-        (m.menu, m.built) = (Some(page), built);
+        let mut root = with_locomotion(own.map(|x| &x.menu), first, poses, rules.flight, vr.is_some());
+        root.controls
+            .extend(m.voice.build(first + LOCOMOTION as EntryIndex, &controls));
+        (m.menu, m.built) = (Some(root), built);
     }
     let Some(page) = &m.menu else {
         m.radial = Radial::default();
@@ -324,6 +346,7 @@ pub(crate) fn menu_system(
     };
     let mut vr = vr.as_deref_mut();
     fill(&mut m.params, &island, &player, &comfort, vr.as_deref());
+    m.voice.fill(&mut m.params, &controls);
     m.writes.clear();
     if toggle {
         m.radial.toggle(page, &mut m.writes);
@@ -341,6 +364,7 @@ pub(crate) fn menu_system(
     }
     if !m.radial.is_open() {
         m.panel = None;
+        m.voice.close();
     }
     for &(p, v) in &m.writes {
         match p.checked_sub(first) {
@@ -358,7 +382,7 @@ pub(crate) fn menu_system(
             Some(4) => vr.iter_mut().for_each(|vr| vr.one_handed = (v as usize).checked_sub(1)),
             // Sizes (ADR 0144): the avatar's eye height as the desktop's keys change it, the user's standing eye
             // height from the head now.
-            Some(_) => match v as u8 {
+            Some(5) => match v as u8 {
                 1 | 2 => {
                     let own = shows.0.avatar.avatar().map_or(0.0, |a| a.viewpoint[1]);
                     player.rescale(Some(if v == 1.0 { RESIZE } else { 1.0 / RESIZE }), own);
@@ -370,11 +394,13 @@ pub(crate) fn menu_system(
                 }
                 _ => {}
             },
+            Some(p) => m.voice.apply(p - LOCOMOTION as EntryIndex, v, &mut controls),
         }
     }
     let text = m.text.get_or_insert_with(Text::without_fonts);
     text.begin();
     fill(&mut m.params, &island, &player, &comfort, vr.as_deref());
+    m.voice.fill(&mut m.params, &controls);
     m.radial.draw(page, &m.params, text, &mut overlay.list, screen);
     overlay.atlas = Some(Arc::clone(text.atlas()));
     overlay.icons = Some(e.to_bits());
@@ -401,20 +427,24 @@ fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfo
     ]);
 }
 
-/// The avatar's root menu (`own`) with a locomotion page appended: stand, sit and lie on entry `first` (values 0, 1,
-/// 2 as [`FloorPose::value`]) when the avatar has [`POSE`], fly on `first + 1` where the world allows it (ADR 0121),
-/// the vignette's strength as a dial on `first + 2`, and in VR seated mode on `first + 3` and one-handed mode on
-/// `first + 4` (1 left, 2 right; ADR 0131), and buttons on `first + 5` making the avatar bigger (1) or smaller (2) and
-/// taking the head's height as the user's standing eye height (3; ADR 0144).
-fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool, vr: bool) -> Menu {
-    let control = |name: &str, kind, parameter, value| Control {
+/// A control without an icon.
+fn control(name: &str, kind: ControlKind, parameter: Option<EntryIndex>, value: f32) -> Control {
+    Control {
         name: name.into(),
         icon: None,
         kind,
         parameter,
         value,
         sub_parameters: Vec::new(),
-    };
+    }
+}
+
+/// The avatar's root menu (`own`) with a locomotion page appended: stand, sit and lie on entry `first` (values 0, 1,
+/// 2 as [`FloorPose::value`]) when the avatar has [`POSE`], fly on `first + 1` where the world allows it (ADR 0121),
+/// the vignette's strength as a dial on `first + 2`, and in VR seated mode on `first + 3` and one-handed mode on
+/// `first + 4` (1 left, 2 right; ADR 0131), and buttons on `first + 5` making the avatar bigger (1) or smaller (2) and
+/// taking the head's height as the user's standing eye height (3; ADR 0144).
+fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool, vr: bool) -> Menu {
     let mut page = Vec::new();
     if poses {
         page.push(control("Stand", ControlKind::Button, Some(first), 0.0));

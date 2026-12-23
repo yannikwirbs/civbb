@@ -354,7 +354,7 @@ pub(crate) fn draw(
 /// As [`draw`] from `views`, one per layer of the target by multiview (the eyes of a headset), into `into` or the
 /// renderer's own target, keeping the depth in `depth` (a headset's depth swapchain image, ADR 0134). A mesh is drawn when any view sees it; the overlay on its VR panel in every view (ADR 0130),
 /// in window pixels only with one view, and the comfort vignette (ADR 0131) and the microphone's state (ADR 0170) in
-/// front of every eye.
+/// front of every eye, and who talks in the world (ADR 0172).
 pub(crate) fn draw_views(
     renderer: &mut Renderer,
     gpu: &mut Gpu,
@@ -429,8 +429,8 @@ pub(crate) fn draw_views(
         let depth = depth.map(|d| graph.import_depth(d.image, d.view, extent, d.layers, Use::Undefined, d.last));
         b.forward
             .add(graph, &b.scene, target, depth, skinned, views, batches, updates, clear);
-        // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131) and the
-        // plane ahead of the head (ADR 0170).
+        // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131), the plane
+        // ahead of the head (ADR 0170) and the world (ADR 0172).
         let mut matrices = match panel {
             Some(m) => m,
             None if views.len() == 1 => vec![pixels(extent.width, extent.height)],
@@ -439,6 +439,7 @@ pub(crate) fn draw_views(
         matrices.extend(views.iter().map(|v| lens(v.tangents)));
         let ahead = crate::microphone::ahead(views, camera.stage.map_or(1.0, |s| s.scale));
         matrices.extend(views.iter().map(|v| mat4_mul(&v.view_proj, &ahead)));
+        matrices.extend(views.iter().map(|v| v.view_proj));
         b.overlay.add(graph, &b.scene, target, &matrices, overlay);
     });
     let status = match into {
@@ -478,6 +479,7 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
         .map(|i| &b.uploads[&i.package].bindless);
     let atlas = b.atlas.map_or(NO_TEXTURE, |(slot, _)| slot);
     out.clear();
+    crate::talking::draw(&o.talkers, out);
     crate::comfort::vignette(o.vignette, out);
     out.extend(o.list.vertices.iter().map(|v| Vertex {
         pos: v.pos,
@@ -738,6 +740,41 @@ mod tests {
         assert!(before != expected, "the change is in view");
         assert!(after == expected, "differs from a fresh scene's");
         end(&renderer, fresh);
+        end(&renderer, gpu);
+    }
+
+    /// The mark above someone who talks (ADR 0172) is where it is in the world, whatever is in front of it. Skips without a
+    /// device.
+    #[test]
+    fn a_talkers_mark_is_drawn_in_the_world() {
+        let Some(mut renderer) = renderer() else { return };
+        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut scratch = Scratch::default();
+        let mut runtime = runtime();
+        runtime.spawn_package(&package(0), 0, true, at(0.0));
+        runtime.step(1.0 / 60.0);
+        let mut snapshot = runtime.world.resource_mut::<Snapshot>();
+        let Camera { eye, target, fov_y, .. } = snapshot.camera;
+        let view = View::look_at(eye, target, fov_y, 1.0, NEAR);
+        let ways = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let head = [target[0] + 0.3, target[1] + 0.1, target[2]];
+        let mark = crate::talking::Talker::above(head, 1.0, [eye, ways[0], ways[1]], true);
+        let images = [vec![], vec![mark]].map(|talkers| {
+            snapshot.overlay.talkers = talkers;
+            draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap();
+            renderer.read_last().unwrap()
+        });
+        let changed: Vec<[f32; 2]> = (0..64 * 64)
+            .filter(|i| images[0][i * 4..][..3] != images[1][i * 4..][..3])
+            .map(|i| [(i % 64) as f32 + 0.5, (i / 64) as f32 + 0.5])
+            .collect();
+        let m = view.view_proj;
+        let clip = |r: usize| m[r] * mark.at[0] + m[4 + r] * mark.at[1] + m[8 + r] * mark.at[2] + m[12 + r];
+        for (k, clip) in [clip(0), clip(1)].into_iter().map(|c| c / clip(3)).enumerate() {
+            let middle = changed.iter().map(|p| p[k]).sum::<f32>() / changed.len() as f32;
+            let want = 32.0 * (1.0 + clip);
+            assert!((middle - want).abs() < 1.0, "axis {k}: {middle}, not {want}");
+        }
         end(&renderer, gpu);
     }
 }

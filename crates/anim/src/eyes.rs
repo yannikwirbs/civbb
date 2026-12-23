@@ -275,8 +275,7 @@ impl State {
             for b in binds {
                 let (m, s) = (b.mesh as usize, b.shape as usize);
                 let w = &mut weights[m][s];
-                let free = 1.0 - ((*w - rest[m][s]).abs() / ANIMATED[0]).min(1.0);
-                *w += (b.weight - *w) * amount * free;
+                *w += (b.weight - *w) * amount * free(*w, rest[m][s]);
             }
         };
         drive(&eyes.blink, self.closed());
@@ -296,6 +295,11 @@ impl State {
             drive(binds, map(range, pitch.abs()).clamp(0.0, 1.0));
         }
     }
+}
+
+/// How much of a shape at `weight` is left to what moves by itself: all while the animation holds it at `rest`.
+pub(crate) fn free(weight: f32, rest: f32) -> f32 {
+    1.0 - ((weight - rest).abs() / ANIMATED[0]).min(1.0)
 }
 
 /// `angle` degrees through its direction's range map, signed.

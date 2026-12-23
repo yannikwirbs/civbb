@@ -26,6 +26,7 @@ Internal deps: civbb-core, civbb-format
 - `src/material.rs`: Animated material fields (ADRs 0025, 0099): a [`MaterialField`] of a material read and written in the units the
 - `src/mix.rs`: Layer pose mixing: weighted sources, Write Defaults fill, override and additive layers, masks (ADR 0008-0010).
 - `src/motion.rs`: What a state plays: its motion's clips with weights and sample times, its length and whether it loops.
+- `src/mouth.rs`: Lip sync on an avatar's [`Face`](civbb_format::face::Face) (design doc §7, ADR 0172): fades the blendshapes from one
 - `src/muscle.rs`: Humanoid muscles: Unity's muscle table, and muscle values to human bones' local rotations (ADR 0014).
 - `src/tracking.rs`: Tracker input and calibration (design doc §7 and §17, ADRs 0113, 0144): device poses by role in tracking space,
 - `tests/action.rs`: Platform values (ADR 0096) and state actions (ADR 0011): names and types, entry operations, owner-only actions,
@@ -97,10 +98,12 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/gamepad.rs`: Gamepad input for the desktop player (design doc §18, ADR 0115): gilrs buttons and sticks onto the player's
 - `src/gpu.rs`: The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
+- `src/hearing.rs`: What the player wants to hear (design doc §13, ADR 0172): the volume of everything, each other player's volume and mute,
 - `src/island.rs`: One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
 - `src/look.rs`: Automatic eyes (design doc §7, ADR 0168): the system that lets every avatar blink and look at the nearest head in view,
 - `src/main.rs`: `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
+- `src/menu/voice.rs`: The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/microphone.rs`: Whether the microphone is on, shown fixed to the view, low on the left, in the headset and in the window (ADR
 - `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
@@ -117,6 +120,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167): on rings around the world's origin, facing the middle, on free
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
+- `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
 - `src/texture.rs`: Texture blobs decoded for the renderer with bounded sizes: PNG and JPEG to RGBA8, Basis Universal KTX2 to BC7.
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
@@ -146,6 +150,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
 - `tests/voice.rs`: Voice from microphone to speaker (#222, ADR 0161) without devices: a tone goes through two clients and a loopback node
+- `tests/voice_controls.rs`: What the player sets for voices (#225, ADR 0172): volumes, mute and earmuffs measured in the mixer while the other's
 - `tests/vr.rs`: The VR player on the frame schedule (ADR 0125), driven by simulated headset input: the left stick walks where the
 
 ## `crates/core` (civbb-core)
@@ -554,6 +559,7 @@ Internal deps: none
 - `docs/adr/0169-avatar-sounds.md`: 0169: Avatar sounds: played by a thread of their own, never louder than a voice
 - `docs/adr/0170-talk-button-in-vr.md`: 0170: The talk button in VR, and the microphone's state fixed to the view
 - `docs/adr/0171-late-is-no-violation.md`: 0171: Late is no violation, and a stalled line does not silence a client
+- `docs/adr/0172-voice-controls-and-lip-sync.md`: 0172: Voice controls, and visemes from the outline of a voice's spectrum
 - `docs/adr/0173-bound-hdr-defaults-baked-at-import.md`: 0173: The converted default of an animated `[HDR]` colour is baked at import
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

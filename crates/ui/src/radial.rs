@@ -161,7 +161,8 @@ impl Radial {
         };
         if let Some(i) = self.held.filter(|_| pointer.release) {
             self.held = None;
-            write(controls[i].parameter, 0.0, writes);
+            // The page may have become shorter meanwhile.
+            write(controls.get(i).and_then(|c| c.parameter), 0.0, writes);
         }
         if pointer.back {
             return self.back(menu, writes);

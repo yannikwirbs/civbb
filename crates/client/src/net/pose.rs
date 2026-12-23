@@ -51,7 +51,8 @@ pub fn of(island: &Island, player: &Player, input: &Input, own: f32) -> Pose {
     }
 }
 
-/// The wire's platform values from the player's (ADR 0107); visemes stay 0 until there is lip sync.
+/// The wire's platform values from the player's (ADR 0107); visemes stay 0, as every client finds
+/// them in the voices it hears (ADR 0172).
 fn platform(values: &[(Value, f32)]) -> Platform {
     let unit = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let mut p = Platform::default();

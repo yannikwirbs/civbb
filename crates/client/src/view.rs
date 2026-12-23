@@ -28,6 +28,7 @@ use crate::extract::{Camera, Snapshot};
 use crate::frame::Runtime;
 use crate::gamepad::{Pad, Turning};
 use crate::gpu::Gpu;
+use crate::hearing::{Devices, Hearing};
 use crate::menu::ExpressionMenu;
 use crate::net::remote::{Library, Loader};
 use crate::net::{Connect, Link, Network};
@@ -314,8 +315,6 @@ pub(crate) struct Viewer {
     timing: Timing,
     validation_errors: u32,
     pub(crate) error: Option<String>,
-    /// Plays voices and avatars' sounds.
-    _output: Option<Output>,
     /// The XR runtime's frame the next [`Viewer::frame`] is for, if it paces them (ADR 0123).
     pub(crate) pace: Option<Pace>,
 }
@@ -347,7 +346,12 @@ impl Viewer {
                 .inspect_err(|e| eprintln!("civbb-client: audio thread not started: {e}"))
         });
         let output = output.and_then(Result::ok);
-        if let Some(volume) = cfg.sounds.filter(|_| output.is_some()) {
+        let plays = output.is_some();
+        if plays {
+            runtime.world.insert_resource(Hearing::new(control.clone()));
+            runtime.world.insert_resource(Devices::new(output));
+        }
+        if let Some(volume) = cfg.sounds.filter(|_| plays) {
             match AvatarSounds::start(control.clone(), volume) {
                 Ok(sounds) => runtime.add_sounds(sounds),
                 Err(e) => eprintln!("civbb-client: no avatar sounds: {e}"),
@@ -401,7 +405,6 @@ impl Viewer {
             timing: Timing::default(),
             validation_errors: 0,
             error: None,
-            _output: output,
             pace: None,
         }
     }

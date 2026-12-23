@@ -10,15 +10,17 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use civbb_audio::clip::{Clip, Player, Sound};
 use civbb_audio::mixer::{Control, SOURCES, Source};
-use civbb_audio::spatial::{Falloff, Place};
+use civbb_audio::spatial::Place;
 use civbb_core::math::{dot, length, sub};
 use civbb_format::audio::{AudioSource, Rolloff};
 use civbb_format::math::Vec3;
 
 use crate::extract::Camera;
 use crate::frame::Shows;
+use crate::hearing::Hearing;
 use crate::island::Island;
-use crate::player::WorldRules;
+use crate::net::remote::RemotePlayer;
+use crate::player::{self, WorldRules};
 use crate::voice;
 use crate::vr::HeadsetPoses;
 
@@ -168,10 +170,10 @@ fn rolloff(source: &AudioSource, d: f32) -> f32 {
     }
 }
 
-/// How loud `source` is `d` metres away: by its own settings as far as it is spatial, never louder than a voice from there.
-fn gain(source: &AudioSource, d: f32, voices: Falloff) -> f32 {
+/// How loud `source` is `d` metres away: by its own settings as far as it is spatial, never louder than a `voice` from there.
+fn gain(source: &AudioSource, d: f32, voice: f32) -> f32 {
     let own = 1.0 + (rolloff(source, d) - 1.0) * source.spatial_blend;
-    own.min(voices.gain(d))
+    own.min(voice)
 }
 
 /// A sound that may be heard.
@@ -192,7 +194,8 @@ fn best(sounds: &mut Vec<Ranked>, most: usize) {
 pub(crate) fn sounds_system(
     sounds: Res<AvatarSounds>,
     (camera, headset, rules): (Res<Camera>, Option<Res<HeadsetPoses>>, Res<WorldRules>),
-    islands: Query<&Island, With<Shows>>,
+    (hearing, player): (Res<Hearing>, Option<Res<player::Player>>),
+    islands: Query<(&Island, Option<&RemotePlayer>), With<Shows>>,
     (mut one, mut all): (Local<Vec<Ranked>>, Local<Vec<Ranked>>),
     mut last: Local<Vec<u64>>,
 ) {
@@ -202,16 +205,19 @@ pub(crate) fn sounds_system(
     } else {
         0.0
     };
-    for island in islands.iter().filter(|_| user > 0.0) {
+    let own = (player.and_then(|p| p.island)).and_then(|e| islands.get(e).ok()?.0.head());
+    for (island, remote) in islands.iter().filter(|_| user > 0.0) {
+        // A muted player's avatar is silent too. Raising a voice does not raise it.
+        let user = user * remote.map_or(1.0, |r| hearing.gain(r.player).min(1.0));
         for (playing, pos) in island.sounds() {
             let way: Vec3 = sub(pos, ear);
             let d = length(way);
-            let gain = playing.volume * gain(playing.source, d, rules.voice);
+            let gain = playing.volume * gain(playing.source, d, hearing.distance(rules.voice, pos, ear, own));
             // Also false when something is not a number.
-            if gain > 0.0 {
+            if user * gain > 0.0 {
                 let mut towards = axes.map(|a| dot(a, way));
                 towards[2] -= (NEAR - d).max(0.0);
-                let rank = gain * if last.contains(&playing.id) { HOLD } else { 1.0 };
+                let rank = user * gain * if last.contains(&playing.id) { HOLD } else { 1.0 };
                 let heard = Heard {
                     id: playing.id,
                     clip: Arc::clone(playing.clip),
@@ -249,6 +255,7 @@ pub(crate) fn sounds_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use civbb_audio::spatial::Falloff;
 
     #[test]
     fn a_source_fades_as_it_says_but_never_above_a_voice() {
@@ -287,11 +294,11 @@ mod tests {
             ..source.clone()
         };
         for d in [0.0, 1.0, 5.0, 24.0, 25.0, 100.0, f32::NAN] {
-            assert_eq!([gain(&far, d, voices), gain(&flat, d, voices)], [voices.gain(d); 2]);
+            assert_eq!([&far, &flat].map(|s| gain(s, d, voices.gain(d))), [voices.gain(d); 2]);
         }
         // Halfway between the two it fades half as much.
         source.spatial_blend = 0.5;
-        assert_eq!(gain(&source, 2.0, voices), 0.875);
+        assert_eq!(gain(&source, 2.0, voices.gain(2.0)), 0.875);
         // Distances of 0 do no harm.
         for rolloff in [Rolloff::Logarithmic, Rolloff::Linear, source.rolloff.clone()] {
             let none = AudioSource {
@@ -302,7 +309,7 @@ mod tests {
                 ..source.clone()
             };
             for d in [0.0, 1.0] {
-                assert!((0.0..=1.0).contains(&gain(&none, d, voices)));
+                assert!((0.0..=1.0).contains(&gain(&none, d, voices.gain(d))));
             }
         }
     }

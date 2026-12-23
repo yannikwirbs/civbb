@@ -85,7 +85,9 @@ own packages there. Players whose avatar is not found show the lean corpus avata
 others are heard on the default output. --voice opens the default microphone: push sends it while T is held, open
 always, and T mutes and unmutes it; without --voice it stays closed (ADR 0161). In the headset X on Touch, either
 trackpad's press on Index and the upper part of the right trackpad's click on Vive controllers do as T does. An icon low
-on the left is green while the microphone is on and struck through while not (ADR 0170).
+on the left is green while the microphone is on and struck through while not (ADR 0170). The menu's Voice page mutes,
+sets volumes, each player's too, and picks microphone, speakers and talk mode; whoever talks has a mark above the head
+(ADR 0172).
 
 measure runs a package's avatar through bench on one worker (N avatars, default 100, W + F frames, default 60 +
 300) and through the viewer's frames on an offscreen 1280x720 target (N copies, same frames) and prints the times
