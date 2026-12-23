@@ -129,6 +129,14 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
         Event::PlayerJoined { player, avatar: None }
     );
 
+    // The player gets its place and sends from there.
+    while online.world.resource::<Network>().sent == 0 {
+        assert!(start.elapsed() < WAIT, "placed in time");
+        online.step(DT);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let place = online.islands()[0].origin.pos;
+
     // Two seconds at 90 frames per second in real time, both runtimes stepped in turn so they share the noise.
     let (frames, sent) = (180, online.world.resource::<Network>().sent);
     let (mut times, mut received, mut newest) = ([Vec::new(), Vec::new()], 0u32, None);
@@ -166,8 +174,9 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
     let walked = online.islands()[0].origin.pos;
     let newest = newest.expect("a pose");
     let root = newest.root_metres();
+    let apart = |a: [f32; 3], b: [f32; 3]| (a[0] - b[0]).hypot(a[2] - b[2]);
     assert!(
-        (root[2] - walked[2]).abs() < 0.2 && walked[2] > 3.0,
+        apart(root, walked) < 0.2 && apart(walked, place) > 3.0,
         "{root:?} against {walked:?}"
     );
     // A grounded desktop player walking forward.
@@ -200,7 +209,7 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
     ) else {
         unreachable!()
     };
-    assert!((pose.root_metres()[2] - walked[2]).abs() < 0.2, "{pose:?}");
+    assert!(apart(pose.root_metres(), walked) < 0.2, "{pose:?}");
 
     // Dropping the runtime leaves the instance.
     drop(online);

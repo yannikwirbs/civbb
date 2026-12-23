@@ -103,14 +103,14 @@ pub struct RemotePlayer {
     pub avatar: Option<AvatarId>,
 }
 
-/// Between frames: spawns an island for each player without one, swaps the island of a player whose avatar changed
-/// or arrived, and despawns those of players who left.
+/// Between frames: spawns an island for each player without one whose first pose is here (until then nobody knows where
+/// it stands), swaps the island of a player whose avatar changed or arrived, and despawns those of players who left.
 pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
     let Some(net) = runtime.world.get_resource::<Network>() else {
         return;
     };
-    let players: Vec<(PlayerId, Option<AvatarId>, Option<Origin>)> = (net.players.iter())
-        .map(|(&p, r)| (p, r.avatar, r.buffer.newest().map(|pose| origin(pose, 0.0))))
+    let players: Vec<(PlayerId, Option<AvatarId>, Origin)> = (net.players.iter())
+        .filter_map(|(&p, r)| Some((p, r.avatar, origin(r.buffer.newest()?, 0.0))))
         .collect();
     let mut have: HashMap<PlayerId, (Entity, Option<AvatarId>)> = HashMap::new();
     let mut gone = Vec::new();
@@ -137,7 +137,7 @@ pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
         }
         let package = found.map_or_else(|| Handle::clone(&library.placeholder), |(_, p)| p);
         let id = IDS + u64::from(player.0);
-        let e = runtime.spawn_package(&package, id, false, origin.unwrap_or(Origin::IDENTITY));
+        let e = runtime.spawn_package(&package, id, false, origin);
         (runtime.world.entity_mut(e)).insert(RemotePlayer { player, avatar: shown });
     }
 }

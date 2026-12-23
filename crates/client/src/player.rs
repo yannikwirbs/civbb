@@ -291,6 +291,12 @@ impl Player {
         (self.vertical, self.velocity, self.turn, self.grounded) = (0.0, [0.0; 3], 0.0, true);
     }
 
+    /// Stands still at `pos`, facing `yaw`, out of any station.
+    pub fn stand(&mut self, pos: Vec3, yaw: f32) {
+        (self.pos, self.yaw, self.station) = (pos, yaw, None);
+        (self.vertical, self.velocity, self.turn, self.grounded) = (0.0, [0.0; 3], 0.0, true);
+    }
+
     /// Moves and turns by `input` over `dt` seconds through `world` (ADR 0110), at the player's scale (ADR 0114). In a
     /// station only the view pitches; jumping or using leaves it.
     pub fn step(&mut self, input: &Input, dt: f32, world: &WorldMesh) {

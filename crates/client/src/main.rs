@@ -76,6 +76,7 @@ puts moving, turning (sideways), running (a full push) and the menu (the stick's
 (ADR 0131). The menu's Locomotion page sets all three. --connect joins instance --instance (default 1) of the node
 at that address, trusting only the certificate `civbb-node serve --cert` wrote, and sends the player's pose at 30
 Hz; the title shows the connection, and a refusal or disconnect is printed while the player keeps running (ADR 0140).
+Once joined, the player is moved to a free place on a ring around the origin, facing the middle (ADR 0167).
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
 others in --cache, a directory of packages named <content id in hex>.civpkg, signed by a key in --key; the viewer copies its
 own packages there. Players whose avatar is not found show the lean corpus avatar (ADR 0141). The nearest
