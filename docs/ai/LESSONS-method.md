@@ -94,3 +94,5 @@ run that takes minutes.
   failures in seconds, run 8 copies of the test binary beside a small program with 32 to 64 busy threads that ends by itself.
 - During a sprint the gate shares the PC with the workers' builds: real-time tests (#233) failed in three gates at 100 %
   CPU and passed on a quiet PC. Look at the CPU load before blaming the change.
+- When comparing levels of a sound whose pitch moves, take windows at the same phase of it, or 2 dB of difference is the
+  sound itself (#223).

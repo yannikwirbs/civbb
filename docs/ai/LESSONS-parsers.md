@@ -39,3 +39,5 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
   CMake is not installed here, so bindings that build libopus with it fail.
 - A panic caught with `catch_unwind` still stops libFuzzer. Fuzzing with ASan on this PC needs its DLL on `PATH`:
   `VC/Tools/MSVC/<version>/bin/Hostx64/x64` of the installed Visual Studio. `-s none` does not link on Windows.
+- Interpolating HRTF measurements: take a rigid sphere's delay out first (1.7 dB error); leaving it in gives 3.6 dB, finding
+  each response's onset 2.8 dB. The openjoc `.ojhrtf` axes are x right, y ahead, z up, the left ear's samples first (#223).
