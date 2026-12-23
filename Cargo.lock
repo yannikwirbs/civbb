@@ -769,6 +769,7 @@ name = "civbb-audio"
 version = "0.0.0"
 dependencies = [
  "cpal",
+ "openjoc-hrtf-sadie-ii-d1-ku100",
  "ropus",
  "rtrb",
  "windows-sys 0.61.2",
@@ -2978,6 +2979,24 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "openjoc-hrtf-distribution"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d5a0b4aa9fb0d9e087a8ae0e6bc28ccda66bc25aff39b259aea58e5c756404f"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
+name = "openjoc-hrtf-sadie-ii-d1-ku100"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e501dbc9de1b650d73e8c37734bfd41c6b99fcd5920b3f5a688b8cddf3060b59"
+dependencies = [
+ "openjoc-hrtf-distribution",
+]
 
 [[package]]
 name = "openxr"

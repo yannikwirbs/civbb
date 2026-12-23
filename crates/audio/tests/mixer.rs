@@ -10,6 +10,7 @@ use civbb_audio::{CHANNELS, RATE};
 const MONO: Spec = Spec {
     stereo: false,
     normalise: false,
+    spatial: false,
     capacity: RATE as usize * 8,
 };
 const STEREO: Spec = Spec { stereo: true, ..MONO };

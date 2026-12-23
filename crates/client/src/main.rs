@@ -435,6 +435,7 @@ fn test_tone() -> Option<Output> {
     let spec = mixer::Spec {
         stereo: false,
         normalise: false,
+        spatial: false,
         capacity: RATE as usize * 2,
     };
     let tone = (0..RATE * 2).map(|i| 0.1 * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin());

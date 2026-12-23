@@ -319,7 +319,10 @@ impl Viewer {
             (runtime.world).insert_resource(WorldMesh::from_document(&world.avatar, Pose::IDENTITY));
             runtime.spawn_package(world, u64::MAX, false, Pose::IDENTITY);
             // The generated test world allows flight (ADR 0119).
-            runtime.world.insert_resource(WorldRules { flight: true });
+            runtime.world.insert_resource(WorldRules {
+                flight: true,
+                ..WorldRules::default()
+            });
         }
         runtime.add_player();
         runtime.world.resource_mut::<Comfort>().vignette = cfg.vignette;

@@ -5,6 +5,7 @@ use std::f32::consts::TAU;
 
 use bevy_ecs::prelude::*;
 use civbb_anim::defaults::{CROUCH_BELOW, POSE, PRONE_BELOW};
+use civbb_audio::spatial::Falloff;
 use civbb_core::math::{add, dot, length, scale, sub};
 use civbb_core::schedule::Dt;
 use civbb_format::math::{Quat, Vec3};
@@ -78,10 +79,12 @@ pub struct Input {
 }
 
 /// What the world allows the player (ADR 0119); worlds set it from their document in Phase 2.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct WorldRules {
     /// Flying.
     pub flight: bool,
+    /// How far voices carry (ADR 0165). Past the node's 25 m (ADR 0159) none arrive, whatever this says.
+    pub voice: Falloff,
 }
 
 /// How upright the player is.

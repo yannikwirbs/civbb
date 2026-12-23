@@ -8,6 +8,7 @@ use crate::mixer::{Control, Source, Spec};
 use crate::opus::{Decoder, FRAME};
 use crate::playout::{Playout, Step};
 use crate::resample::Resampler;
+use crate::spatial::Place;
 
 /// How often [`Speaker::fill`] is to be called.
 pub const WAKE: Duration = Duration::from_millis(5);
@@ -36,6 +37,7 @@ impl Speaker {
         let spec = Spec {
             stereo: false,
             normalise: true,
+            spatial: true,
             // What is kept queued, as much silence before a frame, and the frame.
             capacity: 2 * (CALLBACK + AHEAD) + 2 * FRAME,
         };
@@ -51,6 +53,11 @@ impl Speaker {
     /// Takes its `seq`th packet, recorded from server time `time` on, that arrived at `arrival` (microseconds).
     pub fn push(&mut self, seq: u16, time: i64, arrival: i64, packet: Vec<u8>) {
         self.playout.push(seq, time, arrival, packet);
+    }
+
+    /// Says where it is heard from; it is silent until then.
+    pub fn place(&self, place: Place) {
+        self.source.place(place);
     }
 
     /// Queues what is due at server time `now` for a mixer whose callbacks take `callback` frames.

@@ -8,13 +8,14 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::CHANNELS;
 use crate::level::{Limiter, Normaliser};
+use crate::spatial::{Ears, Place, Placed, Spatial};
 
 /// Sources mixed at once.
 pub const SOURCES: usize = 64;
 /// The highest gain a source can have (12 dB).
 pub const MAX_GAIN: f32 = 4.0;
 /// Frames mixed at a time; gains move over one block.
-const BLOCK: usize = 480;
+pub(crate) const BLOCK: usize = 480;
 /// Samples are cut to this before anything else sees them, so that no sum or square overflows.
 const LOUDEST: f32 = 16.0;
 
@@ -25,6 +26,8 @@ pub struct Spec {
     pub stereo: bool,
     /// A voice: brought to one loudness before its gain (design doc §13, loudness protection).
     pub normalise: bool,
+    /// Heard from its [`Place`], silent until it has one; left and right are mixed to one.
+    pub spatial: bool,
     /// Frames its ring holds.
     pub capacity: usize,
 }
@@ -34,6 +37,7 @@ pub struct Source {
     samples: Producer<f32>,
     channels: usize,
     gain: Arc<AtomicU32>,
+    place: Placed,
 }
 
 impl Source {
@@ -63,6 +67,11 @@ impl Source {
         };
         self.gain.store(gain.to_bits(), Ordering::Relaxed);
     }
+
+    /// Says where it is heard from, if [`Spec::spatial`]; it moves there over 10 ms. Any thread, never waits.
+    pub fn place(&self, place: Place) {
+        self.place.set(place);
+    }
 }
 
 /// A source on the mixer's side.
@@ -73,6 +82,7 @@ struct Slot {
     /// The gain at the end of the last block.
     reached: f32,
     normaliser: Option<Normaliser>,
+    spatial: Option<Box<Spatial>>,
 }
 
 /// Adds sources; frees what the mixer is done with.
@@ -101,6 +111,7 @@ impl Control {
             samples,
             channels,
             gain: Arc::default(),
+            place: Placed::default(),
         };
         source.set_gain(gain);
         let slot = Slot {
@@ -109,6 +120,7 @@ impl Control {
             reached: f32::from_bits(source.gain.load(Ordering::Relaxed)),
             gain: source.gain.clone(),
             normaliser: spec.normalise.then(Normaliser::default),
+            spatial: spec.spatial.then(|| Box::new(Spatial::new(&source.place))),
         };
         self.added.push(slot).ok()?;
         Some(source)
@@ -122,6 +134,7 @@ pub struct Mixer {
     /// At most [`SOURCES`], which it has room for from the start.
     slots: Vec<Slot>,
     limiter: Limiter,
+    ears: Ears,
     /// Frames of the last [`Mixer::render`].
     callback: Arc<AtomicU32>,
 }
@@ -136,6 +149,7 @@ pub fn mixer() -> (Control, Mixer) {
         done: give,
         slots: Vec::with_capacity(SOURCES),
         limiter: Limiter::default(),
+        ears: Ears::default(),
         callback: callback.clone(),
     };
     let control = Control { added, done, callback };
@@ -155,14 +169,17 @@ impl Mixer {
         out.fill(0.0);
         for block in out.chunks_mut(BLOCK * CHANNELS) {
             for slot in &mut self.slots {
-                slot.add_to(block);
+                slot.add_to(block, &self.ears);
             }
             self.limiter.process(block);
         }
         let mut i = 0;
         while i < self.slots.len() {
             // In this order: once the writing end is gone, empty stays empty.
-            let ended = self.slots[i].samples.is_abandoned() && self.slots[i].samples.is_empty();
+            let slot = &self.slots[i];
+            let ended = slot.samples.is_abandoned()
+                && slot.samples.is_empty()
+                && slot.spatial.as_ref().is_none_or(|s| s.quiet());
             if ended && !self.done.is_full() {
                 // Freed by `Control`, never here.
                 let _ = self.done.push(self.slots.swap_remove(i));
@@ -180,7 +197,7 @@ impl Mixer {
 
 impl Slot {
     /// Adds the next frames to `block`, at most [`BLOCK`] stereo ones.
-    fn add_to(&mut self, block: &mut [f32]) {
+    fn add_to(&mut self, block: &mut [f32], ears: &Ears) {
         let frames = block.len() / CHANNELS;
         let mut buffer = [0.0f32; BLOCK * CHANNELS];
         let whole = (self.samples.slots() / self.channels).min(frames) * self.channels;
@@ -192,14 +209,32 @@ impl Slot {
         if let Some(n) = &mut self.normaliser {
             n.process(samples, self.channels);
         }
+        let mut heard = [[0.0; CHANNELS]; BLOCK];
+        let heard = &mut heard[..frames];
+        match &mut self.spatial {
+            Some(spatial) => {
+                let count = samples.len() / self.channels;
+                if self.channels == CHANNELS {
+                    for i in 0..count {
+                        samples[i] = (samples[2 * i] + samples[2 * i + 1]) / 2.0;
+                    }
+                }
+                spatial.process(ears, &samples[..count], heard);
+            }
+            None => {
+                for (heard, frame) in heard.iter_mut().zip(samples.chunks_exact(self.channels)) {
+                    *heard = [frame[0], frame[self.channels - 1]];
+                }
+            }
+        }
         let from = self.reached;
         self.reached = f32::from_bits(self.gain.load(Ordering::Relaxed));
         let step = (self.reached - from) / frames as f32;
         let (outs, _) = block.as_chunks_mut::<CHANNELS>();
-        for (i, (out, frame)) in outs.iter_mut().zip(samples.chunks_exact(self.channels)).enumerate() {
+        for (i, (out, frame)) in outs.iter_mut().zip(heard).enumerate() {
             let gain = from + step * (i + 1) as f32;
             out[0] += frame[0] * gain;
-            out[1] += frame[self.channels - 1] * gain;
+            out[1] += frame[1] * gain;
         }
     }
 }

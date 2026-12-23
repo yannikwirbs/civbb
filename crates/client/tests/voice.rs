@@ -10,16 +10,18 @@ use std::time::{Duration, Instant};
 
 use civbb_audio::capture::{Framer, frames};
 use civbb_audio::mixer::{Mixer, mixer};
+use civbb_audio::spatial::Place;
 use civbb_audio::{CHANNELS, RATE};
 use civbb_client::frame::Runtime;
+use civbb_client::net::remote::Library;
 use civbb_client::net::{Connect, Event, Link, Network, Status};
 use civbb_client::package::Package;
-use civbb_client::player::{Input, Player};
+use civbb_client::player::{Input, Player, View};
 use civbb_client::voice::{Talk, Voice};
-use civbb_core::math::Pose as Origin;
+use civbb_core::math::{Pose as Origin, add, scale};
 use civbb_node::{Config, Node};
-use civbb_protocol::InstanceId;
 use civbb_protocol::pose::{Platform, Pose};
+use civbb_protocol::{InstanceId, PlayerId};
 
 const WAIT: Duration = Duration::from_secs(10);
 /// What a device hands over at once: 10 ms.
@@ -46,17 +48,26 @@ fn connect(node: &Node, addr: SocketAddr) -> Link {
     .expect("network thread")
 }
 
-/// Joins `node` through `addr` and stands at the origin, where others hear and are heard.
-fn join(node: &Node, addr: SocketAddr) -> Link {
+/// Joins `node` through `addr` and stands at the origin, where others hear and are heard. Also says who it is.
+fn join(node: &Node, addr: SocketAddr) -> (Link, PlayerId) {
     let mut link = connect(node, addr);
     let start = Instant::now();
-    while !matches!(link.poll(), Some(Event::Joined { .. })) {
+    let you = loop {
+        if let Some(Event::Joined { you }) = link.poll() {
+            break you;
+        }
         assert!(start.elapsed() < WAIT, "no join in time");
         std::thread::sleep(Duration::from_millis(1));
-    }
+    };
     assert!(link.send(Pose::default()));
-    link
+    (link, you)
 }
+
+/// Straight ahead and near.
+const AHEAD: Place = Place {
+    towards: [0.0, 0.0, -1.0],
+    gain: 1.0,
+};
 
 /// How a line treats packets, each way: a delay, uniform jitter on top (so packets overtake each other), and loss.
 #[derive(Clone, Copy, Debug)]
@@ -204,8 +215,8 @@ fn tone_through(rough: Rough) -> (f64, Duration) {
     let node = node(&rt);
     let on = Arc::new(AtomicBool::new(false));
     let line = |seed| rough_line(node.addr, rough, on.clone(), seed);
-    let mut talker = join(&node, line(0x9e37_79b9_7f4a_7c15));
-    let mut listener = join(&node, line(0x2545_f491_4f6c_dd1d));
+    let (mut talker, who) = join(&node, line(0x9e37_79b9_7f4a_7c15));
+    let (mut listener, _) = join(&node, line(0x2545_f491_4f6c_dd1d));
     // Both are somewhere before anyone talks.
     std::thread::sleep(Duration::from_millis(200));
     on.store(true, Relaxed);
@@ -213,7 +224,8 @@ fn tone_through(rough: Rough) -> (f64, Duration) {
     let (control, _) = mixer();
     let _talks = Voice::start(talker.voice().expect("a line"), control, Some(frames), Talk::Open).expect("a thread");
     let (control, mixer) = mixer();
-    let _listens = Voice::start(listener.voice().expect("a line"), control, None, Talk::Off).expect("a thread");
+    let listens = Voice::start(listener.voice().expect("a line"), control, None, Talk::Off).expect("a thread");
+    listens.place([(who, AHEAD)]);
 
     let seconds = 8;
     let said = tone(RATE as usize * seconds);
@@ -280,7 +292,7 @@ fn a_tone_arrives_through_jitter_and_loss() {
 fn the_talk_key_opens_the_microphone_and_the_avatar_shows_it() {
     let rt = tokio::runtime::Runtime::new().expect("tokio");
     let node = node(&rt);
-    let mut observer = join(&node, node.addr);
+    let (mut observer, _) = join(&node, node.addr);
     let mut hears = observer.voice().expect("a line");
     let mut link = connect(&node, node.addr);
     let (framer, frames) = frames();
@@ -335,18 +347,94 @@ fn the_talk_key_opens_the_microphone_and_the_avatar_shows_it() {
     assert!((15..=25).contains(packets), "{packets} packets in 400 ms");
 }
 
+/// The level of each ear over `blocks`, in dB.
+fn levels(blocks: &[Vec<f32>]) -> [f32; CHANNELS] {
+    [0, 1].map(|ear| {
+        let samples = blocks.iter().flat_map(|b| b.iter().skip(ear).step_by(CHANNELS));
+        10.0 * (samples.map(|s| s * s).sum::<f32>() / (blocks.len() * BLOCK) as f32 + 1e-12).log10()
+    })
+}
+
+#[test]
+fn a_player_is_heard_from_where_its_avatar_stands() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = node(&rt);
+    let (mut talker, _) = join(&node, node.addr);
+    let (framer, frames) = frames();
+    let (control, _) = mixer();
+    let _talks = Voice::start(talker.voice().expect("a line"), control, Some(frames), Talk::Open).expect("a thread");
+    // The listener looks through its avatar's eyes from the place it gets on joining (ADR 0167).
+    let mut link = connect(&node, node.addr);
+    let (control, mut mixer) = mixer();
+    let voice = Voice::start(link.voice().expect("a line"), control, None, Talk::Off).expect("a thread");
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    let e = runtime.spawn_package(&package, 0, true, Origin::IDENTITY);
+    {
+        let mut player = runtime.world.resource_mut::<Player>();
+        (player.island, player.view) = (Some(e), View::First);
+    }
+    runtime.add_network(link);
+    runtime.add_voice(voice);
+    runtime.add_remotes(Library::new(package, None));
+
+    let joining = Instant::now();
+    while runtime.world.resource::<Network>().sent == 0 {
+        assert!(joining.elapsed() < WAIT, "no place in time");
+        runtime.step(0.005);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (at, right) = {
+        let player = runtime.world.resource::<Player>();
+        (player.pos, player.right())
+    };
+    let places = [-3.0, 3.0, -12.0].map(|metres| add(at, scale(right, metres)));
+    let (each, start) = (200, Instant::now());
+    let recording = microphone(framer, buzz(RATE as usize * 2 * places.len()), start);
+    let heard = device(start, (each * places.len()) as u32, move |_| {
+        let mut out = vec![0.0; BLOCK * CHANNELS];
+        mixer.render(&mut out);
+        out
+    });
+    let mut last = Instant::now();
+    while !heard.is_finished() {
+        let now = (start.elapsed().as_millis() as usize / 10 / each).min(places.len() - 1);
+        talker.send(Pose {
+            root: Pose::root_from_metres(places[now]),
+            ..Pose::default()
+        });
+        runtime.step(last.elapsed().as_secs_f32());
+        last = Instant::now();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    recording.join().expect("the microphone");
+    let heard = heard.join().expect("the speaker");
+    // The last half second of each place, when the pitch is the same.
+    let [left, right, far] = [0, 1, 2].map(|i| levels(&heard[each * (i + 1) - 50..each * (i + 1)]));
+    eprintln!("3 m left {left:.1?}, 3 m right {right:.1?}, 12 m left {far:.1?} dB");
+    // The head shades little of a buzz this low.
+    assert!(left[0] > left[1] + 2.0, "{left:?}");
+    assert!(right[1] > right[0] + 2.0, "{right:?}");
+    assert!((left[0] - right[1]).abs() < 2.0, "{left:?} {right:?}");
+    assert!(far[0] > far[1] + 2.0, "{far:?}");
+    // The falloff takes 13 dB more at 12 m than at 3.
+    assert!((11.0..15.0).contains(&(left[0] - far[0])), "{left:?} {far:?}");
+}
+
 #[test]
 fn broken_frames_do_no_harm() {
     let rt = tokio::runtime::Runtime::new().expect("tokio");
     let node = node(&rt);
-    let mut bad = join(&node, node.addr);
-    let mut good = join(&node, node.addr);
-    let mut listener = join(&node, node.addr);
+    let (mut bad, who) = join(&node, node.addr);
+    let (mut good, also) = join(&node, node.addr);
+    let (mut listener, _) = join(&node, node.addr);
     std::thread::sleep(Duration::from_millis(100));
     let (framer, frames) = frames();
     let _talks = Voice::start(good.voice().expect("a line"), mixer().0, Some(frames), Talk::Open).expect("a thread");
     let (control, mixer) = mixer();
-    let _listens = Voice::start(listener.voice().expect("a line"), control, None, Talk::Off).expect("a thread");
+    let listens = Voice::start(listener.voice().expect("a line"), control, None, Talk::Off).expect("a thread");
+    listens.place([(who, AHEAD), (also, AHEAD)]);
     let start = Instant::now();
     let recording = microphone(framer, buzz(RATE as usize * 2), start);
     // Any bytes, one packet per 20 ms with counts and times as they should be.
