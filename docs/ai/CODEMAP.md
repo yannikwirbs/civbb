@@ -50,15 +50,22 @@ Audio: a mixer stepped by the audio thread, loudness protection and the output d
 
 Internal deps: none
 
-- `src/device.rs`: The output device (ADR 0158): a thread keeps a stream open on the system's default device, opens it again when the
+- `src/capture.rs`: What a microphone gives, cut into frames for Opus (ADR 0161): one channel at 48 kHz, each frame with the time it was
+- `src/device.rs`: The output device (ADR 0158) and the microphone (ADR 0161): for each a thread keeps a stream open on the system's
 - `src/level.rs`: Loudness protection on the listener's side (design doc §13): the normaliser of one voice and the hard limiter on the
 - `src/lib.rs`: Audio (design doc §13, ADR 0158): sources mixed to stereo by the audio callback, a normaliser per voice, a hard
 - `src/mixer.rs`: The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
 - `src/opus.rs`: Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes.
+- `src/playout.rs`: The jitter buffer of one speaker (ADR 0161): holds its packets until their time on the server clock plus a delay that
+- `src/resample.rs`: A windowed-sinc resampler for one channel (ADR 0161): brings a microphone to 48 kHz and plays a voice a little faster
+- `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, and the source kept filled just far enough
 - `tests/alloc.rs`: The audio callback's rule (ADR 0158): rendering allocates and frees nothing, not when sources come or go either. A
+- `tests/capture.rs`: What a device records becomes 20 ms frames of one channel at 48 kHz with the right times (ADR 0161), whatever its format.
 - `tests/device.rs`: The output thread (ADR 0158), with a device or without: sources drain in real time and dropping it ends it. The
 - `tests/mixer.rs`: The mixer stepped by hand, without a device (ADR 0158): sums and gains, what a source does at its end, the
 - `tests/opus.rs`: Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
+- `tests/playout.rs`: The jitter buffer of a voice (ADR 0161) under simulated networks: the delay is what the network needs and no more, lost
+- `tests/speaker.rs`: A voice from packets to the mixer (ADR 0161), stepped by hand: it plays without a gap, as far behind as the jitter buffer
 
 ## `crates/client` (civbb-client)
 
@@ -96,6 +103,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
+- `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
 - `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131, 0144): the controllers' sticks move and turn
 - `src/xr.rs`: The headset (ADRs 0122 to 0124): the OpenXR runtime creates the Vulkan instance and device through
 - `tests/alloc.rs`: Island steps and whole frames allocate nothing on the heap after warm-up (design doc §5 "Scheduling rules", #135,
@@ -115,6 +123,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
+- `tests/voice.rs`: Voice from microphone to speaker (#222, ADR 0161) without devices: a tone goes through two clients and a loopback node
 - `tests/vr.rs`: The VR player on the frame schedule (ADR 0125), driven by simulated headset input: the left stick walks where the
 
 ## `crates/core` (civbb-core)
@@ -504,6 +513,7 @@ Internal deps: none
 - `docs/adr/0158-audio-output-and-mixer.md`: 0158: Audio output: cpal, a wait-free mixer at 48 kHz, protection on the sum
 - `docs/adr/0159-voice-forwarding.md`: 0159: Voice through the node: the nearest twelve speakers, forwarded at once
 - `docs/adr/0160-sprints-with-parallel-workers.md`: 0160: Sprints: a coordinator session with parallel workers in worktrees, merged one at a time
+- `docs/adr/0161-voice-in-the-client.md`: 0161: Voice in the client: Opus in Rust, decoded on a voice thread, a delay the network sets
 - `docs/adr/0164-sprint-worktrees-are-kept-and-seeded.md`: 0164: Sprint worktrees are kept between issues, and new ones start with main's built dependencies
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

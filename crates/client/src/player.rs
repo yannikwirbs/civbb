@@ -73,6 +73,8 @@ pub struct Input {
     /// The headset's height over the user's standing height, 0 to 1: sets the posture and `Upright` in place of the
     /// crouch and prone toggles (ADRs 0125, 0144); `None` on the desktop.
     pub height: Option<f32>,
+    /// The talk key is held: talk, or mute and unmute an open microphone once (ADR 0161).
+    pub talk: bool,
 }
 
 /// What the world allows the player (ADR 0119); worlds set it from their document in Phase 2.
@@ -226,6 +228,10 @@ pub struct Player {
     pub flying: bool,
     /// In VR, the `TrackingType` its trackers give (ADR 0125); `None` on the desktop.
     pub vr: Option<f32>,
+    /// `Voice`: how loud the player talks, 0 to 1 (ADR 0161).
+    pub voice: f32,
+    /// `MuteSelf`: there are others and they do not hear the microphone.
+    pub muted: bool,
 }
 
 impl Default for Player {
@@ -247,6 +253,8 @@ impl Default for Player {
             floor_pose: None,
             flying: false,
             vr: None,
+            voice: 0.0,
+            muted: false,
         }
     }
 }
@@ -366,7 +374,7 @@ impl Player {
     /// The platform values the player provides (ADR 0107), given what `input` holds and the avatar's own eye height
     /// `own`: velocity in avatar space (x right, z forward, avatar metres), turn rate (positive to the right), ground
     /// contact, posture, gestures, AFK, desktop or VR tracking (ADR 0125), stations and scale (ADR 0114).
-    pub fn platform_values(&self, input: &Input, own: f32) -> [(Platform, f32); 20] {
+    pub fn platform_values(&self, input: &Input, own: f32) -> [(Platform, f32); 22] {
         use Platform::*;
         let flag = |b: bool| f32::from(u8::from(b));
         let v = scale(self.velocity, 1.0 / self.scale);
@@ -391,6 +399,8 @@ impl Player {
             (GestureRightWeight, right_weight),
             (InStation, flag(self.station.is_some())),
             (Seated, flag(self.station.is_some_and(|s| s.seated))),
+            (Voice, self.voice),
+            (MuteSelf, flag(self.muted)),
             (ScaleFactor, self.scale),
             (ScaleFactorInverse, 1.0 / self.scale),
             (EyeHeight, eye),

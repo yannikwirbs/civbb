@@ -24,6 +24,7 @@ use crate::package::Handle;
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::touch::touch_system;
 use crate::tracking::{Scripted, Trackers, scripted_system, trackers_system};
+use crate::voice::{Voice, voice_system};
 use crate::vr::{Haptics, HeadsetPoses, Vr, stage_system, vr_system};
 
 /// The client's worker pool, made on first use: [`jobs::default_workers`] workers, pool threads kept to performance
@@ -274,6 +275,12 @@ impl Runtime {
     pub fn add_network(&mut self, link: Link) {
         self.world.insert_resource(Network::new(link));
         self.schedule.add_systems(network_system.in_set(Step::NetworkApply));
+    }
+
+    /// Lets the player talk and hears the others (ADR 0161, after [`Self::add_network`]).
+    pub fn add_voice(&mut self, voice: Voice) {
+        self.world.insert_resource(voice);
+        (self.schedule).add_systems(voice_system.before(network_system).in_set(Step::NetworkApply));
     }
 
     /// Shows the other players (ADR 0141, after [`Self::add_network`]): between frames an island per player, showing

@@ -78,5 +78,14 @@ fn main() {
     for (i, m) in messages.iter().enumerate() {
         write("protocol_decode", &format!("message-{i}.bin"), m);
     }
+    // Half a second of a voice-like buzz, as `voice_decode` reads it: length, two offsets of 0 and the packet.
+    let (mut encoder, mut voice) = (civbb_audio::opus::Encoder::default(), Vec::new());
+    for f in 0..25 {
+        let frame = std::array::from_fn(|i| ((f * civbb_audio::opus::FRAME + i) % 320) as f32 / 640.0 - 0.25);
+        let packet = encoder.encode(&frame).expect("a buzz is no silence");
+        voice.extend([packet.len() as u8, 0, 0]);
+        voice.extend(packet);
+    }
+    write("voice_decode", "buzz.bin", &voice);
     println!("seeds written to {}", dir.display());
 }

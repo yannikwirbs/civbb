@@ -10,6 +10,7 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
+civbb-audio = { path = "../crates/audio" }
 civbb-client = { path = "../crates/client", default-features = false }
 civbb-corpus = { path = "../tools/corpus" }
 civbb-format = { path = "../crates/format" }
@@ -65,6 +66,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "voice_decode"
+path = "fuzz_targets/voice_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "seeds"
 path = "src/bin/seeds.rs"
 test = false
@@ -75,5 +83,11 @@ bench = false
 # release is correct; with the check on, every crash found there is this one and hides real ones. cargo-fuzz turns the
 # checks on through RUSTFLAGS; cargo passes `overflow-checks=off` only when the profile has debug assertions on.
 [profile.release.package.basisu]
+debug-assertions = true
+overflow-checks = false
+
+# `ropus` 0.12.18 multiplies i32s in its SILK decoder that a crafted packet makes overflow. Release wraps, to a wrong sample at
+# worst; a panic would be caught (ADR 0161), but libFuzzer stops at any.
+[profile.release.package.ropus]
 debug-assertions = true
 overflow-checks = false

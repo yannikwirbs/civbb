@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use civbb_audio::RATE;
-use civbb_audio::device::Output;
+use civbb_audio::device::{Microphone, Output};
 use civbb_audio::mixer::{Spec, mixer};
 
 const MONO: Spec = Spec {
@@ -69,4 +69,28 @@ fn the_device_gets_the_tone() {
     let peak = middle.iter().fold(0.0f32, |p, s| p.max(s.abs()));
     eprintln!("{heard} Hz, peak {peak} at {rate} Hz");
     assert!((heard - hz).abs() < 5.0, "{heard} Hz");
+}
+
+/// `cargo test -p civbb-audio --test device the_microphone -- --ignored --nocapture`: opens the default microphone for a
+/// second and prints how loud it was; nothing is kept.
+#[test]
+#[ignore = "opens the microphone"]
+fn the_microphone_gives_frames() {
+    let (framer, mut frames) = civbb_audio::capture::frames();
+    let microphone = Microphone::start(framer, |line| eprintln!("{line}")).expect("a thread");
+    let (start, mut got, mut power, mut age) = (Instant::now(), 0, 0.0f32, Duration::ZERO);
+    while start.elapsed() < Duration::from_millis(1500) {
+        while let Some(frame) = frames.pop() {
+            got += 1;
+            power = power.max(civbb_audio::opus::power(&frame.samples));
+            age = age.max(frame.at.elapsed());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let db = 10.0 * power.max(1e-12).log10();
+    eprintln!(
+        "{got} frames, loudest {db:.0} dBFS, latency {:?}, oldest {age:?}",
+        microphone.latency()
+    );
+    assert!((30..=76).contains(&got), "{got} frames in 1.5 s");
 }

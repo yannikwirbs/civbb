@@ -79,9 +79,15 @@ struct Slot {
 pub struct Control {
     added: Producer<Slot>,
     done: Consumer<Slot>,
+    callback: Arc<AtomicU32>,
 }
 
 impl Control {
+    /// Frames the last callback took at once; 0 before the first.
+    pub fn callback(&self) -> usize {
+        self.callback.load(Ordering::Relaxed) as usize
+    }
+
     /// A new source at `gain`, or `None` while [`SOURCES`] others wait for the mixer to take them. With as many playing,
     /// it is heard once one of them ends.
     pub fn add(&mut self, spec: Spec, gain: f32) -> Option<Source> {
@@ -116,25 +122,31 @@ pub struct Mixer {
     /// At most [`SOURCES`], which it has room for from the start.
     slots: Vec<Slot>,
     limiter: Limiter,
+    /// Frames of the last [`Mixer::render`].
+    callback: Arc<AtomicU32>,
 }
 
 /// A mixer and the handle that adds sources to it.
 pub fn mixer() -> (Control, Mixer) {
     let (added, take) = RingBuffer::new(SOURCES);
     let (give, done) = RingBuffer::new(SOURCES);
+    let callback = Arc::<AtomicU32>::default();
     let mixer = Mixer {
         added: take,
         done: give,
         slots: Vec::with_capacity(SOURCES),
         limiter: Limiter::default(),
+        callback: callback.clone(),
     };
-    (Control { added, done }, mixer)
+    let control = Control { added, done, callback };
+    (control, mixer)
 }
 
 impl Mixer {
     /// Fills `out`, interleaved stereo, with the next frames of the sum, limited. A source that has too few queued is
     /// silent for the rest.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.callback.store((out.len() / CHANNELS) as u32, Ordering::Relaxed);
         while self.slots.len() < SOURCES
             && let Ok(slot) = self.added.pop()
         {

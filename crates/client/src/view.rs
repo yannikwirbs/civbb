@@ -35,6 +35,7 @@ use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::station::Station;
 pub use crate::texture::{Texels, TextureImage, decode_textures, transcode_ktx2};
 use crate::tracking::Scripted;
+use crate::voice::{Talk, Voice};
 use crate::vr::{Haptics, HeadsetPoses, Steer, Vr};
 
 /// The viewer's samples per pixel unless asked otherwise (ADR 0120).
@@ -74,6 +75,8 @@ pub struct Config {
     pub msaa: u32,
     /// The node to join as the player (ADR 0140); its state is in the title.
     pub connect: Option<Connect>,
+    /// When the player's microphone is sent there (ADR 0161).
+    pub talk: Talk,
     /// Finds other players' avatars that are not shown here by content id (a cache directory, ADR 0141).
     pub find: Option<Loader>,
 }
@@ -327,8 +330,14 @@ impl Viewer {
             runtime.add_trackers(Some(scripted));
         }
         match cfg.connect.map(Link::connect) {
-            Some(Ok(link)) => {
+            Some(Ok(mut link)) => {
+                let line = link.voice();
                 runtime.add_network(link);
+                match line.map(|line| Voice::on_devices(line, cfg.talk)) {
+                    Some(Ok(voice)) => runtime.add_voice(voice),
+                    Some(Err(e)) => eprintln!("civbb-client: no voices: {e}"),
+                    None => {}
+                }
                 // Players whose avatar is not here yet show the lean corpus avatar.
                 let placeholder = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
                 runtime.add_remotes(Library::new(placeholder, cfg.find));
@@ -576,6 +585,7 @@ impl Viewer {
         let open = self.runtime.world.resource::<ExpressionMenu>().radial.is_open();
         let mut input = self.runtime.world.resource_mut::<Input>();
         (input.forward, input.right, input.run) = (forward, right, run);
+        input.talk = self.held.contains(&KeyCode::KeyT);
         let (mut cycle, mut menu, mut pointer, mut stick) = (false, false, Pointer::default(), false);
         while let Some(gilrs::Event { event, .. }) = self.pads.as_mut().and_then(|p| p.next_event()) {
             use gilrs::{Axis, Button, EventType as E};
@@ -673,8 +683,11 @@ impl Viewer {
             let n = w.1 as f32;
             let fps = n / w.0.elapsed().as_secs_f32();
             let gpu = drawn.gpu_ms.map_or("n/a".into(), |g| format!("{g:.2} ms"));
-            let net =
-                (self.runtime.world.get_resource::<Network>()).map_or(String::new(), |n| format!(", {}", n.summary()));
+            let world = &self.runtime.world;
+            let net = world.get_resource::<Network>().map_or(String::new(), |n| {
+                let on = world.get_resource::<Voice>().is_some_and(Voice::open);
+                format!(", {}, microphone {}", n.summary(), if on { "on" } else { "off" })
+            });
             let title = format!(
                 "civbb-client view: {} x {}, simulation {:.2} ms (schedule {:.2} ms), render thread {:.2} ms, GPU {gpu}, {fps:.0} fps, {} draws, {} skinned meshes, {} triangles per copy{net}",
                 self.copies,

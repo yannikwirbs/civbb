@@ -25,6 +25,7 @@ pub mod texture;
 pub mod touch;
 pub mod tracking;
 pub mod view;
+pub mod voice;
 pub mod vr;
 pub mod xr;
 

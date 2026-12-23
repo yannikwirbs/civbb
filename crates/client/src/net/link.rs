@@ -24,6 +24,10 @@ const POSES: usize = 4;
 /// Events queued for the simulation: a few seconds of relayed poses from a full instance. Poses past it are dropped,
 /// joins and leaves wait.
 const EVENTS: usize = 1024;
+/// Voice frames queued for the network thread; a frame that finds it full is lost.
+const SPOKEN: usize = 8;
+/// Voice frames queued for the voice thread: a quarter of a second of the twelve speakers a node forwards.
+const HEARD: usize = 128;
 /// How long connecting, the hello and the join may take together.
 const CONNECT: Duration = Duration::from_secs(10);
 /// The name the node's development certificate is issued to (`civbb_node::dev::SERVER_NAME`).
@@ -33,6 +37,9 @@ const PING: Duration = Duration::from_secs(1);
 /// Time between acknowledgement datagrams, each with the newest update applied per player: one datagram per pose
 /// would be 2,370 a second in a full instance. A base one interval older costs a delta nothing.
 const ACKS: Duration = Duration::from_millis(33);
+
+/// A frame the player said: its count, its time and the packet.
+type Spoken = (u16, i64, Vec<u8>);
 
 /// Where to connect and what to join.
 #[derive(Clone, Debug)]
@@ -85,12 +92,53 @@ pub enum Event {
     Ended(String),
 }
 
+/// A frame of another player's voice.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heard {
+    /// Whose.
+    pub player: PlayerId,
+    /// The speaker's count of its frames.
+    pub seq: u16,
+    /// The server time of its first sample, in microseconds.
+    pub time: i64,
+    /// The server time it arrived at.
+    pub arrival: i64,
+    /// The Opus packet, as untrusted as its sender.
+    pub frame: Vec<u8>,
+}
+
+/// The voice thread's end of the network thread ([`Link::voice`]).
+pub struct Line {
+    spoken: mpsc::Sender<Spoken>,
+    heard: mpsc::Receiver<Heard>,
+    clock: Arc<Clock>,
+}
+
+impl Line {
+    /// Sends the player's `seq`th voice frame, an Opus packet recorded from server time `time` on; `false` when the queue
+    /// is full or the connection is over.
+    pub fn send(&self, seq: u16, time: i64, frame: Vec<u8>) -> bool {
+        self.spoken.try_send((seq, time, frame)).is_ok()
+    }
+
+    /// The next frame heard, if one is waiting.
+    pub fn poll(&mut self) -> Option<Heard> {
+        self.heard.try_recv().ok()
+    }
+
+    /// The server clock now, in microseconds.
+    pub fn server_time(&self) -> i64 {
+        self.clock.now()
+    }
+}
+
 /// The simulation's end of the network thread. Dropping it leaves the instance and ends the thread.
 pub struct Link {
     poses: mpsc::Sender<(i64, Pose)>,
     avatar: watch::Sender<Option<AvatarId>>,
     events: mpsc::Receiver<Event>,
     clock: Arc<Clock>,
+    line: Option<Line>,
 }
 
 impl Link {
@@ -99,12 +147,14 @@ impl Link {
         let (poses, poses_rx) = mpsc::channel(POSES);
         let (events_tx, events) = mpsc::channel(EVENTS);
         let (avatar, avatar_rx) = watch::channel(None);
+        let (spoken, spoken_rx) = mpsc::channel(SPOKEN);
+        let (heard_tx, heard) = mpsc::channel(HEARD);
         let clock = Arc::new(Clock::default());
         let shared = clock.clone();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new().name("civbb-net".into()).spawn(move || {
             runtime.block_on(async move {
-                let reason = match session(to, poses_rx, avatar_rx, &events_tx, &shared).await {
+                let reason = match session(to, poses_rx, avatar_rx, &events_tx, (spoken_rx, heard_tx), &shared).await {
                     Ok(()) => "left".to_owned(),
                     Err(e) => e,
                 };
@@ -115,8 +165,18 @@ impl Link {
             poses,
             avatar,
             events,
+            line: Some(Line {
+                spoken,
+                heard,
+                clock: clock.clone(),
+            }),
             clock,
         })
+    }
+
+    /// The end for the voice thread, once. Without it, or once it is dropped, voices are not kept.
+    pub fn voice(&mut self) -> Option<Line> {
+        self.line.take()
     }
 
     /// Hands the player's pose, stamped with the server time now, to the network thread; `false` when its queue is
@@ -207,6 +267,7 @@ async fn session(
     mut poses: mpsc::Receiver<(i64, Pose)>,
     mut avatar: watch::Receiver<Option<AvatarId>>,
     events: &mpsc::Sender<Event>,
+    (mut spoken, heard): (mpsc::Receiver<Spoken>, mpsc::Sender<Heard>),
     clock: &Clock,
 ) -> Result<(), String> {
     let mut estimator = Estimator::default();
@@ -250,6 +311,8 @@ async fn session(
 
     let mut sender = pose::Sender::default();
     let mut receivers: HashMap<PlayerId, pose::Receiver> = HashMap::new();
+    // What was said before the join was for nobody, and its times are from before the clock was synced.
+    while spoken.try_recv().is_ok() {}
     // An avatar named before the join is sent now.
     avatar.mark_changed();
     let mut acks = BTreeMap::new();
@@ -271,6 +334,15 @@ async fn session(
                 let datagram = ClientDatagram::Pose {
                     time: time as u32,
                     update: update.into(),
+                }
+                .encode();
+                conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
+            }
+            Some((seq, time, frame)) = spoken.recv() => {
+                let datagram = ClientDatagram::Voice {
+                    seq,
+                    time: time as u32,
+                    frame,
                 }
                 .encode();
                 conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
@@ -325,8 +397,19 @@ async fn session(
                     Ok(ServerDatagram::Pose { player, time, update }) => {
                         receive(&mut receivers, &mut acks, events, player, (time, clock), &update);
                     }
-                    // Played from #222 on. An undecodable datagram is dropped, as datagrams may be.
-                    Ok(ServerDatagram::Voice { .. }) | Err(_) => {}
+                    Ok(ServerDatagram::Voice { player, seq, time, frame }) => {
+                        let arrival = clock.now();
+                        // A full queue drops the frame: the voice thread conceals it.
+                        let _ = heard.try_send(Heard {
+                            player,
+                            seq,
+                            time: clock::expand(time, arrival),
+                            arrival,
+                            frame,
+                        });
+                    }
+                    // An undecodable datagram is dropped, as datagrams may be.
+                    Err(_) => {}
                 }
             }
         }

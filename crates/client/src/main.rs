@@ -14,6 +14,7 @@ use civbb_client::net::remote::{Loader, hex};
 use civbb_client::package::{self, Handle, Package, read as load_package, read_named};
 use civbb_client::station::Station;
 use civbb_client::tracking::Scripted;
+use civbb_client::voice::Talk;
 use civbb_client::vr::Steer;
 use civbb_client::{parity, view};
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
@@ -29,7 +30,8 @@ const USAGE: &str = "usage:
                     [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--walk R,F,S] [--tone]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
-                    [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]]
+                    [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]
+                     [--voice push|open]]
   civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <public-key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <public-key-file>
@@ -76,7 +78,9 @@ at that address, trusting only the certificate `civbb-node serve --cert` wrote, 
 Hz; the title shows the connection, and a refusal or disconnect is printed while the player keeps running (ADR 0140).
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
 others in --cache, a directory of packages named <content id in hex>.civpkg, signed by a key in --key; the viewer copies its
-own packages there. Players whose avatar is not found show the lean corpus avatar (ADR 0141).
+own packages there. Players whose avatar is not found show the lean corpus avatar (ADR 0141). The nearest
+others are heard on the default output. --voice opens the default microphone: push sends it while T is held, open
+always, and T mutes and unmutes it; without --voice it stays closed (ADR 0161).
 
 measure runs a package's avatar through bench on one worker (N avatars, default 100, W + F frames, default 60 +
 300) and through the viewer's frames on an offscreen 1280x720 target (N copies, same frames) and prints the times
@@ -220,6 +224,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut xr, mut tone) = (false, false);
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
+    let mut talk = Talk::Off;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let parsed = match arg.as_str() {
@@ -286,6 +291,12 @@ fn run_view(args: &[String]) -> ExitCode {
             "--instance" => it.next().and_then(|v| v.parse().ok()).map(|n| instance = n),
             "--cert" => it.next().map(|v| cert = Some(v.clone())),
             "--cache" => it.next().map(|v| cache = Some(PathBuf::from(v))),
+            "--voice" => (match it.next().map(String::as_str) {
+                Some("push") => Some(Talk::Push),
+                Some("open") => Some(Talk::Open),
+                _ => None,
+            })
+            .map(|t| talk = t),
             s if !s.starts_with('-') => {
                 packages.push(s.to_owned());
                 Some(())
@@ -299,6 +310,10 @@ fn run_view(args: &[String]) -> ExitCode {
     }
     if offscreen.is_some() && (xr || frames.is_none()) {
         eprintln!("civbb-client: --offscreen needs --frames and no --xr\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    if talk != Talk::Off && connect.is_none() {
+        eprintln!("civbb-client: --voice needs --connect\n{USAGE}");
         return ExitCode::from(2);
     }
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
@@ -372,6 +387,7 @@ fn run_view(args: &[String]) -> ExitCode {
         one_handed,
         msaa,
         connect,
+        talk,
         find,
     };
     let _playing = tone.then(test_tone);
@@ -632,6 +648,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         one_handed: None,
         msaa: view::MSAA,
         connect: None,
+        talk: Talk::Off,
         find: None,
     };
     let gpu = match view::run_headless(view, width, height) {

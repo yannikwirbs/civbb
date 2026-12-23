@@ -15,7 +15,7 @@ use civbb_core::schedule::Dt;
 use civbb_protocol::{AvatarId, PlayerId};
 
 pub use buffer::Buffer;
-pub use link::{Connect, Event, Link};
+pub use link::{Connect, Event, Line, Link};
 
 use crate::frame::Shows;
 use crate::island::Island;
