@@ -8,6 +8,11 @@ recheck (#174) only.
 
 ## Next
 
+First: the findings of the full review of 2026-12-23 (five reviewers, at 1b8a55a), not yet checked by anyone else: `target/scratch/review/`
+in the main checkout (`untrusted.md`, `render.md`, `runtime.md`, `anim.md`, `plan.md`; proving tests as `.patch` files beside
+them). Check the high ones, file or fix them, write `docs/ai/reviews/2026-12-full-review.md`. `plan.md` also proposes the next ten
+issues; it puts what a friend needs to join before new features. After that, as before:
+
 #224 (microphone processing: noise, echo, gain; needs an ADR on libraries and their licences): the last code issue of M1.6, and
 people without headphones need it. #227 (one timeout in 24 load runs) waits until it happens again: the load test now prints
 the player's connection then. After that M1.7: #203 (reconnect; ADRs 0171 and 0175 settled short stalls), #205 (package loading;
