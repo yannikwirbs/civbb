@@ -138,6 +138,8 @@ struct State {
     latencies: Vec<u32>,
     /// The same for each voice frame.
     voice: Vec<u32>,
+    /// When the node's last datagram came.
+    heard: Option<Instant>,
 }
 
 struct Player {
@@ -193,6 +195,7 @@ impl Player {
             let now = time.now();
             let mut guard = self.state();
             let s = &mut *guard;
+            s.heard = Some(Instant::now());
             match ServerDatagram::decode(&bytes) {
                 Ok(ServerDatagram::Ack { seq }) => s.poses.ack(seq),
                 Ok(ServerDatagram::Pose { player, time, update }) => {
@@ -380,7 +383,16 @@ async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize) -> R
     if let Some(speech) = speech {
         speech.join().map_err(|_| "the speakers panicked")?;
     }
-    if let Some(reason) = players.iter().find_map(|p| p.conn.close_reason()) {
+    // Which side went silent, and whether its packets were lost or not sent (#227).
+    let mut ended = None;
+    for (i, p) in players.iter().enumerate() {
+        if let Some(reason) = p.conn.close_reason() {
+            let (heard, s) = (p.state().heard.map(|t| t.elapsed()), p.conn.stats());
+            eprintln!("load: player {i} ended: {reason}; last datagram {heard:?} ago; {s:?}");
+            ended = Some(reason);
+        }
+    }
+    if let Some(reason) = ended {
         return Err(format!("a player was disconnected: {reason}").into());
     }
 
