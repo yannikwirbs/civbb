@@ -88,3 +88,9 @@ run that takes minutes.
 - A test that compares what a codec or another chaotic process gives must not sit near its threshold: Linux rounds
   differently and `lost_packets_do_not_move_the_voice` failed there only (24 of 33 for 27, limit 26.4). Try a dozen inputs
   scaled by 1 + n * 1e-5 here before trusting it, and check only where the process has settled.
+- A test that sends at a fixed pace and counts what arrives must not assume the pace was kept: with 32 busy threads a 3 s
+  sending loop took 6 s, and a correct 15 Hz stream gave 82 poses for 45 (#232). Record when each message was sent. Upper
+  bound: elapsed time x rate + 2; lower bound: a share of the periods in which something was sent. To reproduce such
+  failures in seconds, run 8 copies of the test binary beside a small program with 32 to 64 busy threads that ends by itself.
+- During a sprint the gate shares the PC with the workers' builds: real-time tests (#233) failed in three gates at 100 %
+  CPU and passed on a quiet PC. Look at the CPU load before blaming the change.

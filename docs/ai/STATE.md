@@ -706,7 +706,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `ClientControl::Avatar` after the join and on change, kept per player, announced as `ServerControl::Avatar`;
   `PlayerJoined { player, avatar, pose }` (flags byte) is the snapshot, its pose a full update from the newcomer's
   relay sender (client applies and acks it like a datagram); live joins carry no pose. Tests:
-  `tests/loopback.rs` (join, relay, leave, drop, refusals).
+  `tests/loopback.rs` (join, relay, leave, drop, refusals; `receivers_hear_senders_at_rates_by_distance` holds its counts
+  against the times at which the poses were sent, not against three seconds, #232).
   Validation (ADR 0146, `validate.rs`): token buckets per connection (poses 40/s burst 60, ack entries 40/s per
   max player, avatar changes burst 5 then 1/s, held with the newest winning); `in_range` per update (goals and bends
   within 8 m of the origin in avatar space, #200 makes it avatar-relative; fingers, pitch, gestures, tracking type,
