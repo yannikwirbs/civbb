@@ -61,18 +61,23 @@ impl Source {
 
     /// Sets the gain, 0 to [`MAX_GAIN`]; heard as a ramp over the next 10 ms.
     pub fn set_gain(&self, gain: f32) {
-        let gain = if gain.is_finite() {
-            gain.clamp(0.0, MAX_GAIN)
-        } else {
-            0.0
-        };
-        self.gain.store(gain.to_bits(), Ordering::Relaxed);
+        store(&self.gain, gain, MAX_GAIN);
     }
 
     /// Says where it is heard from, if [`Spec::spatial`]; it moves there over 10 ms. Any thread, never waits.
     pub fn place(&self, place: Place) {
         self.place.set(place);
     }
+}
+
+/// Stores a factor within 0 and `most` for the callback; one that is not finite is silence.
+fn store(to: &AtomicU32, factor: f32, most: f32) {
+    let factor = if factor.is_finite() {
+        factor.clamp(0.0, most)
+    } else {
+        0.0
+    };
+    to.store(factor.to_bits(), Ordering::Relaxed);
 }
 
 /// A source on the mixer's side.
@@ -91,6 +96,7 @@ struct Slot {
 pub struct Control {
     ends: Arc<Mutex<Ends>>,
     callback: Arc<AtomicU32>,
+    volume: Arc<AtomicU32>,
 }
 
 struct Ends {
@@ -102,6 +108,11 @@ impl Control {
     /// Frames the last callback took at once; 0 before the first.
     pub fn callback(&self) -> usize {
         self.callback.load(Ordering::Relaxed) as usize
+    }
+
+    /// Sets the volume of everything, 0 to 1, ahead of the limiter; heard as a ramp over the next 10 ms.
+    pub fn set_volume(&self, volume: f32) {
+        store(&self.volume, volume, 1.0);
     }
 
     /// A new source at `gain`, or `None` while [`SOURCES`] others wait for the mixer to take them. With as many playing,
@@ -140,6 +151,9 @@ pub struct Mixer {
     slots: Vec<Slot>,
     limiter: Limiter,
     ears: Ears,
+    volume: Arc<AtomicU32>,
+    /// The volume at the end of the last block.
+    reached: f32,
     /// Frames of the last [`Mixer::render`].
     callback: Arc<AtomicU32>,
 }
@@ -149,16 +163,20 @@ pub fn mixer() -> (Control, Mixer) {
     let (added, take) = RingBuffer::new(SOURCES);
     let (give, done) = RingBuffer::new(SOURCES);
     let callback = Arc::<AtomicU32>::default();
+    let volume = Arc::new(AtomicU32::new(1.0f32.to_bits()));
     let mixer = Mixer {
         added: take,
         done: give,
         slots: Vec::with_capacity(SOURCES),
         limiter: Limiter::default(),
         ears: Ears::default(),
+        volume: volume.clone(),
+        reached: 1.0,
         callback: callback.clone(),
     };
     let ends = Arc::new(Mutex::new(Ends { added, done }));
-    (Control { ends, callback }, mixer)
+    let control = Control { ends, callback, volume };
+    (control, mixer)
 }
 
 impl Mixer {
@@ -175,6 +193,15 @@ impl Mixer {
         for block in out.chunks_mut(BLOCK * CHANNELS) {
             for slot in &mut self.slots {
                 slot.add_to(block, &self.ears);
+            }
+            let from = self.reached;
+            self.reached = f32::from_bits(self.volume.load(Ordering::Relaxed));
+            if (from, self.reached) != (1.0, 1.0) {
+                let frames = block.as_chunks_mut::<CHANNELS>().0;
+                let step = (self.reached - from) / frames.len() as f32;
+                for (i, frame) in frames.iter_mut().enumerate() {
+                    *frame = frame.map(|s| s * (from + step * (i + 1) as f32));
+                }
             }
             self.limiter.process(block);
         }

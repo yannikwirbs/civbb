@@ -1,9 +1,10 @@
 # civbb-audio
 
-Audio (design doc §13, ADRs 0158, 0161, 0165 and 0169). Engine crate; so far it needs neither `civbb-core` nor `civbb-format`.
+Audio (design doc §13, ADRs 0158, 0161, 0165, 0169 and 0172). Engine crate; of `civbb-format` it needs only the visemes.
 
 - `mixer`: `mixer()` gives a `Control`, which adds sources, and a `Mixer`, whose `render` the audio callback calls: up to
-  64 mono or stereo sources with a gain each, summed at 48 kHz, limited. It never allocates, frees, locks or waits.
+  64 mono or stereo sources with a gain each, summed at 48 kHz, turned down by `Control::set_volume`, limited. It never
+  allocates, frees, locks or waits.
 - `spatial`: `Source::place` says from which direction a `Spec::spatial` source is heard and how loud; each ear gets its own
   filter. `Falloff` is the gain by distance. `build.rs` makes the filters' table, with the delay formula of `ear`.
 - `level`: loudness protection: a normaliser per voice and the look-ahead limiter on the sum.
@@ -11,12 +12,13 @@ Audio (design doc §13, ADRs 0158, 0161, 0165 and 0169). Engine crate; so far it
   one frame.
 - `playout`: the jitter buffer of one speaker: which packet to play when, what to conceal, how fast to play.
 - `speaker`: one voice from its packets to its mixer source; `fill` is called every 5 ms, outside the callback.
+- `lips`: `Lips::read` gives the viseme and loudness of 20 ms of a voice (`Speaker::mouth` for a voice heard).
 - `clip`: `Clip` holds an avatar's sound as Opus packets; `Player` decodes one into its mixer source while it plays, at any
   speed, looping without a gap, never louder than a voice; `fill` is called every 10 ms, outside the callback.
 - `capture`: cuts what the microphone gives into 20 ms mono frames for another thread; never allocates or waits.
 - `resample`: any rate to 48 kHz, and the small speed changes `playout` asks for.
-- `device`: `Output` keeps a stream open on the default device, opens it again when that changes, and steps the mixer by
-  the clock while there is none. `Microphone` does the same for the default input.
+- `device`: `Output` keeps a stream open on the default device or the one chosen from `outputs()`, opens it again when
+  that changes, and steps the mixer by the clock while there is none. `Microphone` does the same for inputs.
 
 Tests step the mixer by hand. `cargo test -p civbb-audio --test device -- --ignored --nocapture` plays a quiet tone and
 checks what the device got (Windows), and opens the microphone for a moment, keeping nothing.

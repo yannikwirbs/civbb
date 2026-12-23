@@ -103,7 +103,7 @@ impl Voice {
             (None, None)
         } else {
             let (framer, frames) = capture::frames();
-            (Some(Microphone::start(framer, report)?), Some(frames))
+            (Some(Microphone::start(framer, None, report)?), Some(frames))
         };
         let mut voice = Voice::start(line, control, frames, talk)?;
         voice.microphone = microphone;

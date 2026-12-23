@@ -8,6 +8,7 @@ pub mod clip;
 pub mod device;
 mod ear;
 pub mod level;
+pub mod lips;
 pub mod mixer;
 pub mod opus;
 pub mod playout;

@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use civbb_audio::RATE;
-use civbb_audio::device::{Microphone, Output};
+use civbb_audio::device::{Device, Microphone, Output, inputs, outputs};
 use civbb_audio::mixer::{Spec, mixer};
 
 const MONO: Spec = Spec {
@@ -27,6 +27,35 @@ fn sources_drain_with_or_without_a_device() {
     }
     assert!(start.elapsed() > Duration::from_millis(100), "faster than real time");
     eprintln!("latency: {:?}", output.latency());
+}
+
+/// A chosen device that is not there is as good as none chosen, and choosing never stops the sound for long.
+#[test]
+fn a_chosen_device_plays_while_it_is_there() {
+    let (mut control, mixer) = mixer();
+    let mut source = control.add(MONO, 1.0).expect("room for a source");
+    let output = Output::start(mixer, |line| eprintln!("{line}")).expect("a thread");
+    let start = Instant::now();
+    let there = outputs();
+    eprintln!(
+        "{} outputs, {} inputs in {:?}",
+        there.len(),
+        inputs().len(),
+        start.elapsed()
+    );
+    let gone: cpal::DeviceId = match there.first() {
+        Some(Device { id, .. }) => cpal::DeviceId::new(id.host(), "no such device"),
+        None => return eprintln!("skipped: no devices"),
+    };
+    for choice in [Some(there[0].id.clone()), Some(gone), None] {
+        output.choose(choice);
+        source.push(&[0.0; RATE as usize / 5]);
+        let start = Instant::now();
+        while source.queued() > 0 {
+            assert!(start.elapsed() < Duration::from_secs(20), "{} left", source.queued());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 
 /// `cargo test -p civbb-audio --test device -- --ignored --nocapture`, on Windows with nothing else playing.
@@ -78,7 +107,7 @@ fn the_device_gets_the_tone() {
 #[ignore = "opens the microphone"]
 fn the_microphone_gives_frames() {
     let (framer, mut frames) = civbb_audio::capture::frames();
-    let microphone = Microphone::start(framer, |line| eprintln!("{line}")).expect("a thread");
+    let microphone = Microphone::start(framer, None, |line| eprintln!("{line}")).expect("a thread");
     let (start, mut got, mut power, mut age) = (Instant::now(), 0, 0.0f32, Duration::ZERO);
     while start.elapsed() < Duration::from_millis(1500) {
         while let Some(frame) = frames.pop() {

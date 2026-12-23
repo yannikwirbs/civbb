@@ -108,6 +108,26 @@ fn a_dropped_source_plays_out_and_makes_room() {
     assert!(out.iter().any(|f| (f[0] - 0.5).abs() < 1e-6));
 }
 
+/// The user's volume (ADR 0172) is a ramp too, comes before the limiter and cannot raise anything.
+#[test]
+fn the_volume_turns_everything_down() {
+    let (mut control, mut mixer) = pair();
+    let _loud = source(&mut control, MONO, MAX_GAIN, &[0.1; RATE as usize]);
+    let _quiet = source(&mut control, STEREO, 1.0, &[0.1; RATE as usize]);
+    render(&mut mixer, RATE as usize / 100 + Limiter::DELAY);
+    let mut at = |volume: f32| {
+        control.set_volume(volume);
+        let out = render(&mut mixer, RATE as usize / 10);
+        let step = out.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max);
+        assert!(step < 0.01, "a jump by {step}");
+        out[out.len() - 1][0]
+    };
+    let heard = [1.0, 0.5, 0.0, 7.0, f32::NAN].map(&mut at);
+    for (heard, want) in heard.into_iter().zip([0.5, 0.25, 0.0, 0.5, 0.0]) {
+        assert!((heard - want).abs() < 1e-3, "{heard}, not {want}");
+    }
+}
+
 #[test]
 fn nothing_passes_the_limiter() {
     let noise = |seed: u32, scale: f32| -> Vec<f32> {
