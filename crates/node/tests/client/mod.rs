@@ -13,6 +13,17 @@ use tokio::time::timeout;
 /// Longest any expected message may take.
 pub const WAIT: Duration = Duration::from_secs(5);
 
+/// Lets this process run before normal ones: a loaded PC holds its threads up for longer than the tests allow the node and
+/// its clients, which have PCs of their own (#233).
+pub fn prioritise() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, HIGH_PRIORITY_CLASS, SetPriorityClass};
+        // SAFETY: the pseudo handle of the calling process is always valid.
+        unsafe { SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS) };
+    }
+}
+
 /// A test client: one connection, its control stream and a read buffer.
 pub struct Client {
     pub conn: quinn::Connection,
@@ -29,6 +40,7 @@ impl Client {
 
     /// Connects to the node through `addr`, which forwards to it.
     pub async fn connect_through(node: &Node, addr: std::net::SocketAddr) -> Client {
+        prioritise();
         let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
         endpoint.set_default_client_config(dev::client_config(node.certificate.clone()).expect("client config"));
         let conn = endpoint

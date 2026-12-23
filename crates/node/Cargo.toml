@@ -25,6 +25,10 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "s
 # The config file, which people write by hand.
 toml = "0.9"
 
+# The integration tests raise their priority, so that a loaded PC does not fail them (#233); already in the lock.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
+
 # The load test (#190): `cargo bench -p civbb-node --bench load`.
 [[bench]]
 name = "load"
