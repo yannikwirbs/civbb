@@ -528,7 +528,8 @@ fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
     Ok(png)
 }
 
-/// Removes materials no submesh draws, textures nothing uses and blobs no texture holds, renumbering references.
+/// Removes materials no submesh draws, textures nothing uses and blobs no texture or audio clip holds, renumbering
+/// references.
 fn compact(imported: &mut Imported) {
     let a = &mut imported.avatar;
     let mut used = vec![false; a.materials.len()];
@@ -574,7 +575,8 @@ fn compact(imported: &mut Imported) {
     if let Some(e) = a.avatar_mut().and_then(|r| r.expressions.as_mut()) {
         remap_icons(&mut e.menu, &map);
     }
-    let held: Vec<BlobId> = a.textures.iter().map(|t| t.blob).collect();
+    let clips = a.audio.clips.iter().map(|c| c.blob);
+    let held: Vec<BlobId> = a.textures.iter().map(|t| t.blob).chain(clips).collect();
     imported.blobs.retain(|id, _| held.contains(id));
 }
 

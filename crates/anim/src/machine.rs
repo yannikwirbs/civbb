@@ -57,8 +57,20 @@ pub struct LayerRun {
     pub from: From,
     /// The state whose transitions count as the current state's (the source after an interruption).
     pub current: StateIndex,
+    /// The state that exits when the running cross-fade ends: the one it left first, whatever interrupted it since.
+    /// Without a cross-fade the current state.
+    leaving: StateIndex,
     /// Cross-fade in progress.
     pub active: Option<Active>,
+}
+
+/// The states a fired transition exits, in order, and then enters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fired {
+    /// An interrupted cross-fade's destination, then the source of a transition without a cross-fade.
+    pub exited: [Option<StateIndex>; 2],
+    /// The destination.
+    pub entered: StateIndex,
 }
 
 /// What a layer needs to run: its state machine, the clips and the parameters.
@@ -187,6 +199,7 @@ impl LayerRun {
         LayerRun {
             from: From::State(ctx.enter(s, 0.0, params)),
             current: s,
+            leaving: s,
             active: None,
         }
     }
@@ -196,20 +209,23 @@ impl LayerRun {
         self.active.map_or(self.current, |a| a.to.state)
     }
 
-    /// Advances time and the cross-fade; a finished cross-fade makes its destination current.
-    pub fn advance(&mut self, ctx: &Ctx, params: &[f32], dt: f32) {
+    /// Advances time and the cross-fade; a finished cross-fade makes its destination current and exits the state it
+    /// came from, which is returned (recorded in Unity, ADR 0162).
+    pub fn advance(&mut self, ctx: &Ctx, params: &[f32], dt: f32) -> Option<StateIndex> {
         if let From::State(p) = &mut self.from {
             ctx.advance(p, params, dt);
         }
-        if let Some(a) = &mut self.active {
-            ctx.advance(&mut a.to, params, dt);
-            a.progress += dt / a.duration;
-            if a.progress >= 1.0 {
-                self.from = From::State(a.to);
-                self.current = a.to.state;
-                self.active = None;
-            }
+        let a = self.active.as_mut()?;
+        ctx.advance(&mut a.to, params, dt);
+        a.progress += dt / a.duration;
+        if a.progress < 1.0 {
+            return None;
         }
+        let to = a.to;
+        self.from = From::State(to);
+        self.current = to.state;
+        self.active = None;
+        Some(std::mem::replace(&mut self.leaving, to.state))
     }
 
     /// The transition to take this frame, if any. Any-state transitions come first; during a cross-fade the
@@ -279,14 +295,14 @@ impl LayerRun {
     }
 
     /// Takes transition `t`. `snapshot` is the layer's current pose, required when a cross-fade is interrupted.
-    /// Returns the entered state.
+    /// Returns the exited and entered states.
     pub fn fire(
         &mut self,
         ctx: &Ctx,
         params: &mut [f32],
         t: TransitionRef,
         snapshot: Option<Vec<(Slot, f32)>>,
-    ) -> StateIndex {
+    ) -> Fired {
         let tr = ctx.transition(t);
         ctx.consume(tr, params);
         let dest = match tr.dest {
@@ -302,7 +318,9 @@ impl LayerRun {
         } else {
             tr.duration * ctx.length(owner, params)
         };
+        let mut exited = [None; 2];
         if let Some(old) = self.active.take() {
+            exited[0] = Some(old.to.state);
             self.from = From::Snapshot(snapshot.unwrap_or_default());
             self.current = match t {
                 TransitionRef::State(s, _) => s,
@@ -330,7 +348,8 @@ impl LayerRun {
         } else {
             self.from = From::State(to);
             self.current = dest;
+            exited[1] = Some(std::mem::replace(&mut self.leaving, dest));
         }
-        dest
+        Fired { exited, entered: dest }
     }
 }

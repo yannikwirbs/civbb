@@ -2,6 +2,7 @@
 
 mod accessor;
 pub mod atlas;
+pub mod audio;
 pub mod collapse;
 pub mod gltf_import;
 pub mod lod;
@@ -13,6 +14,7 @@ pub mod report;
 pub mod texture;
 
 pub use atlas::{Atlased, atlas};
+pub use audio::{Sounds, encode_clips};
 pub use collapse::collapse;
 pub use gltf_import::{ImportError, Imported, Limits, import};
 pub use lod::{Lods, lod};

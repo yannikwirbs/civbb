@@ -3,6 +3,7 @@
 
 use base64::Engine;
 use civbb_format::animator::{Action, EntryOp, PartSource, PosePart, PoseSource, Remap, Unwritten};
+use civbb_format::audio::{AudioAction, AudioSource, ClipFormat, LoopSetting, RandomRange, Rolloff};
 use civbb_format::state::{Entry, EntryKind, Platform};
 use civbb_pipeline::gltf_import::{Limits, import};
 use serde_json::{Value, json};
@@ -85,7 +86,39 @@ fn corpus_round_trips_through_native_extensions() {
                 duration: 1.0,
             },
             Action::Locomotion { disabled: true },
+            Action::Audio(AudioAction {
+                source: 0,
+                clip: None,
+                volume: Some(RandomRange {
+                    min: 0.25,
+                    max: 0.5,
+                    if_stopped: true,
+                }),
+                pitch: None,
+                looping: Some(LoopSetting {
+                    looping: true,
+                    if_stopped: false,
+                }),
+                stop_on_enter: true,
+                play_on_enter: true,
+                delay: 1.5,
+                stop_on_exit: true,
+                play_on_exit: false,
+            }),
         ];
+        original.audio.sources.push(AudioSource {
+            node: 1,
+            clip: None,
+            play_on_active: true,
+            looping: false,
+            volume: 1.0,
+            pitch: 1.0,
+            spatial_blend: 1.0,
+            min_distance: 1.0,
+            max_distance: 10.0,
+            rolloff: Rolloff::Linear,
+            doppler: 1.0,
+        });
         // A platform value travels (ADR 0096).
         let grounded = Platform::Grounded.name();
         (original.state.entries).push(Entry::new(grounded, EntryKind::Bool, 1.0));
@@ -113,6 +146,7 @@ fn corpus_round_trips_through_native_extensions() {
         assert_eq!(a.dynamics, original.dynamics, "{}", spec.name);
         assert_eq!(a.contacts, original.contacts, "{}", spec.name);
         assert_eq!(a.state, original.state, "{}", spec.name);
+        assert_eq!(a.audio, original.audio, "{}", spec.name);
         assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
     }
 }
@@ -172,4 +206,52 @@ fn hostile_native_extensions_are_rejected() {
                 json!({"CIVBB_state": {"version": 1, "entries": []}, "X_contacts": {"senders": [], "receivers": []}})
         },
     );
+}
+
+/// Clips come from buffer views, two of the same bytes sharing a blob, and sources follow their nodes; a view that
+/// does not exist, lies outside its buffer or holds no WAV file fails the import, as do too many clips.
+#[test]
+fn audio_clips_come_from_buffer_views() {
+    let wav = b"RIFF\x04\0\0\0WAVE";
+    let doc = |clips: Value, edit: &dyn Fn(&mut Value)| {
+        triangle(&|d| {
+            let uri = base64::engine::general_purpose::STANDARD.encode(wav);
+            let uri = format!("data:application/octet-stream;base64,{uri}");
+            let push = |list: &mut Value, v: Value| list.as_array_mut().unwrap().push(v);
+            push(&mut d["buffers"], json!({"byteLength": wav.len(), "uri": uri}));
+            push(&mut d["bufferViews"], json!({"buffer": 1, "byteLength": wav.len()}));
+            let source = json!({
+                "node": 1, "clip": 1, "play_on_active": true, "looping": true, "volume": 0.5, "pitch": 1.0,
+                "spatial_blend": 1.0, "rolloff": {"type": "linear"}, "min_distance": 1.0, "max_distance": 5.0,
+                "doppler": 0.0
+            });
+            d["extensions"] = json!({"CIVBB_audio": {"version": 1, "clips": clips, "sources": [source]}});
+            edit(d);
+        })
+    };
+    let clip = |view: u32| json!({"name": "c", "buffer_view": view, "mime_type": "audio/wav"});
+    let imported = import(&doc(json!([clip(1), clip(1)]), &|_| {}), &Limits::default(), no_files).unwrap();
+    let audio = &imported.avatar.audio;
+    assert_eq!(audio.clips.len(), 2);
+    assert_eq!(audio.clips[0], audio.clips[1]);
+    assert_eq!(audio.clips[0].format, ClipFormat::Wav);
+    assert_eq!(imported.blobs.get(&audio.clips[0].blob), Some(&wav.to_vec()));
+    assert_eq!((audio.sources[0].node, audio.sources[0].clip), (1, Some(1)));
+
+    let reject = |expected: &str, clips: Value, edit: &dyn Fn(&mut Value)| {
+        let e = import(&doc(clips, edit), &Limits::default(), no_files).expect_err(expected);
+        assert!(e.to_string().contains(expected), "expected `{expected}`, got `{e}`");
+    };
+    let same = |_: &mut Value| {};
+    reject("CIVBB_audio: clip \"c\": not a WAV file", json!([clip(0)]), &same);
+    reject("buffer view does not exist", json!([clip(9)]), &same);
+    reject("CIVBB_audio", json!([clip(1), clip(1)]), &|d| {
+        d["extensions"]["CIVBB_audio"]["clips"][0]["mime_type"] = json!("audio/mpeg");
+    });
+    reject("exceeds cap", json!(vec![clip(1); 257]), &same);
+    reject("node 7 is not in the scene", json!([clip(1), clip(1)]), &|d| {
+        d["extensions"]["CIVBB_audio"]["sources"][0]["node"] = json!(7);
+    });
+    // One clip, and the source names the second.
+    reject("audio", json!([clip(1)]), &same);
 }

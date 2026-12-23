@@ -50,7 +50,7 @@ namespace Civbb.Exporter
         public string Dropped() => skipped.Count == 0 ? null
             : $"{{{string.Join(",", skipped.Select(s => $"{Json.Str(s.Key)}:{s.Value}"))}}}";
 
-        void Skip(string what) => skipped[what] = skipped.TryGetValue(what, out int n) ? n + 1 : 1;
+        public void Skip(string what) => skipped[what] = skipped.TryGetValue(what, out int n) ? n + 1 : 1;
 
         IEnumerable<Component> Components(string type) => root.GetComponentsInChildren<Component>(true)
             .Where(c => c != null && c.GetType().FullName == type);
@@ -542,7 +542,7 @@ namespace Civbb.Exporter
         }
 
         /// Counts every component this exporter does not carry, so no part of an avatar is lost silently: VRChat's (head
-        /// chops, audio, station, ...), Unity's (particles, lights, audio, cloth, ...), missing scripts, and those of
+        /// chops, spatial audio settings, station, ...), Unity's (particles, lights, cloth, ...), missing scripts, and those of
         /// build-time tools (Modular Avatar, NDMF, VRCFury), whose avatar is not in its final form yet (#97).
         public void CountOthers()
         {
@@ -550,7 +550,8 @@ namespace Civbb.Exporter
                 "VRCContactReceiver", "VRCPositionConstraint", "VRCRotationConstraint", "VRCScaleConstraint",
                 "VRCParentConstraint", "VRCAimConstraint", "VRCLookAtConstraint", "PipelineManager",
                 "Transform", "Animator", "SkinnedMeshRenderer", "MeshRenderer", "MeshFilter", "PositionConstraint",
-                "RotationConstraint", "ScaleConstraint", "ParentConstraint", "AimConstraint", "LookAtConstraint" };
+                "RotationConstraint", "ScaleConstraint", "ParentConstraint", "AimConstraint", "LookAtConstraint",
+                "AudioSource" };
             foreach (var c in root.GetComponentsInChildren<Component>(true))
             {
                 if (c == null)

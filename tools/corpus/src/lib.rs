@@ -749,6 +749,7 @@ pub fn generate(spec: &Spec) -> Document {
         dynamics,
         contacts,
         constraints,
+        audio: Default::default(),
         role: Role::Avatar(Avatar {
             humanoid: Some(humanoid),
             viewpoint: [0.0, 1.55, 0.08],

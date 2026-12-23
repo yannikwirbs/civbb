@@ -18,6 +18,7 @@ The `CIVBB_` prefix is provisional until the platform's final name (#126).
 | `CIVBB_constraints` | root | transform constraints | [CIVBB_constraints.md](CIVBB_constraints.md) |
 | `CIVBB_dynamics` | root | simulated bone chains and their colliders | [CIVBB_dynamics.md](CIVBB_dynamics.md) |
 | `CIVBB_contacts` | root | contact senders and receivers | [CIVBB_contacts.md](CIVBB_contacts.md) |
+| `CIVBB_audio` | root | audio sources and their clips | [CIVBB_audio.md](CIVBB_audio.md) |
 | `CIVBB_node` | node | activity, first-person visibility | [CIVBB_node.md](CIVBB_node.md) |
 | `CIVBB_materials_toon` | material | the toon material model and draw order | [CIVBB_materials_toon.md](CIVBB_materials_toon.md) |
 
@@ -33,7 +34,8 @@ The `CIVBB_` prefix is provisional until the platform's final name (#126).
 5. **Indices are glTF's** (ADR 0101 point 3). Nodes are glTF node indices in the scene. A mesh reference (a shape
    bind, a mesh curve target) is the index of the glTF node carrying the mesh. Textures are glTF texture indices.
    Material slot keys are glTF material indices. Clips index `CIVBB_behaviour.clips` after the file's glTF
-   animations. State entries, constraints, colliders, layers, groups and states index their own lists. An index that
+   animations; audio clips name the buffer view holding their file. State entries, constraints, colliders, audio
+   clips and sources, layers, groups and states index their own lists. An index that
    does not resolve fails the import.
 6. **Units and space.** Metres, seconds, weights 0 to 1, linear colour unless a field says sRGB, angles in the unit
    the field's description names; glTF's coordinate system (right-handed, +Y up). Quaternions are `[x, y, z, w]`.
@@ -67,7 +69,9 @@ found, each with a path (`constraints[3]: source node index 40 out of range (12)
 | constraints | 4,096 | blend tree depth | 16 |
 | chains | 1,024 | menu depth | 16 |
 | colliders | 512 | menu controls | 4,096 |
-| contacts (senders + receivers) | 1,024 | points per graded curve | 64 |
+| contacts (senders + receivers) | 1,024 | points per graded or rolloff curve | 64 |
+| audio clips | 256 | audio sources | 256 |
+| audio actions (all states) | 4,096 | seconds of audio (all clips) | 600 |
 
 ## Changing the format
 

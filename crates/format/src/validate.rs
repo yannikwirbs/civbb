@@ -15,6 +15,7 @@ use crate::mesh::{Mesh, Skin};
 use crate::state::{EntryIndex, EntryKind, PLATFORM_NAMESPACE, Platform, StateTable, SyncMode};
 
 mod animator;
+mod audio;
 mod avatar;
 
 /// Hard limits for one avatar.
@@ -45,6 +46,13 @@ pub struct Caps {
     pub contacts: usize,
     pub constraints: usize,
     pub graded_points: usize,
+    pub audio_clips: usize,
+    pub audio_sources: usize,
+    pub audio_actions: usize,
+    /// Length of all clips together ([`crate::audio::check_clips`]).
+    pub audio_seconds: u32,
+    /// Encoded size of all clips together ([`crate::audio::check_clips`]).
+    pub audio_bytes: usize,
     pub string_len: usize,
 }
 
@@ -75,6 +83,11 @@ impl Default for Caps {
             contacts: 1024,
             constraints: 4096,
             graded_points: 64,
+            audio_clips: 256,
+            audio_sources: 256,
+            audio_actions: 4096,
+            audio_seconds: 600,
+            audio_bytes: 16 << 20,
             string_len: 1024,
         }
     }
@@ -95,7 +108,8 @@ const MAX_ERRORS: usize = 100;
 /// Levels of detail below the full mesh.
 const MAX_LODS: usize = 8;
 
-/// Checks every cross reference, stream length, ordering and cap. `has_blob` reports whether a texture's blob exists.
+/// Checks every cross reference, stream length, ordering and cap. `has_blob` reports whether a texture's or audio
+/// clip's blob exists.
 pub fn validate(a: &Document, caps: &Caps, has_blob: impl Fn(BlobId) -> bool) -> Result<(), Vec<ValidationError>> {
     let mut v = V {
         errors: Vec::new(),
@@ -187,9 +201,14 @@ impl V {
         self.materials(a, has_blob);
         self.state(&a.state);
         self.clips(a);
+        self.audio(&a.audio, nodes);
+        for (i, c) in a.audio.clips.iter().enumerate() {
+            let problem = format!("blob {} missing", c.blob);
+            self.ensure(has_blob(c.blob), || format!("audio.clips[{i}]"), problem);
+        }
         let entries = a.state.entries.len();
         if let Some(anim) = &a.animator {
-            self.animator(anim, a.clips.len(), entries, nodes);
+            self.animator(anim, a, entries, nodes);
         }
         self.dynamics(&a.dynamics, nodes);
         self.contacts(&a.contacts, nodes);

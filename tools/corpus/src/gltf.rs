@@ -86,9 +86,9 @@ pub fn to_glb(a: &Document) -> Vec<u8> {
 }
 
 /// As [`to_glb`], plus the native `CIVBB_*` extensions (ADRs 0086, 0101) for what glTF lacks: node activity and
-/// first-person flags, toon materials, the avatar role, state table, behaviour and clips, constraints, dynamics and
-/// contacts. Node indices are glTF indices, which [`to_glb`] keeps equal to the document's; mesh references name the
-/// node carrying the mesh.
+/// first-person flags, toon materials, the avatar role, state table, behaviour and clips, constraints, dynamics,
+/// contacts and audio sources. Node indices are glTF indices, which [`to_glb`] keeps equal to the document's; mesh
+/// references name the node carrying the mesh.
 pub fn to_source_glb(a: &Document) -> Vec<u8> {
     let (mut doc, bin) = document(a);
     let versioned = |v: Value| {
@@ -161,6 +161,10 @@ pub fn to_source_glb(a: &Document) -> Vec<u8> {
     }
     if !a.contacts.senders.is_empty() || !a.contacts.receivers.is_empty() {
         ext.insert("CIVBB_contacts".into(), versioned(json!(a.contacts)));
+    }
+    if !a.audio.sources.is_empty() {
+        assert!(a.audio.clips.is_empty(), "a document has no clip bytes to write");
+        ext.insert("CIVBB_audio".into(), versioned(json!({"sources": a.audio.sources})));
     }
     used.extend(ext.keys().map(String::as_str));
     doc["extensionsUsed"] = json!(used);

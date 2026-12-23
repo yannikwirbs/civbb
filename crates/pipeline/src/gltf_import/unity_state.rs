@@ -4,6 +4,7 @@
 //! Names in the menu, contact receivers and PhysBone prefixes become entry references.
 
 use civbb_format::animator::{Action, Animator, EntryOp, PartSource, PosePart, PoseSource, Unwritten};
+use civbb_format::audio::AudioAction;
 use civbb_format::dynamics::ChainOutputs;
 use civbb_format::expressions::{Control, ControlKind, Menu};
 use civbb_format::state::{Entry, EntryIndex, EntryKind, PLATFORM_NAMESPACE, Platform, Range, StateTable, SyncMode};
@@ -130,11 +131,26 @@ pub(super) fn lower(animator: Vec<XParameter>, expressions: Option<&XExpressions
 /// A state behaviour as dialect 1 writes it (`X_animator.animator.layers[].state_machine.states[].behaviours`).
 #[derive(Deserialize)]
 enum XBehaviour {
-    ParameterDriver { local_only: bool, ops: Vec<EntryOp> },
+    ParameterDriver {
+        local_only: bool,
+        ops: Vec<EntryOp>,
+    },
     TrackingControl(Vec<(PosePart, PoseSource)>),
-    LayerWeight { layer: u32, goal: f32, duration: f32 },
-    GroupWeight { group: u32, goal: f32, duration: f32 },
-    Locomotion { disabled: bool },
+    LayerWeight {
+        layer: u32,
+        goal: f32,
+        duration: f32,
+    },
+    GroupWeight {
+        group: u32,
+        goal: f32,
+        duration: f32,
+    },
+    Locomotion {
+        disabled: bool,
+    },
+    /// Newer than the frozen dialect (#51); its fields are the native ones.
+    Audio(AudioAction),
 }
 
 impl From<XBehaviour> for Action {
@@ -152,6 +168,7 @@ impl From<XBehaviour> for Action {
             XBehaviour::LayerWeight { layer, goal, duration } => Action::LayerWeight { layer, goal, duration },
             XBehaviour::GroupWeight { group, goal, duration } => Action::GroupWeight { group, goal, duration },
             XBehaviour::Locomotion { disabled } => Action::Locomotion { disabled },
+            XBehaviour::Audio(x) => Action::Audio(x),
         }
     }
 }

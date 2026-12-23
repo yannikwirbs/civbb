@@ -151,6 +151,8 @@ fn run(args: &[String]) -> Result<(), Error> {
         "validate" => {
             let key = read_key(a.key.as_deref().ok_or(Error::Usage)?)?;
             let pkg = read_package(&a.input, &key)?;
+            let avatar = pkg.document(&ReadLimits::default()).map_err(|e| e.to_string())?;
+            civbb_format::audio::check_clips(&avatar.audio, &Caps::default(), |id| pkg.blob(id))?;
             println!("ok: {} blobs, signed by this key, avatar valid", pkg.blobs.len());
             Ok(())
         }

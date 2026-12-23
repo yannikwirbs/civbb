@@ -9,7 +9,9 @@ links no VRChat SDK code.
 - `Editor/Glb.cs`: the GLB writer: nodes, meshes, skins, morph targets, materials with their saved properties as
   `X_toon_material` (ADR 0043), textures, `X_avatar` (humanoid, muscle frames, viewpoint, face).
 - `Editor/AnimatorExport.cs`: animator controllers and clips as `X_animator` (ADR 0041; curves per ADR 0039).
-- `Editor/BehaviourExport.cs`: VRChat state behaviours as format behaviours (ADR 0042).
+- `Editor/BehaviourExport.cs`: VRChat state behaviours as format behaviours (ADR 0042), play audio included (ADR 0162).
+- `Editor/AudioExport.cs`: AudioSources and their clips as `X_audio` (ADR 0162). Clips are written as 16-bit WAV; one
+  that cannot be read as imported is reimported as PCM for the export, then its import settings are restored.
 - `Editor/ConstraintExport.cs`: Unity constraint components as `X_constraints`.
 - `Editor/VrcExport.cs`: VRChat components (ADR 0042): descriptor (playable layers, viewpoint, visemes, blink, eye
   look, expressions, standard colliders as body-part senders per ADR 0061), PhysBones and colliders, contacts,

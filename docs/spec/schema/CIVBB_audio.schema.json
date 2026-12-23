@@ -1,0 +1,208 @@
+{
+  "$defs": {
+    "AudioSource": {
+      "additionalProperties": false,
+      "description": "A point that plays one clip at a time.",
+      "properties": {
+        "clip": {
+          "description": "The clip it starts with.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "doppler": {
+          "description": "Doppler strength, 0 (none) to 5.",
+          "format": "float",
+          "type": "number"
+        },
+        "looping": {
+          "description": "Starts over at the clip's end.",
+          "type": "boolean"
+        },
+        "max_distance": {
+          "description": "Metres at which the gain stops falling.",
+          "format": "float",
+          "type": "number"
+        },
+        "min_distance": {
+          "description": "Metres up to which the gain stays full.",
+          "format": "float",
+          "type": "number"
+        },
+        "node": {
+          "description": "The node it sits on; it sounds only while that node is active.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pitch": {
+          "description": "Playback speed, -3 to 3; negative plays backwards.",
+          "format": "float",
+          "type": "number"
+        },
+        "play_on_active": {
+          "description": "Starts its clip from the beginning whenever its node becomes active.",
+          "type": "boolean"
+        },
+        "rolloff": {
+          "$ref": "#/$defs/Rolloff",
+          "description": "How the gain falls with distance, as far as the source is spatial."
+        },
+        "spatial_blend": {
+          "description": "0 plays the same everywhere, 1 is placed at the node.",
+          "format": "float",
+          "type": "number"
+        },
+        "volume": {
+          "description": "Gain, 0 to 1.",
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "node",
+        "play_on_active",
+        "looping",
+        "volume",
+        "pitch",
+        "spatial_blend",
+        "rolloff",
+        "min_distance",
+        "max_distance",
+        "doppler"
+      ],
+      "type": "object"
+    },
+    "Clip": {
+      "additionalProperties": false,
+      "description": "One clip: a file embedded in the document.",
+      "properties": {
+        "buffer_view": {
+          "description": "The glTF buffer view holding the file.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mime_type": {
+          "$ref": "#/$defs/MimeType",
+          "description": "What the file is."
+        },
+        "name": {
+          "description": "Name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "buffer_view",
+        "mime_type"
+      ],
+      "type": "object"
+    },
+    "MimeType": {
+      "description": "Clip file types.",
+      "oneOf": [
+        {
+          "const": "audio/wav",
+          "description": "WAV with integer or float samples, one or two channels.",
+          "type": "string"
+        }
+      ]
+    },
+    "Rolloff": {
+      "description": "Gain over the distance `d` from the listener.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "`min_distance / d`.",
+          "properties": {
+            "type": {
+              "const": "logarithmic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Straight from 1 at `min_distance` to 0 at `max_distance`.",
+          "properties": {
+            "type": {
+              "const": "linear",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Straight lines between points.",
+          "properties": {
+            "points": {
+              "description": "`[d / max_distance, gain]`, both 0 to 1, in ascending distance.",
+              "items": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "curve",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "points"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`CIVBB_audio`: audio sources and the clips they play.",
+  "properties": {
+    "clips": {
+      "description": "Clips, indexed by sources and by the state machine's audio actions.",
+      "items": {
+        "$ref": "#/$defs/Clip"
+      },
+      "type": "array"
+    },
+    "sources": {
+      "default": [],
+      "description": "Sources, indexed by the state machine's audio actions.",
+      "items": {
+        "$ref": "#/$defs/AudioSource"
+      },
+      "type": "array"
+    },
+    "version": {
+      "description": "Extension version (ADR 0087).",
+      "maximum": 1,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "CIVBB_audio",
+  "type": "object"
+}

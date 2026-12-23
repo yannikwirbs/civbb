@@ -21,8 +21,10 @@ namespace Civbb.Exporter
         /// The extension JSON (null without layers) and a report fragment. A null path leaves its group empty.
         /// `masks`: the descriptor's mask per group (VRChat masks each playable layer's whole output with it).
         /// `materialFor`: the glTF index of a material, written if new (material-slot curves key on it).
+        /// `audio`: the avatar's sources and clips, for play audio behaviours.
         public static (string json, string report) Write(Transform root, IList<(string group, string path)> layers,
-            IReadOnlyDictionary<string, AvatarMask> masks = null, Func<Material, int> materialFor = null)
+            IReadOnlyDictionary<string, AvatarMask> masks = null, Func<Material, int> materialFor = null,
+            AudioExport audio = null)
         {
             if (layers.All(l => l.path == null))
             {
@@ -31,7 +33,7 @@ namespace Civbb.Exporter
             var controllers = layers.Select(l => l.path == null ? null
                 : AssetDatabase.LoadAssetAtPath<AnimatorController>(l.path)
                 ?? throw new ArgumentException($"no animator controller at {l.path}")).ToList();
-            var w = new Writer(layers.Select(l => l.group).ToList(), controllers, materialFor);
+            var w = new Writer(layers.Select(l => l.group).ToList(), controllers, materialFor, audio);
             // Parameters first: a clip in one controller may drive another's parameter.
             controllers.Where(c => c != null).ToList().ForEach(w.Parameters);
             for (int g = 0; g < controllers.Count; g++)
@@ -64,11 +66,13 @@ namespace Civbb.Exporter
             readonly List<string> groupNames;
             /// Index of each group's first layer in the flattened layer list.
             readonly List<int> firstLayer = new List<int>();
-            readonly BehaviourExport behaviourWriter = new BehaviourExport();
+            readonly BehaviourExport behaviourWriter;
             readonly Func<Material, int> materialFor;
 
-            public Writer(List<string> groups, List<AnimatorController> controllers, Func<Material, int> materialFor)
+            public Writer(List<string> groups, List<AnimatorController> controllers, Func<Material, int> materialFor,
+                AudioExport audio)
             {
+                behaviourWriter = new BehaviourExport(audio);
                 groupNames = groups;
                 this.materialFor = materialFor;
                 int n = 0;

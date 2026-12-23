@@ -1,5 +1,6 @@
 // VRChat state behaviours as format `Behaviour` JSON (ADR 0042), read by type name and serialized field names: parameter
-// drivers, tracking control, layer and playable layer control, locomotion control. Others are counted and left out.
+// drivers, tracking control, layer and playable layer control, locomotion control, play audio (ADR 0162). Others are
+// counted and left out.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -21,7 +22,10 @@ namespace Civbb.Exporter
             ("trackingEyes", "Eyes"), ("trackingMouth", "Mouth"),
         };
 
+        readonly AudioExport audio;
         readonly Dictionary<string, int> skipped = new Dictionary<string, int>();
+
+        public BehaviourExport(AudioExport audio) => this.audio = audio;
 
         void Skip(string what) => skipped[what] = skipped.TryGetValue(what, out int n) ? n + 1 : 1;
 
@@ -78,6 +82,7 @@ namespace Civbb.Exporter
                             $"\"duration\":{Num(P(so, "blendDuration").floatValue)}}}}}";
                     case Ns + "VRCAnimatorLocomotionControl":
                         return $"{{\"Locomotion\":{{\"disabled\":{Bool(P(so, "disableLocomotion").boolValue)}}}}}";
+                    case Ns + "VRCAnimatorPlayAudio" when audio != null: return PlayAudio(so, param);
                     default:
                         Skip(b.GetType().Name);
                         return null;
@@ -88,6 +93,75 @@ namespace Civbb.Exporter
                 Skip($"{b.GetType().Name} (unknown fields)");
                 return null;
             }
+        }
+
+        /// Play audio as the format's audio action. Property names from public MIT-licensed tools, meanings from
+        /// VRChat's public documentation (ADR 0162).
+        string PlayAudio(SerializedObject so, Func<string, int> param)
+        {
+            int source = audio.SourceAt(P(so, "SourcePath").stringValue);
+            if (source < 0)
+            {
+                Skip("play audio on a missing source");
+                return null;
+            }
+            // A setting applies always (0), only to a source that is not playing (1), or never (2).
+            void Setting(List<string> to, string name, string field, Func<string> value)
+            {
+                int when = P(so, field + "ApplySettings").enumValueIndex;
+                if (when == 0 || when == 1)
+                {
+                    to.Add($"\"{name}\":{{{value()},\"if_stopped\":{Bool(when == 1)}}}");
+                }
+            }
+            string Range(string field, float lowest, float highest)
+            {
+                var r = P(so, field).vector2Value;
+                float a = Mathf.Clamp(r.x, lowest, highest), b = Mathf.Clamp(r.y, lowest, highest);
+                return $"\"min\":{Num(Mathf.Min(a, b))},\"max\":{Num(Mathf.Max(a, b))}";
+            }
+            var parts = new List<string> { $"\"source\":{source}" };
+            var list = P(so, "Clips");
+            if (list.arraySize > 0)
+            {
+                Setting(parts, "clip", "Clips", () => ClipChoice(so, list, param));
+            }
+            Setting(parts, "volume", "Volume", () => Range("Volume", 0, 1));
+            Setting(parts, "pitch", "Pitch", () => Range("Pitch", -3, 3));
+            Setting(parts, "looping", "Loop", () => $"\"looping\":{Bool(P(so, "Loop").boolValue)}");
+            foreach (var (name, field) in new[] { ("stop_on_enter", "StopOnEnter"), ("play_on_enter", "PlayOnEnter"),
+                ("stop_on_exit", "StopOnExit"), ("play_on_exit", "PlayOnExit") })
+            {
+                parts.Add($"\"{name}\":{Bool(P(so, field).boolValue)}");
+            }
+            parts.Add($"\"delay\":{Num(Mathf.Clamp(P(so, "DelayInSeconds").floatValue, 0, 60))}");
+            return $"{{\"Audio\":{{{string.Join(",", parts)}}}}}";
+        }
+
+        string ClipChoice(SerializedObject so, SerializedProperty list, Func<string, int> param)
+        {
+            int count = list.arraySize;
+            string order;
+            switch (P(so, "PlaybackOrder").enumValueIndex)
+            {
+                case 0: order = "{\"type\":\"random\"}"; break;
+                case 1: order = "{\"type\":\"random_no_repeat\"}"; break;
+                case 2: order = "{\"type\":\"cycle\"}"; break;
+                case 3:
+                    int entry = param(P(so, "ParameterName").stringValue);
+                    order = entry >= 0 ? $"{{\"type\":\"entry\",\"entry\":{entry}}}" : "{\"type\":\"cycle\"}";
+                    if (entry < 0)
+                    {
+                        // Documented: without the parameter the first clip plays.
+                        Skip("play audio order by a missing parameter");
+                        count = 1;
+                    }
+                    break;
+                default: throw new MissingFieldException(so.targetObject.GetType().Name, "PlaybackOrder");
+            }
+            var clips = Enumerable.Range(0, count)
+                .Select(i => audio.Clip(list.GetArrayElementAtIndex(i).objectReferenceValue as AudioClip));
+            return $"\"clips\":[{string.Join(",", clips)}],\"order\":{order}";
         }
 
         string Driver(SerializedObject so, Func<string, int> param)

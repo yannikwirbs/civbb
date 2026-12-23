@@ -7,10 +7,13 @@ use std::time::Instant;
 
 use civbb_format::cost::{Light, Measured, Parity};
 use civbb_format::package::Platform;
-use civbb_format::{FORMAT_VERSION, SigningKey};
+use civbb_format::{Caps, FORMAT_VERSION, SigningKey};
 use serde::Serialize;
 
-use crate::{COMPILER, Imported, Stats, atlas, collapse, compress_cached, lod, merge, package, prune, stats, texture};
+use crate::{
+    COMPILER, Imported, Stats, atlas, collapse, compress_cached, encode_clips, lod, merge, package, prune, stats,
+    texture,
+};
 
 /// The report shape's version: bumped when a key is renamed or removed or changes meaning (ADR 0032).
 pub const REPORT_VERSION: u32 = 1;
@@ -99,7 +102,9 @@ pub fn compile(
     snapshot("lod", &imported);
     log(format!("collapsed {} toggle layers", collapse(&mut imported.avatar)));
     snapshot("collapse", &imported);
+    let (s, clips) = encode_clips(&mut imported, &Caps::default());
     let c = compress_cached(&mut imported, platform, texture_cache)?;
+    imported.blobs.extend(clips);
     log(format!(
         "compressed {} textures to KTX2 ({} UASTC, {} XUASTC, {} capped, {} larger than their source, {} cached), {} to {} bytes",
         c.textures,
@@ -110,6 +115,10 @@ pub fn compile(
         c.cached,
         c.bytes_before,
         c.bytes_after
+    ));
+    log(format!(
+        "encoded {} audio clips to Opus ({} silent), {} to {} bytes",
+        s.clips, s.silent, s.bytes_before, s.bytes_after
     ));
     snapshot("compress", &imported);
     let avatar = imported.avatar.name.clone();
@@ -188,6 +197,9 @@ impl Report {
             row("colliders", |s| s.colliders),
             row("contacts", |s| s.contacts),
             row("constraints", |s| s.constraints),
+            row("audio sources", |s| s.audio_sources),
+            row("audio clips", |s| s.audio_clips),
+            row("audio bytes", |s| s.audio_bytes),
         ]);
         md.push_str("| |");
         for s in &self.stages {

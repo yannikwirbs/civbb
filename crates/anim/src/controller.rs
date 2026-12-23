@@ -3,12 +3,14 @@
 use std::collections::{HashMap, HashSet};
 
 use civbb_format::Document;
-use civbb_format::animator::{Action, Animator, BodyPart, PartSource, PoseSource, State, Unwritten};
+use civbb_format::animator::{Action, Animator, BodyPart, PartSource, PoseSource, State, StateIndex, Unwritten};
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Transform};
 use civbb_format::state::{EntryIndex, Platform, StateTable};
 
-use crate::action::{PoseSources, Rng, at_rest, coerce, drive, part_index};
+use crate::action::{
+    AudioEvent, NO_PICK, PoseSources, Rng, at_rest, audio_enter, audio_exit, coerce, drive, part_index,
+};
 use crate::bind::{Bound, Slot, Target, bind};
 use crate::constraint::{Constraints, Scratch};
 use crate::machine::{Ctx, LayerRun};
@@ -33,6 +35,12 @@ pub struct Controller {
     pub(crate) mirror: Vec<(Slot, f32)>,
     /// Per layer, whether it is the first of its group, whose weight Unity fixes at 1.
     first_in_group: Vec<bool>,
+    /// Per layer and state, the index of the state's first audio action among all of the animator's.
+    audio_actions: Vec<Vec<usize>>,
+    /// The most audio events one update can make.
+    audio_events: usize,
+    /// Audio actions in the whole animator.
+    audio_count: usize,
     /// Some state has Write Defaults off: frames start from the last pose instead of defaults (ADR 0010).
     pub wd_off: bool,
     /// Slots of humanoid muscles. Write Defaults off never holds them: Unity writes the whole human pose each frame,
@@ -106,6 +114,23 @@ impl Controller {
             .collect();
         let mut seen = HashSet::new();
         let first_in_group = animator.layers.iter().map(|l| seen.insert(l.group)).collect();
+        let audio_in = |s: &State| s.actions.iter().filter(|x| matches!(x, Action::Audio(_))).count();
+        let mut audio_count = 0;
+        let audio_actions = (animator.layers.iter())
+            .map(|l| {
+                let states = l.state_machine.states.iter();
+                let first = |s| {
+                    let first = audio_count;
+                    audio_count += audio_in(s);
+                    first
+                };
+                states.map(first).collect()
+            })
+            .collect();
+        // An update enters a layer's start state, ends a cross-fade, and fires a transition that exits two states and
+        // enters one.
+        let most = |states: &[State]| 5 * states.iter().map(audio_in).max().unwrap_or(0);
+        let audio_events = (animator.layers.iter()).map(|l| most(&l.state_machine.states)).sum();
         let wd_off = animator
             .layers
             .iter()
@@ -124,6 +149,9 @@ impl Controller {
             rot,
             mirror,
             first_in_group,
+            audio_actions,
+            audio_events,
+            audio_count,
             wd_off,
             muscles,
             start,
@@ -148,6 +176,10 @@ pub struct Instance {
     pub pose_sources: PoseSources,
     /// Locomotion disabled by a locomotion action.
     pub locomotion_disabled: bool,
+    /// What the last update's audio actions do, in order; each update starts it anew (ADR 0162).
+    pub audio: Vec<AudioEvent>,
+    /// Per audio action, the position of the clip it picked last.
+    audio_picks: Vec<u32>,
     /// The avatar's owner runs this instance; owner-only actions run only then.
     local: bool,
     blends: Vec<Blend>,
@@ -180,6 +212,8 @@ impl Instance {
             group_weights: a.groups.iter().map(|g| g.weight).collect(),
             pose_sources: [PoseSource::Tracking; 10],
             locomotion_disabled: false,
+            audio: Vec::with_capacity(c.audio_events),
+            audio_picks: vec![NO_PICK; c.audio_count],
             local,
             blends: Vec::new(),
             rng: Rng(0x9e37_79b9_7f4a_7c15),
@@ -278,6 +312,7 @@ impl Instance {
     /// pose, starting from defaults or, with any Write Defaults off state, from the last pose. Animated parameters
     /// take their new values at the end, so conditions see them next frame.
     pub fn update(&mut self, c: &Controller, dt: f32) {
+        self.audio.clear();
         self.blend_weights(dt);
         if !c.wd_off {
             self.pose.copy_from_slice(&c.bound.bindings.defaults);
@@ -301,7 +336,7 @@ impl Instance {
                 s
             });
             if let Some(s) = started {
-                self.behave(c, &layer.state_machine.states[s as usize].actions);
+                self.enter(c, li, s);
             }
             let run = self.runs[li].as_mut().expect("started above");
             // An interrupted cross-fade continues from the pose last output, before this frame's advance
@@ -310,12 +345,18 @@ impl Instance {
                 self.mixer.layer(c, li, run, &self.params, &self.pose);
                 self.mixer.snapshot()
             });
-            run.advance(&ctx, &self.params, dt);
-            let entered = run
+            let left = run.advance(&ctx, &self.params, dt);
+            let fired = run
                 .select(&ctx, &self.params)
                 .map(|t| run.fire(&ctx, &mut self.params, t, snapshot));
-            if let Some(s) = entered {
-                self.behave(c, &layer.state_machine.states[s as usize].actions);
+            for s in left
+                .into_iter()
+                .chain(fired.into_iter().flat_map(|f| f.exited).flatten())
+            {
+                self.exit(c, li, s);
+            }
+            if let Some(f) = fired {
+                self.enter(c, li, f.entered);
             }
             let lw = if c.first_in_group[li] {
                 1.0
@@ -338,9 +379,10 @@ impl Instance {
         }
     }
 
-    /// Runs a state's actions on entering it.
-    fn behave(&mut self, c: &Controller, actions: &[Action]) {
-        for b in actions {
+    /// Runs the actions of layer `li`'s state `s` on entering it.
+    fn enter(&mut self, c: &Controller, li: usize, s: StateIndex) {
+        let mut audio = c.audio_actions[li][s as usize];
+        for b in &c.animator.layers[li].state_machine.states[s as usize].actions {
             match b {
                 Action::Entries { owner_only, ops } => {
                     if self.local || !owner_only {
@@ -355,6 +397,20 @@ impl Instance {
                 &Action::LayerWeight { layer, goal, duration } => self.start_blend(false, layer, goal, duration),
                 &Action::GroupWeight { group, goal, duration } => self.start_blend(true, group, goal, duration),
                 Action::Locomotion { disabled } => self.locomotion_disabled = *disabled,
+                Action::Audio(x) => {
+                    let last = &mut self.audio_picks[audio];
+                    self.audio.push(audio_enter(x, &self.params, last, &mut self.rng));
+                    audio += 1;
+                }
+            }
+        }
+    }
+
+    /// Runs what the state's actions do on leaving it: only audio.
+    fn exit(&mut self, c: &Controller, li: usize, s: StateIndex) {
+        for b in &c.animator.layers[li].state_machine.states[s as usize].actions {
+            if let Action::Audio(x) = b {
+                self.audio.extend(audio_exit(x));
             }
         }
     }

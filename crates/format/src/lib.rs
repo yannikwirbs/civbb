@@ -1,6 +1,7 @@
 //! CIVBB content format: the document model and signed, content-addressed runtime packages (design doc §9).
 
 pub mod animator;
+pub mod audio;
 pub mod avatar;
 pub mod blob;
 pub mod cbor;
@@ -29,11 +30,12 @@ pub use validate::{Caps, validate};
 
 /// Version of the runtime package's data model. Bump on any change to the types in this crate; readers refuse
 /// packages of any other version, which are rebuilt from their kept source (ADR 0087).
-pub const FORMAT_VERSION: u32 = 36;
+pub const FORMAT_VERSION: u32 = 37;
 
 #[cfg(test)]
 pub(crate) mod testutil {
     use crate::animator::*;
+    use crate::audio::*;
     use crate::constraint::*;
     use crate::dynamics::*;
     use crate::expressions::*;
@@ -259,6 +261,28 @@ pub(crate) mod testutil {
                 rest: Transform::IDENTITY,
                 options: Default::default(),
             }],
+            audio: Audio {
+                clips: vec![AudioClip {
+                    name: "Hum".into(),
+                    format: ClipFormat::Opus,
+                    blob: BlobId([1; 32]),
+                }],
+                sources: vec![AudioSource {
+                    node: 1,
+                    clip: Some(0),
+                    play_on_active: true,
+                    looping: false,
+                    volume: 1.0,
+                    pitch: 1.0,
+                    spatial_blend: 1.0,
+                    rolloff: Rolloff::Curve {
+                        points: vec![[0.0, 1.0], [1.0, 0.0]],
+                    },
+                    min_distance: 1.0,
+                    max_distance: 10.0,
+                    doppler: 1.0,
+                }],
+            },
             role: Role::Avatar(Avatar {
                 humanoid: Some(Humanoid {
                     bones: vec![BoneNode {
@@ -391,6 +415,29 @@ pub(crate) mod testutil {
                 }),
             }],
         });
+        on.actions.push(Action::Audio(AudioAction {
+            source: 0,
+            clip: Some(ClipChoice {
+                clips: vec![0],
+                order: ClipOrder::Entry { entry: 1 },
+                if_stopped: true,
+            }),
+            volume: Some(RandomRange {
+                min: 0.5,
+                max: 1.0,
+                if_stopped: false,
+            }),
+            pitch: None,
+            looping: Some(LoopSetting {
+                looping: true,
+                if_stopped: true,
+            }),
+            stop_on_enter: true,
+            play_on_enter: true,
+            delay: 0.5,
+            stop_on_exit: true,
+            play_on_exit: false,
+        }));
         Animator {
             groups: vec![LayerGroup {
                 name: "FX".into(),

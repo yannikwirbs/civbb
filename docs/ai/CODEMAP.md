@@ -9,7 +9,7 @@ Animation runtime: compile-time curve binding, clip sampling, Mecanim state mach
 
 Internal deps: civbb-core, civbb-format
 
-- `src/action.rs`: Platform values at rest and state actions: entry operations, pose sources, layer weights and locomotion.
+- `src/action.rs`: Platform values at rest and state actions: entry operations, pose sources, layer weights, locomotion and audio
 - `src/bind.rs`: Compile-time binding: gives curve targets slots in one flat buffer with per-slot defaults (ADRs 0007, 0089).
 - `src/body.rs`: Unity's humanoid body pose (#52): a pose's centre of mass and body orientation from its bones' positions, the
 - `src/clip.rs`: A clip bound to slots, and sampling it into the slot buffer.
@@ -28,6 +28,7 @@ Internal deps: civbb-core, civbb-format
 - `src/muscle.rs`: Humanoid muscles: Unity's muscle table, and muscle values to human bones' local rotations (ADR 0014).
 - `src/tracking.rs`: Tracker input and calibration (design doc §7 and §17, ADRs 0113, 0144): device poses by role in tracking space,
 - `tests/action.rs`: Platform values (ADR 0096) and state actions (ADR 0011): names and types, entry operations, owner-only actions,
+- `tests/audio.rs`: Audio events of the animator (ADR 0162): when states enter and exit, as recorded in Unity, and which clip and
 - `tests/bind.rs`: Compile-time binding and clip sampling: slot sharing, defaults, unbound reports, rotation grouping, Euler order,
 - `tests/blend.rs`: Blend tree weights, hand-derived (ADR 0009): 1D, 2D simple directional, freeform cartesian and polar gradient
 - `tests/body_pose.rs`: Unity's humanoid body pose (#52) against `HumanPoseHandler` recordings on the generated test skeleton, plain and
@@ -163,6 +164,7 @@ Content format: avatar data model and signed, content-addressed runtime packages
 Internal deps: none
 
 - `src/animator.rs`: Behaviour as a layered state machine (ADR 0085): layers, state machines, blend trees, transitions, actions, clips.
+- `src/audio.rs`: Audio sources and their clips, the state action that drives them, and the blob an Opus clip is stored in (ADR
 - `src/avatar.rs`: The avatar role: what a document needs to be worn (ADR 0085 point 5).
 - `src/blob.rs`: Content addresses: BLAKE3 hashes identifying blobs.
 - `src/cbor.rs`: CBOR encoding helpers with bounded decoding for untrusted input.
@@ -182,6 +184,7 @@ Internal deps: none
 - `src/package.rs`: Runtime packages: a signed CBOR manifest followed by the BLAKE3-addressed blobs it lists.
 - `src/state.rs`: The document's state table (ADR 0088): typed entries every reader and writer references by index.
 - `src/validate/animator.rs`: Validation of clips and animator controllers: curves and keys, layers, states, transitions, blend trees and
+- `src/validate/audio.rs`: Validation of audio clips, sources and the state action that drives them. The clips' bytes are checked by
 - `src/validate/avatar.rs`: Validation of the avatar role: humanoid map, viewpoint, face, expression menu and metadata.
 - `src/validate.rs`: Structural validation and hard caps for untrusted avatars. After [`validate`] passes, every index is in range.
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
@@ -219,8 +222,10 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 
 - `src/accessor.rs`: Bounded glTF accessor reading: every offset, stride, count and sparse index is checked before use.
 - `src/atlas.rs`: Compiler stage 4 texture atlasing: textures of one material model share an atlas, so materials that differ only
+- `src/audio.rs`: Compiler stage for audio: every clip decoded from WAV, resampled to 48 kHz and encoded as Opus (design doc §13,
 - `src/collapse.rs`: Compiler stage 5 toggle collapsing: layers that only switch between two constant clips on one bool collapse
 - `src/gltf_import/animation.rs`: glTF animations to clips: translation, rotation, scale and morph weight channels as Hermite keys, within the caps.
+- `src/gltf_import/audio.rs`: Audio sources and clips of a source document: `CIVBB_audio` and Unity dialect 1's `X_audio`, which share one shape
 - `src/gltf_import/material.rs`: glTF materials and textures: metallic-roughness and unlit materials, texture slots and their images.
 - `src/gltf_import/mesh.rs`: glTF meshes: one format mesh per node (its primitives become submeshes), vertex streams, skins and morph targets.
 - `src/gltf_import/native.rs`: The native `CIVBB_*` extensions (ADRs 0086, 0101): document parts at the root, node flags on nodes, toon
@@ -245,6 +250,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `src/renumber.rs`: One remap of curve targets and avatar mask nodes for every stage that renumbers nodes, meshes, blend shapes or
 - `src/report.rs`: The per-avatar report: counts after every compiler stage, the package size and measured times, as JSON and
 - `src/texture.rs`: Compiler stage 4 texture compression: images capped per platform and encoded to KTX2 with Basis Universal, UASTC
+- `tests/audio.rs`: Audio through the whole compiler (ADR 0162): a package holds only Opus clips, each where its index says, and a clip
 - `tests/cli.rs`: `civbb` end to end: keygen, build (pruning, atlasing, merging, LOD chain, compression; ADRs 0026, 0027, 0029, 0031)
 - `tests/collapse.rs`: Toggle collapsing (ADR 0028): the corpus avatars' toggle layers become one direct blend tree layer, layers that
 - `tests/common/mod.rs`: Shared by the stage tests: validity, stepping islands through an avatar's states, and what an avatar shows.
@@ -514,6 +520,7 @@ Internal deps: none
 - `docs/adr/0159-voice-forwarding.md`: 0159: Voice through the node: the nearest twelve speakers, forwarded at once
 - `docs/adr/0160-sprints-with-parallel-workers.md`: 0160: Sprints: a coordinator session with parallel workers in worktrees, merged one at a time
 - `docs/adr/0161-voice-in-the-client.md`: 0161: Voice in the client: Opus in Rust, decoded on a voice thread, a delay the network sets
+- `docs/adr/0162-avatar-audio-in-the-package.md`: 0162: Avatar audio in the package
 - `docs/adr/0164-sprint-worktrees-are-kept-and-seeded.md`: 0164: Sprint worktrees are kept between issues, and new ones start with main's built dependencies
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

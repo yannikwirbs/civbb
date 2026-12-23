@@ -1,0 +1,55 @@
+{
+  "clips": [
+    {
+      "buffer_view": 81,
+      "mime_type": "audio/wav",
+      "name": "Hum"
+    }
+  ],
+  "sources": [
+    {
+      "clip": 0,
+      "doppler": 1.0,
+      "looping": true,
+      "max_distance": 8.0,
+      "min_distance": 0.5,
+      "node": 6,
+      "pitch": 1.0,
+      "play_on_active": true,
+      "rolloff": {
+        "type": "logarithmic"
+      },
+      "spatial_blend": 1.0,
+      "volume": 0.75
+    },
+    {
+      "doppler": 0.0,
+      "looping": false,
+      "max_distance": 5.0,
+      "min_distance": 0.0,
+      "node": 0,
+      "pitch": -1.5,
+      "play_on_active": false,
+      "rolloff": {
+        "points": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            0.25,
+            0.5
+          ],
+          [
+            1.0,
+            0.0
+          ]
+        ],
+        "type": "curve"
+      },
+      "spatial_blend": 0.0,
+      "volume": 1.0
+    }
+  ],
+  "version": 1
+}

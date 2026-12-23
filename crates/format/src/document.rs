@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::animator::{Animator, Clip};
+use crate::audio::Audio;
 use crate::avatar::Avatar;
 use crate::constraint::Constraint;
 use crate::dynamics::{Contacts, Dynamics};
@@ -39,6 +40,8 @@ pub struct Document {
     pub contacts: Contacts,
     /// Constraints in evaluation order.
     pub constraints: Vec<Constraint>,
+    /// Audio sources and their clips; the bytes live in blobs.
+    pub audio: Audio,
     /// What the document is; Phase 2 adds worlds.
     pub role: Role,
 }

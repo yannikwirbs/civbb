@@ -1,5 +1,9 @@
 {
   "avatar": {
+    "audio": {
+      "clips": [],
+      "sources": []
+    },
     "clips": [],
     "constraints": [],
     "contacts": {

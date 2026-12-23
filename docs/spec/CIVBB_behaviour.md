@@ -21,7 +21,13 @@ Root-level. The document's behaviour: a layered state machine (ADR 0085 point 4)
     `interruption` (ADR 0066).
   - Actions: `entries` (set, add, random or copy state entries, optionally only for the owner), `pose_source` (body
     parts from tracking or animation), `layer_weight` and `group_weight` (blend a weight to a goal over a duration),
-    `locomotion` (enable or disable).
+    `locomotion` (enable or disable), `audio` (below).
+  - An `audio` action changes a source of `CIVBB_audio` (ADR 0162). On entry it stops the source (`stop_on_enter`),
+    applies its settings and plays the source after `delay` seconds (`play_on_enter`); on exit it stops
+    (`stop_on_exit`) and plays it (`play_on_exit`). A state exits when the cross-fade out of it ends. Settings, each
+    optional and skipped with `if_stopped` while the source plays: `clip` (one of `clips` by `order`: `random`,
+    `random_no_repeat`, `cycle`, or `entry`, whose value is a position in `clips`; a value outside plays nothing),
+    `volume` and `pitch` (random between `min` and `max`) and `looping`.
 - `clips`: each with a `name`, `length` in seconds, optional root-motion settings and `curves`. A curve has a
   `target` and Hermite `keys` (`time`, `value`, `in_tangent`, `out_tangent`). A `null` tangent is infinite: the
   segment holds its value (a step). Targets and their units (ADRs 0089, 0099):
@@ -37,12 +43,15 @@ Root-level. The document's behaviour: a layered state machine (ADR 0085 point 4)
   `clips[n - animations]`.
 - Every layer names an existing group; every state machine has a state and its `default_state` exists; transition
   destinations, condition, blend, direct, speed, cycle offset, time and mirror parameters, and driver entries
-  resolve; drivers do not write platform values. Layer and group actions name existing layers and groups. Mask
+  resolve; drivers do not write platform values. Layer and group actions name existing layers and groups; audio
+  actions an existing source and 1 to 256 existing clips, with volumes 0 to 1, pitches -3 to 3, `min` no more than
+  `max` and delays 0 to 60 seconds. Mask
   nodes exist.
 - Blend trees nest at most 16 deep.
 - Clips: `length` is finite and 0 or more. Keys have finite times and values in strictly ascending time. A curve's
   target resolves (node, mesh carried by a node, morph target on that mesh, entry, constraint) and its component
   index fits the property (3 for translation, Euler rotation and scale, 4 for rotation, 3 muscle axes, 7 body
   components, a material field's components; `srgb` only on colour fields). Entry curves do not write platform values.
-- Caps: 512 layers, 16,384 states and 65,536 transitions over all layers, 16,384 clips, 500,000 curves and
+- Caps: 512 layers, 16,384 states, 65,536 transitions and 4,096 audio actions over all layers, 16,384 clips,
+  500,000 curves and
   10,000,000 keys over all clips.

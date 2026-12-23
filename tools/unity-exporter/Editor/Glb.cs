@@ -1,6 +1,6 @@
 // Writes a prefab's hierarchy as GLB (ADR 0038): nodes, one mesh per renderer with a primitive per submesh, skins,
 // morph targets, materials with their main texture, the humanoid map as X_avatar, and with ADR 0041 the animator
-// (X_animator) and Unity constraints (X_constraints).
+// (X_animator), Unity constraints (X_constraints) and audio sources (X_audio).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,7 +29,8 @@ namespace Civbb.Exporter
             w.Viewpoint = vrc.Viewpoint();
             w.Face = vrc.Face();
             w.Humanoid(root.transform);
-            var animator = AnimatorExport.Write(root.transform, layers, vrc.Masks, w.MaterialFor);
+            var audio = new AudioExport(root.transform, w.NodeIndex, bytes => w.View(bytes, null), vrc.Skip);
+            var animator = AnimatorExport.Write(root.transform, layers, vrc.Masks, w.MaterialFor, audio);
             void Put(string name, string json)
             {
                 if (json != null)
@@ -43,9 +44,10 @@ namespace Civbb.Exporter
             Put("X_dynamics", vrc.Dynamics());
             Put("X_contacts", vrc.Contacts());
             Put("X_expressions", vrc.Expressions());
+            Put("X_audio", audio.Extension());
             vrc.CountOthers();
             w.Dropped = vrc.Dropped();
-            return (w.Finish(), $"{w.Report()}; {animator.report}; {constraints.report}; {vrc.Report()}");
+            return (w.Finish(), $"{w.Report()}; {animator.report}; {constraints.report}; {audio.Report()}; {vrc.Report()}");
         }
 
         sealed class Writer
@@ -632,7 +634,7 @@ namespace Civbb.Exporter
                 return Accessor(View(Bytes(f), ArrayBuffer), Float, a.Length, "VEC3", extra).ToString();
             }
 
-            int View(byte[] data, int? target)
+            public int View(byte[] data, int? target)
             {
                 while (bin.Length % 4 != 0)
                 {

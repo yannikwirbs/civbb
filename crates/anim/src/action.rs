@@ -1,6 +1,8 @@
-//! Platform values at rest and state actions: entry operations, pose sources, layer weights and locomotion.
+//! Platform values at rest and state actions: entry operations, pose sources, layer weights, locomotion and audio
+//! events.
 
 use civbb_format::animator::{EntryOp, PosePart, PoseSource, Remap};
+use civbb_format::audio::{AudioAction, AudioClipIndex, AudioSourceIndex, ClipChoice, ClipOrder, RandomRange};
 use civbb_format::state::{Entry, EntryKind, Platform};
 
 /// A platform value's value for an avatar standing still on the ground at its own scale, which an instance starts
@@ -76,6 +78,103 @@ pub fn drive(ops: &[EntryOp], decls: &[Entry], params: &mut [f32], rng: &mut Rng
         };
         params[dst as usize] = coerce(decls[dst as usize].kind, v);
     }
+}
+
+/// What an audio action does to its source, for whoever plays the avatar's sounds (ADR 0162). Apply it in the order of
+/// the fields: stop the source, change its settings, play it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AudioEvent {
+    /// The source.
+    pub source: AudioSourceIndex,
+    /// Stop it.
+    pub stop: bool,
+    /// Its new clip.
+    pub clip: Option<Setting<AudioClipIndex>>,
+    /// Its new volume.
+    pub volume: Option<Setting<f32>>,
+    /// Its new pitch.
+    pub pitch: Option<Setting<f32>>,
+    /// Whether it loops.
+    pub looping: Option<Setting<bool>>,
+    /// Play its clip from the beginning in so many seconds.
+    pub play: Option<f32>,
+}
+
+/// A setting an [`AudioEvent`] changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Setting<T> {
+    /// The new value.
+    pub value: T,
+    /// Only for a source that is not playing (after the event's own stop).
+    pub if_stopped: bool,
+}
+
+/// No clip picked yet.
+pub const NO_PICK: u32 = u32::MAX;
+
+/// The event of entering a state with `x`. `last` is the position of the clip this action picked last, or
+/// [`NO_PICK`].
+pub fn audio_enter(x: &AudioAction, params: &[f32], last: &mut u32, rng: &mut Rng) -> AudioEvent {
+    let mut draw = |r: RandomRange| Setting {
+        value: r.min + rng.unit() * (r.max - r.min),
+        if_stopped: r.if_stopped,
+    };
+    let (volume, pitch) = (x.volume.map(&mut draw), x.pitch.map(&mut draw));
+    let clip = x.clip.as_ref().map(|c| {
+        let value = pick(c, params, last, rng).map(|i| c.clips[i as usize]);
+        (value, c.if_stopped)
+    });
+    // An entry that names no clip of the choice plays nothing.
+    let silent = matches!(clip, Some((None, _)));
+    AudioEvent {
+        source: x.source,
+        stop: x.stop_on_enter,
+        clip: clip.and_then(|(value, if_stopped)| value.map(|value| Setting { value, if_stopped })),
+        volume,
+        pitch,
+        looping: x.looping.map(|l| Setting {
+            value: l.looping,
+            if_stopped: l.if_stopped,
+        }),
+        play: (x.play_on_enter && !silent).then_some(x.delay),
+    }
+}
+
+/// The event of leaving a state with `x`, if it does anything then.
+pub fn audio_exit(x: &AudioAction) -> Option<AudioEvent> {
+    (x.stop_on_exit || x.play_on_exit).then_some(AudioEvent {
+        source: x.source,
+        stop: x.stop_on_exit,
+        clip: None,
+        volume: None,
+        pitch: None,
+        looping: None,
+        play: x.play_on_exit.then_some(0.0),
+    })
+}
+
+/// The position in `c.clips` picked next, kept in `last`.
+fn pick(c: &ClipChoice, params: &[f32], last: &mut u32, rng: &mut Rng) -> Option<u32> {
+    let n = c.clips.len() as u32;
+    let mut below = |n: u32| ((rng.unit() * n as f32) as u32).min(n.saturating_sub(1));
+    let i = match c.order {
+        ClipOrder::RandomNoRepeat if *last < n && n > 1 => {
+            let i = below(n - 1);
+            i + u32::from(i >= *last)
+        }
+        ClipOrder::Random | ClipOrder::RandomNoRepeat => below(n),
+        ClipOrder::Cycle => last.wrapping_add(1) % n.max(1),
+        ClipOrder::Entry { entry } => {
+            let v = params[entry as usize].round();
+            // Negative and huge values saturate; both name no clip.
+            if v < 0.0 { NO_PICK } else { v as u32 }
+        }
+    };
+    if i >= n {
+        return None;
+    }
+    *last = i;
+    Some(i)
 }
 
 /// Where each body part takes its pose from, in [`PosePart`] order.
