@@ -14,7 +14,7 @@ const SPIRV: &[u8] = include_bytes!("../shaders/spv/overlay.spv");
 /// Push constants: the addresses of the matrices and the vertices, and the view count.
 const PUSH_SIZE: u32 = 20;
 /// Sets of matrices (one per view each) that vertices pick from ([`Vertex::space`]).
-pub const SPACES: u32 = 2;
+pub const SPACES: u32 = 3;
 /// Bytes per matrix.
 const MATRIX_BYTES: u64 = 64;
 /// Words per vertex (`Vertex` in `overlay.slang`).

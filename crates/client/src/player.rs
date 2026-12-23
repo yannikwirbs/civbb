@@ -74,7 +74,8 @@ pub struct Input {
     /// The headset's height over the user's standing height, 0 to 1: sets the posture and `Upright` in place of the
     /// crouch and prone toggles (ADRs 0125, 0144); `None` on the desktop.
     pub height: Option<f32>,
-    /// The talk key is held: talk, or mute and unmute an open microphone once (ADR 0161).
+    /// The talk key or a controller's talk button (ADR 0170) is held: talk, or mute and unmute an open microphone once
+    /// (ADR 0161).
     pub talk: bool,
 }
 

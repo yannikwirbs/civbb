@@ -1,8 +1,8 @@
 //! Controller input (ADRs 0124 to 0126): the action set with a grip and an aim pose, a stick, trigger, grip and thumb
-//! touch per hand, jump, stick click (ADR 0131), use, menu (ADR 0130) and calibrate buttons, its suggested bindings for the common controllers, body
-//! trackers by role (ADR 0128), hand joints (ADR 0129), eye gaze and face weights (ADR 0132), and each frame's head,
-//! hand, joint, tracker and gaze poses in the session's space with the controls' state; a vibration output per hand
-//! (ADR 0133).
+//! touch per hand, jump, stick click (ADR 0131), use, talk (ADR 0170), menu (ADR 0130) and calibrate buttons, its
+//! suggested bindings for the common controllers, body trackers by role (ADR 0128), hand joints (ADR 0129), eye gaze
+//! and face weights (ADR 0132), and each frame's head, hand, joint, tracker and gaze poses in the session's space with
+//! the controls' state; a vibration output per hand (ADR 0133).
 
 use crate::face::{Face, Trackers as FaceTrackers};
 use crate::{Result, xr};
@@ -34,6 +34,11 @@ struct Profile {
     jump: Option<&'static str>,
     /// The right hand's use button: sit down or stand up (ADR 0126).
     interact: Option<&'static str>,
+    /// Each hand's talk button (ADR 0170).
+    talk: [Option<&'static str>; 2],
+    /// The right trackpad's click where no button is free (the Vive wand): its upper part talks, the rest is the use
+    /// button ([`Pad`]).
+    pad: Option<&'static str>,
     /// The left hand's button that asks for calibration: the menu button, B on the Index (its menu button is
     /// the system's), Y on Touch (ADR 0143).
     calibrate: &'static str,
@@ -57,6 +62,8 @@ const PROFILES: [Profile; 4] = [
         click: [None, None],
         jump: None,
         interact: Some("select/click"),
+        talk: [Some("select/click"), None],
+        pad: None,
         calibrate: "menu/click",
         menu: Some((1, "menu/click")),
         trigger: None,
@@ -70,6 +77,8 @@ const PROFILES: [Profile; 4] = [
         click: [Some("thumbstick/click"), Some("thumbstick/click")],
         jump: Some("a/click"),
         interact: Some("b/click"),
+        talk: [Some("x/click"), None],
+        pad: None,
         // The left menu button opens SteamVR's dashboard on Quest (ALVR, Link): Y is shared instead (ADR 0143).
         calibrate: "y/click",
         menu: None,
@@ -86,7 +95,9 @@ const PROFILES: [Profile; 4] = [
         stick: Some("trackpad"),
         click: [Some("trackpad/click"), None],
         jump: Some("menu/click"),
-        interact: Some("trackpad/click"),
+        interact: None,
+        talk: [None, None],
+        pad: Some("trackpad/click"),
         calibrate: "menu/click",
         menu: None,
         trigger: Some("trigger/value"),
@@ -100,6 +111,9 @@ const PROFILES: [Profile; 4] = [
         click: [Some("thumbstick/click"), Some("thumbstick/click")],
         jump: Some("a/click"),
         interact: Some("b/click"),
+        // The trackpads have no click, but the runtime makes a button of their force.
+        talk: [Some("trackpad/force"), Some("trackpad/force")],
+        pad: None,
         calibrate: "b/click",
         menu: Some((0, "a/click")),
         trigger: Some("trigger/value"),
@@ -146,6 +160,29 @@ impl Hold {
             }
             (false, None) => (false, false),
         }
+    }
+}
+
+/// The shared trackpad's click (ADR 0170): where the thumb is as it goes down decides what it is until it comes up.
+#[derive(Clone, Copy, Debug, Default)]
+struct Pad {
+    down: bool,
+    /// This click began in the upper part.
+    talk: bool,
+}
+
+/// How far up the trackpad its upper part begins, -1 to 1.
+const UPPER: f32 = 0.3;
+
+impl Pad {
+    /// The trackpad is clicked (`down`) with the thumb at height `y`: whether to talk, and whether use was pressed.
+    fn update(&mut self, down: bool, y: f32) -> (bool, bool) {
+        let pressed = down && !self.down;
+        if pressed {
+            self.talk = y >= UPPER;
+        }
+        self.down = down;
+        (down && self.talk, pressed && !self.talk)
     }
 }
 
@@ -197,6 +234,8 @@ pub struct Poses {
     pub clicks: [bool; 2],
     /// The use button went down since the last frame.
     pub interact: bool,
+    /// A talk button is held (ADR 0170).
+    pub talk: bool,
     /// The calibrate button went down since the last frame.
     pub calibrate: bool,
     /// The menu button went down since the last frame.
@@ -237,6 +276,10 @@ pub(crate) struct Input {
     jump: xr::Action<bool>,
     click: xr::Action<bool>,
     interact: xr::Action<bool>,
+    talk: xr::Action<bool>,
+    /// The click that talks or uses by where the thumb is (ADR 0170), and its state.
+    pad: xr::Action<bool>,
+    halves: Pad,
     calibrate: xr::Action<bool>,
     menu: xr::Action<bool>,
     /// The calibrate button of a profile without a menu button (ADR 0135), and its presses.
@@ -275,6 +318,8 @@ impl Input {
         let jump = set.create_action::<bool>("jump", "Jump", &[])?;
         let click = set.create_action::<bool>("click", "Stick click", &hands)?;
         let interact = set.create_action::<bool>("interact", "Sit or stand up", &[])?;
+        let talk = set.create_action::<bool>("talk", "Talk; mute or unmute an open microphone", &[])?;
+        let pad = set.create_action::<bool>("pad", "Upper part: talk; elsewhere: sit or stand up", &[])?;
         let calibrate = set.create_action::<bool>("calibrate", "Calibrate", &[])?;
         let menu = set.create_action::<bool>("menu", "Expression menu", &[])?;
         let shared = set.create_action::<bool>("shared", "Expression menu; hold to calibrate", &[])?;
@@ -303,9 +348,11 @@ impl Input {
                     bindings.push(xr::Binding::new(&thumb, path(&format!("{hand}/input/{t}"))?));
                 }
             }
-            for (hand, c) in HANDS.into_iter().zip(profile.click) {
-                if let Some(c) = c {
-                    bindings.push(xr::Binding::new(&click, path(&format!("{hand}/input/{c}"))?));
+            for (action, inputs) in [(&click, profile.click), (&talk, profile.talk)] {
+                for (hand, input) in HANDS.into_iter().zip(inputs) {
+                    if let Some(i) = input {
+                        bindings.push(xr::Binding::new(action, path(&format!("{hand}/input/{i}"))?));
+                    }
                 }
             }
             if let Some(j) = profile.jump {
@@ -313,6 +360,9 @@ impl Input {
             }
             if let Some(i) = profile.interact {
                 bindings.push(xr::Binding::new(&interact, path(&format!("{right}/input/{i}"))?));
+            }
+            if let Some(p) = profile.pad {
+                bindings.push(xr::Binding::new(&pad, path(&format!("{right}/input/{p}"))?));
             }
             let c = path(&format!("{left}/input/{}", profile.calibrate))?;
             match profile.menu {
@@ -390,6 +440,9 @@ impl Input {
             jump,
             click,
             interact,
+            talk,
+            pad,
+            halves: Pad::default(),
             calibrate,
             menu,
             shared,
@@ -426,6 +479,13 @@ impl Input {
             })
         };
         // Inactive actions read 0 and false.
+        let mut sticks = [stick(self.hands[0])?, stick(self.hands[1])?];
+        let pad = self.pad.state(session, xr::Path::NULL)?.current_state;
+        let (pad_talks, pad_uses) = self.halves.update(pad, sticks[1][1]);
+        if pad_talks {
+            // The thumb rests there only to talk: it does not turn the player.
+            sticks[1][0] = 0.0;
+        }
         let fingers = |hand: xr::Path| -> Result<Option<Fingers>> {
             let (trigger, squeeze) = (self.trigger.state(session, hand)?, self.squeeze.state(session, hand)?);
             Ok((trigger.is_active || squeeze.is_active).then_some(Fingers {
@@ -454,7 +514,7 @@ impl Input {
             head: locate(&self.head)?,
             grips: [locate(&self.grip_spaces[0])?, locate(&self.grip_spaces[1])?],
             aims: [locate(&self.aim_spaces[0])?, locate(&self.aim_spaces[1])?],
-            sticks: [stick(self.hands[0])?, stick(self.hands[1])?],
+            sticks,
             fingers: [fingers(self.hands[0])?, fingers(self.hands[1])?],
             hands,
             trackers,
@@ -465,7 +525,8 @@ impl Input {
                 pressed(&self.click, self.hands[0])?,
                 pressed(&self.click, self.hands[1])?,
             ],
-            interact: pressed(&self.interact, xr::Path::NULL)?,
+            interact: pressed(&self.interact, xr::Path::NULL)? || pad_uses,
+            talk: self.talk.state(session, xr::Path::NULL)?.current_state || pad_talks,
             calibrate: pressed(&self.calibrate, xr::Path::NULL)? || held,
             menu: pressed(&self.menu, xr::Path::NULL)? || short,
         })
@@ -504,5 +565,46 @@ mod tests {
         assert_eq!(h.update(false, 4100 * ms), (false, false));
         assert_eq!(h.update(true, 5000 * ms), (false, false));
         assert_eq!(h.update(false, 5100 * ms), (true, false));
+    }
+
+    /// A click that begins in the pad's upper part talks until it ends, wherever the thumb slides; one that begins
+    /// elsewhere is one press of the use button and never talks.
+    #[test]
+    fn the_shared_trackpad_talks_above_and_uses_below() {
+        let mut p = Pad::default();
+        assert_eq!(p.update(false, 0.9), (false, false));
+        assert_eq!(p.update(true, 0.8), (true, false));
+        assert_eq!(p.update(true, -0.5), (true, false));
+        assert_eq!(p.update(false, -0.5), (false, false));
+        assert_eq!(p.update(true, 0.0), (false, true));
+        assert_eq!(p.update(true, 0.9), (false, false));
+        assert_eq!(p.update(false, 0.9), (false, false));
+        assert_eq!(p.update(true, 0.9), (true, false));
+    }
+
+    /// Every controller can talk, no button has two jobs, and the buttons a Quest keeps for the system are left alone
+    /// (ADR 0143).
+    #[test]
+    fn every_profile_talks_on_a_button_of_its_own() {
+        for p in PROFILES {
+            assert!(p.pad.is_some() || p.talk.iter().any(Option::is_some), "{}", p.path);
+            let mut buttons = vec![(0, p.calibrate)];
+            buttons.extend(p.menu);
+            buttons.extend([p.jump, p.interact, p.pad].into_iter().flatten().map(|b| (1, b)));
+            for hands in [p.click, p.talk] {
+                buttons.extend((0..).zip(hands).filter_map(|(h, b)| Some((h, b?))));
+            }
+            if p.path.contains("touch") {
+                assert!(
+                    buttons
+                        .iter()
+                        .all(|(_, b)| !matches!(*b, "menu/click" | "system/click"))
+                );
+            }
+            let n = buttons.len();
+            buttons.sort_unstable();
+            buttons.dedup();
+            assert_eq!(buttons.len(), n, "{}: {buttons:?}", p.path);
+        }
     }
 }
