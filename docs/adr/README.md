@@ -53,3 +53,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0173: the `[HDR]` default in point 3 of 0067 (baked at import as the converted value; no format flag).
 - 0171: point 5 of 0146 and point 7 of 0159 for late times (dropped as stale, no strike).
 - 0172: the small model for lip sync in design doc §7 (rules on the voice's spectrum; TH, DD and kk never occur).
+- 0175: the last consequence of 0171 (the node's direction).

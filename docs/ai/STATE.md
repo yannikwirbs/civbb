@@ -766,6 +766,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   Limits (ADR 0149): `connection::transport()` (one bidirectional stream, 64 KiB windows and datagram queues), `JOIN`
   (5 s outside an instance closes the connection), connections capped at capacity + 64; relays share one `Arc<Pose>`
   (`pose::Sender::share`).
+  Congestion (ADR 0175): `congestion::Trickle`: Cubic plus two packets per 200 ms without an acknowledgement, 50 steps at
+  most, so a line that lost everything is noticed to work again.
   Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,
   2/s, else `Rate`); `validate::on_time`: a pose or voice frame over 1 s late is `Stale` (no strike), over
   1 s ahead `Range` (strike), ADR 0171; the instance relays each pose's time
@@ -788,7 +790,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   server µs, `Ended(reason)`; 1,024
   deep, relayed poses dropped when full). `Link::set_avatar` / `Network::set_avatar` (a `watch`, newest wins, sent
   once joined). Dropping the link sends `Leave`. `link::Steady`: a constant 256 KiB congestion window, so a line that lost
-  everything does not silence the client (ADR 0171, `tests/stall.rs`); the node's direction is #240.
+  everything does not silence the client (ADR 0171). The node's direction: `congestion::Trickle`, ADR 0175. `tests/stall.rs` has both (six at once,
+  `.config/nextest.toml`).
   `Runtime::add_network(link)`: `Network` resource (`status`: Joining/Joined(you)/Ended, `players`: `Remote { avatar,
   pose }`, `sent`, `summary()` for the title) and `network_system` in `Step::NetworkApply` (events applied, then one
   pose per 1/30 s of `Dt`, at most one per frame). `net::pose::of(island, player, input, own eye height)` builds the
