@@ -103,9 +103,17 @@ pub fn in_range(update: &Update) -> bool {
         && p.platform.flags < 128
 }
 
-/// Whether a pose's `time` (server microseconds, low 32 bits) lies within [`TIME_SLACK`] of the node's clock `now`.
-pub fn on_time(time: u32, now: u64) -> bool {
-    i64::from(time.wrapping_sub(now as u32) as i32).abs() <= TIME_SLACK
+/// Whether `time` (server microseconds, low 32 bits) lies within [`TIME_SLACK`] of the node's clock `now`. What is older was
+/// held up on the way ([`Reason::Stale`]); no honest clock runs ahead of the node's that far ([`Reason::Range`], ADR 0171).
+pub fn on_time(time: u32, now: u64) -> Result<(), Reason> {
+    let ahead = i64::from(time.wrapping_sub(now as u32) as i32);
+    if ahead < -TIME_SLACK {
+        Err(Reason::Stale)
+    } else if ahead > TIME_SLACK {
+        Err(Reason::Range)
+    } else {
+        Ok(())
+    }
 }
 
 /// Whether the root moved from `from` to `to` faster than [`MAX_SPEED`] over `elapsed`.
@@ -167,11 +175,12 @@ pub enum Reason {
     Malformed,
     /// Over its kind's rate.
     Rate,
-    /// A pose value out of range.
+    /// A pose value out of range, or a time ahead of the node's clock.
     Range,
     /// A root jump past the speed limit with no teleport left.
     Speed,
-    /// A pose update not newer than the newest applied, or against a base the node no longer has.
+    /// A pose update not newer than the newest applied, or against a base the node no longer has; a pose or voice frame
+    /// held up on the way for longer than [`TIME_SLACK`].
     Stale,
     /// An acknowledgement of a player the client is not sent, or of an update it was not sent.
     Spoofed,
