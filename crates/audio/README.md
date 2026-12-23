@@ -1,13 +1,14 @@
 # civbb-audio
 
-Audio (design doc §13, ADRs 0158, 0161, 0165, 0169 and 0172). Engine crate; of `civbb-format` it needs only the visemes.
+Audio (design doc §13, ADRs 0158, 0161, 0165, 0169, 0172 and 0176). Engine crate; of `civbb-format` it needs only the visemes.
 
 - `mixer`: `mixer()` gives a `Control`, which adds sources, and a `Mixer`, whose `render` the audio callback calls: up to
   64 mono or stereo sources with a gain each, summed at 48 kHz, turned down by `Control::set_volume`, limited. It never
   allocates, frees, locks or waits.
 - `spatial`: `Source::place` says from which direction a `Spec::spatial` source is heard and how loud; each ear gets its own
   filter. `Falloff` is the gain by distance. `build.rs` makes the filters' table, with the delay formula of `ear`.
-- `level`: loudness protection: a normaliser per voice and the look-ahead limiter on the sum.
+- `level`: loudness protection: a guard per voice against the blasts Opus makes of a whistle after a loss, a normaliser per
+  voice, and the look-ahead limiter on the sum.
 - `opus`: `Encoder` for one voice, 20 ms mono frames, nothing for silence; `Decoder` for a voice or a clip, any bytes decode to
   one frame.
 - `playout`: the jitter buffer of one speaker: which packet to play when, what to conceal, how fast to play.

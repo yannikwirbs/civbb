@@ -1,13 +1,15 @@
-//! One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, what its mouth does (ADR 0172), and the source
-//! kept filled just far enough ahead of the audio callback. Runs on a thread of its own; the callback only ever reads the source.
+//! One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, guard against blasts (ADR 0176), what its mouth
+//! does (ADR 0172), and the source kept filled just far enough ahead of the audio callback. Runs on a thread of its own; the
+//! callback only ever reads the source.
 
 use std::time::Duration;
 
 use crate::RATE;
+use crate::level::Guard;
 use crate::lips::{Lips, Mouth};
 use crate::mixer::{Control, Source, Spec};
 use crate::opus::{Decoder, FRAME};
-use crate::playout::{Playout, Step};
+use crate::playout::{FRAME_US, Playout, Step};
 use crate::resample::Resampler;
 use crate::spatial::Place;
 
@@ -22,6 +24,7 @@ const CALLBACK: usize = RATE as usize * 80 / 1000;
 pub struct Speaker {
     playout: Playout,
     decoder: Decoder,
+    guard: Guard,
     resampler: Resampler,
     source: Source,
     lips: Lips,
@@ -47,6 +50,7 @@ impl Speaker {
         Some(Speaker {
             playout: Playout::default(),
             decoder: Decoder::default(),
+            guard: Guard::default(),
             resampler: Resampler::new(1.0),
             source: control.add(spec, 1.0)?,
             lips: Lips::default(),
@@ -83,6 +87,7 @@ impl Speaker {
             if queued >= ahead {
                 return;
             }
+            let last = self.playout.playing();
             let (packet, after, speed) = match self.playout.next(now + micros(queued), micros(ahead)) {
                 Step::Wait => {
                     if queued == 0 {
@@ -96,7 +101,13 @@ impl Speaker {
             self.samples.clear();
             (self.samples).resize((after * i64::from(RATE) / 1_000_000) as usize, 0.0);
             let mut frame = [0.0; FRAME];
-            self.decoder.decode(packet.as_deref(), &mut frame);
+            let decoded = self.decoder.decode(packet.as_deref(), &mut frame);
+            // Packets can also be missing without a frame made up for them: after many lost, or skipped to catch up.
+            let passed = last.zip(self.playout.playing()).map_or(0, |(last, now)| now - last);
+            if !decoded || passed > FRAME_US * 3 / 2 {
+                self.guard.unsettle();
+            }
+            self.guard.process(&mut frame);
             self.mouth = self.lips.read(&frame);
             for s in frame {
                 self.resampler.push(s, speed, |s| self.samples.push(s));

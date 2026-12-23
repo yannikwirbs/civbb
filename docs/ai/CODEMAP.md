@@ -61,7 +61,7 @@ Internal deps: civbb-format
 - `src/clip.rs`: Clips (ADR 0169): their Opus packets as they came, decoded packet by packet while they play, and never louder than a
 - `src/device.rs`: The output device (ADR 0158) and the microphone (ADR 0161): for each a thread keeps a stream open on the system's
 - `src/ear.rs`: How sound reaches the left ear of a rigid sphere, for `build.rs` and [`crate::spatial`] alike: the build takes this delay
-- `src/level.rs`: Loudness protection on the listener's side (design doc §13): the normaliser of one voice and the hard limiter on the
+- `src/level.rs`: Loudness protection on the listener's side (design doc §13): the guard of one voice after a loss, its normaliser, and the
 - `src/lib.rs`: Audio (design doc §13, ADR 0158): sources mixed to stereo by the audio callback, a normaliser per voice, a hard
 - `src/lips.rs`: Lip sync (design doc §7, ADR 0172): the viseme of a voice from the outline of its spectrum, 20 ms at a time, by rules
 - `src/mixer.rs`: The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
@@ -69,11 +69,12 @@ Internal deps: civbb-format
 - `src/playout.rs`: The jitter buffer of one speaker (ADR 0161): holds its packets until their time on the server clock plus a delay that
 - `src/resample.rs`: A windowed-sinc resampler for one channel (ADR 0161): brings a microphone to 48 kHz and plays a voice a little faster
 - `src/spatial.rs`: Where a source is heard from (design doc §13, ADR 0165): each ear's response to its direction, measured on a dummy head,
-- `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, what its mouth does (ADR 0172), and the source
+- `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, guard against blasts (ADR 0176), what its mouth
 - `tests/alloc.rs`: The audio callback's rule (ADR 0158): rendering allocates and frees nothing, not when sources come or go either. A
 - `tests/capture.rs`: What a device records becomes 20 ms frames of one channel at 48 kHz with the right times (ADR 0161), whatever its format.
 - `tests/clip.rs`: Clips from their packets to the mixer (ADR 0169), stepped by hand: they play whole and from anywhere, loop without a gap,
 - `tests/device.rs`: The output thread (ADR 0158), with a device or without: sources drain in real time and dropping it ends it. The
+- `tests/guard.rs`: A voice after lost frames (ADR 0176): a gliding tone, which Opus brings back many times too loud, stays about as loud as it
 - `tests/lips.rs`: Lip sync (ADR 0172) on a generated voice: a buzz through the resonances of a mouth, and hissing. Each sound gets its
 - `tests/mixer.rs`: The mixer stepped by hand, without a device (ADR 0158): sums and gains, what a source does at its end, the
 - `tests/opus.rs`: Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
@@ -568,6 +569,7 @@ Internal deps: none
 - `docs/adr/0173-bound-hdr-defaults-baked-at-import.md`: 0173: The converted default of an animated `[HDR]` colour is baked at import
 - `docs/adr/0174-a-mirror-as-an-extra-view.md`: 0174: A mirror as an extra view of the frame
 - `docs/adr/0175-a-trickle-past-the-congestion-window.md`: 0175: A trickle past the congestion window while nothing is acknowledged
+- `docs/adr/0176-a-guard-after-lost-voice-frames.md`: 0176: After a loss a voice gets no louder than it was: a guard between decoder and normaliser
 - `docs/adr/0177-the-users-own-eyes-in-the-pose.md`: 0177: The user's own eyes in the pose
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
