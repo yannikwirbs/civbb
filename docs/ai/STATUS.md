@@ -8,18 +8,19 @@ recheck (#174) only.
 
 ## Next
 
-#236 (node: a talker whose line stalls for 1.3 s is thrown out; a real defect, small), with #227 (a timeout in the load test
-with everyone talking, perhaps the same cause). Then #225 (voice menu page; its comment lists the fields that wait for it),
-#231 and #224. As a sprint: #236 with #225; #231 or #224 after #225, as they share `crates/audio` and `voice.rs`. M1.7 and M1.8
-work that runs beside them: #203 (after #236, same files), #205, #93, #235. #200 needs the node to know avatar manifests,
-which comes with #212: not before.
+#224 (microphone processing: noise, echo, gain; needs an ADR on libraries and their licences): the last code issue of M1.6, and
+people without headphones need it. #227 (one timeout in 24 load runs) waits until it happens again: the load test now prints
+the player's connection then. After that M1.7: #203 (reconnect; ADRs 0171 and 0175 settled short stalls), #205 (package loading;
+needs `corpus/local`, so not for a sprint worker), #228. As a sprint: #224 with #203 or #241; #239 and #242 are small. #200 needs
+the node to know avatar manifests, which comes with #212: not before.
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a
-worktree. Three are kept with their builds: `slot-a`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`; reuse them with
+worktree (a cherry-pick with a code map conflict needs `--merged`). Three are kept with their builds: `slot-a`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`; reuse them with
 `tools/slot.sh --merged <name>`. Build their tests one after another before sending workers (under 100 s each,
 `cargo nextest run --workspace --no-run`).
 
-Nothing of voice, avatar sounds, eyes or the VR talk button was ever heard or seen by a person: list below.
+Nothing of voice, visemes, avatar sounds, eyes, the mirror or the VR talk button was ever heard or seen by a person: list below.
+The wire changed in place (ADR 0177): build client and node together.
 
 #202's first half is done (its last comment); the rest needs the owner and a friend. Two viewers on one PC: `civbb-node
 serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key <key>.pub --world
@@ -39,7 +40,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s57` (equal to s233 in every state).
+  Last full run: `corpus/local/unity-ref/scores/s58` (equal to s57 in every state; before #235).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -58,6 +59,14 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     front of one its eyes follow you.
   - VR talk button (#230): add `--xr`; hold left X: the icon low on the left turns green. `--voice open`: X mutes. Is the icon
     single, sharp and out of the way?
+  - Voice page, moving mouths, mark above talkers (#225): six steps in #202's last comment.
+  - Whistle (#231): over a line with some loss whistle up and down for 10 s, then talk normally and loudly; also walk into range of
+    someone already whistling. No blast, and first words not held back?
+  - Mirror (#206): `view target/scratch/kohzie.civpkg --key corpus/local/unity-ref/key.pub --copies 4 --world`: V, then M: your
+    avatar with its head, 3 m ahead; walk through it, M again. With `--xr`: menu, Locomotion, Mirror: right depth, single and
+    steady? Head there, but still hidden when you look down? Face sharp from 1 to 2 m (else raise `mirror::SCALE`)?
+  - Stalled line (#236, #240): while someone talks, switch the Wi-Fi of one side off for 2 to 4 s: heard again at once, no exit.
+  - Only with an eye-tracking headset (#235): an avatar without face parameters follows your eyes in the mirror and for others.
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
   the hand axes. `taro.civpkg` from `corpus/local/unity-glb/Taro.glb` has fingers, `lean` has none. Not checkable on
@@ -70,10 +79,11 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-23 (55): `/sprint` set up (ADR 0160), no sprint run yet. The node's admin client no longer has its connection
-  reset on a refusal (a flaky test). Next: #222, alone or as a sprint with #51.
 - 2026-12-23 (56): first sprint. #222 voice (ADR 0161), #51 and the export half of #226 (ADR 0162, format v37), #138
   scene memory (ADR 0163) closed; sprint worktrees kept, builds on `G:` (ADR 0164). Filed #228 to #232. Next: #223.
 - 2026-12-23 (57): second sprint, eight issues closed: #229, #232, #218 (ADR 0167), #223 (ADR 0165), #178 (ADR 0168), #233
   (ADR 0166), #226 (ADR 0169), #230 (ADR 0170). Filed #233 to #238. Parity
   unchanged, audio callback 0.25 ms of 10 with 12 moving voices. Next: #236.
+- 2026-12-23 (58): third sprint, seven issues closed: #93 (ADR 0173), #236 (ADR 0171), #240 (ADR 0175), #225 (ADR 0172), #206 (ADR
+  0174), #235 (ADR 0177), #231 (ADR 0176). Filed #239 to #243. Parity unchanged, the mirror costs 0.35 ms of GPU, no
+  timeout in 11 load runs with everyone talking (#227). Next: #224.
