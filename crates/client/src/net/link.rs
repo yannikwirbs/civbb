@@ -68,6 +68,8 @@ pub enum Event {
         /// Its avatar.
         avatar: Option<AvatarId>,
     },
+    /// Everyone who was in the instance at the join has been reported, with the poses they had.
+    Present,
     /// A player wears another avatar.
     Avatar {
         /// The player.
@@ -318,7 +320,10 @@ async fn session(
     let mut acks = BTreeMap::new();
     let mut ack = tokio::time::interval(ACKS);
     ack.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut pings = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
+    // The first ping goes out at once: the node queued the join snapshot before it reads the ping, so the pong is the
+    // snapshot's end.
+    let mut pings = tokio::time::interval(PING);
+    let mut present = false;
     loop {
         tokio::select! {
             pose = poses.recv() => {
@@ -386,6 +391,9 @@ async fn session(
                 }
                 ServerControl::Pong { time, server } => {
                     clock.set(estimator.pong(time as i64, server as i64, clock.local()));
+                    if !std::mem::replace(&mut present, true) {
+                        let _ = events.send(Event::Present).await;
+                    }
                 }
                 ServerControl::Refused { reason } => return Err(format!("refused: {reason:?}")),
                 other => return Err(format!("node sent {other:?} after the join")),

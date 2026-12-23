@@ -6,7 +6,7 @@ use std::collections::{HashSet, VecDeque};
 use std::time::Instant;
 
 use bevy_tasks::Task;
-use civbb_core::math::{Pose, mat4_mul};
+use civbb_core::math::{Pose, add, mat4_mul};
 use civbb_format::Document;
 use civbb_format::math::{Mat4, Vec3};
 use civbb_format::mesh::Mesh;
@@ -621,6 +621,10 @@ impl Viewer {
         m.pointer.back |= pointer.back;
         let was_open = m.radial.is_open();
         self.runtime.step(dt);
+        // The orbit camera goes along to the place the player gets on joining.
+        if let Some(by) = (self.runtime.world.get_resource_mut::<Network>()).and_then(|mut n| n.moved.take()) {
+            self.camera.target = add(self.camera.target, by);
+        }
         // The open menu frees the cursor; closing it gives look mode back outside orbit view (ADR 0117).
         let open = self.runtime.world.resource::<ExpressionMenu>().radial.is_open();
         if open != was_open {

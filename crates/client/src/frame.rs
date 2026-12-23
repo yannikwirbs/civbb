@@ -19,7 +19,7 @@ use crate::face::{FaceTracking, face_system};
 use crate::island::Island;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::net::remote::{self, Library, remote_system};
-use crate::net::{Link, Network, network_system};
+use crate::net::{Link, Network, network_system, place_system};
 use crate::package::Handle;
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::touch::touch_system;
@@ -271,10 +271,13 @@ impl Runtime {
     }
 
     /// Connects the player to a node (ADR 0140, after [`Self::add_player`]): the [`Network`] resource holding `link`
-    /// and, in `NetworkApply`, the system that applies what arrived and sends the player's pose at 30 Hz.
+    /// and, in `NetworkApply`, the system that applies what arrived and sends the player's pose at 30 Hz; in `PosesIn`,
+    /// the one that gives the player its place once joined.
     pub fn add_network(&mut self, link: Link) {
         self.world.insert_resource(Network::new(link));
         self.schedule.add_systems(network_system.in_set(Step::NetworkApply));
+        let place = place_system.after(vr_system).before(player_system);
+        self.schedule.add_systems(place.in_set(Step::PosesIn));
     }
 
     /// Lets the player talk and hears the others (ADR 0161, after [`Self::add_network`]).

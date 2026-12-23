@@ -11,15 +11,19 @@ pub mod remote;
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
+use civbb_core::math::sub;
 use civbb_core::schedule::Dt;
+use civbb_format::math::Vec3;
 use civbb_protocol::{AvatarId, PlayerId};
 
 pub use buffer::Buffer;
 pub use link::{Connect, Event, Line, Link};
 
+use crate::controller::WorldMesh;
 use crate::frame::Shows;
 use crate::island::Island;
 use crate::player::{Input, Player};
+use crate::spawn;
 
 /// Seconds between the player's poses: 30 Hz (design doc §12 State sync).
 pub const INTERVAL: f32 = 1.0 / 30.0;
@@ -54,6 +58,13 @@ pub struct Network {
     pub players: BTreeMap<PlayerId, Remote>,
     /// Poses handed to the network thread.
     pub sent: u64,
+    /// How far the player was moved to its place in the instance, for a camera that does not follow it; whoever moves
+    /// one takes it.
+    pub moved: Option<Vec3>,
+    /// Everyone who was there at the join is in `players`.
+    present: bool,
+    /// The player was given its place; no pose is sent before.
+    placed: bool,
     /// Seconds since the last pose was due.
     since: f32,
 }
@@ -66,6 +77,9 @@ impl Network {
             status: Status::Joining,
             players: BTreeMap::new(),
             sent: 0,
+            moved: None,
+            present: false,
+            placed: false,
             since: 0.0,
         }
     }
@@ -95,6 +109,7 @@ impl Network {
                 eprintln!("civbb-client: network: joined as player {}", you.0);
                 self.status = Status::Joined(you);
             }
+            Event::Present => self.present = true,
             Event::PlayerJoined { player, avatar } => {
                 let remote = Remote {
                     avatar,
@@ -129,7 +144,40 @@ impl Network {
     }
 }
 
-/// The system of `NetworkApply`: applies every event waiting, then, once joined and every [`INTERVAL`], hands the
+/// The system of `PosesIn` between the headset's and the player's: once the player has joined, everyone there is known
+/// and its island is shown, moves it to its place in the instance ([`spawn::place`]), wherever it went before.
+pub(crate) fn place_system(
+    mut net: ResMut<Network>,
+    mut player: ResMut<Player>,
+    mut input: ResMut<Input>,
+    world: Res<WorldMesh>,
+) {
+    let Status::Joined(you) = net.status else {
+        return;
+    };
+    if net.placed || !net.present || player.island.is_none() {
+        return;
+    }
+    // The first pose goes out this frame, so whoever joins next knows the place.
+    (net.placed, net.since) = (true, INTERVAL);
+    let mut taken: Vec<Vec3> = (net.players.values())
+        .filter_map(|r| r.buffer.newest())
+        .map(|p| p.root_metres())
+        .collect();
+    // Those before this player who still load their avatar have no pose yet: the places they will get.
+    let waiting = net.players.iter().filter(|(_, r)| r.buffer.newest().is_none());
+    for (&other, _) in waiting.take_while(|(p, _)| **p < you) {
+        taken.extend(spawn::place(&world, other, &taken, 1.0).map(|(pos, _)| pos));
+    }
+    if let Some((pos, yaw)) = spawn::place(&world, you, &taken, player.scale) {
+        net.moved = Some(sub(pos, player.pos));
+        player.stand(pos, yaw);
+        // The headset's first step carries the body under a head somewhere in the room; the place is there already.
+        input.step = [0.0; 3];
+    }
+}
+
+/// The system of `NetworkApply`: applies every event waiting, then, once in its place and every [`INTERVAL`], hands the
 /// player island's pose to the network thread. Never waits: a full queue drops the pose.
 pub(crate) fn network_system(
     dt: Res<Dt>,
@@ -140,7 +188,7 @@ pub(crate) fn network_system(
     while let Some(event) = net.link.poll() {
         net.apply(event);
     }
-    if !matches!(net.status, Status::Joined(_)) {
+    if !net.placed || !matches!(net.status, Status::Joined(_)) {
         return;
     }
     net.since += dt.0;
