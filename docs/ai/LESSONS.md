@@ -113,3 +113,5 @@ Add a line to the matching file whenever something costs more than one attempt.
 - cpal does not convert the format of captured sound on WASAPI, unlike played sound. After a lost frame Opus can bring a
   pure gliding tone back several times too loud (#231): test loudness with a voice-like buzz, latency with a glide and
   normalised correlation. Run real-time tests eight at once before trusting them.
+- `Status::Joined` does not mean that poses flow: the player first gets its place, about one round trip later and only
+  with an island (ADR 0167). Tests wait for `Network::sent > 0` and measure walks from the player's place, not the origin.
