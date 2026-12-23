@@ -17,6 +17,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   transform as at-rest (`Object.Instantiate` resets it). `Batch.Import` survives the SDK's domain reload.
   Textures other than PNG/JPEG (PSD, TGA) are re-encoded as PNG from Unity's import (readable, uncompressed, then
   restored); normal maps in those formats are still skipped.
+- Audio (ADR 0162): `AudioExport.cs` writes AudioSources and every clip they or a play audio behaviour use as `X_audio`,
+  16-bit WAV in buffer views. Clips are reimported as PCM for the read, then their import settings are restored. Missing
+  or unreadable clips share an empty "(none)" clip. Disabled or muted sources are counted in `civbb_dropped`.
+  `BehaviourExport.PlayAudio` maps the state behaviour (names from public MIT tools, not yet run against the SDK).
 - Materials (ADR 0043): `X_toon_material` is the material as Unity saved it plus the shader GUID; the importer
   fingerprints GUID (lilToon variant table), name, markers, and maps lilToon, Poiyomi, UTS2, MToon, Standard,
   VRChat Mobile, TSF and unlit to Toon/PBR/Unlit (`gltf_import/unity_material.rs`). Toon materials name their light
@@ -151,6 +155,11 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Runtime packages (ADR 0087, #113): `Package::decode_verified` refuses a `Header::format_version` other than
   `FORMAT_VERSION` (`PackageError::FormatVersion`); after a bump, rebuild packages in corpus/local with `civbb build`.
 
+- Audio (ADR 0162, format v37): `Document::audio` = clips + sources, `Action::Audio(AudioAction)`; `CIVBB_audio` and
+  `X_audio` read by `gltf_import/audio.rs`. `encode_clips` (`src/audio.rs`) runs between `collapse` and `compress`: WAV
+  (`hound`) → 48 kHz (own windowed sinc) → Opus (`ropus`, 64 kbit/s per channel) in the `OpusClip` container. It returns
+  its blobs, which `report::compile` adds after `compress_cached`. Failed clips become empty with a warning. `validate`
+  checks the document, `civbb_format::audio::check_clips` the clips' bytes.
 - glTF input (ADR 0076): `KHR_mesh_quantization` accepted (integer attributes, morph deltas and animation outputs
   through the normalising accessor reader); required Draco or meshopt compression refused with an export hint.
 - State table (ADR 0088, 0095, 0096, 0098, #115 to #118, format v29): `civbb_format::state` (`StateTable`, `Entry {name, kind, default, range,
@@ -302,7 +311,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   checked (header, level index, one 2D image) and transcoded to BC7 by the pure-Rust `basisu` crate (ETC1S, UASTC
   and XUASTC); the renderer uploads BC7 levels and device selection requires BC textures. RGBA8 textures get CPU
   mips (`civbb_core::mips`), no GPU blits. Fuzz target `ktx2_transcode`.
-- `civbb-render` (ADRs 0021 to 0023): `Context` (Vulkan 1.3, validation in debug builds, device selection, one
+- `civbb-render` (ADRs 0021 to 0023, 0163): `Context` (Vulkan 1.3, validation in debug builds, device selection, one
   queue, gpu-allocator, buffers by device address, bindless and multi-draw-indirect features), `Renderer` (FIFO
   sRGB swapchain with resize, two frames in flight, GPU timestamps `gpu_ms`, `blocked_ms`), `Graph` (colour and
   depth attachments, pooled transient images, buffer resources, sync2 barriers, dynamic rendering), `Scene`
@@ -343,13 +352,16 @@ What exists, by area. Read the section for the area you touch; update it when th
   the runtime's extract is one job per island on the `Workers` pool (`Snapshot::extract_on`; the plain `extract`
   parity uses stays serial, both through `IslandSnapshot::fill`; `System::Extract` counts once per island): extract
   wall 0.35 to 0.12 ms (0.40 ms summed CPU; the gap to ~0.03 ms is #140), simulation 1.69 to 1.52 ms.
-- GPU resources by island (#134, ADR 0104, `civbb_client::gpu`): each `IslandSnapshot` carries its key (entity bits)
-  and package handle; `Gpu::sync` (start of `draw`) uploads a package on first sight (meshes, textures, shared
-  materials, bounds), gives a new key a freed instance of its package or a new one (skinned meshes, own material
-  records), and returns instances of keys missing from the snapshot to their package's free list. When the scene
-  cannot hold what is new it waits idle, destroys everything and rebuilds with max(2x old, need); the first snapshot
-  sizes it exactly (parity allocates as before). Package GPU data is never freed short of a rebuild; no range
-  allocator or VRAM budget yet.
+- GPU resources by island (#134, #138, ADRs 0104, 0163, `civbb_client::gpu`): each `IslandSnapshot` carries its key
+  (entity bits) and package handle; `Gpu::sync` (start of `draw`) uploads a package on first sight (meshes, textures,
+  shared materials, bounds) and gives each new key an instance (skinned meshes, own material records). Instances and
+  uploads the snapshot lacks go to `Built::retired` with `Renderer::submitted()` and are freed once
+  `Renderer::finished()` (fences, no wait) reaches it; a joining island first waits for the frames in flight if anything
+  is retired, so it reuses that room. `Scene` buffers are `pool::Pool`s (first fit, merged on free; `remove_mesh`,
+  `remove_material`, `remove_texture`, `SkinnedMesh::destroy(ctx, scene)`); a full one moves to max(2x old, need) by a
+  GPU copy (`Scene::reserve`, `take_outgrown`; `Forward::reserve` for draws), the skinned one without a copy. The first
+  snapshot sizes the scene exactly (parity allocates as before). Buffers never shrink. No VRAM budget (#228); `Package`
+  keeps its texels in RAM. Tests: `gpu::tests::churn_...`, `growing_...`.
 
 - XR (#162, ADR 0122): `civbb_render::Create` (instance from an info, an optional required physical device, device
   from an info; `Direct` is `Context::new`'s path) and `Context::create(validation, window, creator)`; `Context::entry`;
@@ -457,7 +469,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `frame::step` (plain: islands then the contact pass feeding next frame's parameters, ADR 0020; parity and the
   collapse tests use it) and `frame::Runtime` (bevy_ecs world, one entity per island, the island and
   contact systems in `Avatars`/`CrossAvatar`, `Permits` and `Workers` resources; the bench and viewer use it, #131).
-  Packages (#134, ADR 0104): `package::Package` (validated `Document`, `Arc<Model>`, decoded textures kept in RAM,
+  Packages (#134, ADR 0104): `package::Package` (validated `Document`, `Arc<Model>`, decoded textures kept in RAM for a package
+  that comes back,
   process-unique `id`) behind `Handle = Arc<Package>`; `package::spawn(load)` runs a load on bevy's `IoTaskPool`
   (cores / 4 threads, not pinned), `package::read` verifies and decodes a file
   against a public key file (hex, one key per line; `civbb keygen` and `build` write `<key>.pub`; a signing key is refused). `Runtime::spawn_package(&handle, id,
@@ -624,6 +637,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   0.74-0.84 ms (the spin competes). Without the spin only ~5 of 13 threads start a step promptly: Windows wakes
   threads on idle cores late (the owner's plan parks cores down to 4 %, `powercfg /qh scheme_current sub_processor
   CPMINCORES`).
+- Audio events (ADR 0162): `Instance::audio: Vec<AudioEvent>` holds the last update's events (stop, settings, play in so
+  many seconds), cleared each update, capacity fixed at creation, for every viewer's instance; nothing consumes them
+  before #226. The consumer resolves `if_stopped`. `LayerRun::advance` and `fire` return exited states: a state exits
+  when the cross-fade out of it ends; an interrupted fade's destination exits at once, its source when the new fade ends.
 - `civbb-anim`: curve binding, clip sampling, state machines, blend trees, Write Defaults, built-ins, behaviours,
   humanoid muscles and constraints (ADRs 0007 to 0011, 0014, 0018, 0019). Muscles default to 0 (Unity's default
   human pose) and Write Defaults off never holds them; exit times below 1 recur every cycle (ADR 0056), the start time does not reach one and a transition fired at its exit time starts with the overshoot elapsed; the first update advances like any other; a Write Defaults on state without a motion writes nothing (ADR 0065, recorded); instances start entries at `Entry::default` (`Controller::start`; the expression default for lowered Unity content,
@@ -650,8 +667,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   -20 dBFS RMS, at most +12 dB, held in pauses), `Limiter` (look-ahead 2 ms, `DELAY` 95 frames, ceiling -1 dBFS).
 - `device::Output::start(mixer, report)`: thread `civbb-audio` holds the cpal stream on the default device, reopens it
   when cpal ends it (WASAPI: `StreamInvalidated` on a new default), steps the mixer by the clock without a device, retries
-  each second; `latency()`. The callback thread joins Windows' "Pro Audio" class. Client: `view --tone` only so far.
+  each second; `latency()`. The callback thread joins Windows' "Pro Audio" class.
   Loopback check (audible): `cargo test -p civbb-audio --test device -- --ignored --nocapture` (440 Hz back, 32 ms).
+- Voice (ADR 0161): `opus` (ropus 0.12.18; any bytes decode to one frame within ±1, a panic ends that voice only),
+  `capture` (microphone to 20 ms mono frames), `resample`, `playout` (jitter buffer), `speaker` (packets to mixer source,
+  `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: position #223,
+  processing #224, volume, mute and device choice #225, a VR button #230.
 
 ## Network (`protocol`, `node`)
 
@@ -659,7 +680,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   bytes). Node `voice.rs`: `choose` (12 nearest talking within 25 m, hysteresis), called by `instance::listen` when someone
   starts and every 100 ms; `Event::Voice` forwards at once; `relay` leaves `voice::ROOM` of the datagram queue and starts
   each tick with another sender; `Rate::at(distance, speaking)`. `validate::VOICES_PER_SECOND`. Tests `tests/voice.rs`
-  (one through a slow UDP line). The client drops voice datagrams until #222.
+  (one through a slow UDP line). Client: `Link::voice()` gives a `Line` (once) to the `civbb-voice` thread in
+  `crates/client/src/voice.rs`, so voice bypasses the frame loop. `seq` counts only sent frames: time without count is a
+  pause, a gap in both is loss. `--voice push|open`, key T; sets `Voice` and `MuteSelf`. About 65 ms capture to mixer on
+  loopback (`crates/client/tests/voice.rs`). The voice thread owns the mixer's `Control`; #226 has to share it.
 
 - `civbb-protocol` (ADR 0137, spec `docs/spec/protocol.md`): version 1, hand-written bounded canonical codec
   (`wire::Reader`, varints minimal, no trailing bytes), `ClientControl`/`ServerControl` framed on one bidirectional

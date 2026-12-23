@@ -24,6 +24,8 @@ This supersedes the removal of a worktree after its merge in ADR 0160.
 - A merged worktree stays and takes the next issue on a branch reset to `main`, with its `target`. At most three.
 - A new one is made by `tools/slot.sh <name>`, which copies the built dependencies from `main`'s `target`. The same
   command reuses an existing one; it refuses uncommitted changes and commits that `main` lacks.
+- Build folders may live on another drive: `target` is then a junction. `tools/slot.sh` follows `main`'s. On the
+  reference PC they are in `G:/civbb-target/<main or worktree>`, on an NVMe SSD; the sources stay where they are.
 - Workers are started one after the other: the next once the one before has its first build behind it.
 
 ## Consequences

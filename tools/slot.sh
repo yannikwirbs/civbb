@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepares a worktree for a sprint worker without a cold build (ADR 0164) and prints its path.
-# An existing one is moved to main and keeps its target; a new one gets main's built dependencies copied in.
+# An existing one is moved to main and keeps its target; a new one gets main's built dependencies copied in. If main's
+# target is a link to another drive, the new target goes beside it there, linked the same way.
 # Refuses a worktree with uncommitted changes, or with commits that main lacks unless --merged says they were
 # brought over with changes (a conflict resolved while cherry-picking).
 # Usage: tools/slot.sh [--merged] <name under .claude/worktrees>
@@ -22,7 +23,15 @@ if [ -e "$slot/.git" ]; then
   fi
   git -C "$slot" checkout -q -B "sprint/$1" main
 else
+  store=$(dirname "$(readlink -f "$main/target")")
+  if [ "$store" != "$main" ] && [ -e "$store/$1" ]; then
+    echo "slot: $store/$1 is left from an earlier worktree" >&2; exit 1
+  fi
   git -C "$main" worktree add -q -B "sprint/$1" "$slot" main
+  if [ "$store" != "$main" ]; then
+    mkdir -p "$store/$1"
+    MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$slot/target")" "$(cygpath -w "$store/$1")" > /dev/null
+  fi
   from=$main/target/debug/build
   if [ -d "$from" ]; then
     mkdir -p "$slot/target/debug/build"

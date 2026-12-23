@@ -25,3 +25,5 @@ Read before working on atlasing, mips, KTX2 or the Basis Universal encoder. Add 
 - `basisu` 0.1's XUASTC-to-BC7 weight `16 - fx - fy + w11` wraps below zero in u32 and comes back to 0..=16, so dev
   overflow checks panicked on Cokoro (#153). The root `Cargo.toml` turns them off for `basisu` in dev (release
   behaviour); the fuzz workspace still has them, so a fuzz crash at `bc7_fast.rs:48` is this known wrap.
+- `compress_cached` drops every blob no texture holds: add other blobs (audio clips) after it. Editing the pipeline's
+  `texture.rs` invalidates the whole texture cache (ADR 0097).

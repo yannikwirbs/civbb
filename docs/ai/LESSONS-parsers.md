@@ -35,3 +35,7 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
   set a random leaf to 1e39/-1/u32::MAX, cut or empty a random array, back through `validate`) reaches such gaps
   far more often than CBOR byte flips (about 1,800 of 12,000 cases fail validation, against 129 of 4,000).
 - serde `#[serde(flatten)]` silently accepts unknown fields even when the flattened struct has `deny_unknown_fields` (and the outer struct cannot deny them). For a strict parser, take the extra fields out of the JSON object and parse the inner type directly; a test that adds an unknown field catches it.
+- Before taking a codec crate, check its age and the bug list of later releases (`ropus` 0.14.0 was a day old, #222).
+  CMake is not installed here, so bindings that build libopus with it fail.
+- A panic caught with `catch_unwind` still stops libFuzzer. Fuzzing with ASan on this PC needs its DLL on `PATH`:
+  `VC/Tools/MSVC/<version>/bin/Hostx64/x64` of the installed Visual Studio. `-s none` does not link on Windows.
