@@ -17,6 +17,7 @@ use crate::controller::WorldMesh;
 use crate::extract::{Camera, Snapshot, extract_system};
 use crate::face::{FaceTracking, face_system};
 use crate::island::Island;
+use crate::look::look_system;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
@@ -268,6 +269,11 @@ impl Runtime {
                 .before(comfort_system)
                 .in_set(Step::PosesIn),
         );
+    }
+
+    /// Lets every avatar blink and look at the heads near it (ADR 0168): in `Avatars`, before the islands' step.
+    pub fn add_eyes(&mut self) {
+        (self.schedule).add_systems(look_system.before(islands_system).in_set(Step::Avatars));
     }
 
     /// Connects the player to a node (ADR 0140, after [`Self::add_player`]): the [`Network`] resource holding `link`

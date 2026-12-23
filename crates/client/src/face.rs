@@ -447,7 +447,7 @@ enum Bind {
 }
 
 /// The external entry named `name`, alone or after a `/` (VRCFaceTracking's prefixed categories, `FT/v2/JawOpen`).
-fn find(state: &StateTable, name: &str) -> Option<EntryIndex> {
+pub(crate) fn find(state: &StateTable, name: &str) -> Option<EntryIndex> {
     let i = state.entries.iter().position(|e| {
         e.external && (e.name.strip_suffix(name)).is_some_and(|before| before.is_empty() || before.ends_with('/'))
     })?;
@@ -468,7 +468,7 @@ fn bind(state: &StateTable, name: &str) -> Vec<Bind> {
 }
 
 /// The tracking-state bools VRCFaceTracking sets.
-const ACTIVE: [&str; 3] = ["EyeTrackingActive", "LipTrackingActive", "ExpressionTrackingActive"];
+pub(crate) const ACTIVE: [&str; 3] = ["EyeTrackingActive", "LipTrackingActive", "ExpressionTrackingActive"];
 
 /// Face tracking for the player's avatar: where each parameter goes in the avatar shown, found on its first frame.
 #[derive(Resource, Default, Debug)]
@@ -500,7 +500,8 @@ impl FaceTracking {
 }
 
 /// The face system of `PosesIn`, after the VR system: writes the headset's face and gaze into the player avatar's
-/// parameters; while either is lost its values hold and its tracking bool is false.
+/// parameters; while either is lost its values hold and its tracking bool is false. Tracked eyes stop the island's
+/// automatic ones.
 pub(crate) fn face_system(
     poses: Res<HeadsetPoses>,
     mut face: ResMut<FaceTracking>,
@@ -510,15 +511,19 @@ pub(crate) fn face_system(
     let Some((mut island, shows)) = player.island.and_then(|e| islands.get_mut(e).ok()) else {
         return;
     };
+    let poses = &poses.0;
+    let expressions = poses.face.as_ref().map(Expressions::new);
+    let gaze = poses.head.zip(poses.gaze).map(|(h, g)| gaze(&h, &g));
+    let eyes = gaze.is_some() || expressions.is_some_and(|e| e.eyes);
+    if eyes {
+        island.track_eyes();
+    }
     let Some(state) = shows.0.model.controller().map(|c| &c.state) else {
         return;
     };
     if face.package != Some(shows.0.id) {
         (face.package, face.binds) = (Some(shows.0.id), HashMap::new());
     }
-    let poses = &poses.0;
-    let expressions = poses.face.as_ref().map(Expressions::new);
-    let gaze = poses.head.zip(poses.gaze).map(|(h, g)| gaze(&h, &g));
     if let Some(e) = &expressions {
         for (name, &w) in SHAPES.iter().zip(&e.shapes) {
             face.write(state, &mut island, name, w);
@@ -530,7 +535,6 @@ pub(crate) fn face_system(
     for (name, w) in gaze.map(gaze_params).into_iter().flatten() {
         face.write(state, &mut island, name, w);
     }
-    let eyes = gaze.is_some() || expressions.is_some_and(|e| e.eyes);
     let lips = expressions.is_some_and(|e| e.lips);
     for (name, on) in ACTIVE.into_iter().zip([eyes, lips, expressions.is_some()]) {
         face.write(state, &mut island, name, f32::from(u8::from(on)));

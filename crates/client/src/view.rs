@@ -326,6 +326,7 @@ impl Viewer {
         }
         runtime.add_player();
         runtime.world.resource_mut::<Comfort>().vignette = cfg.vignette;
+        runtime.add_eyes();
         runtime.add_menu();
         runtime.world.resource_mut::<ExpressionMenu>().load_fonts();
         runtime.world.spawn_batch(cfg.stations.clone());
