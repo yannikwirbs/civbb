@@ -6,9 +6,12 @@
 
 use std::path::Path;
 
+use civbb_anim::material::to_linear;
+use civbb_format::Document;
 use civbb_format::animator::{Action, EntryOp, MeshProperty, NodeProperty, Target};
 use civbb_format::constraint::ConstraintField;
 use civbb_format::material::{MaterialField, MaterialModel};
+use civbb_format::math::Vec3;
 use civbb_format::state::{EntryKind, Range, SyncMode};
 use civbb_pipeline::gltf_import::{Limits, import};
 use serde_json::{Value, json};
@@ -284,6 +287,103 @@ fn unity_material_curves_lower_to_native_fields() {
         panic!("a PBR material");
     };
     assert_eq!(p.base_color, [1.0, 1.0, 0.0, 0.0]);
+}
+
+/// The dialect fixture with `x` as the `X_toon_material` of `Body`'s material, a `Twin` renderer sharing that material,
+/// and the material curves `names` on `Body` (clip `All` also animates its `_Color.r`).
+fn curves_on_a_shared_material(x: &Value, names: &[&str]) -> Document {
+    let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+    doc["materials"][0]["extensions"] = json!({"X_toon_material": x});
+    doc["extensionsUsed"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("X_toon_material"));
+    let mut twin = doc["meshes"][0].clone();
+    twin["name"] = json!("Twin");
+    doc["meshes"].as_array_mut().unwrap().push(twin);
+    let nodes = doc["nodes"].as_array_mut().unwrap();
+    nodes.push(json!({"name": "Twin", "mesh": 1}));
+    let twin = nodes.len() - 1;
+    nodes[0]["children"].as_array_mut().unwrap().push(json!(twin));
+    let key = json!([{"time": 0.0, "value": 1.0, "in_tangent": 0.0, "out_tangent": 0.0}]);
+    let curves = (names.iter())
+        .map(|n| json!({"binding": {"path": "Body", "property": {"Material": n}}, "keys": key}))
+        .collect();
+    doc["extensions"]["X_animator"]["clips"][1]["curves"] = Value::Array(curves);
+    import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files)
+        .unwrap()
+        .avatar
+}
+
+/// The emission and shade colour of the first material of the renderer called `name`.
+fn emission_and_shade(a: &Document, name: &str) -> [Vec3; 2] {
+    let mesh = a.meshes.iter().find(|m| m.name == name).unwrap();
+    let MaterialModel::Toon(t) = &a.materials[mesh.submeshes[0].material as usize].model else {
+        panic!("a toon material");
+    };
+    [t.emission.unwrap().color, t.shade_color]
+}
+
+fn close(a: Vec3, b: Vec3) -> bool {
+    a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5)
+}
+
+/// Unity converts the saved value of an `[HDR]` colour from gamma once a curve binds it (0.5 renders 0.214) and passes
+/// it as saved otherwise (ADRs 0067, 0173); plain colours are converted either way.
+#[test]
+fn hdr_colours_are_converted_only_where_a_curve_binds_them() {
+    let half = 0.214_041_14; // 0.5 from gamma
+    let uts2 = json!({
+        "shader": "UnityChanToonShader/Toon_DoubleShadeWithFeather", "floats": {"_utsVersion": 2},
+        "colors": {"_Emissive_Color": [0.5, 5.0, 0.0, 1], "_1st_ShadeColor": [0.5, 0.5, 0.5, 1]},
+    });
+    let saved = [0.5, 5.0, 0.0];
+    let shade = |a: &Document, name: &str| emission_and_shade(a, name)[1];
+    let emission = |a: &Document, name: &str| emission_and_shade(a, name)[0];
+
+    let unbound = curves_on_a_shared_material(&uts2, &[]);
+    assert_eq!([emission(&unbound, "Body"), emission(&unbound, "Twin")], [saved; 2]);
+    let plain = shade(&unbound, "Body");
+
+    let rgb = ["_Emissive_Color.r", "_Emissive_Color.g", "_Emissive_Color.b"];
+    let shades = ["_1st_ShadeColor.r", "_1st_ShadeColor.g", "_1st_ShadeColor.b"];
+    let bound = curves_on_a_shared_material(&uts2, &[&rgb[..], &shades].concat());
+    let body = emission(&bound, "Body");
+    assert!(close(body, [half, to_linear(5.0), 0.0]), "{body:?}");
+    assert_eq!(emission(&bound, "Twin"), saved, "no curve binds this renderer");
+    assert_eq!([shade(&bound, "Body"), shade(&bound, "Twin")], [plain; 2]);
+    // The runtime's default is the saved value, in the curve's units.
+    let b = civbb_anim::bind(&bound).bindings;
+    let default = |field, component| {
+        let t = civbb_anim::Target::Material(0, field, component, true);
+        b.defaults[b.targets.iter().position(|x| *x == t).unwrap()]
+    };
+    let defaults = [0, 1, 2].map(|c| default(MaterialField::Emission, c));
+    assert!(close(defaults, saved), "{defaults:?}");
+
+    // A component no curve animates is 0 (ADR 0067).
+    let red = emission(&curves_on_a_shared_material(&uts2, &rgb[..1]), "Body");
+    assert!(close(red, [half, 0.0, 0.0]), "{red:?}");
+
+    // The shader's own factors stay outside the conversion.
+    let poiyomi = json!({
+        "shader": "Hidden/.poiyomi/Poiyomi Toon/Body", "floats": {"_EnableEmission": 1, "_EmissionStrength": 3},
+        "colors": {"_EmissionColor": [0.5, 0.5, 0.5, 1]},
+    });
+    let names = ["_EmissionColor.r", "_EmissionColor.g", "_EmissionColor.b"];
+    let bound = curves_on_a_shared_material(&poiyomi, &names);
+    let body = emission(&bound, "Body");
+    assert!(close(body, [half * 3.0; 3]), "{body:?}");
+    assert_eq!(emission(&bound, "Twin"), [1.5; 3]);
+
+    // MToon's emission colour is not `[HDR]`: converted once, bound or not.
+    let mtoon = json!({
+        "shader": "VRM/MToon", "floats": {"_MToonVersion": 38},
+        "colors": {"_EmissionColor": [0.5, 0.5, 0.5, 1]},
+    });
+    let bound = curves_on_a_shared_material(&mtoon, &names);
+    let body = emission(&bound, "Body");
+    assert!(close(body, [half; 3]), "{body:?}");
 }
 
 /// Audio came after the dialect was frozen (ADR 0162): `X_audio` and the `Audio` behaviour carry the native shapes.

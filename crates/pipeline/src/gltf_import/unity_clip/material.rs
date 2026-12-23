@@ -1,12 +1,14 @@
 //! Unity material curves lowered to native material fields (ADR 0099): property names by the renderer's shader
 //! family, V-up texture offsets to the stored V-down ones, and the components Unity writes as 0 because no curve
-//! animates them (ADR 0067) baked into the renderer's materials.
+//! animates them (ADR 0067) baked into the renderer's materials, as are the converted defaults of animated `[HDR]`
+//! colours (ADR 0173).
 
 use std::collections::{BTreeMap, HashMap};
 
 use civbb_anim::material::{get, set};
 use civbb_format::animator::{Clip, Curve, Key, MeshProperty, Target};
 use civbb_format::material::{Material, MaterialField};
+use civbb_format::math::Vec3;
 use civbb_format::mesh::{Mesh, MeshIndex};
 
 use super::super::unity_material::{Family, curve_field};
@@ -51,17 +53,19 @@ pub(super) fn target(
     })
 }
 
-/// A value the importer writes into the materials of a mesh: a component Unity holds at a constant.
+/// A value the importer writes into the materials of a mesh for a component of an animated field.
 pub(in crate::gltf_import) struct Bake {
     mesh: MeshIndex,
     field: MaterialField,
     component: u8,
-    value: f32,
+    /// The constant Unity holds a component at that no curve animates; `None` for an animated emission component,
+    /// whose default is the material's bound emission.
+    value: Option<f32>,
 }
 
 /// Rewrites the clips' texture offset curves from Unity's V-up offset to the stored one, and lists the components of
-/// animated fields that no clip animates, at the value Unity holds them at. Until then component 3 of
-/// [`MaterialField::BaseColorTransform`] curves holds Unity's V offset.
+/// animated fields that no clip animates, at the value Unity holds them at, and the animated ones of emission. Until
+/// then component 3 of [`MaterialField::BaseColorTransform`] curves holds Unity's V offset.
 pub(super) fn finish(
     clips: &mut [Clip],
     meshes: &[Mesh],
@@ -91,12 +95,13 @@ pub(super) fn finish(
             // The stored offset follows Unity's V scale and V offset.
             a[3] |= a[1];
         }
-        for component in (0..field.components()).filter(|&c| !a[c as usize]) {
-            // A stored offset with Unity's V scale and V offset both 0 is 1.
-            let value = if field == MaterialField::BaseColorTransform && component == 3 {
-                1.0
-            } else {
-                0.0
+        for component in 0..field.components() {
+            let value = match a[component as usize] {
+                true if field == MaterialField::Emission => None,
+                true => continue,
+                // A stored offset with Unity's V scale and V offset both 0 is 1.
+                false if field == MaterialField::BaseColorTransform && component == 3 => Some(1.0),
+                false => Some(0.0),
             };
             bakes.push(Bake {
                 mesh,
@@ -110,8 +115,13 @@ pub(super) fn finish(
 }
 
 /// Writes `bakes` into the materials of their meshes' submeshes that have the field; a material another mesh also
-/// uses is copied first.
-pub(in crate::gltf_import) fn bake(bakes: &[Bake], meshes: &mut [Mesh], materials: &mut Vec<Material>) {
+/// uses is copied first. `bound_emission` is per material, `None` or missing where binding changes nothing.
+pub(in crate::gltf_import) fn bake(
+    bakes: &[Bake],
+    bound_emission: &[Option<Vec3>],
+    meshes: &mut [Mesh],
+    materials: &mut Vec<Material>,
+) {
     let mut done: Vec<MeshIndex> = Vec::new();
     for b in bakes {
         if done.contains(&b.mesh) {
@@ -126,8 +136,11 @@ pub(in crate::gltf_import) fn bake(bakes: &[Bake], meshes: &mut [Mesh], material
                 Some(&n) => n,
                 None => {
                     let mut m = materials[old as usize].clone();
+                    let bound = bound_emission.get(old as usize).copied().flatten();
                     for x in &mine {
-                        put(&mut m, x);
+                        if let Some(value) = x.value.or_else(|| Some(bound?[x.component as usize])) {
+                            put(&mut m, x, value);
+                        }
                     }
                     let shared = (meshes.iter().enumerate())
                         .any(|(i, o)| i != b.mesh as usize && o.submeshes.iter().any(|x| x.material == old));
@@ -150,14 +163,14 @@ pub(in crate::gltf_import) fn bake(bakes: &[Bake], meshes: &mut [Mesh], material
 }
 
 /// Writes a baked value. Unity's V offset is kept when its V scale becomes 0: the stored offset grows by the scale.
-fn put(m: &mut Material, b: &Bake) {
+fn put(m: &mut Material, b: &Bake, value: f32) {
     if b.field == MaterialField::BaseColorTransform
         && b.component == 1
         && let Some(st) = get(m, b.field)
     {
         set(m, b.field, 3, st[3] + st[1]);
     }
-    set(m, b.field, b.component, b.value);
+    set(m, b.field, b.component, value);
 }
 
 fn material(t: &Target) -> Option<(MeshIndex, MaterialField, u8)> {
