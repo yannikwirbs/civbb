@@ -502,6 +502,7 @@ Internal deps: none
 - `docs/adr/0158-audio-output-and-mixer.md`: 0158: Audio output: cpal, a wait-free mixer at 48 kHz, protection on the sum
 - `docs/adr/0159-voice-forwarding.md`: 0159: Voice through the node: the nearest twelve speakers, forwarded at once
 - `docs/adr/0160-sprints-with-parallel-workers.md`: 0160: Sprints: a coordinator session with parallel workers in worktrees, merged one at a time
+- `docs/adr/0164-sprint-worktrees-are-kept-and-seeded.md`: 0164: Sprint worktrees are kept between issues, and new ones start with main's built dependencies
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
