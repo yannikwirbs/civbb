@@ -649,8 +649,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   threads on idle cores late (the owner's plan parks cores down to 4 %, `powercfg /qh scheme_current sub_processor
   CPMINCORES`).
 - Audio events (ADR 0162): `Instance::audio: Vec<AudioEvent>` holds the last update's events (stop, settings, play in so
-  many seconds), cleared each update, capacity fixed at creation, for every viewer's instance; nothing consumes them
-  before #226. The consumer resolves `if_stopped`. `LayerRun::advance` and `fire` return exited states: a state exits
+  many seconds), cleared each update, capacity fixed at creation, for every viewer's instance; consumed by
+  `Sources::step` in the island step. The consumer resolves `if_stopped`. `LayerRun::advance` and `fire` return exited states: a state exits
   when the cross-fade out of it ends; an interrupted fade's destination exits at once, its source when the new fade ends.
 - `civbb-anim`: curve binding, clip sampling, state machines, blend trees, Write Defaults, built-ins, behaviours,
   humanoid muscles and constraints (ADRs 0007 to 0011, 0014, 0018, 0019). Muscles default to 0 (Unity's default
@@ -692,6 +692,15 @@ What exists, by area. Read the section for the area you touch; update it when th
   from the SADIE II data crate; `ear.rs` (sphere delay) is shared by both. Client: `voice::place_system` (`Step::Extract`)
   places remote voices at `Island::head()`, heard from the headset or camera; `Voice::place` hands them to the voice
   thread. A player without an island (no pose yet) is not heard. Cost: `cargo bench -p civbb-audio --bench callback`.
+- Avatar sounds (ADR 0169): `audio/src/clip.rs`: `Clip` (Opus packets as they came), `Player` (`set`, `fill` every 10 ms
+  outside the callback, at most 4 packets each, each packet held to a voice's loudness, gapless loops, speeds 1/16 to 3).
+  Client: `sounds/sources.rs` (state per source, stepped at the end of `Island::step`, read by `Island::sounds`),
+  `sounds.rs` (`sounds_system` in `Extract` picks 4 per avatar and 16 in all by gain at the ear; `Band` plays them on
+  thread `civbb-sounds`, tests step it by hand). `AvatarSounds::volume` is the user's, 0 off; `view --avatar-sounds`.
+  Mixer sources: 24 for avatars (`MIXED`), 40 for voices. `Control` is cloneable. `Spec::spatial` is 0 to 1.
+  `Package::sounding` and `Model::with_clips` carry the clips; without them an avatar is silent. Not built: doppler (#237),
+  curves on AudioSource fields (#238). Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test
+  sounds -- --ignored --nocapture` (absolute paths).
 
 ## Network (`protocol`, `node`)
 
