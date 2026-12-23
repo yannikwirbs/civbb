@@ -1,13 +1,16 @@
 {
   "avatar": "lean",
   "compiler": "civbb-pipeline 0.0.0",
-  "format_version": 36,
+  "format_version": 37,
   "parity": null,
   "platform": "Desktop",
   "report": 1,
   "stages": [
     {
       "animator_bytes": 1500,
+      "audio_bytes": 0,
+      "audio_clips": 0,
+      "audio_sources": 0,
       "blend_shapes": 15,
       "bones": 22,
       "chains": 0,
@@ -46,6 +49,9 @@
     },
     {
       "animator_bytes": 1500,
+      "audio_bytes": 0,
+      "audio_clips": 0,
+      "audio_sources": 0,
       "blend_shapes": 15,
       "bones": 22,
       "chains": 0,
@@ -84,6 +90,9 @@
     },
     {
       "animator_bytes": 1500,
+      "audio_bytes": 0,
+      "audio_clips": 0,
+      "audio_sources": 0,
       "blend_shapes": 15,
       "bones": 22,
       "chains": 0,
@@ -122,6 +131,9 @@
     },
     {
       "animator_bytes": 1500,
+      "audio_bytes": 0,
+      "audio_clips": 0,
+      "audio_sources": 0,
       "blend_shapes": 15,
       "bones": 22,
       "chains": 0,
@@ -160,6 +172,9 @@
     },
     {
       "animator_bytes": 1500,
+      "audio_bytes": 0,
+      "audio_clips": 0,
+      "audio_sources": 0,
       "blend_shapes": 15,
       "bones": 22,
       "chains": 0,
@@ -206,6 +221,9 @@
     },
     {
       "animator_bytes": 1071,
+      "audio_bytes": 0,
+      "audio_clips": 0,
+      "audio_sources": 0,
       "blend_shapes": 15,
       "bones": 22,
       "chains": 0,
@@ -252,6 +270,9 @@
     },
     {
       "animator_bytes": 1071,
+      "audio_bytes": 0,
+      "audio_clips": 0,
+      "audio_sources": 0,
       "blend_shapes": 15,
       "bones": 22,
       "chains": 0,

@@ -576,6 +576,10 @@
         }
       ]
     },
+    "audio": {
+      "clips": [],
+      "sources": []
+    },
     "clips": [
       {
         "curves": [

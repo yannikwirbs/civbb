@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Action": {
-      "description": "What a state does on enter (ADR 0085).",
+      "description": "What a state does on enter (ADR 0085); only [`Action::Audio`] also acts on exit.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -134,6 +134,97 @@
           "required": [
             "type",
             "disabled"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Changes, plays or stops an audio source (ADR 0162).",
+          "properties": {
+            "clip": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ClipChoice"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Picks the source's clip."
+            },
+            "delay": {
+              "description": "Seconds from entry to play, 0 to 60.",
+              "format": "float",
+              "type": "number"
+            },
+            "looping": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LoopSetting"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sets whether it loops."
+            },
+            "pitch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RandomRange"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sets its pitch."
+            },
+            "play_on_enter": {
+              "description": "Plays it on entry, after `delay`.",
+              "type": "boolean"
+            },
+            "play_on_exit": {
+              "description": "Plays it on exit.",
+              "type": "boolean"
+            },
+            "source": {
+              "description": "The source.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stop_on_enter": {
+              "description": "Stops it on entry.",
+              "type": "boolean"
+            },
+            "stop_on_exit": {
+              "description": "Stops it on exit.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "audio",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RandomRange"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sets its volume."
+            }
+          },
+          "required": [
+            "type",
+            "source",
+            "stop_on_enter",
+            "play_on_enter",
+            "delay",
+            "stop_on_exit",
+            "play_on_exit"
           ],
           "type": "object"
         }
@@ -395,6 +486,103 @@
         "curves"
       ],
       "type": "object"
+    },
+    "ClipChoice": {
+      "additionalProperties": false,
+      "description": "Which clip an [`AudioAction`] picks.",
+      "properties": {
+        "clips": {
+          "description": "The clips to pick from.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "if_stopped": {
+          "description": "Leaves a source that is playing as it is.",
+          "type": "boolean"
+        },
+        "order": {
+          "$ref": "#/$defs/ClipOrder",
+          "description": "How."
+        }
+      },
+      "required": [
+        "clips",
+        "order",
+        "if_stopped"
+      ],
+      "type": "object"
+    },
+    "ClipOrder": {
+      "description": "The order an [`AudioAction`] goes through its clips in.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Any clip.",
+          "properties": {
+            "type": {
+              "const": "random",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Any clip but the last one picked.",
+          "properties": {
+            "type": {
+              "const": "random_no_repeat",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One after the other, then from the first again.",
+          "properties": {
+            "type": {
+              "const": "cycle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The clip a state entry's value names, counted from 0; other values play nothing.",
+          "properties": {
+            "entry": {
+              "description": "The entry.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "entry",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "entry"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Condition": {
       "additionalProperties": false,
@@ -895,6 +1083,25 @@
       ],
       "type": "object"
     },
+    "LoopSetting": {
+      "additionalProperties": false,
+      "description": "Whether a source loops from now on.",
+      "properties": {
+        "if_stopped": {
+          "description": "Leaves a source that is playing as it is.",
+          "type": "boolean"
+        },
+        "looping": {
+          "description": "The new setting.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "looping",
+        "if_stopped"
+      ],
+      "type": "object"
+    },
     "Mask": {
       "additionalProperties": false,
       "description": "A layer mask: humanoid body parts plus an optional node allowlist.",
@@ -1322,6 +1529,32 @@
           "type": "string"
         }
       ]
+    },
+    "RandomRange": {
+      "additionalProperties": false,
+      "description": "A value drawn uniformly from `min` to `max`.",
+      "properties": {
+        "if_stopped": {
+          "description": "Leaves a source that is playing as it is.",
+          "type": "boolean"
+        },
+        "max": {
+          "description": "Highest value.",
+          "format": "float",
+          "type": "number"
+        },
+        "min": {
+          "description": "Lowest value.",
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "if_stopped"
+      ],
+      "type": "object"
     },
     "Remap": {
       "additionalProperties": false,

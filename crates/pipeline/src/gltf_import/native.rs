@@ -19,15 +19,17 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::Importer;
+use super::audio::AudioExtension;
 
 /// Root-level extensions.
-pub(super) const NAMES: [&str; 6] = [
+pub(super) const NAMES: [&str; 7] = [
     "CIVBB_avatar",
     "CIVBB_state",
     "CIVBB_behaviour",
     "CIVBB_constraints",
     "CIVBB_dynamics",
     "CIVBB_contacts",
+    "CIVBB_audio",
 ];
 
 /// `CIVBB_behaviour`: the layered state machine and the clips it plays.
@@ -101,6 +103,7 @@ pub fn schemas() -> Vec<(&'static str, Value)> {
         with_version::<Constraints>("CIVBB_constraints"),
         with_version::<Dynamics>("CIVBB_dynamics"),
         with_version::<Contacts>("CIVBB_contacts"),
+        with_version::<AudioExtension>("CIVBB_audio"),
         with_version::<NodeFlags>("CIVBB_node"),
         with_version::<ToonMaterial>("CIVBB_materials_toon"),
     ]
@@ -114,7 +117,7 @@ fn parse<T: DeserializeOwned>(name: &str, v: &Value) -> Result<T, String> {
 
 impl Importer<'_> {
     /// Reads the root-level `CIVBB_*` extensions into a document's parts (role, state, behaviour, constraints,
-    /// dynamics, contacts) if any is present. `clip_base` is the number of clips imported from glTF animations.
+    /// dynamics, contacts, audio) if any is present. `clip_base` is the number of clips imported from glTF animations.
     pub(super) fn native(&mut self, clip_base: usize) -> Result<Option<Document>, String> {
         let doc = self.doc;
         let ext = |name| doc.extension_value(name);
@@ -141,6 +144,9 @@ impl Importer<'_> {
         }
         if let Some(v) = ext("CIVBB_contacts") {
             d.contacts = parse::<Contacts>("CIVBB_contacts", v)?;
+        }
+        if let Some(v) = ext("CIVBB_audio") {
+            d.audio = self.audio("CIVBB_audio", parse("CIVBB_audio", v)?)?;
         }
         self.native_indices(&mut d, clip_base)?;
         Ok(Some(d))

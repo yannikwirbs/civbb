@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use civbb_format::audio::{AudioSource, Rolloff};
 use civbb_pipeline::gltf_import::schemas;
 use serde_json::Value;
 
@@ -48,7 +49,23 @@ fn corpus_extensions_validate() {
         })
         .collect();
     for spec in [civbb_corpus::lean(), civbb_corpus::bloated()] {
-        let doc = gltf_json(&civbb_corpus::gltf::to_source_glb(&civbb_corpus::generate(&spec)));
+        let mut avatar = civbb_corpus::generate(&spec);
+        avatar.audio.sources.push(AudioSource {
+            node: 0,
+            clip: None,
+            play_on_active: true,
+            looping: false,
+            volume: 1.0,
+            pitch: 1.0,
+            spatial_blend: 1.0,
+            min_distance: 1.0,
+            max_distance: 10.0,
+            rolloff: Rolloff::Curve {
+                points: vec![[0.0, 1.0], [1.0, 0.0]],
+            },
+            doppler: 1.0,
+        });
+        let doc = gltf_json(&civbb_corpus::gltf::to_source_glb(&avatar));
         let holders = std::iter::once(&doc)
             .chain(doc["nodes"].as_array().into_iter().flatten())
             .chain(doc["materials"].as_array().into_iter().flatten());

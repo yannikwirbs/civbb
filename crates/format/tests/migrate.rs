@@ -138,5 +138,5 @@ fn one_fixture_per_version() {
         }
         extensions += 1;
     }
-    assert_eq!(extensions, 8);
+    assert_eq!(extensions, 9);
 }

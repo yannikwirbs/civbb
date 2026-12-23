@@ -285,3 +285,30 @@ fn unity_material_curves_lower_to_native_fields() {
     };
     assert_eq!(p.base_color, [1.0, 1.0, 0.0, 0.0]);
 }
+
+/// Audio came after the dialect was frozen (ADR 0162): `X_audio` and the `Audio` behaviour carry the native shapes.
+#[test]
+fn unity_audio_reads_as_the_native_model() {
+    let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+    let source = json!({
+        "node": 1, "play_on_active": true, "looping": false, "volume": 0.5, "pitch": 1.0, "spatial_blend": 1.0,
+        "rolloff": {"type": "logarithmic"}, "min_distance": 1.0, "max_distance": 5.0, "doppler": 0.0
+    });
+    let action = json!({
+        "source": 0, "pitch": {"min": 0.5, "max": 2.0, "if_stopped": false}, "stop_on_enter": false,
+        "play_on_enter": true, "delay": 0.0, "stop_on_exit": true, "play_on_exit": false
+    });
+    let ext = &mut doc["extensions"];
+    ext["X_audio"] = json!({"clips": [], "sources": [source]});
+    let state = &mut ext["X_animator"]["animator"]["layers"][0]["state_machine"]["states"][0];
+    state["behaviours"] = json!([{"Audio": action}]);
+    let a = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files)
+        .unwrap()
+        .avatar;
+    assert_eq!((a.audio.sources.len(), a.audio.sources[0].volume), (1, 0.5));
+    let [Action::Audio(x)] = &a.animator.as_ref().unwrap().layers[0].state_machine.states[0].actions[..] else {
+        panic!("not one audio action");
+    };
+    assert_eq!((x.source, x.pitch.unwrap().max, x.volume), (0, 2.0, None));
+    assert!(x.play_on_enter && x.stop_on_exit);
+}

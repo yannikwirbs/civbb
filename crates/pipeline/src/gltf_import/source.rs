@@ -1,11 +1,12 @@
 //! The source package's `X_*` extensions (ADR 0041): humanoid map, viewpoint and face, animator and clips,
-//! constraints, dynamics, contacts and expressions, read as the format model's JSON with glTF node indices, the
+//! constraints, dynamics, contacts, expressions and audio, read as the format model's JSON with glTF node indices, the
 //! parameters lowered to the state table by `unity_state`.
 //!
 //! A malformed extension or a node index outside the scene fails the import; `validate` then checks the rest.
 
 use civbb_anim::muscle::unity_bone;
 use civbb_format::animator::{Animator, Clip, Motion};
+use civbb_format::audio::Audio;
 use civbb_format::constraint::{Constraint, ConstraintKind, WorldUp};
 use civbb_format::dynamics::{Contacts, Dynamics};
 use civbb_format::expressions::Expressions;
@@ -31,6 +32,7 @@ pub(super) struct Source {
     pub constraints: Vec<Constraint>,
     pub dynamics: Dynamics,
     pub contacts: Contacts,
+    pub audio: Audio,
     pub expressions: Option<Expressions>,
     pub face: Option<Face>,
     pub state: StateTable,
@@ -84,13 +86,14 @@ struct XAnimator {
 const UNITY_DIALECT: u64 = 1;
 
 /// Extensions this module reads.
-const NAMES: [&str; 6] = [
+const NAMES: [&str; 7] = [
     "X_avatar",
     "X_animator",
     "X_constraints",
     "X_dynamics",
     "X_contacts",
     "X_expressions",
+    "X_audio",
 ];
 
 fn parse<'a, T: Deserialize<'a>>(name: &str, v: &'a Value) -> Result<T, String> {
@@ -213,6 +216,9 @@ impl Importer<'_> {
                     *c = self.x_node("X_contacts", *c)?;
                 }
             }
+        }
+        if let Some(v) = doc.extension_value("X_audio") {
+            s.audio = self.audio("X_audio", parse("X_audio", v)?)?;
         }
         s.expressions = expressions.map(|x| Expressions {
             menu: unity_state::menu(x.menu, &s.state),

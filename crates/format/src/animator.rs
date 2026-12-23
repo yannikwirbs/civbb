@@ -8,6 +8,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::audio::AudioAction;
 use crate::hierarchy::{HumanBone, NodeIndex};
 use crate::material::MaterialField;
 use crate::mesh::MeshIndex;
@@ -310,7 +311,7 @@ pub enum InterruptionSource {
     DestinationThenSource,
 }
 
-/// What a state does on enter (ADR 0085).
+/// What a state does on enter (ADR 0085); only [`Action::Audio`] also acts on exit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
@@ -349,6 +350,8 @@ pub enum Action {
         /// Locomotion disabled while true.
         disabled: bool,
     },
+    /// Changes, plays or stops an audio source (ADR 0162).
+    Audio(AudioAction),
 }
 
 /// Operations on state entries.

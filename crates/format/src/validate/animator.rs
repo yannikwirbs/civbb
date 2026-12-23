@@ -85,10 +85,10 @@ impl V {
     }
 
     /// `params` is the number of state entries, `nodes` of nodes.
-    pub(super) fn animator(&mut self, a: &Animator, clips: usize, params: usize, nodes: usize) {
-        let c = self.caps;
+    pub(super) fn animator(&mut self, a: &Animator, doc: &Document, params: usize, nodes: usize) {
+        let (c, clips) = (self.caps, doc.clips.len());
         self.cap(a.layers.len(), c.layers, "animator.layers");
-        let (mut states, mut transitions) = (0, 0);
+        let (mut states, mut transitions, mut audio_actions) = (0, 0, 0);
         for (li, layer) in a.layers.iter().enumerate() {
             let p = || format!("animator.layers[{li}]");
             self.string(&layer.name, p);
@@ -137,6 +137,10 @@ impl V {
                         }
                         Action::LayerWeight { layer, .. } => self.index(*layer as usize, a.layers.len(), sp, "layer"),
                         Action::GroupWeight { group, .. } => self.index(*group as usize, a.groups.len(), sp, "group"),
+                        Action::Audio(x) => {
+                            audio_actions += 1;
+                            self.audio_action(x, &doc.audio, params, sp);
+                        }
                         Action::PoseSource { .. } | Action::Locomotion { .. } => {}
                     }
                 }
@@ -144,6 +148,7 @@ impl V {
         }
         self.cap(states, c.states, "total animator states");
         self.cap(transitions, c.transitions, "total animator transitions");
+        self.cap(audio_actions, c.audio_actions, "total audio actions");
     }
 
     fn transition(&mut self, t: &Transition, states: usize, params: usize, path: impl Fn() -> String) {

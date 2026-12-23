@@ -3,6 +3,7 @@
 //! remapped, the avatar valid and its clips binding as before.
 
 use civbb_format::animator::{Clip, Curve, Key, MeshProperty, NodeProperty, Target};
+use civbb_format::audio::{AudioSource, Rolloff};
 use civbb_format::constraint::{Constraint, ConstraintKind, ConstraintSource};
 use civbb_format::dynamics::{ContactSender, ContactShape, ContactVolume};
 use civbb_format::face::{Face, ShapeBind};
@@ -156,6 +157,20 @@ fn prunes_what_nothing_references_and_remaps_the_rest() {
         tags: vec!["Hand".into()],
         local_only: false,
     });
+    // Gone (10, renumbered to 8) holds an audio source.
+    a.audio.sources.push(AudioSource {
+        node: 10,
+        clip: None,
+        play_on_active: true,
+        looping: false,
+        volume: 1.0,
+        pitch: 1.0,
+        spatial_blend: 1.0,
+        min_distance: 1.0,
+        max_distance: 10.0,
+        rolloff: Rolloff::Linear,
+        doppler: 1.0,
+    });
     valid(&a);
     let pruned = prune(&mut a);
     valid(&a);
@@ -163,19 +178,32 @@ fn prunes_what_nothing_references_and_remaps_the_rest() {
         pruned,
         Pruned {
             joints: 1,
-            nodes: 3,
+            nodes: 2,
             shapes: 2
         }
     );
-    // Spare lost its only reference (a joint without weight); Lone and Gone had none. Tip is simulated by the chain.
+    // Spare lost its only reference (a joint without weight); Lone had none. Tip is simulated by the chain.
     assert_eq!(
         names(&a),
-        ["Root", "Body", "Hips", "Group", "Target", "Toggle", "Tail", "Tip"]
+        [
+            "Root", "Body", "Hips", "Group", "Target", "Toggle", "Tail", "Tip", "Gone"
+        ]
     );
+    assert_eq!(a.audio.sources[0].node, 8);
     let parents: Vec<_> = a.hierarchy.nodes.iter().map(|n| n.parent).collect();
     assert_eq!(
         parents,
-        [None, Some(0), Some(0), Some(0), Some(3), Some(0), Some(2), Some(6)]
+        [
+            None,
+            Some(0),
+            Some(0),
+            Some(0),
+            Some(3),
+            Some(0),
+            Some(2),
+            Some(6),
+            Some(3)
+        ]
     );
     let skin = a.meshes[0].skin.as_ref().unwrap();
     assert_eq!(skin.joints, [2]);

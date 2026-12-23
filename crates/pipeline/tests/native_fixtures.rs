@@ -4,9 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
+use base64::Engine;
 use civbb_format::migrate::newest;
 use civbb_pipeline::gltf_import::{Limits, import, schemas};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../format/tests/fixtures")
@@ -43,8 +44,17 @@ fn glb(json: &Value, bin: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A WAV file of four samples.
+fn wav() -> Vec<u8> {
+    let mut out = b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    out.extend(48_000u32.to_le_bytes());
+    out.extend(96_000u32.to_le_bytes());
+    out.extend(b"\x02\0\x10\0data\x08\0\0\0\0\0\x10\0\0\0\xf0\xff");
+    out
+}
+
 /// The host with `CIVBB_node` on its first node carrying a mesh, `CIVBB_materials_toon` on every material and the
-/// rest at the root.
+/// rest at the root, and after its own buffer views (81) one with the audio fixture's clip.
 fn with_extensions(extensions: &[(&str, Value)]) -> Vec<u8> {
     let (mut doc, bin) = host();
     let mesh_node = (doc["nodes"].as_array().unwrap().iter())
@@ -61,6 +71,11 @@ fn with_extensions(extensions: &[(&str, Value)]) -> Vec<u8> {
             _ => doc["extensions"][name] = v.clone(),
         }
     }
+    let uri = base64::engine::general_purpose::STANDARD.encode(wav());
+    let uri = format!("data:application/octet-stream;base64,{uri}");
+    let push = |list: &mut Value, v: Value| list.as_array_mut().unwrap().push(v);
+    push(&mut doc["buffers"], json!({"byteLength": wav().len(), "uri": uri}));
+    push(&mut doc["bufferViews"], json!({"buffer": 1, "byteLength": wav().len()}));
     doc["extensionsUsed"] = extensions.iter().map(|(n, _)| Value::from(*n)).collect();
     glb(&doc, &bin)
 }
@@ -85,7 +100,13 @@ fn every_fixture_imports() {
                 "{name} v{version}: {:?}",
                 imported.warnings
             );
+            assert_eq!(imported.blobs.values().next(), Some(&wav()), "{name} v{version}");
             let d = imported.avatar;
+            assert_eq!(
+                (d.audio.clips.len(), d.audio.sources.len()),
+                (1, 2),
+                "{name} v{version}"
+            );
             assert!(d.avatar().is_some_and(|a| a.humanoid.is_some()), "{name} v{version}");
             assert!(d.animator.is_some() && !d.clips.is_empty() && !d.state.entries.is_empty());
             assert!(!d.constraints.is_empty() && !d.dynamics.chains.is_empty() && !d.contacts.receivers.is_empty());

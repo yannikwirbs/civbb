@@ -14,7 +14,7 @@ use crate::Imported;
 /// Compiler name and version recorded in every manifest, so old content can be found and recompiled.
 pub const COMPILER: &str = concat!("civbb-pipeline ", env!("CARGO_PKG_VERSION"));
 
-/// Packages an import for `platform`: its texture blobs plus the document as root. No compile or measure stages yet.
+/// Packages an import for `platform`: its texture and audio blobs plus the document as root. No compile or measure stages yet.
 pub fn package(imported: Imported, platform: Platform) -> Package {
     Package {
         header: Header {
@@ -70,6 +70,10 @@ pub struct Stats {
     pub colliders: usize,
     pub contacts: usize,
     pub constraints: usize,
+    pub audio_sources: usize,
+    pub audio_clips: usize,
+    /// Encoded bytes of the distinct clip blobs.
+    pub audio_bytes: usize,
 }
 
 /// Vertices and triangles one LOD level draws.
@@ -80,7 +84,7 @@ pub struct Level {
     pub triangles: usize,
 }
 
-/// Counts everything in `a`, with texture bytes from `blobs`. Bones are the distinct nodes any skin uses as a joint.
+/// Counts everything in `a`, with texture and audio bytes from `blobs`. Bones are the distinct nodes any skin uses as a joint.
 pub fn stats(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> Stats {
     let bones: HashSet<u32> = a
         .meshes
@@ -89,6 +93,7 @@ pub fn stats(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> Stats {
         .flat_map(|s| s.joints.iter().copied())
         .collect();
     let curves = a.clips.iter().flat_map(|c| &c.curves);
+    let bytes = |ids: HashSet<BlobId>| ids.iter().filter_map(|id| blobs.get(id)).map(Vec::len).sum();
     let mut s = Stats {
         nodes: a.hierarchy.nodes.len(),
         bones: bones.len(),
@@ -116,15 +121,7 @@ pub fn stats(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> Stats {
             .filter(|m| matches!(m.model, MaterialModel::Toon(_)))
             .count(),
         textures: a.textures.len(),
-        texture_bytes: a
-            .textures
-            .iter()
-            .map(|t| t.blob)
-            .collect::<HashSet<_>>()
-            .iter()
-            .filter_map(|id| blobs.get(id))
-            .map(Vec::len)
-            .sum(),
+        texture_bytes: bytes(a.textures.iter().map(|t| t.blob).collect()),
         clips: a.clips.len(),
         curves: curves.clone().count(),
         keys: curves.map(|c| c.keys.len()).sum(),
@@ -132,6 +129,9 @@ pub fn stats(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> Stats {
         colliders: a.dynamics.colliders.len(),
         contacts: a.contacts.senders.len() + a.contacts.receivers.len(),
         constraints: a.constraints.len(),
+        audio_sources: a.audio.sources.len(),
+        audio_clips: a.audio.clips.len(),
+        audio_bytes: bytes(a.audio.clips.iter().map(|c| c.blob).collect()),
         ..Stats::default()
     };
     let levels = a.meshes.iter().map(|m| m.lods.len()).max().unwrap_or(0) + 1;
@@ -209,10 +209,15 @@ impl fmt::Display for Stats {
             "expressions {} parameters, {} synced bits",
             self.expression_params, self.synced_bits
         )?;
-        write!(
+        writeln!(
             f,
             "dynamics    {} chains, {} colliders, {} contacts, {} constraints",
             self.chains, self.colliders, self.contacts, self.constraints
+        )?;
+        write!(
+            f,
+            "audio       {} sources, {} clips, {} bytes",
+            self.audio_sources, self.audio_clips, self.audio_bytes
         )
     }
 }

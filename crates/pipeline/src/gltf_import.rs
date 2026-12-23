@@ -17,6 +17,7 @@ use gltf::Document as Gltf;
 use gltf::json::validation::Checked;
 
 mod animation;
+mod audio;
 mod material;
 mod mesh;
 mod native;
@@ -46,12 +47,12 @@ impl Default for Limits {
     }
 }
 
-/// An imported avatar and the blobs its textures reference.
+/// An imported avatar and the blobs its textures and audio clips reference.
 #[derive(Debug)]
 pub struct Imported {
     /// The avatar. Humanoid, face, dynamics, animator and expressions come only from VRM or `X_*` extensions.
     pub avatar: Document,
-    /// Encoded images by id.
+    /// Encoded images and audio files by id.
     pub blobs: BTreeMap<BlobId, Vec<u8>>,
     /// Things skipped or approximated.
     pub warnings: Vec<String>,
@@ -175,6 +176,7 @@ pub fn import(
         avatar.constraints = s.constraints;
         avatar.dynamics = s.dynamics;
         avatar.contacts = s.contacts;
+        avatar.audio = s.audio;
         avatar.state = s.state;
     }
     if let Some(n) = native {
@@ -184,6 +186,7 @@ pub fn import(
         avatar.constraints = n.constraints;
         avatar.dynamics = n.dynamics;
         avatar.contacts = n.contacts;
+        avatar.audio = n.audio;
         avatar.state = n.state;
     }
     let validate = |avatar: &Document| {
