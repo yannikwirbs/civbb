@@ -608,7 +608,16 @@ What exists, by area. Read the section for the area you touch; update it when th
   gaze)` -> `v2/EyeX/Y` and per eye; `face_system` (chained after `vr_system` in `add_headset`, `FaceTracking`
   resource) writes them into the player's external entries named so or `<prefix>/` so, and into binary bools
   `name1/2/4..` + `nameNegative`; `EyeTrackingActive`, `LipTrackingActive`, `ExpressionTrackingActive`; values hold
-  while tracking is lost. No runtime blinking or eye look yet (#178). Tests in `tests/face.rs`.
+  while tracking is lost. Tracked eyes call `Island::track_eyes`. Tests in `tests/face.rs`.
+- Automatic eyes (#178, ADR 0168): `civbb_anim::eyes`: `Eyes` (compiled `Face::blink` and `Face::eyes`), `Head`
+  (viewpoint and axes on the head bone), `State` (seeded blink clock, target choice, look angles). Client `look.rs`:
+  `look_system` in `Avatars` before `islands_system`, added by `Runtime::add_eyes` (the viewer only; parity, bench and
+  tests without it are unchanged), calls `Island::advance_eyes` with every `Island::eye_point` of the last frame.
+  `Island::step` turns the eye bones after the animator, before constraints; `Island::shape_weights` adds the blink and
+  look shapes last. Off while the headset tracks the eyes (and `HOLD` 1 s after), while the avatar's `EyeTrackingActive`
+  entry is on, or while the `Eyes` pose part is on Animation; an animation away from rest keeps its shape or bone.
+  Remote users' tracking is only known through those avatar parameters (#235). `civbb_corpus::eyes::add` gives a
+  generated avatar eyes. 0.8 us per frame for 40 avatars. Tests: `anim/tests/eyes.rs`, `client/tests/look.rs`.
 - Haptics (#173, ADR 0133): xr `haptic` output action per hand on `<hand>/output/haptic` (all four profiles),
   `civbb_xr::Pulse { seconds, frequency, amplitude }` (0 s = runtime's shortest, 0 Hz = runtime's choice),
   `Session::pulse(hand, pulse)`. Client `vr::Haptics([Option<Pulse>; 2])` (added by `add_headset`; `pulse` keeps the
