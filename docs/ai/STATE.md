@@ -683,8 +683,14 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Voice (ADR 0161): `opus` (ropus 0.12.18; any bytes decode to one frame within ±1, a panic ends that voice only),
   `capture` (microphone to 20 ms mono frames), `resample`, `playout` (jitter buffer), `speaker` (packets to mixer source,
   `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: processing #224,
-  volume, mute and device choice #225, a VR button #230. The client's network thread runs at `THREAD_PRIORITY_HIGHEST` on
+  volume, mute and device choice #225. The client's network thread runs at `THREAD_PRIORITY_HIGHEST` on
   Windows (ADR 0166), so voice frames are not late when every core is busy.
+- Talk in VR (ADR 0170): `Poses::talk` (held) from the `talk` action (Touch left X, Index either trackpad's force, simple
+  left select) or the Vive's shared right pad (`input.rs` `Pad`: a click beginning at y >= 0.3 talks, else it is use);
+  `vr_system` ORs it into `Input::talk`. `microphone.rs`: `microphone_system` (after `voice_system`) puts
+  `Voice::microphone()` (`None` with talk off) on `Overlay::microphone`; `gpu::overlay` draws the icon in matrix set
+  `AHEAD` (2), one plane 1 m ahead of the head for both eyes. `Voice::pause` while the XR session is idle. Never seen in a
+  headset.
 - Position (ADR 0165, our own filter instead of Steam Audio): `spatial.rs`: `Source::place(Place { towards: [right, up,
   back], gain })` for `Spec::spatial` sources, one atomic word, silent until placed, faded over 10 ms; one 136-tap FIR per
   ear in the callback; stereo is mixed to mono. `Falloff { near, far }` is the gain by distance, worked out by the caller;
