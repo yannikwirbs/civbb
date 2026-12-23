@@ -92,7 +92,14 @@ run that takes minutes.
   sending loop took 6 s, and a correct 15 Hz stream gave 82 poses for 45 (#232). Record when each message was sent. Upper
   bound: elapsed time x rate + 2; lower bound: a share of the periods in which something was sent. To reproduce such
   failures in seconds, run 8 copies of the test binary beside a small program with 32 to 64 busy threads that ends by itself.
-- During a sprint the gate shares the PC with the workers' builds: real-time tests (#233) failed in three gates at 100 %
-  CPU and passed on a quiet PC. Look at the CPU load before blaming the change.
+- During a sprint the gate shares the PC with the workers' builds: when real-time tests fail in bulk, look at the CPU load
+  before blaming the change, and announce load tests.
+- Real-time tests on a loaded PC (#233): threads that stand in for devices, lines or other PCs need priority
+  (`civbb_audio::device::prioritise`, or a high-priority process as in the node's tests); the code under test keeps the
+  priority it ships with, or its own defects are hidden. Start them 1 s ahead: a new thread took up to 0.4 s to run first.
+- Windows admits 32 threads per process to the "Pro Audio" class and about 128 on the whole PC. It refuses the rest, and
+  `prioritise()` does not report that; give test runtimes two workers.
+- A test that stamps voice or poses with its schedule instead of the clock gets its client disconnected once it lags 1 s:
+  21 `range` drops, then silence. Print `Node::dropped()` when a test hears nothing at all.
 - When comparing levels of a sound whose pitch moves, take windows at the same phase of it, or 2 dB of difference is the
   sound itself (#223).
