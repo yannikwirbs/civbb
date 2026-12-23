@@ -117,3 +117,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   with an island (ADR 0167). Tests wait for `Network::sent > 0` and measure walks from the player's place, not the origin.
 - Two sprint branches can merge without a conflict and still not compile (both added a `place_system` to `frame.rs`, #218,
   #223): `cargo check` after the cherry-pick, before the gate.
+- A menu list that changes while it is open shifts the controls under the pointer: fix it when it opens, and put controls that
+  come and go last (#225).
