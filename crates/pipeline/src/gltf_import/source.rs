@@ -234,7 +234,7 @@ impl Importer<'_> {
             string_len: self.caps.string_len,
         };
         let (clips, warnings, bakes) = unity_clip::lower(clips, &scope);
-        unity_clip::bake(&bakes, &mut self.meshes, &mut self.materials);
+        unity_clip::bake(&bakes, &self.bound_emission, &mut self.meshes, &mut self.materials);
         s.clips = clips;
         self.warnings.extend(warnings);
         Ok(Some(s))

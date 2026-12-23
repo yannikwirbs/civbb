@@ -550,6 +550,7 @@ Internal deps: none
 - `docs/adr/0168-automatic-blinking-and-eye-look.md`: 0168: Automatic blinking and eye look
 - `docs/adr/0169-avatar-sounds.md`: 0169: Avatar sounds: played by a thread of their own, never louder than a voice
 - `docs/adr/0170-talk-button-in-vr.md`: 0170: The talk button in VR, and the microphone's state fixed to the view
+- `docs/adr/0173-bound-hdr-defaults-baked-at-import.md`: 0173: The converted default of an animated `[HDR]` colour is baked at import
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

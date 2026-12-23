@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use civbb_anim::material::to_linear;
+use civbb_anim::material::{get, to_linear};
 use civbb_format::material::{
     AlphaMode, ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Material, MaterialField,
     MaterialModel, Normal, Outline, Pbr, Rim, RimShade, Shade, TextureSlot, Toon, Unlit,
@@ -299,6 +299,20 @@ impl Props<'_> {
     }
 }
 
+/// The emission of `m`, mapped from `x`, once a curve binds it: Unity then converts the saved `[HDR]` colour from gamma
+/// as it does plain ones (ADR 0067), under the same factors (strength, alpha, gradient). `None` when nothing changes.
+fn bound_emission(x: &XToonMaterial, m: &Material) -> Option<Vec3> {
+    let name = match family(x) {
+        Family::LilToon(_) | Family::Poiyomi => "_EmissionColor",
+        Family::Uts2 => "_Emissive_Color",
+        _ => return None,
+    };
+    let saved = x.colors.get(name)?; // Unsaved, the defaults are black or white: the same either way.
+    let shown = get(m, MaterialField::Emission)?;
+    let factor = |s: f32| if s == 0.0 { 1.0 } else { to_linear(s) / s };
+    Some(std::array::from_fn(|c| shown[c] * factor(saved[c])))
+}
+
 const WHITE: [f32; 4] = [1.0; 4];
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
@@ -401,6 +415,8 @@ impl Importer<'_> {
                 name,
                 ..self.unity_material(&x)
             };
+            self.bound_emission.resize(self.materials.len(), None);
+            self.bound_emission[i] = bound_emission(&x, &self.materials[i]);
         }
         Ok(())
     }
