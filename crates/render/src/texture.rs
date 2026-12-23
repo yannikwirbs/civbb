@@ -15,7 +15,10 @@ pub struct Textures {
     pool: vk::DescriptorPool,
     set: vk::DescriptorSet,
     sampler: vk::Sampler,
-    images: Vec<Image>,
+    /// By slot; `None` for a free one.
+    images: Vec<Option<Image>>,
+    /// The free slots.
+    free: Vec<u32>,
 }
 
 impl Textures {
@@ -28,6 +31,7 @@ impl Textures {
             set: vk::DescriptorSet::null(),
             sampler: vk::Sampler::null(),
             images: Vec::new(),
+            free: Vec::new(),
         };
         // SAFETY: valid create infos; on failure the caller drops the partly built value after `destroy`.
         let built = unsafe {
@@ -105,12 +109,12 @@ impl Textures {
 
     /// Number of textures loaded.
     pub fn len(&self) -> usize {
-        self.images.len()
+        self.images.len() - self.free.len()
     }
 
     /// Whether no texture is loaded.
     pub fn is_empty(&self) -> bool {
-        self.images.is_empty()
+        self.len() == 0
     }
 
     /// Uploads an RGBA8 image (`srgb` for colour, linear for data such as normals and masks) with its mips from
@@ -166,17 +170,38 @@ impl Textures {
         let Some(index) = index else {
             return self.insert(ctx, image, uploaded);
         };
-        assert!((index as usize) < self.images.len(), "texture slot {index}");
+        assert!(
+            self.images.get(index as usize).is_some_and(Option::is_some),
+            "texture slot {index}"
+        );
         if let Err(e) = uploaded {
             // SAFETY: the upload waited for the GPU or never submitted.
             unsafe { ctx.destroy_image(image) };
             return Err(e);
         }
         self.write(ctx, index, &image);
-        let old = std::mem::replace(&mut self.images[index as usize], image);
+        let old = self.images[index as usize].replace(image).expect("checked above");
         // SAFETY: per the contract the GPU no longer uses it, and the slot now names the new image.
         unsafe { ctx.destroy_image(old) };
         Ok(index)
+    }
+
+    /// Destroys the image in slot `index` and frees the slot. Its descriptor dangles until the slot is taken again,
+    /// which a partially bound array allows while nothing samples it.
+    ///
+    /// # Safety
+    ///
+    /// The GPU no longer uses the slot's image.
+    ///
+    /// # Panics
+    ///
+    /// If the slot holds no image.
+    pub(crate) unsafe fn remove(&mut self, ctx: &Context, index: u32) {
+        let image = (self.images.get_mut(index as usize).and_then(Option::take))
+            .unwrap_or_else(|| panic!("texture slot {index} is free"));
+        // SAFETY: per the contract.
+        unsafe { ctx.destroy_image(image) };
+        self.free.push(index);
     }
 
     /// Uploads a BC7 image with all its mips, `levels[0]` the full size (ADR 0029), and returns its index in the
@@ -223,7 +248,7 @@ impl Textures {
             (1..=16384).contains(&width) && (1..=16384).contains(&height),
             "texture size {width}x{height}"
         );
-        assert!((self.images.len() as u32) < MAX_TEXTURES, "bindless texture array full");
+        assert!((self.len() as u32) < MAX_TEXTURES, "bindless texture array full");
         let info = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(format)
@@ -246,9 +271,12 @@ impl Textures {
             unsafe { ctx.destroy_image(image) };
             return Err(e);
         }
-        let index = self.images.len() as u32;
+        let index = self.free.pop().unwrap_or_else(|| {
+            self.images.push(None);
+            self.images.len() as u32 - 1
+        });
         self.write(ctx, index, &image);
-        self.images.push(image);
+        self.images[index as usize] = Some(image);
         Ok(index)
     }
 
@@ -265,7 +293,7 @@ impl Textures {
             .dst_array_element(index)
             .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
             .image_info(&infos);
-        // SAFETY: the element is new or no longer used by the GPU (`put_flat`), and the image is ready.
+        // SAFETY: the element is new or no longer used by the GPU (`put_flat`, `remove`), and the image is ready.
         unsafe { ctx.device().update_descriptor_sets(&[write], &[]) };
     }
 
@@ -278,7 +306,7 @@ impl Textures {
         let d = ctx.device();
         // SAFETY: per the contract; null handles are ignored.
         unsafe {
-            for image in self.images.drain(..) {
+            for image in self.images.drain(..).flatten() {
                 ctx.destroy_image(image);
             }
             d.destroy_sampler(self.sampler, None);

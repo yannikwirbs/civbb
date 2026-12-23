@@ -14,6 +14,7 @@ pub mod graph;
 pub mod material;
 mod memory;
 pub mod overlay;
+mod pool;
 mod renderer;
 pub mod scene;
 pub mod skin;

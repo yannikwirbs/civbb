@@ -7,11 +7,12 @@ use civbb_format::mesh::{Mesh, Submesh};
 
 use crate::material::{MATERIAL_WORDS, PipelineKey, pack};
 use crate::memory::bytes;
+use crate::pool::Pool;
 use crate::texture::Textures;
-use crate::{Buffer, Context, Error, MemoryLocation, Result};
+use crate::{Buffer, Context, Result};
 
 /// Bytes per rest vertex (`Vertex` in `skin.slang`): position, normal, tangent, joints, weights.
-const REST: u64 = 80;
+pub(crate) const REST: u64 = 80;
 /// Bytes per attribute vertex: UV0 and UV1.
 const ATTRS: u64 = 16;
 /// Bytes per blendshape delta (`Delta` in `skin.slang`).
@@ -19,7 +20,7 @@ const DELTA: u64 = 32;
 /// Bytes per skinned vertex: position, normal, tangent.
 pub(crate) const SKINNED: u64 = 48;
 
-/// How much the shared buffers hold, in elements. Allocation only grows; it is sized up front (ADR 0023).
+/// How much the shared buffers hold, in elements.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capacity {
     /// Rest vertices of all meshes (and their attributes).
@@ -59,6 +60,9 @@ pub struct MeshData {
     pub(crate) vertex_count: u32,
     /// First index.
     pub(crate) index_base: u32,
+    index_count: u32,
+    /// Its first delta and delta count, all shapes together.
+    deltas: (u32, u32),
     /// Each shape's first delta in the shared delta buffer and its delta count.
     pub(crate) shapes: Vec<(u32, u32)>,
     pub(crate) joint_count: u32,
@@ -100,53 +104,66 @@ pub struct MaterialId {
     pub outline: Option<PipelineKey>,
 }
 
-/// Every mesh, material and texture the GPU draws from, in shared buffers.
+/// Every mesh, material and texture the GPU draws from, in shared buffers that hand out ranges, take them back and
+/// grow when full (ADR 0163).
 pub struct Scene {
-    rest: Buffer,
-    attrs: Buffer,
-    deltas: Buffer,
-    indices: Buffer,
-    skinned: Buffer,
-    materials: Buffer,
+    /// Rest vertices and their attributes.
+    vertices: Pool,
+    deltas: Pool,
+    indices: Pool,
+    skinned: Pool,
+    materials: Pool,
     textures: Textures,
-    capacity: Capacity,
-    used: Capacity,
+    outgrown: Vec<Buffer>,
 }
 
 impl Scene {
     /// Creates the shared buffers and the empty texture array.
     pub fn new(ctx: &Context, capacity: Capacity) -> Result<Self> {
-        use vk::BufferUsageFlags as U;
-        let gpu = MemoryLocation::GpuOnly;
-        let storage = U::STORAGE_BUFFER | U::TRANSFER_DST;
+        let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
+        let index = vk::BufferUsageFlags::INDEX_BUFFER;
+        let record = MATERIAL_WORDS as u64 * 4;
         let c = capacity;
-        // Buffers created before an error leak to the allocator; the device is unusable by then anyway.
         Ok(Scene {
-            rest: ctx.create_buffer("scene rest vertices", u64::from(c.vertices) * REST, storage, gpu)?,
-            attrs: ctx.create_buffer("scene attributes", u64::from(c.vertices) * ATTRS, storage, gpu)?,
-            deltas: ctx.create_buffer("scene deltas", u64::from(c.deltas) * DELTA, storage, gpu)?,
-            indices: ctx.create_buffer(
-                "scene indices",
-                u64::from(c.indices) * 4,
-                U::INDEX_BUFFER | U::TRANSFER_DST,
-                gpu,
+            vertices: Pool::new(
+                ctx,
+                c.vertices,
+                true,
+                vec![
+                    ("scene rest vertices", REST, storage),
+                    ("scene attributes", ATTRS, storage),
+                ],
             )?,
-            skinned: ctx.create_buffer(
-                "scene skinned vertices",
-                u64::from(c.skinned) * SKINNED,
-                U::STORAGE_BUFFER | U::TRANSFER_SRC,
-                gpu,
+            deltas: Pool::new(ctx, c.deltas, true, vec![("scene deltas", DELTA, storage)])?,
+            indices: Pool::new(ctx, c.indices, true, vec![("scene indices", 4, index)])?,
+            // Every frame skins what it draws, so nothing in it is worth copying.
+            skinned: Pool::new(
+                ctx,
+                c.skinned,
+                false,
+                vec![("scene skinned vertices", SKINNED, storage)],
             )?,
-            materials: ctx.create_buffer(
-                "scene materials",
-                u64::from(c.materials) * MATERIAL_WORDS as u64 * 4,
-                storage,
-                gpu,
-            )?,
+            materials: Pool::new(ctx, c.materials, true, vec![("scene materials", record, storage)])?,
             textures: Textures::new(ctx)?,
-            capacity,
-            used: Capacity::default(),
+            outgrown: Vec::new(),
         })
+    }
+
+    /// Makes room for `extra` more of everything, so that adding it grows nothing unless the free ranges are too
+    /// short. What has too little moves to buffers at least twice as large, contents and all; the old ones wait in
+    /// [`Scene::take_outgrown`]. Buffers read from the scene before this are out of date.
+    pub fn reserve(&mut self, ctx: &Context, extra: Capacity) -> Result<()> {
+        let old = &mut self.outgrown;
+        self.vertices.reserve(ctx, extra.vertices, old)?;
+        self.indices.reserve(ctx, extra.indices, old)?;
+        self.deltas.reserve(ctx, extra.deltas, old)?;
+        self.skinned.reserve(ctx, extra.skinned, old)?;
+        self.materials.reserve(ctx, extra.materials, old)
+    }
+
+    /// The buffers replaced by larger ones since the last call, to be destroyed once the GPU no longer uses them.
+    pub fn take_outgrown(&mut self) -> Vec<Buffer> {
+        std::mem::take(&mut self.outgrown)
     }
 
     /// Uploads a mesh's rest vertices, attributes, indices and blendshape deltas.
@@ -189,7 +206,7 @@ impl Scene {
             "vertex index out of range"
         );
         let delta_count: usize = mesh.blend_shapes.iter().map(|s| s.deltas.len()).sum();
-        let delta_base = bump(&mut self.used.deltas, self.capacity.deltas, delta_count, "deltas")?;
+        let delta_base = self.deltas.alloc(ctx, delta_count, &mut self.outgrown)?;
         let mut shapes = Vec::with_capacity(mesh.blend_shapes.len());
         let mut deltas = Vec::with_capacity(delta_count * 8);
         for s in &mesh.blend_shapes {
@@ -201,22 +218,19 @@ impl Scene {
                 deltas.extend([nrm[0], nrm[1], nrm[2], 0.0].map(f32::to_bits));
             }
         }
-        let vertex_base = bump(&mut self.used.vertices, self.capacity.vertices, n, "vertices")?;
-        let index_base = bump(
-            &mut self.used.indices,
-            self.capacity.indices,
-            mesh.indices.len(),
-            "indices",
-        )?;
+        let vertex_base = self.vertices.alloc(ctx, n, &mut self.outgrown)?;
+        let index_base = self.indices.alloc(ctx, mesh.indices.len(), &mut self.outgrown)?;
         let v = u64::from(vertex_base);
-        ctx.upload(&self.rest, v * REST, &bytes(&rest))?;
-        ctx.upload(&self.attrs, v * ATTRS, &bytes(&attrs))?;
-        ctx.upload(&self.deltas, u64::from(delta_base) * DELTA, &bytes(&deltas))?;
-        ctx.upload(&self.indices, u64::from(index_base) * 4, &bytes(&mesh.indices))?;
+        ctx.upload(self.rest(), v * REST, &bytes(&rest))?;
+        ctx.upload(self.attrs(), v * ATTRS, &bytes(&attrs))?;
+        ctx.upload(self.deltas(), u64::from(delta_base) * DELTA, &bytes(&deltas))?;
+        ctx.upload(self.indices(), u64::from(index_base) * 4, &bytes(&mesh.indices))?;
         Ok(MeshData {
             vertex_base,
             vertex_count: n as u32,
             index_base,
+            index_count: mesh.indices.len() as u32,
+            deltas: (delta_base, delta_count as u32),
             shapes,
             joint_count: joint_count as u32,
             submeshes: mesh.submeshes.clone(),
@@ -274,10 +288,10 @@ impl Scene {
 
     /// Uploads a material; `textures` maps its texture indices to bindless indices from [`Scene::add_texture`].
     pub fn add_material(&mut self, ctx: &Context, material: &Material, textures: &[u32]) -> Result<MaterialId> {
-        let index = bump(&mut self.used.materials, self.capacity.materials, 1, "materials")?;
+        let index = self.materials.alloc(ctx, 1, &mut self.outgrown)?;
         let record = MATERIAL_WORDS as u64 * 4;
         ctx.upload(
-            &self.materials,
+            self.materials(),
             u64::from(index) * record,
             &bytes(&pack(material, textures)),
         )?;
@@ -289,39 +303,81 @@ impl Scene {
         })
     }
 
+    /// Frees a mesh's ranges for the next meshes.
+    ///
+    /// # Safety
+    ///
+    /// The GPU no longer uses the mesh: later uploads overwrite it.
+    ///
+    /// # Panics
+    ///
+    /// If a clone of `mesh` was removed before.
+    pub unsafe fn remove_mesh(&mut self, mesh: MeshData) {
+        self.vertices.free(mesh.vertex_base, mesh.vertex_count);
+        self.indices.free(mesh.index_base, mesh.index_count);
+        self.deltas.free(mesh.deltas.0, mesh.deltas.1);
+    }
+
+    /// Frees a material's record for the next material.
+    ///
+    /// # Safety
+    ///
+    /// The GPU no longer uses the material: later uploads overwrite it.
+    ///
+    /// # Panics
+    ///
+    /// If it was removed before.
+    pub unsafe fn remove_material(&mut self, material: MaterialId) {
+        self.materials.free(material.index, 1);
+    }
+
+    /// Destroys the texture in bindless slot `index` and frees the slot for the next texture.
+    ///
+    /// # Safety
+    ///
+    /// The GPU no longer uses the texture.
+    ///
+    /// # Panics
+    ///
+    /// If the slot holds no texture.
+    pub unsafe fn remove_texture(&mut self, ctx: &Context, index: u32) {
+        // SAFETY: per the contract.
+        unsafe { self.textures.remove(ctx, index) };
+    }
+
     /// Takes `count` skinned vertices for one mesh instance; returns the first.
-    pub(crate) fn alloc_skinned(&mut self, count: u32) -> Result<u32> {
-        bump(
-            &mut self.used.skinned,
-            self.capacity.skinned,
-            count as usize,
-            "skinned vertices",
-        )
+    pub(crate) fn alloc_skinned(&mut self, ctx: &Context, count: u32) -> Result<u32> {
+        self.skinned.alloc(ctx, count as usize, &mut self.outgrown)
+    }
+
+    /// Gives back what [`Scene::alloc_skinned`] returned for `count`.
+    pub(crate) fn free_skinned(&mut self, first: u32, count: u32) {
+        self.skinned.free(first, count);
     }
 
     /// Rest vertices, read by skinning.
     pub(crate) fn rest(&self) -> &Buffer {
-        &self.rest
+        self.vertices.buffer(0)
     }
 
     /// UV0 and UV1 per rest vertex, read by draws.
     pub(crate) fn attrs(&self) -> &Buffer {
-        &self.attrs
+        self.vertices.buffer(1)
     }
 
     /// Blendshape deltas, read by skinning.
     pub(crate) fn deltas(&self) -> &Buffer {
-        &self.deltas
+        self.deltas.buffer(0)
     }
 
     /// Mesh-relative indices, the one index buffer of every draw.
     pub(crate) fn indices(&self) -> &Buffer {
-        &self.indices
+        self.indices.buffer(0)
     }
 
     /// Material records.
     pub(crate) fn materials(&self) -> &Buffer {
-        &self.materials
+        self.materials.buffer(0)
     }
 
     /// The bindless texture array.
@@ -332,12 +388,32 @@ impl Scene {
     /// The skinned vertex buffer every mesh instance writes into and draws read from: per vertex, position
     /// (w = 1), normal and tangent (w = handedness) as four floats each. Frames declare it as a graph buffer.
     pub fn skinned(&self) -> &Buffer {
-        &self.skinned
+        self.skinned.buffer(0)
     }
 
     /// How much of each buffer is in use.
     pub fn used(&self) -> Capacity {
-        self.used
+        self.counts(Pool::used)
+    }
+
+    /// How much each buffer has room for.
+    pub fn capacity(&self) -> Capacity {
+        self.counts(Pool::capacity)
+    }
+
+    fn counts(&self, of: impl Fn(&Pool) -> u32) -> Capacity {
+        Capacity {
+            vertices: of(&self.vertices),
+            indices: of(&self.indices),
+            deltas: of(&self.deltas),
+            skinned: of(&self.skinned),
+            materials: of(&self.materials),
+        }
+    }
+
+    /// Number of textures loaded.
+    pub fn texture_count(&self) -> usize {
+        self.textures.len()
     }
 
     /// Destroys the buffers and textures.
@@ -349,30 +425,12 @@ impl Scene {
         // SAFETY: per the contract.
         unsafe {
             self.textures.destroy(ctx);
-            for b in [
-                self.rest,
-                self.attrs,
-                self.deltas,
-                self.indices,
-                self.skinned,
-                self.materials,
-            ] {
+            for pool in [self.vertices, self.deltas, self.indices, self.skinned, self.materials] {
+                pool.destroy(ctx);
+            }
+            for b in self.outgrown {
                 ctx.destroy_buffer(b);
             }
         }
-    }
-}
-
-/// Takes `n` elements from a buffer with `cap` in total and `used` taken; returns the first.
-fn bump(used: &mut u32, cap: u32, n: usize, what: &str) -> Result<u32> {
-    let first = *used;
-    match u32::try_from(n).ok().and_then(|n| first.checked_add(n)) {
-        Some(end) if end <= cap => {
-            *used = end;
-            Ok(first)
-        }
-        _ => Err(Error::Memory(format!(
-            "scene {what} full: {first} of {cap} used, {n} more asked"
-        ))),
     }
 }

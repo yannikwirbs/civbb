@@ -42,6 +42,8 @@ struct Frame {
     cmd: vk::CommandBuffer,
     acquired: vk::Semaphore,
     done: vk::Fence,
+    /// Which submitted frame it was last, counted from 1.
+    number: u64,
 }
 
 /// A window's renderer: its context, swapchain, frames in flight and the graph's transient images; or a headless
@@ -61,6 +63,7 @@ pub struct Renderer {
     extent: vk::Extent2D,
     stale: bool,
     current: usize,
+    submitted: u64,
     ctx: Context,
 }
 
@@ -123,6 +126,7 @@ impl Renderer {
             extent: vk::Extent2D { width, height },
             stale: true,
             current: 0,
+            submitted: 0,
             ctx,
         };
         let device = r.ctx.device();
@@ -157,6 +161,7 @@ impl Renderer {
                     cmd: vk::CommandBuffer::null(),
                     acquired: vk::Semaphore::null(),
                     done: vk::Fence::null(),
+                    number: 0,
                 };
                 r.frames.push(frame);
                 let frame = r.frames.last_mut().expect("just pushed");
@@ -178,6 +183,31 @@ impl Renderer {
     /// The context, for creating resources the passes use.
     pub fn context(&self) -> &Context {
         &self.ctx
+    }
+
+    /// Frames submitted so far. What none of them uses after this many are [`Renderer::finished`] may be freed.
+    pub fn submitted(&self) -> u64 {
+        self.submitted
+    }
+
+    /// How many of the submitted frames the GPU is known to be done with, without waiting.
+    pub fn finished(&self) -> Result<u64> {
+        let mut last = 0;
+        for f in &self.frames {
+            // SAFETY: a fence of this renderer's device. It is only unsignalled while the frame is in flight, and
+            // signalled after everything submitted before it.
+            if f.number > last && unsafe { self.ctx.device().get_fence_status(f.done)? } {
+                last = f.number;
+            }
+        }
+        Ok(last)
+    }
+
+    /// Waits until the GPU is done with every submitted frame.
+    pub fn wait(&self) -> Result<()> {
+        let fences: Vec<vk::Fence> = self.frames.iter().map(|f| f.done).collect();
+        // SAFETY: fences of this renderer's device, signalled or of a submitted frame.
+        unsafe { Ok(self.ctx.device().wait_for_fences(&fences, true, u64::MAX)?) }
     }
 
     /// The window's new size in pixels; the swapchain follows on the next frame. Headless and external renderers
@@ -343,6 +373,8 @@ impl Renderer {
             device.reset_fences(&[frame.done])?;
             device.queue_submit2(self.ctx.queue(), &[submit], frame.done)?;
             written[self.current] = timed;
+            self.submitted += 1;
+            self.frames[self.current].number = self.submitted;
 
             let Some((sc, index)) = present else {
                 self.current = (self.current + 1) % FRAMES_IN_FLIGHT;
