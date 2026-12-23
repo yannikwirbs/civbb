@@ -748,7 +748,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   within 8 m of the origin in avatar space, #200 makes it avatar-relative; fingers, pitch, gestures, tracking type,
   viseme, flags); the instance `peek`s a pose, drops root jumps over 50 m/s + 2 m unless a teleport is left (3, one
   per 2 s), then `keep`s it; acks of unknown players or never-sent updates are spoofed. Drops are unacknowledged
-  and never relayed; malformed and out-of-range ones are strikes (20, one forgiven per second, then
+  and never relayed; malformed and out-of-range ones and times ahead of the clock are strikes (20, one forgiven per second, then
   `Refusal::Protocol`). `Node::dropped()` gives counts per reason. Flight (ADR 0147): `Config::flight` (`serve
   --flight`, off by default; the client's test world flies, so manual tests need it); without it `validate::Climb`
   drops poses whose height minus horizontal path rises more than `(0.46 + 0.3) × scale + 0.5 m` above its lowest
@@ -758,7 +758,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   (5 s outside an instance closes the connection), connections capped at capacity + 64; relays share one `Arc<Pose>`
   (`pose::Sender::share`).
   Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,
-  2/s, else `Rate`); a pose whose time is over 1 s from the clock is `Range`; the instance relays each pose's time
+  2/s, else `Rate`); `validate::on_time`: a pose or voice frame over 1 s late is `Stale` (no strike), over
+  1 s ahead `Range` (strike), ADR 0171; the instance relays each pose's time
   and keeps the newest for the snapshot.
   Manager (ADR 0157): `Node::manager` (`manager::Manager`: `open`, `close`, `instances`, `players`, `metrics`) with
   `Limits { instances, players, egress }` (seats are semaphore permits; egress measured over 3 s refuses joins and new
@@ -777,7 +778,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`Joined`, `Present` (the first pong after the join: the snapshot is complete), `PlayerJoined { player, avatar }`, `Avatar`, `PlayerLeft`, `Pose { player, time, arrival, pose }` in
   server µs, `Ended(reason)`; 1,024
   deep, relayed poses dropped when full). `Link::set_avatar` / `Network::set_avatar` (a `watch`, newest wins, sent
-  once joined). Dropping the link sends `Leave`.
+  once joined). Dropping the link sends `Leave`. `link::Steady`: a constant 256 KiB congestion window, so a line that lost
+  everything does not silence the client (ADR 0171, `tests/stall.rs`); the node's direction is #240.
   `Runtime::add_network(link)`: `Network` resource (`status`: Joining/Joined(you)/Ended, `players`: `Remote { avatar,
   pose }`, `sent`, `summary()` for the title) and `network_system` in `Step::NetworkApply` (events applied, then one
   pose per 1/30 s of `Dt`, at most one per frame). `net::pose::of(island, player, input, own eye height)` builds the
