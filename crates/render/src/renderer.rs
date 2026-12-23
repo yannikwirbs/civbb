@@ -61,6 +61,8 @@ pub struct Renderer {
     /// For a renderer of [`External`] targets, their format.
     external: Option<vk::Format>,
     extent: vk::Extent2D,
+    /// The window has no area.
+    minimised: bool,
     stale: bool,
     current: usize,
     submitted: u64,
@@ -124,6 +126,7 @@ impl Renderer {
             swapchain: None,
             external: None,
             extent: vk::Extent2D { width, height },
+            minimised: width == 0 || height == 0,
             stale: true,
             current: 0,
             submitted: 0,
@@ -210,10 +213,14 @@ impl Renderer {
         unsafe { Ok(self.ctx.device().wait_for_fences(&fences, true, u64::MAX)?) }
     }
 
-    /// The window's new size in pixels; the swapchain follows on the next frame. Headless and external renderers
-    /// keep theirs.
+    /// The window's new size in pixels; the swapchain follows on the next frame. External renderers keep theirs, and
+    /// so do headless ones, but as a window does they skip frames while the size has no area.
     pub fn resize(&mut self, width: u32, height: u32) {
-        if !self.offscreen.is_empty() || self.external.is_some() {
+        if self.external.is_some() {
+            return;
+        }
+        self.minimised = width == 0 || height == 0;
+        if !self.offscreen.is_empty() {
             return;
         }
         self.extent = vk::Extent2D { width, height };
@@ -276,7 +283,7 @@ impl Renderer {
         into: Option<External>,
         build: impl FnOnce(&mut Graph<'a>, ImageId),
     ) -> Result<FrameStatus> {
-        if self.extent.width == 0 || self.extent.height == 0 {
+        if self.minimised {
             return Ok(FrameStatus::Skipped);
         }
         let headless = !self.offscreen.is_empty();

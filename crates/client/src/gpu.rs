@@ -42,7 +42,8 @@ struct Instance {
     own: Vec<MaterialId>,
     /// Per mesh, the material map of an animated renderer: the shared one with its own records.
     maps: Vec<Option<Vec<MaterialId>>>,
-    /// The records last written for its own materials; empty for a new island, so its first frame writes them all.
+    /// The records last written for its own materials; empty for a new island and after a skipped frame, so the next
+    /// frame writes them all.
     packed: Vec<[u32; MATERIAL_WORDS]>,
     /// The last snapshot that showed it.
     seen: u64,
@@ -440,6 +441,11 @@ pub(crate) fn draw_views(
         Some(t) => renderer.frame_into(t, build)?,
         None => renderer.frame(build)?,
     };
+    if status == FrameStatus::Skipped {
+        // The updates were not recorded: the next frame writes every record again.
+        let b = gpu.built.as_mut().expect("synced above");
+        b.instances.values_mut().for_each(|i| i.packed.clear());
+    }
     Ok((status == FrameStatus::Presented).then_some((draws, skinned)))
 }
 
@@ -492,7 +498,8 @@ mod tests {
     use civbb_core::math::Pose;
     use civbb_corpus::{Spec, bloated, generate, lean};
     use civbb_format::BlobId;
-    use civbb_format::material::{ImageFormat, MaterialModel, Texture as Slot, TextureSlot};
+    use civbb_format::animator::{MeshProperty, Target};
+    use civbb_format::material::{ImageFormat, MaterialField, MaterialModel, Texture as Slot, TextureSlot};
 
     use super::*;
     use crate::frame::Runtime;
@@ -676,6 +683,56 @@ mod tests {
         let (last, ..) = frame(&mut runtime, &mut gpu);
         assert_eq!((last.vertices, last.skinned), (grown.vertices, 2 * grown.skinned));
         frame(&mut runtime, &mut gpu);
+        end(&renderer, gpu);
+    }
+
+    /// Materials that change in a skipped frame are drawn changed by the next one, though they change no more (#229).
+    /// Skips without a device.
+    #[test]
+    fn a_skipped_frame_keeps_material_changes() {
+        let Some(mut renderer) = renderer() else { return };
+        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut scratch = Scratch::default();
+        // The body's emission is animated, so each island has its own record of its material.
+        let mut avatar = generate(&lean());
+        let mut emission = avatar.clips[0].curves[0].clone();
+        emission.target = Target::Mesh {
+            mesh: 0,
+            property: MeshProperty::Material {
+                field: MaterialField::Emission,
+                component: 1,
+                srgb: true,
+            },
+        };
+        avatar.clips[0].curves.push(emission);
+        let mut runtime = runtime();
+        runtime.spawn_package(&Package::new(avatar, Vec::new()), 0, true, at(0.0));
+        runtime.step(1.0 / 60.0);
+        let mut snapshot = runtime.world.resource_mut::<Snapshot>();
+        assert!(
+            draw(&mut renderer, &mut gpu, &snapshot, &mut scratch)
+                .unwrap()
+                .is_some()
+        );
+        let before = renderer.read_last().unwrap();
+
+        for m in &mut snapshot.islands[0].materials {
+            if let MaterialModel::Toon(t) = &mut m.model {
+                (t.base_color, t.shade_color) = ([1.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+            }
+        }
+        renderer.resize(0, 0);
+        assert_eq!(draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap(), None);
+        renderer.resize(64, 64);
+        draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap();
+        let after = renderer.read_last().unwrap();
+
+        let mut fresh = Gpu::new(&renderer, 1, 1).unwrap();
+        draw(&mut renderer, &mut fresh, &snapshot, &mut scratch).unwrap();
+        let expected = renderer.read_last().unwrap();
+        assert!(before != expected, "the change is in view");
+        assert!(after == expected, "differs from a fresh scene's");
+        end(&renderer, fresh);
         end(&renderer, gpu);
     }
 }
