@@ -17,6 +17,7 @@ pub mod island;
 pub mod look;
 pub mod menu;
 pub mod microphone;
+pub mod mirror;
 pub mod net;
 pub mod package;
 #[cfg(feature = "parity")]

@@ -3,19 +3,19 @@
 
 use std::collections::HashMap;
 
-use civbb_core::math::mat4_mul;
+use civbb_core::math::{length, mat4_mul, sub};
 use civbb_format::material::ColorSpace;
 use civbb_render::material::{MATERIAL_WORDS, NONE, pack};
 use civbb_render::overlay::{NO_TEXTURE, Vertex, lens, pixels};
 use civbb_render::skin::{Job, SkinnedMesh, Skinning};
 use civbb_render::{
     Access, Batches, Buffer, Capacity, Context, Draw, External, Forward, FrameStatus, Graph, ImageId, MaterialId,
-    MeshData, Output, Overlay, Pass, Renderer, Result, Scene, Use, View, batch, vk,
+    MeshData, Mirror, Output, Overlay, Pass, Renderer, Result, Scene, Use, View, batch, vk,
 };
 use civbb_ui::draw::Texture;
 
 use crate::cull::{Frustum, MeshBounds};
-use crate::extract::{Camera, Snapshot};
+use crate::extract::{Camera, Seen, Snapshot};
 use crate::package::Package;
 use crate::view::Texels;
 
@@ -60,6 +60,8 @@ struct Built {
     scene: Scene,
     forward: Forward,
     overlay: Overlay,
+    /// While the snapshots have one (ADR 0174).
+    mirror: Option<Mirror>,
     /// The glyph atlas's bindless slot and the version uploaded into it (ADR 0116).
     atlas: Option<(u32, u64)>,
     /// By package id: those the last snapshot showed.
@@ -76,6 +78,7 @@ enum Retired {
     Upload(Upload),
     /// Buffers replaced by larger ones.
     Buffers(Vec<Buffer>),
+    Mirror(Mirror),
 }
 
 impl Built {
@@ -110,6 +113,7 @@ impl Built {
                         }
                     }
                     Retired::Buffers(b) => b.into_iter().for_each(|b| ctx.destroy_buffer(b)),
+                    Retired::Mirror(m) => m.destroy(ctx),
                 }
             }
         }
@@ -120,6 +124,7 @@ impl Built {
     /// The GPU is idle.
     unsafe fn destroy(mut self, ctx: &Context) {
         self.retire(u64::MAX, 0);
+        (self.retired).extend(self.mirror.take().map(|m| (0, Retired::Mirror(m))));
         // SAFETY: per the contract.
         unsafe {
             self.free(ctx, 0);
@@ -153,6 +158,12 @@ impl Gpu {
             built: None,
             synced: 0,
         })
+    }
+
+    /// Whether it holds a mirror's image.
+    #[cfg(test)]
+    pub(crate) fn mirrors(&self) -> bool {
+        self.built.as_ref().is_some_and(|b| b.mirror.is_some())
     }
 
     /// # Safety
@@ -190,6 +201,7 @@ impl Gpu {
                 self.built.insert(Built {
                     forward: Forward::new(ctx, &scene, output, draws)?,
                     overlay: Overlay::new(ctx, &scene, color, self.views, MAX_OVERLAY)?,
+                    mirror: None,
                     atlas: None,
                     scene,
                     uploads: HashMap::new(),
@@ -209,6 +221,13 @@ impl Gpu {
             }
         }
         b.retire(seen, renderer.submitted());
+        // Made for the target's size; the first frame of a window has none yet.
+        let size = snapshot.mirror.and(renderer.extent());
+        if b.mirror.as_ref().map(Mirror::target) != size {
+            let old = b.mirror.take().map(|m| (renderer.submitted(), Retired::Mirror(m)));
+            b.retired.extend(old);
+            b.mirror = size.map(|size| Mirror::new(ctx, &b.forward, size)).transpose()?;
+        }
         if !b.retired.is_empty() {
             // Whoever joins takes the room of whoever just left instead of growing the scene. Uploads wait for the
             // frames in flight anyway.
@@ -266,7 +285,9 @@ fn need(snapshot: &Snapshot, built: Option<&Built>) -> (Capacity, u32) {
             sum.materials += p.avatar.materials.len() as u32;
         }
     }
-    (sum, draws.max(1))
+    // A mirror may show everything once more.
+    let times = if snapshot.mirror.is_some() { 2 } else { 1 };
+    (sum, (draws * times).max(1))
 }
 
 /// Uploads `p`'s textures, materials and meshes for snapshot `seen`.
@@ -334,6 +355,10 @@ pub(crate) struct Scratch {
     updates: Vec<(u32, [u32; MATERIAL_WORDS])>,
     overlay: Vec<Vertex>,
     frusta: Vec<Frustum>,
+    /// The same for the mirror's views.
+    mirror_draws: Vec<Draw>,
+    mirror_batches: Batches,
+    mirror_frusta: Vec<Frustum>,
 }
 
 /// Skins and draws the islands of `snapshot`, each with its own instance in `gpu`, from the snapshot's camera;
@@ -354,7 +379,8 @@ pub(crate) fn draw(
 /// As [`draw`] from `views`, one per layer of the target by multiview (the eyes of a headset), into `into` or the
 /// renderer's own target, keeping the depth in `depth` (a headset's depth swapchain image, ADR 0134). A mesh is drawn when any view sees it; the overlay on its VR panel in every view (ADR 0130),
 /// in window pixels only with one view, and the comfort vignette (ADR 0131) and the microphone's state (ADR 0170) in
-/// front of every eye, and who talks in the world (ADR 0172).
+/// front of every eye, and who talks in the world (ADR 0172). What the views see in the snapshot's mirror is drawn first
+/// (ADR 0174); meshes are skinned once for both.
 pub(crate) fn draw_views(
     renderer: &mut Renderer,
     gpu: &mut Gpu,
@@ -370,8 +396,15 @@ pub(crate) fn draw_views(
     s.updates.clear();
     s.frusta.clear();
     s.frusta.extend(views.iter().map(|v| Frustum::new(&v.view_proj)));
-    let n = views.len() as f32;
-    let eye: [f32; 3] = std::array::from_fn(|k| views.iter().map(|v| v.eye[k]).sum::<f32>() / n);
+    s.mirror_draws.clear();
+    let reflection = snapshot.mirror.and_then(|m| m.reflect(views));
+    s.mirror_frusta.clear();
+    (s.mirror_frusta).extend(reflection.iter().flat_map(|r| &r.crops).map(Frustum::new));
+    let middle = |views: &[View]| -> [f32; 3] {
+        std::array::from_fn(|k| views.iter().map(|v| v.eye[k]).sum::<f32>() / views.len() as f32)
+    };
+    let eye = middle(views);
+    let behind = reflection.as_ref().map_or(eye, |r| middle(&r.views));
     let b = gpu.built.as_mut().expect("synced above");
     // An island's records are rewritten only when they change; the first frame writes them all.
     for island in &snapshot.islands {
@@ -397,16 +430,25 @@ pub(crate) fn draw_views(
         let instance = &b.instances[&island.key];
         let u = &b.uploads[&instance.package];
         let o = island.origin;
-        let distance = ((o[0] - eye[0]).powi(2) + (o[1] - eye[1]).powi(2) + (o[2] - eye[2]).powi(2)).sqrt();
+        let distance = length(sub(o, eye));
         for (m, joints) in island.joints.iter().enumerate() {
             let Some(joints) = joints else { continue };
             // A mesh wholly outside the view is neither skinned nor drawn (ADR 0077).
-            let seen = u.bounds[m].world_box(joints, &island.weights[m]);
-            if !seen.is_some_and(|(lo, hi)| s.frusta.iter().any(|f| f.sees(lo, hi))) {
+            let bounds = u.bounds[m].world_box(joints, &island.weights[m]);
+            let sees = |frusta: &[Frustum]| bounds.is_some_and(|(lo, hi)| frusta.iter().any(|f| f.sees(lo, hi)));
+            let direct = island.seen != Seen::InMirror && sees(&s.frusta);
+            let mirrored = island.seen != Seen::Directly && sees(&s.mirror_frusta);
+            if !direct && !mirrored {
                 continue;
             }
             let materials = instance.maps[m].as_deref().unwrap_or(&u.materials);
-            u.meshes[m].draws(&instance.meshes[m], materials, &island.slots[m], distance, &mut s.draws);
+            let (mesh, own, slots) = (&u.meshes[m], &instance.meshes[m], &island.slots[m]);
+            if direct {
+                mesh.draws(own, materials, slots, distance, &mut s.draws);
+            }
+            if mirrored {
+                mesh.draws(own, materials, slots, length(sub(o, behind)), &mut s.mirror_draws);
+            }
             jobs.push(Job {
                 mesh: &instance.meshes[m],
                 joints,
@@ -415,8 +457,11 @@ pub(crate) fn draw_views(
         }
     }
     batch(&mut s.draws, &mut s.batches);
-    let (draws, skinned) = (s.draws.len(), jobs.len());
+    batch(&mut s.mirror_draws, &mut s.mirror_batches);
+    let (draws, skinned) = (s.draws.len() + s.mirror_draws.len(), jobs.len());
     let (batches, updates, overlay, skinning) = (&s.batches, &s.updates, &s.overlay, &gpu.skinning);
+    let mirror = b.mirror.as_ref().zip(reflection.as_ref());
+    let mirror = mirror.map(|(m, r)| (m, r, &s.mirror_batches));
     let build = graph_of(|graph, target| {
         let skinned = graph.import_buffer(b.scene.skinned().handle, &[Access::VertexRead]);
         graph.add(
@@ -427,8 +472,11 @@ pub(crate) fn draw_views(
         );
         let extent = graph.extent(target);
         let depth = depth.map(|d| graph.import_depth(d.image, d.view, extent, d.layers, Use::Undefined, d.last));
-        b.forward
-            .add(graph, &b.scene, target, depth, skinned, views, batches, updates, clear);
+        // A window whose size just changed shows its mirror again in the next frame.
+        let mirror = mirror.filter(|(m, ..)| m.target() == extent);
+        b.forward.add(
+            graph, &b.scene, target, depth, skinned, views, batches, updates, clear, mirror,
+        );
         // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131), the plane
         // ahead of the head (ADR 0170) and the world (ADR 0172).
         let mut matrices = match panel {

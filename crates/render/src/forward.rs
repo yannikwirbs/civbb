@@ -8,6 +8,7 @@ use civbb_format::math::{Mat4, Quat, Vec3};
 use crate::graph::{Access, BufferId, Graph, ImageDesc, ImageId, Load, Pass};
 use crate::material::{MATERIAL_WORDS, PipelineKey, Shader};
 use crate::memory::{bytes, update};
+use crate::mirror::{Mirror, Reflection, Surface};
 use crate::scene::{MaterialId, MeshData, Scene};
 use crate::skin::SkinnedMesh;
 use crate::{Buffer, Context, MemoryLocation, Result};
@@ -324,6 +325,36 @@ impl Output {
             views: 1,
         }
     }
+
+    /// The view mask of a pass drawing the views: none for one.
+    pub(crate) fn view_mask(&self) -> u32 {
+        if self.views > 1 { (1 << self.views) - 1 } else { 0 }
+    }
+}
+
+/// The frame's buffers in the graph.
+struct Buffers {
+    skinned: BufferId,
+    view: BufferId,
+    records: BufferId,
+    commands: BufferId,
+    materials: BufferId,
+}
+
+/// One pass over the frame's draws: the mirror's or the views' own.
+struct Part<'a> {
+    name: &'static str,
+    target: ImageId,
+    depth: Option<ImageId>,
+    /// Its first view and draw in the frame's buffers.
+    first_view: u32,
+    first_draw: u32,
+    runs: Vec<Run>,
+    /// The pixels drawn.
+    area: vk::Rect2D,
+    clear: [f32; 4],
+    /// The mirror it shows, and its image.
+    shown: Option<(&'a Mirror, Surface, ImageId)>,
 }
 
 /// The forward pipelines (one per [`PipelineKey`]) and the per-frame view, draw record and command buffers.
@@ -356,7 +387,8 @@ impl Forward {
             pipelines: Vec::new(),
             view: ctx.create_buffer(
                 "view",
-                u64::from(output.views) * VIEW_WORDS as u64 * 4,
+                // The views, then those of a mirror (ADR 0174).
+                2 * u64::from(output.views) * VIEW_WORDS as u64 * 4,
                 U::STORAGE_BUFFER | U::TRANSFER_DST,
                 gpu,
             )?,
@@ -406,18 +438,24 @@ impl Forward {
         ])
     }
 
-    /// Adds the frame's two passes to `graph`: one writing the views, draw records, commands and the changed
+    /// What it draws into.
+    pub fn output(&self) -> Output {
+        self.output
+    }
+
+    /// Adds the frame's passes to `graph`: one writing the views, draw records, commands and the changed
     /// `materials` (index from [`Scene::add_material`], record from [`crate::material::pack`]), then the forward pass
     /// drawing `batches` into `target` (cleared to `clear`) with a transient depth buffer, view `i` into layer `i`;
     /// multisampled, into a transient colour image resolved into `target`. With `depth` (a [`DEPTH`] image of
     /// `target`'s size and layers, single-sampled), the depth is drawn into it instead, or resolved into it from
     /// sample zero when multisampled (ADR 0134). `skinned` is [`Scene::skinned`] in the graph, written by an
-    /// earlier skinning pass.
+    /// earlier skinning pass. With `mirror` (made for `target`'s size), a pass before the forward pass draws what
+    /// `views` see in it, those batches from its own views, and the forward pass shows that on its surface (ADR 0174).
     ///
     /// # Panics
     ///
-    /// If `batches` holds more draws than [`Forward::new`] or [`Forward::reserve`] made room for, a material index is
-    /// past the scene's buffer, or `views` and `target`'s layers are not the [`Output`]'s view count.
+    /// If the batches hold more draws than [`Forward::new`] or [`Forward::reserve`] made room for, a material index is
+    /// past the scene's buffer, or the views and `target`'s layers are not the [`Output`]'s view count.
     #[allow(clippy::too_many_arguments)]
     pub fn add<'a>(
         &'a self,
@@ -430,9 +468,17 @@ impl Forward {
         batches: &Batches,
         materials: &[(u32, [u32; MATERIAL_WORDS])],
         clear: [f32; 4],
+        mirror: Option<(&'a Mirror, &Reflection, &Batches)>,
     ) {
+        let mirrored = mirror.map_or(&[][..], |(_, r, _)| &r.views);
+        let mut records = batches.records.clone();
+        let mut commands = batches.commands.clone();
+        if let Some((_, _, b)) = mirror {
+            records.extend_from_slice(&b.records);
+            commands.extend_from_slice(&b.commands);
+        }
         assert!(
-            batches.len() <= self.max_draws as usize,
+            records.len() / RECORD_WORDS <= self.max_draws as usize,
             "more draws than Forward has room for"
         );
         let record = (MATERIAL_WORDS * 4) as u64;
@@ -446,32 +492,29 @@ impl Forward {
                 (u64::from(*index) * record, bytes(words))
             })
             .collect();
-        let Output {
-            color,
-            samples,
-            views: n,
-        } = self.output;
+        let n = self.output.views;
         assert!(
-            views.len() == n as usize && graph.layers(target) == n,
+            views.len() == n as usize && graph.layers(target) == n && [0, views.len()].contains(&mirrored.len()),
             "a view and a target layer per view of the Output"
         );
-        let view_words: Vec<u32> = views.iter().flat_map(View::words).collect();
-        let records = bytes(&batches.records);
-        let commands = bytes(&batches.commands);
-        let runs = batches.runs.clone();
-        let view_buf = graph.import_buffer(self.view.handle, &[Access::VertexRead, Access::FragmentRead]);
-        let records_buf = graph.import_buffer(self.records.handle, &[Access::VertexRead]);
-        let commands_buf = graph.import_buffer(self.commands.handle, &[Access::IndirectRead]);
-        let materials_buf = graph.import_buffer(scene.materials().handle, &[Access::VertexRead, Access::FragmentRead]);
+        let view_words: Vec<u32> = views.iter().chain(mirrored).flat_map(View::words).collect();
+        let (records, commands) = (bytes(&records), bytes(&commands));
+        let buffers = Buffers {
+            skinned,
+            view: graph.import_buffer(self.view.handle, &[Access::VertexRead, Access::FragmentRead]),
+            records: graph.import_buffer(self.records.handle, &[Access::VertexRead]),
+            commands: graph.import_buffer(self.commands.handle, &[Access::IndirectRead]),
+            materials: graph.import_buffer(scene.materials().handle, &[Access::VertexRead, Access::FragmentRead]),
+        };
         graph.add(
             Pass::new("draw upload")
-                .buffer(view_buf, Access::TransferWrite)
-                .buffer(records_buf, Access::TransferWrite)
-                .buffer(commands_buf, Access::TransferWrite)
-                .buffer(materials_buf, Access::TransferWrite)
+                .buffer(buffers.view, Access::TransferWrite)
+                .buffer(buffers.records, Access::TransferWrite)
+                .buffer(buffers.commands, Access::TransferWrite)
+                .buffer(buffers.materials, Access::TransferWrite)
                 .record(move |d, cmd| {
-                    // SAFETY: the graph records this outside a rendering scope; the buffers hold max_draws draws
-                    // and every material written was added to the scene.
+                    // SAFETY: the graph records this outside a rendering scope; the buffers hold max_draws draws and
+                    // twice the views, and every material written was added to the scene.
                     unsafe {
                         update(d, cmd, &self.view, 0, &bytes(&view_words));
                         update(d, cmd, &self.records, 0, &records);
@@ -482,49 +525,92 @@ impl Forward {
                     }
                 }),
         );
-        let extent = graph.extent(target);
+        let all = vk::Rect2D {
+            offset: vk::Offset2D::default(),
+            extent: graph.extent(target),
+        };
+        let shown = mirror.map(|(mirror, reflection, b)| {
+            assert!(mirror.target() == all.extent, "a mirror made for another target");
+            let image = mirror.import(graph);
+            let part = Part {
+                name: "mirror",
+                target: image,
+                depth: None,
+                first_view: n,
+                first_draw: batches.len() as u32,
+                runs: b.runs.clone(),
+                area: reflection.pixels(graph.extent(image)),
+                clear,
+                shown: None,
+            };
+            self.pass(graph, scene, &buffers, part);
+            (mirror, reflection.surface, image)
+        });
+        let part = Part {
+            name: "forward",
+            target,
+            depth,
+            first_view: 0,
+            first_draw: 0,
+            runs: batches.runs.clone(),
+            area: all,
+            clear,
+            shown,
+        };
+        self.pass(graph, scene, &buffers, part);
+    }
+
+    /// Adds the pass drawing `part` of the frame.
+    fn pass<'a>(&'a self, graph: &mut Graph<'a>, scene: &'a Scene, buffers: &Buffers, part: Part<'a>) {
+        let Output { color, samples, views } = self.output;
+        let extent = graph.extent(part.target);
         let attachment = |format, usage| ImageDesc {
             samples,
-            layers: n,
+            layers: views,
             ..ImageDesc::new(format, extent, usage)
         };
-        let kept = depth;
+        let kept = part.depth;
         let depth = match kept {
             Some(d) if samples == vk::SampleCountFlags::TYPE_1 => d,
             _ => graph.transient(attachment(DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)),
         };
         let msaa = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
         let multisampled = (samples != vk::SampleCountFlags::TYPE_1).then(|| graph.transient(attachment(color, msaa)));
+        let view = self.view.address + u64::from(part.first_view) * VIEW_WORDS as u64 * 4;
         let mut push = Vec::with_capacity(PUSH_SIZE as usize);
         for address in [
             scene.skinned().address,
             scene.attrs().address,
             scene.materials().address,
-            self.records.address,
-            self.view.address,
+            self.records.address + u64::from(part.first_draw) * RECORD_WORDS as u64 * 4,
+            view,
         ] {
             push.extend(address.to_le_bytes());
         }
-        let pass = match multisampled {
+        let load = Load::Clear(part.clear);
+        let mut pass = match multisampled {
             Some(m) => {
-                let pass = Pass::new("forward").color(m, Load::Clear(clear)).resolve(target);
+                let pass = Pass::new(part.name).color(m, load).resolve(part.target);
                 match kept {
                     Some(d) => pass.resolve_depth(d),
                     None => pass,
                 }
             }
-            None => Pass::new("forward").color(target, Load::Clear(clear)),
+            None => Pass::new(part.name).color(part.target, load),
         };
+        if let Some((.., image)) = part.shown {
+            pass = pass.sampled(image);
+        }
         graph.add(
-            pass.views(n)
+            pass.views(views)
                 .depth(depth, Load::Clear([0.0; 4]))
-                .buffer(skinned, Access::VertexRead)
-                .buffer(view_buf, Access::VertexRead)
-                .buffer(view_buf, Access::FragmentRead)
-                .buffer(records_buf, Access::VertexRead)
-                .buffer(commands_buf, Access::IndirectRead)
-                .buffer(materials_buf, Access::VertexRead)
-                .buffer(materials_buf, Access::FragmentRead)
+                .buffer(buffers.skinned, Access::VertexRead)
+                .buffer(buffers.view, Access::VertexRead)
+                .buffer(buffers.view, Access::FragmentRead)
+                .buffer(buffers.records, Access::VertexRead)
+                .buffer(buffers.commands, Access::IndirectRead)
+                .buffer(buffers.materials, Access::VertexRead)
+                .buffer(buffers.materials, Access::FragmentRead)
                 .record(move |d, cmd| {
                     let viewport = vk::Viewport {
                         x: 0.0,
@@ -534,10 +620,6 @@ impl Forward {
                         min_depth: 0.0,
                         max_depth: 1.0,
                     };
-                    let scissor = vk::Rect2D {
-                        offset: vk::Offset2D::default(),
-                        extent,
-                    };
                     let stages = vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT;
                     let graphics = vk::PipelineBindPoint::GRAPHICS;
                     let stride = (COMMAND_WORDS * 4) as u32;
@@ -545,13 +627,17 @@ impl Forward {
                     // stay within the commands written above.
                     unsafe {
                         d.cmd_set_viewport(cmd, 0, &[viewport]);
-                        d.cmd_set_scissor(cmd, 0, &[scissor]);
+                        d.cmd_set_scissor(cmd, 0, &[part.area]);
+                        // Before everything else: blended draws go over it.
+                        if let Some((mirror, surface, _)) = &part.shown {
+                            mirror.draw(d, cmd, view, surface);
+                        }
                         d.cmd_bind_descriptor_sets(cmd, graphics, self.layout, 0, &[scene.textures().set()], &[]);
                         d.cmd_push_constants(cmd, self.layout, stages, 0, &push);
                         d.cmd_bind_index_buffer(cmd, scene.indices().handle, 0, vk::IndexType::UINT32);
-                        for run in &runs {
+                        for run in &part.runs {
                             d.cmd_bind_pipeline(cmd, graphics, self.pipelines[run.key.index()]);
-                            let offset = u64::from(run.first) * u64::from(stride);
+                            let offset = u64::from(part.first_draw + run.first) * u64::from(stride);
                             d.cmd_draw_indexed_indirect(cmd, self.commands.handle, offset, run.count, stride);
                         }
                     }
@@ -677,12 +763,11 @@ unsafe fn create_pipelines(
     let dynamic_states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
     let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
     let formats = [output.color];
-    let view_mask = if output.views > 1 { (1 << output.views) - 1 } else { 0 };
     let mut renderings: Vec<_> = keys
         .iter()
         .map(|_| {
             vk::PipelineRenderingCreateInfo::default()
-                .view_mask(view_mask)
+                .view_mask(output.view_mask())
                 .color_attachment_formats(&formats)
                 .depth_attachment_format(DEPTH)
         })

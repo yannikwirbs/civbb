@@ -190,6 +190,7 @@ fn render_views(
             &batches,
             updates,
             [0.0, 0.0, 0.0, 1.0],
+            None,
         );
         graph.record(ctx, &mut pool, cmd).unwrap();
         let region = vk::BufferImageCopy::default()

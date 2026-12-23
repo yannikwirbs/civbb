@@ -30,6 +30,7 @@ use crate::gamepad::{Pad, Turning};
 use crate::gpu::Gpu;
 use crate::hearing::{Devices, Hearing};
 use crate::menu::ExpressionMenu;
+use crate::mirror::Mirror;
 use crate::net::remote::{Library, Loader};
 use crate::net::{Connect, Link, Network};
 use crate::package::{Handle, Package};
@@ -61,6 +62,8 @@ pub struct Config {
     pub world: Option<Handle>,
     /// The world's stations (ADR 0114).
     pub stations: Vec<Station>,
+    /// The world's mirror (ADR 0174).
+    pub mirror: Option<Mirror>,
     /// Scripted trackers drive the player's avatar (ADR 0113).
     pub trackers: Option<Scripted>,
     /// Scripted walking once the player is there: right and forward as the keys give them, for this many seconds.
@@ -337,6 +340,9 @@ impl Viewer {
         runtime.add_menu();
         runtime.world.resource_mut::<ExpressionMenu>().load_fonts();
         runtime.world.spawn_batch(cfg.stations.clone());
+        if let Some(mirror) = cfg.mirror {
+            runtime.world.insert_resource(mirror);
+        }
         if let Some(scripted) = cfg.trackers.clone() {
             runtime.add_trackers(Some(scripted));
         }
@@ -442,6 +448,10 @@ impl Viewer {
                 pitch: 0.15,
                 distance: (height * 1.6).max(cols * self.spacing * 1.2),
             };
+            let mirror = self.runtime.world.get_resource::<Mirror>();
+            if let Some((m, from)) = mirror.and_then(|m| Some((m, m.faced?))) {
+                self.camera = m.camera(from, -(rows - 1.0) * self.spacing);
+            }
         }
         let origins = grid(self.slots, self.spacing);
         let first = self.shown.len() * self.copies as usize;
@@ -845,6 +855,11 @@ impl ApplicationHandler for Viewer {
                         self.capture(false);
                     }
                     KeyCode::Tab => self.runtime.world.resource_mut::<ExpressionMenu>().toggle = true,
+                    KeyCode::KeyM => {
+                        if let Some(mut mirror) = self.runtime.world.get_resource_mut::<Mirror>() {
+                            mirror.toggle();
+                        }
+                    }
                     KeyCode::KeyC => self.runtime.world.resource_mut::<Input>().crouch = true,
                     KeyCode::KeyZ => self.runtime.world.resource_mut::<Input>().prone = true,
                     KeyCode::KeyE => self.runtime.world.resource_mut::<Input>().interact = true,

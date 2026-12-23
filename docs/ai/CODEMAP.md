@@ -106,6 +106,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/menu/voice.rs`: The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/microphone.rs`: Whether the microphone is on, shown fixed to the view, low on the left, in the headset and in the window (ADR
+- `src/mirror.rs`: The world's mirror (design doc §6, ADR 0174): one rectangle that the player switches on and off (M, or the menu's
 - `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
 - `src/net/clock.rs`: The server clock as the client estimates it (design doc §12 Timing, ADR 0148): an offset to the local clock from
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
@@ -319,6 +320,7 @@ Internal deps: civbb-core, civbb-format
 
 - `examples/clear.rs`: Opens a window and clears it every frame, following resizes; the real window loop lives in the client (#27).
 - `shaders/mesh.slang`: Forward uber-shaders: one vertex shader pulling skinned vertices, fragment shaders for PBR, Toon and Unlit
+- `shaders/mirror.slang`: A mirror's surface in the forward pass (ADR 0174): a rectangle showing the image of what is before it, drawn earlier
 - `shaders/overlay.slang`: UI (ADR 0117): triangles in pixels pulled by address, placed by a matrix per view (the window, or a panel in the
 - `shaders/skin.slang`: Compute skinning and sparse blendshapes (design doc §6, ADR 0022). Compiled by `cargo xtask shaders`.
 - `src/context.rs`: The Vulkan instance with validation in debug builds, device selection and the logical device with its one queue;
@@ -327,6 +329,7 @@ Internal deps: civbb-core, civbb-format
 - `src/lib.rs`: Renderer: a Vulkan 1.3 bootstrap, a render graph, compute skinning and a GPU-driven forward pass (design doc §6,
 - `src/material.rs`: Materials as the uber-shaders read them: one fixed-size record per material in the material buffer, and the
 - `src/memory.rs`: GPU buffers (each with its device address) and images allocated with `gpu-allocator`, plus one-shot submits and
+- `src/mirror.rs`: A planar mirror (design doc §6, ADR 0174): what the views see in it, the image that is drawn into and the surface
 - `src/overlay.rs`: The overlay pass: UI triangles in pixels drawn over the frame after the forward pass, placed by a matrix per view
 - `src/pool.rs`: Shared buffers handed out in ranges of elements: first fit, freed ranges merge with their free neighbours, and a
 - `src/renderer.rs`: Renders frames to a window: two frames in flight, acquire, record a frame's graph, submit and present,
@@ -338,6 +341,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/draw.rs`: The GPU-driven forward pass on a real device (ADR 0023): quads through skinning, shared buffers, bindless
 - `tests/forward.rs`: The forward pass without a device (ADRs 0023, 0034): pipeline keys, material records, outline draws, draw batching
 - `tests/graph.rs`: Render graph planning (ADRs 0021, 0023), no device needed: image transitions before each pass and into each
+- `tests/mirror.rs`: What views see in a mirror (ADR 0174), no device needed: places in its image, the near plane at the mirror, the part
 - `tests/overlay.rs`: The overlay pass on a real device (ADR 0117): plain and textured triangles in window pixels, blended over the
 - `tests/select.rs`: Device and surface format choice (ADR 0021), no device needed.
 - `tests/skin.rs`: Compute skinning and sparse blendshapes (ADR 0022): the active shape list without a device, and on a device the
@@ -562,6 +566,7 @@ Internal deps: none
 - `docs/adr/0171-late-is-no-violation.md`: 0171: Late is no violation, and a stalled line does not silence a client
 - `docs/adr/0172-voice-controls-and-lip-sync.md`: 0172: Voice controls, and visemes from the outline of a voice's spectrum
 - `docs/adr/0173-bound-hdr-defaults-baked-at-import.md`: 0173: The converted default of an animated `[HDR]` colour is baked at import
+- `docs/adr/0174-a-mirror-as-an-extra-view.md`: 0174: A mirror as an extra view of the frame
 - `docs/adr/0175-a-trickle-past-the-congestion-window.md`: 0175: A trickle past the congestion window while nothing is acknowledged
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

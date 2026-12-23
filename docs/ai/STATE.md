@@ -448,6 +448,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   ring of 48 segments drawn first by `gpu::overlay`. `view --vignette` (default 1 with `--xr`, else 0), `--seated`,
   `--one-handed left|right`; locomotion page entries `first + 2..=4` (`menu::LOCOMOTION`). Seen in a desktop capture
   (`view --avatar lean --world --vignette 1`, W held: edges darken); not in a headset (#174).
+- Mirror (#206, ADR 0174): `civbb_render::Surface::reflect(views)` gives a `Reflection` (views from behind with the mirror as
+  near plane, crop matrices for culling, area for the scissor), or `None` when unseen; `Mirror` holds the half-size image
+  (`SCALE`) and the surface's pipeline; `Forward::add(.., mirror)` draws a "mirror" pass, then the surface first in the forward
+  pass. `Use::Sampled`, `Pass::sampled`. Client: resource `mirror::Mirror { surface, on, faced }`, `Snapshot::mirror`,
+  `IslandSnapshot::seen` (`Directly` and `InMirror` for a hidden head, the second under the key's complement); `Gpu` makes the
+  image for the target's size and retires it when off. `world::MIRROR`; M or the Locomotion page; `view --world --mirror
+  on|off|near`. No LOD bias (#63), one mirror, none in mirrors; marks above talkers don't show in it. Never seen in a headset.
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 

@@ -9,6 +9,7 @@ use civbb_audio::device::Output;
 use civbb_audio::{RATE, mixer};
 use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
+use civbb_client::mirror::{Faced, Mirror};
 use civbb_client::net::Connect;
 use civbb_client::net::remote::{Loader, hex};
 use civbb_client::package::{self, Handle, Package, read as load_package, read_named};
@@ -19,6 +20,7 @@ use civbb_client::vr::Steer;
 use civbb_client::{parity, view};
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
 use civbb_protocol::InstanceId;
+use civbb_render::Surface;
 
 /// The offscreen target `measure` draws to: the viewer window's default size.
 const MEASURE_SIZE: (u32, u32) = (1280, 720);
@@ -27,8 +29,8 @@ const USAGE: &str = "usage:
   civbb-client bench [--avatars N] [--threads T[,T...]] [--frames F] [--warmup W]
                      [--avatar lean|bloated | --package <package.civpkg> --key <public-key-file>]
   civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
-                    [--warmup W] [--lod L] [--world] [--trackers 3|6|10] [--walk R,F,S] [--tone]
-                    [--avatar-sounds 0..1]
+                    [--warmup W] [--lod L] [--world [--mirror on|off|near]] [--trackers 3|6|10] [--walk R,F,S]
+                    [--tone] [--avatar-sounds 0..1]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]
@@ -53,7 +55,10 @@ last). --offscreen draws the --frames to a target of that size, without a window
 pixels of both Quest 3 eyes. --world shows the generated test world (ground, stairs, ramps, a platform, a wall) and the player walks
 through it (ADR 0110); E sits on its bench and gets up again, = and - scale the avatar (ADR 0114). X cycles
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
-world allows it (the test world does; ADR 0119). --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
+world allows it (the test world does; ADR 0119). M, or Mirror on the menu's Locomotion page, switches a mirror 3 m in
+front of the player's start on and off (ADR 0174). --mirror is for measuring what it costs: on and off have the camera
+look into it from behind the avatars, over their heads; near has it on, with the camera 1.5 m before it.
+--trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
 calibrated on the first frame (ADRs 0113, 0144). --walk walks for S seconds, right by R and forward by F (-1 to 1, as
 the keys do), then hands back to the keys. --tone plays a two-second test tone (ADR 0158).
 --avatar-sounds is the volume of the avatars' sounds (default 1, 0 turns them off; ADR 0169). A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
@@ -222,7 +227,7 @@ fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Res
 fn run_view(args: &[String]) -> ExitCode {
     let (mut packages, mut key, mut corpus, mut copies, mut frames, mut lod) = (Vec::new(), None, None, 1, None, 0);
     let mut warmup = 60;
-    let mut world = false;
+    let (mut world, mut mirror) = (false, None);
     let (mut trackers, mut walk) = (None, None);
     let mut turning = Turning::default();
     let mut steer = Steer::Head;
@@ -245,6 +250,13 @@ fn run_view(args: &[String]) -> ExitCode {
                 world = true;
                 Some(())
             }
+            "--mirror" => (match it.next().map(String::as_str) {
+                Some("on") => Some((true, Faced::Over)),
+                Some("off") => Some((false, Faced::Over)),
+                Some("near") => Some((true, Faced::Near)),
+                _ => None,
+            })
+            .map(|m| mirror = Some(m)),
             "--trackers" => (it.next().and_then(|v| v.parse().ok()))
                 .and_then(Scripted::new)
                 .map(|s| trackers = Some(s)),
@@ -322,6 +334,10 @@ fn run_view(args: &[String]) -> ExitCode {
         eprintln!("civbb-client: --offscreen needs --frames and no --xr\n{USAGE}");
         return ExitCode::from(2);
     }
+    if mirror.is_some() && !world {
+        eprintln!("civbb-client: --mirror needs --world\n{USAGE}");
+        return ExitCode::from(2);
+    }
     if talk != Talk::Off && connect.is_none() {
         eprintln!("civbb-client: --voice needs --connect\n{USAGE}");
         return ExitCode::from(2);
@@ -388,6 +404,7 @@ fn run_view(args: &[String]) -> ExitCode {
         warmup,
         world: world.then(|| Package::new(civbb_corpus::world(), Vec::new())),
         stations: if world { vec![test_station()] } else { Vec::new() },
+        mirror: world.then(|| test_mirror(mirror)),
         trackers,
         walk,
         turning,
@@ -464,6 +481,16 @@ fn test_station() -> Station {
         yaw: 0.0,
         exit: EXIT,
         seated: true,
+    }
+}
+
+/// The test world's mirror (ADR 0174), as `--mirror` asks for it.
+fn test_mirror(asked: Option<(bool, Faced)>) -> Mirror {
+    let [center, right, up] = civbb_corpus::world::MIRROR;
+    Mirror {
+        surface: Surface { center, right, up },
+        on: asked.is_some_and(|(on, _)| on),
+        faced: asked.map(|(_, from)| from),
     }
 }
 
@@ -652,6 +679,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         warmup,
         world: None,
         stations: Vec::new(),
+        mirror: None,
         trackers: None,
         walk: None,
         turning: Turning::default(),
