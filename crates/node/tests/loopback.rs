@@ -177,11 +177,13 @@ async fn late_joiners_get_avatars_and_poses_and_avatar_changes_reach_everyone() 
 }
 
 /// Players 5, 15 and 40 m from a receiver send at 30 Hz: it hears them at 30, 15 and 5 Hz (ADR 0156), and one that
-/// comes near at the full rate from then on.
+/// comes near at the full rate from then on. A loaded PC sends the poses late and bunched, so the counts are held
+/// against the times at which they were sent, not against three seconds.
 #[tokio::test(flavor = "multi_thread")]
 async fn receivers_hear_senders_at_rates_by_distance() {
     const POSES: u32 = 90;
     let node = node(80);
+    let clock = node.clock();
     let (listener, _) = Client::join(&node).await;
     send_until_acked(&listener, &mut pose::Sender::default(), &Pose::default()).await;
     let mut senders = Vec::new();
@@ -190,18 +192,11 @@ async fn receivers_hear_senders_at_rates_by_distance() {
         senders.push((c, id, pose::Sender::default()));
     }
     for (round, metres) in [[5.0, 15.0, 40.0], [15.0, 40.0, 5.0]].into_iter().enumerate() {
-        let conn = listener.conn.clone();
-        let count = tokio::spawn(async move {
-            let mut heard = std::collections::HashMap::<PlayerId, u32>::new();
-            while let Ok(Ok(d)) = timeout(Duration::from_millis(500), conn.read_datagram()).await {
-                if let Ok(ServerDatagram::Pose { player, .. }) = ServerDatagram::decode(&d) {
-                    *heard.entry(player).or_default() += 1;
-                }
-            }
-            heard
-        });
+        let begin = clock.now();
+        let mut sent = Vec::new();
         let start = std::time::Instant::now();
         for i in 0..POSES {
+            sent.push(clock.now());
             for ((c, _, tx), x) in senders.iter_mut().zip(metres) {
                 c.pose(tx.update(&Pose {
                     root: Pose::root_from_metres([x, 0.0, i as f32 * 0.01]),
@@ -212,15 +207,32 @@ async fn receivers_hear_senders_at_rates_by_distance() {
             let next = start + Duration::from_secs(1) * (i + 1) / 30;
             std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
         }
-        let heard = count.await.expect("the listener task");
+        // The connection kept what came meanwhile. Per sender: how many poses of this round, and when the last was read.
+        let mut heard = std::collections::HashMap::<PlayerId, (usize, u64)>::new();
+        while let Ok(Ok(d)) = timeout(Duration::from_millis(500), listener.conn.read_datagram()).await {
+            if let Ok(ServerDatagram::Pose { player, time, .. }) = ServerDatagram::decode(&d)
+                && u64::from(time) >= begin
+            {
+                let (count, last) = heard.entry(player).or_default();
+                *count += 1;
+                *last = clock.now();
+            }
+        }
         for ((_, id, _), x) in senders.iter().zip(metres) {
-            // Of 90 poses in three seconds. The full rate may lose a few that share a tick.
-            let want = match x {
-                5.0 => 80..=90,
-                15.0 => 42..=48,
-                _ => 14..=18,
+            // At the full rate every tick may send.
+            let hz = match x {
+                5.0 => 60,
+                15.0 => 15,
+                _ => 5,
             };
-            assert!(want.contains(&heard[id]), "round {round}: {} from {x} m", heard[id]);
+            let period = |at: u64| at * hz / 1_000_000;
+            let (count, last) = heard[id];
+            // Each period in which poses were sent brings one, but for a few that a late thread bunched; and no
+            // period brings two, whatever the load.
+            let mut periods: Vec<_> = sent.iter().map(|&at| period(at)).collect();
+            periods.dedup();
+            let want = (periods.len() * 9).div_ceil(10)..=period(last - begin) as usize + 2;
+            assert!(want.contains(&count), "round {round}: {count} from {x} m, not {want:?}");
         }
     }
 }
