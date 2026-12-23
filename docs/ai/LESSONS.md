@@ -105,3 +105,9 @@ Add a line to the matching file whenever something costs more than one attempt.
   "Access is denied (os error 5)" while `tail` still exits 0; close the viewer first.
 - Cargo never removes old build output: `target/debug` reached 148 GB in two months. When the disk gets tight, check that
   no build runs and delete `target/debug` only (`target/scratch` and loose files in `target` are earlier sessions' notes).
+- Slow builds with an idle CPU: look at each disk, not `PhysicalDisk(_Total)`, which averages it away
+  (`Get-Counter '\PhysicalDisk(*)\% Idle Time'`). The repository's drive is a SATA SSD that parallel builds saturate at
+  about 100 MB/s (2026-12-23: the same gate took 73 s alone, 330 and 578 s beside other builds).
+- cpal does not convert the format of captured sound on WASAPI, unlike played sound. After a lost frame Opus can bring a
+  pure gliding tone back several times too loud (#231): test loudness with a voice-like buzz, latency with a glide and
+  normalised correlation. Run real-time tests eight at once before trusting them.

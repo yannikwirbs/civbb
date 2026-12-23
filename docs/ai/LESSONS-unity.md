@@ -140,3 +140,7 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - Without a valid licence the exporter's C# can still be type-checked: `<Editor>/Data/NetCoreRuntime/dotnet.exe
   <Editor>/Data/DotNetSdkRoslyn/csc.dll` with every DLL of `Data/Managed/UnityEngine` and `Data/NetStandard/ref/2.1.0` as
   `-r:` (a response file; `-nostdlib+ -langversion:9.0`). `unity license status` says whether one is active.
+- `AudioClip.GetData` works in batch with `-nographics` after a PCM reimport; put the importer settings back afterwards
+  and the `.meta` stays byte-identical. `OnStateExit` fires when the cross-fade ends, not when it starts.
+- "Connectivity with IL Post Processor runner cannot be established yet", repeated for minutes, means the PC is
+  overloaded; the run finishes by itself.

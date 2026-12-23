@@ -22,7 +22,8 @@ name the issues or the number of workers: $ARGUMENTS
    `cargo xtask codemap && cargo fmt --all && cargo xtask ci`, fix, push. Send real defects back to the worker with
    SendMessage. A red gate never gets pushed.
 6. **Write** what the worker reported into STATE.md, the lessons and `docs/adr/README.md`. Keep its worktree: its
-   `target` serves the next issue. Remove one (`git worktree remove`, then its branch) only for disk space.
+   `target` serves the next issue. Remove one only for disk space: first the link
+   (`cmd //c rmdir <its target>`), then `git worktree remove`, its branch and its folder beside `main`'s real `target`.
 7. **Next**: give the free slot the next suitable issue; issues that waited for this one are now possible.
 8. **End** when the owner says so, nothing suitable is left, or the context hook reports. Let running workers finish and
    merge them, run the measurements that waited, then CLAUDE.md's end-of-session steps. Tell the owner what was closed,

@@ -106,3 +106,6 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   looks frozen, compare the two (window topmost through `SetWindowPos`) and read the title's fps before concluding.
 - To script walking in a viewer window: `view ... --walk R,F,S`. The default camera is a fixed orbit looking towards -Z
   from in front of the origin: a player walking towards +Z goes behind it.
+- Anything that caches a scene buffer's device address goes stale when the buffer grows (ADR 0163): keep element offsets
+  and take the address from `Scene` when recording. Free GPU things by `Renderer::submitted`/`finished`, not by counting
+  snapshots: skipped frames submit nothing.
