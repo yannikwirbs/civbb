@@ -683,7 +683,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Voice (ADR 0161): `opus` (ropus 0.12.18; any bytes decode to one frame within ±1, a panic ends that voice only),
   `capture` (microphone to 20 ms mono frames), `resample`, `playout` (jitter buffer), `speaker` (packets to mixer source,
   `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: processing #224,
-  volume, mute and device choice #225, a VR button #230.
+  volume, mute and device choice #225, a VR button #230. The client's network thread runs at `THREAD_PRIORITY_HIGHEST` on
+  Windows (ADR 0166), so voice frames are not late when every core is busy.
 - Position (ADR 0165, our own filter instead of Steam Audio): `spatial.rs`: `Source::place(Place { towards: [right, up,
   back], gain })` for `Spec::spatial` sources, one atomic word, silent until placed, faded over 10 ms; one 136-tap FIR per
   ear in the callback; stereo is mixed to mono. `Falloff { near, far }` is the gain by distance, worked out by the caller;
@@ -723,7 +724,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `PlayerJoined { player, avatar, pose }` (flags byte) is the snapshot, its pose a full update from the newcomer's
   relay sender (client applies and acks it like a datagram); live joins carry no pose. Tests:
   `tests/loopback.rs` (join, relay, leave, drop, refusals; `receivers_hear_senders_at_rates_by_distance` holds its counts
-  against the times at which the poses were sent, not against three seconds, #232).
+  against the times at which the poses were sent, not against three seconds, #232). The node's integration tests raise
+  their process priority (`tests/client/mod.rs`, `prioritise`); a new test file with a client of its own must call it.
   Validation (ADR 0146, `validate.rs`): token buckets per connection (poses 40/s burst 60, ack entries 40/s per
   max player, avatar changes burst 5 then 1/s, held with the newest winning); `in_range` per update (goals and bends
   within 8 m of the origin in avatar space, #200 makes it avatar-relative; fingers, pitch, gestures, tracking type,
