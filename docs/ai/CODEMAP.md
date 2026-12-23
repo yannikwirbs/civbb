@@ -18,6 +18,7 @@ Internal deps: civbb-core, civbb-format
 - `src/curve.rs`: Evaluates a curve of Hermite keys with Unity `AnimationCurve` semantics (ADR 0007).
 - `src/defaults/poses.rs`: Generated built-in clips (ADR 0108): key poses and a procedural gait in muscle space, each key's body height
 - `src/defaults.rs`: Built-in locomotion (ADR 0108): substitutes for the SDK's empty proxy clips and default Base, Gesture and Action
+- `src/eyes.rs`: Automatic blinking and eye look from an avatar's [`Face`](civbb_format::face::Face) (design doc §7, ADR 0168): when
 - `src/frames.rs`: Unity's muscle frames derived from a humanoid's rest pose (#53, ADR 0064), for sources that carry none (glTF,
 - `src/ik.rs`: Full-body IK (design doc §7, ADRs 0111, 0112): 3-, 6- and 10-point goals in avatar space reached by a FABRIK
 - `src/lib.rs`: Animation runtime: curve binding, clip sampling, Mecanim state machines, blend trees, muscles and constraints (design
@@ -35,6 +36,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/constraint.rs`: Constraints (ADR 0018): every case recorded from Unity's constraints (`tests/unity/constraints.json`), and
 - `tests/curve.rs`: Unity `AnimationCurve` key semantics, hand-derived from the Hermite basis (ADR 0007): clamp, tangent scaling,
 - `tests/defaults.rs`: Built-in locomotion (ADR 0108) on the generated humanoid: proxy names, the merged layers, and the poses they
+- `tests/eyes.rs`: Automatic blinking and eye look (ADR 0168): the schedule, whom the eyes follow, and how the bones and shapes move.
 - `tests/golden.rs`: Golden-file conformance: runs every `tests/golden/*.json` case frame by frame and compares the pose.
 - `tests/ik.rs`: Full-body IK (ADRs 0111, 0112) on the lean corpus humanoid: reachable targets are met within 1 mm with bone
 - `tests/machine.rs`: Mecanim state machine conformance, hand-derived from the Unity manual (ADR 0008): entry, exit time, durations,
@@ -92,6 +94,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
 - `src/island.rs`: One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
+- `src/look.rs`: Automatic eyes (design doc §7, ADR 0168): the system that lets every avatar blink and look at the nearest head in view,
 - `src/main.rs`: `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
@@ -121,6 +124,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
 - `tests/jitter.rs`: The jitter buffer and the clock estimate (ADR 0148) under simulated delay, jitter and loss: playback stays near the
+- `tests/look.rs`: Automatic eyes on the frame schedule (ADR 0168): avatars blink and look at each other, and leave the eyes alone while
 - `tests/measure.rs`: `civbb-client measure` (ADR 0032): debug builds refuse, release builds print CPU times and, with a device, GPU
 - `tests/menu.rs`: The expression menu on the frame schedule (ADR 0117): simulated mouse input opens the lean corpus avatar's menu,
 - `tests/net.rs`: The network thread against a loopback node (ADR 0140): synced parameters pack in table order, a walking player's
@@ -351,6 +355,7 @@ Deterministic generator of synthetic test avatars (lean control and deliberately
 
 Internal deps: civbb-format
 
+- `src/eyes.rs`: Eyes for a generated avatar: eye bones, lids that blink and an eye look by bones or by shapes, as VRM and legacy avatars
 - `src/gltf.rs`: Exports an avatar's node, mesh, skin and morph subset as GLB, the importer's test input.
 - `src/lib.rs`: Deterministic synthetic avatars: a lean control and a deliberately bloated worst case (design doc §21).
 - `src/world.rs`: The test world (ADR 0110): ground, stairs and two ramps up to a platform, and a wall, as rigid meshes, CC0.
@@ -533,6 +538,7 @@ Internal deps: none
 - `docs/adr/0164-sprint-worktrees-are-kept-and-seeded.md`: 0164: Sprint worktrees are kept between issues, and new ones start with main's built dependencies
 - `docs/adr/0165-voices-from-where-they-are.md`: 0165: Voices from where they are: measured ear responses in our mixer, not Steam Audio yet
 - `docs/adr/0167-places-of-joining-players.md`: 0167: Joining players take a free place around the origin
+- `docs/adr/0168-automatic-blinking-and-eye-look.md`: 0168: Automatic blinking and eye look
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

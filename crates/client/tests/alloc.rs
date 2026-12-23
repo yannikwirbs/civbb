@@ -94,7 +94,9 @@ fn island_steps_do_not_allocate_after_warm_up() {
 #[test]
 fn frames_do_not_allocate_after_warm_up() {
     for (name, spec) in [("lean", civbb_corpus::lean()), ("bloated", civbb_corpus::bloated())] {
-        let model = Arc::new(Model::new(&civbb_corpus::generate(&spec)));
+        let mut avatar = civbb_corpus::generate(&spec);
+        civbb_corpus::eyes::add(&mut avatar, false);
+        let model = Arc::new(Model::new(&avatar));
         // Close enough that contacts of neighbours touch.
         let mut islands: Vec<Island> = (0..4)
             .map(|id| {
@@ -108,6 +110,7 @@ fn frames_do_not_allocate_after_warm_up() {
         // One worker: the calling thread runs every job, so the thread-local count sees them all.
         let pool = Arc::new(civbb_core::jobs::pool(1, || {}));
         let mut runtime = Runtime::with_workers(Arc::clone(&pool));
+        runtime.add_eyes();
         for island in &islands {
             runtime.spawn(Island::new(Arc::clone(&model), island.id, island.local, island.origin));
         }

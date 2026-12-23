@@ -1,5 +1,6 @@
 //! Deterministic synthetic avatars: a lean control and a deliberately bloated worst case (design doc §21).
 
+pub mod eyes;
 pub mod gltf;
 pub mod world;
 

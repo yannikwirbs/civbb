@@ -9,6 +9,7 @@ pub mod constraint;
 pub mod controller;
 pub mod curve;
 pub mod defaults;
+pub mod eyes;
 pub mod frames;
 pub mod ik;
 pub mod machine;

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use civbb_anim::action::{PoseSources, coerce, part_index};
+use civbb_anim::eyes::{self, Eyes};
 use civbb_anim::ik::{Solver, Targets};
 use civbb_anim::material;
 use civbb_anim::{Constraints, Controller, Instance, Slot, Target};
@@ -44,6 +45,12 @@ pub struct Model {
     head: Option<(NodeIndex, Vec<bool>)>,
     /// The player's hand receivers (ADR 0136), left and right; `None` without both humanoid hands.
     hands: Option<[Receiver; 2]>,
+    /// Automatic blinking and eye look (ADR 0168); `None` for a face set up for neither.
+    eyes: Option<Eyes>,
+    /// Where the eyes are; `None` without a humanoid head.
+    eye_point: Option<eyes::Head>,
+    /// The entry that says the user's own eyes are tracked, if the avatar has it.
+    eye_tracking: Option<EntryIndex>,
 }
 
 /// A state entry a system writes, with its kind to coerce the value to.
@@ -134,7 +141,11 @@ impl Model {
                 }
                 (h, under)
             });
+        let tracking = |c: &Controller| crate::face::find(&c.state, crate::face::ACTIVE[0]);
         Self {
+            eyes: Eyes::new(avatar, controller.as_ref()),
+            eye_point: eyes::Head::new(avatar),
+            eye_tracking: controller.as_ref().and_then(tracking),
             controller,
             constraints: Constraints::new(avatar),
             ik: Solver::new(avatar),
@@ -189,6 +200,8 @@ pub struct Island {
     contacts: ContactState,
     /// The model's contacts and the player's hand receivers after them, once [`Island::feel_hands`] added them.
     felt: Option<ContactRig>,
+    /// The automatic eyes, still until [`Island::advance_eyes`] is called.
+    eyes: eyes::State,
     locals: Vec<Transform>,
     /// Each node's own active flag, before its ancestors are taken into account.
     own_active: Vec<bool>,
@@ -212,6 +225,7 @@ impl Island {
             chains: State::new(&model.chains),
             contacts: ContactState::new(&model.contacts),
             felt: None,
+            eyes: eyes::State::new(id),
             locals: model.rest.clone(),
             own_active: model.active.clone(),
             active: vec![false; n],
@@ -280,7 +294,7 @@ impl Island {
     }
 
     /// Writes each mesh's blendshape weights (0 to 1) after the last step into `out`: the animator's value where a
-    /// clip binds the shape, its default weight elsewhere.
+    /// clip binds the shape, its default weight elsewhere; then the automatic eyes' shapes.
     pub fn shape_weights(&self, out: &mut Vec<Vec<f32>>) {
         out.clone_from(&self.model.shapes);
         if let (Some(c), Some(a)) = (&self.model.controller, &self.animator) {
@@ -290,6 +304,41 @@ impl Island {
                 }
             }
         }
+        if let Some(e) = self.free_eyes() {
+            self.eyes.shapes(e, &self.model.shapes, out);
+        }
+    }
+
+    /// Says that the user's own eyes are tracked in this frame: the automatic ones step aside (ADR 0168).
+    pub fn track_eyes(&mut self) {
+        self.eyes.track();
+    }
+
+    /// The point between the avatar's eyes in the world after the last step; `None` without a humanoid head.
+    pub fn eye_point(&self) -> Option<Vec3> {
+        Some(self.model.eye_point.as_ref()?.place(&self.world)?.pos)
+    }
+
+    /// Lets `dt` seconds pass for the automatic eyes, which the next [`Island::step`] turns: `heads` are the avatars
+    /// to look at by id, sorted, each with its [`Island::eye_point`].
+    pub fn advance_eyes(&mut self, dt: f32, heads: &[(u64, Vec3)]) {
+        let Self {
+            id,
+            model,
+            animator,
+            eyes,
+            world,
+            ..
+        } = self;
+        match free_eyes(model, animator.as_ref(), eyes) {
+            Some(e) => eyes.advance(dt, e, (*id, model.eye_point.as_ref(), world), heads),
+            None => eyes.rest(dt),
+        }
+    }
+
+    /// The avatar's automatic eyes, unless its user's are tracked or its animator took them over.
+    fn free_eyes(&self) -> Option<&Eyes> {
+        free_eyes(&self.model, self.animator.as_ref(), &self.eyes)
     }
 
     /// Writes the materials of every animated renderer after the last step into `out`, flattened in
@@ -381,6 +430,7 @@ impl Island {
             world,
             constraint_scratch,
             targets,
+            eyes,
             ..
         } = self;
         let m = &**model;
@@ -421,6 +471,9 @@ impl Island {
                 }
                 a.write_constraints(c, &m.constraints, constraint_scratch);
             }
+            if let Some(e) = free_eyes(m, animator.as_ref(), eyes) {
+                eyes.turn(e, locals);
+            }
         });
         counters.time(System::Constraints, || {
             m.constraints.evaluate(locals, constraint_scratch)
@@ -451,4 +504,15 @@ impl Island {
             local: self.local,
         }
     }
+}
+
+/// `model`'s automatic eyes, unless `state` or the avatar's own entry says that the user's are tracked, or the animator
+/// took the eyes from tracking.
+fn free_eyes<'m>(model: &'m Model, animator: Option<&Instance>, state: &eyes::State) -> Option<&'m Eyes> {
+    let eyes = model.eyes.as_ref().filter(|_| !state.tracked())?;
+    let taken = animator.is_some_and(|a| {
+        let tracked = model.eye_tracking.is_some_and(|e| a.params[e as usize] != 0.0);
+        tracked || a.pose_sources[part_index(PosePart::Eyes)] == PoseSource::Animation
+    });
+    (!taken).then_some(eyes)
 }
