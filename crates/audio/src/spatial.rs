@@ -97,13 +97,14 @@ impl Default for Ears {
 type Pair = [[f32; LENGTH]; CHANNELS];
 
 impl Ears {
-    fn filters(&self, place: Place) -> Pair {
+    fn filters(&self, place: Place, blend: f32) -> Pair {
         let [x, y, z] = place.towards;
-        [x, -x].map(|x| self.filter([x, y, z], place.gain))
+        [x, -x].map(|x| self.filter([x, y, z], place.gain, blend))
     }
 
-    /// The left ear's filter for sound from `towards`, of length 1, between the four tabled directions around it.
-    fn filter(&self, [x, y, z]: [f32; 3], gain: f32) -> [f32; LENGTH] {
+    /// The left ear's filter for sound from `towards`, of length 1, between the four tabled directions around it. Below 1,
+    /// `blend` leaves that much of the ear's response and of its delay, and lets the rest of the sound through as it is.
+    fn filter(&self, [x, y, z]: [f32; 3], gain: f32, blend: f32) -> [f32; LENGTH] {
         let mut filter = [0.0; LENGTH];
         if gain == 0.0 {
             return filter;
@@ -123,7 +124,13 @@ impl Ears {
                 *r += t * share * gain;
             }
         }
-        let late = EARLY + delay(-x);
+        if blend < 1.0 {
+            // At the response's peak, so that the two do not cancel each other.
+            let peak = (0..TAPS).max_by(|&a, &b| response[a].abs().total_cmp(&response[b].abs()));
+            response.iter_mut().for_each(|r| *r *= blend);
+            response[peak.unwrap_or(0)] += (1.0 - blend) * gain;
+        }
+        let late = EARLY + delay(-x * blend);
         for (k, share) in between(late.fract()).into_iter().enumerate() {
             for (f, r) in filter[late as usize + k..].iter_mut().zip(&response) {
                 *f += r * share;
@@ -136,6 +143,8 @@ impl Ears {
 /// A source's place in the mixer: turns one channel into what each ear hears.
 pub(crate) struct Spatial {
     place: Arc<AtomicU64>,
+    /// [`crate::mixer::Spec::spatial`].
+    blend: f32,
     /// The place `after` is for.
     held: u64,
     /// The filters heard, and those faded to while `faded` is under [`FADE`]; else both are the same.
@@ -159,9 +168,10 @@ impl Placed {
 }
 
 impl Spatial {
-    pub(crate) fn new(place: &Placed) -> Self {
+    pub(crate) fn new(place: &Placed, blend: f32) -> Self {
         Spatial {
             place: place.0.clone(),
+            blend,
             held: 0,
             before: [[0.0; LENGTH]; CHANNELS],
             after: [[0.0; LENGTH]; CHANNELS],
@@ -197,7 +207,7 @@ impl Spatial {
                 let place = self.place.load(Ordering::Relaxed);
                 if place != self.held {
                     (self.held, self.faded) = (place, 0);
-                    self.after = ears.filters(Place::unpack(place));
+                    self.after = ears.filters(Place::unpack(place), self.blend);
                 }
                 if quiet && at == 0 {
                     // Nothing sounds that could jump.

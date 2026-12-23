@@ -54,20 +54,23 @@ Audio: a mixer stepped by the audio thread, loudness protection and the output d
 Internal deps: none
 
 - `benches/callback.rs`: What the audio callback costs per 10 ms (#223, ADR 0165): voices that are only mixed, heard from a place, and heard from
+- `benches/clip.rs`: What decoding avatars' sounds costs the thread that does it (ADR 0169), per clip playing and 10 ms of sound:
 - `build.rs`: Makes the table of ear responses `src/spatial.rs` includes (ADR 0165): from the measurements of a dummy head in the
 - `src/capture.rs`: What a microphone gives, cut into frames for Opus (ADR 0161): one channel at 48 kHz, each frame with the time it was
+- `src/clip.rs`: Clips (ADR 0169): their Opus packets as they came, decoded packet by packet while they play, and never louder than a
 - `src/device.rs`: The output device (ADR 0158) and the microphone (ADR 0161): for each a thread keeps a stream open on the system's
 - `src/ear.rs`: How sound reaches the left ear of a rigid sphere, for `build.rs` and [`crate::spatial`] alike: the build takes this delay
 - `src/level.rs`: Loudness protection on the listener's side (design doc §13): the normaliser of one voice and the hard limiter on the
 - `src/lib.rs`: Audio (design doc §13, ADR 0158): sources mixed to stereo by the audio callback, a normaliser per voice, a hard
 - `src/mixer.rs`: The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
-- `src/opus.rs`: Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes.
+- `src/opus.rs`: Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes, also
 - `src/playout.rs`: The jitter buffer of one speaker (ADR 0161): holds its packets until their time on the server clock plus a delay that
 - `src/resample.rs`: A windowed-sinc resampler for one channel (ADR 0161): brings a microphone to 48 kHz and plays a voice a little faster
 - `src/spatial.rs`: Where a source is heard from (design doc §13, ADR 0165): each ear's response to its direction, measured on a dummy head,
 - `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, and the source kept filled just far enough
 - `tests/alloc.rs`: The audio callback's rule (ADR 0158): rendering allocates and frees nothing, not when sources come or go either. A
 - `tests/capture.rs`: What a device records becomes 20 ms frames of one channel at 48 kHz with the right times (ADR 0161), whatever its format.
+- `tests/clip.rs`: Clips from their packets to the mixer (ADR 0169), stepped by hand: they play whole and from anywhere, loop without a gap,
 - `tests/device.rs`: The output thread (ADR 0158), with a device or without: sources drain in real time and dropping it ends it. The
 - `tests/mixer.rs`: The mixer stepped by hand, without a device (ADR 0158): sums and gains, what a source does at its end, the
 - `tests/opus.rs`: Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
@@ -107,6 +110,8 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
+- `src/sounds/sources.rs`: What an avatar's audio sources are doing (design doc §13, ADR 0169): started, changed and stopped by the animator's audio
+- `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167): on rings around the world's origin, facing the middle, on free
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/texture.rs`: Texture blobs decoded for the renderer with bounded sizes: PNG and JPEG to RGBA8, Basis Universal KTX2 to BC7.
@@ -275,6 +280,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `tests/prune.rs`: Pruning (ADR 0026): unused skin joints, unreferenced nodes and undriven blendshapes go; everything referenced,
 - `tests/report.rs`: The per-avatar report (ADR 0032): the lean corpus avatar's counts per stage against a golden JSON, the package
 - `tests/schema.rs`: The `CIVBB_*` JSON Schemas (ADR 0086 point 2): `docs/spec/schema/*.schema.json` equal what the format types
+- `tests/sounds.rs`: Avatars' sounds from a source document to the mixer (#226, ADR 0169), stepped by hand and heard by nobody: a compiled and
 - `tests/texture.rs`: Texture atlasing and KTX2 compression (ADR 0029): every vertex samples the same texel through the atlas as
 - `tests/unity_dialect.rs`: Unity dialect 1 (ADR 0085): the exporter's `X_*` extensions as format v25 wrote them, frozen in
 - `tests/unity_export.rs`: The Unity exporter's output against Unity itself (#36): clips sampled by civbb-anim on an exported GLB match
@@ -540,6 +546,7 @@ Internal deps: none
 - `docs/adr/0166-priority-of-the-network-thread.md`: 0166: The client's network thread runs before normal threads
 - `docs/adr/0167-places-of-joining-players.md`: 0167: Joining players take a free place around the origin
 - `docs/adr/0168-automatic-blinking-and-eye-look.md`: 0168: Automatic blinking and eye look
+- `docs/adr/0169-avatar-sounds.md`: 0169: Avatar sounds: played by a thread of their own, never louder than a voice
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

@@ -27,5 +27,10 @@ windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 name = "callback"
 harness = false
 
+# What decoding clips costs (#226): `cargo bench -p civbb-audio --bench clip`.
+[[bench]]
+name = "clip"
+harness = false
+
 [lints]
 workspace = true

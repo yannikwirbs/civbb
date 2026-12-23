@@ -5,7 +5,7 @@ cargo-fuzz targets for the parsers of untrusted input (design doc §16): `packag
 `gltf_import` (which also covers VRM), `compile` (the compiler stages after import, except texture
 encoding; they must leave a valid avatar), `ktx2_transcode` (the client's KTX2 to BC7 transcoding), `protocol_decode` (every network message and
 stream framing; decoded messages must re-encode to the same bytes), `voice_decode` (a speaker's packets through the jitter
-buffer and the Opus decoder). Kept out of the main workspace because it needs nightly and libFuzzer.
+buffer and the Opus decoder), `clip_play` (an avatar's audio clip into the mixer, from anywhere, looping, at any speed). Kept out of the main workspace because it needs nightly and libFuzzer.
 
 CI (`.github/workflows/fuzz.yml`) runs each target for a minute on every push to `main` and for longer every night.
 Locally:

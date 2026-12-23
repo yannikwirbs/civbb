@@ -23,6 +23,7 @@ use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::Handle;
 use crate::player::{Input, Player, WorldRules, player_system};
+use crate::sounds::{AvatarSounds, sounds_system};
 use crate::touch::touch_system;
 use crate::tracking::{Scripted, Trackers, scripted_system, trackers_system};
 use crate::voice::{self, Voice, voice_system};
@@ -292,6 +293,14 @@ impl Runtime {
         self.world.insert_resource(voice);
         (self.schedule).add_systems(voice_system.before(network_system).in_set(Step::NetworkApply));
         self.schedule.add_systems(voice::place_system.in_set(Step::Extract));
+    }
+
+    /// Makes the avatars shown heard (ADR 0169), from the camera or headset.
+    pub fn add_sounds(&mut self, sounds: AvatarSounds) {
+        self.world.init_resource::<Camera>();
+        self.world.init_resource::<WorldRules>();
+        self.world.insert_resource(sounds);
+        self.schedule.add_systems(sounds_system.in_set(Step::Extract));
     }
 
     /// Shows the other players (ADR 0141, after [`Self::add_network`]): between frames an island per player, showing

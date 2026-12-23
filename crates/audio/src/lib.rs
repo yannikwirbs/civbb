@@ -4,6 +4,7 @@
 //! Everything runs at [`RATE`]; devices with other rates are converted by the platform.
 
 pub mod capture;
+pub mod clip;
 pub mod device;
 mod ear;
 pub mod level;

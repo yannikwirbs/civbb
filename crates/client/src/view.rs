@@ -6,6 +6,8 @@ use std::collections::{HashSet, VecDeque};
 use std::time::Instant;
 
 use bevy_tasks::Task;
+use civbb_audio::device::Output;
+use civbb_audio::mixer::mixer;
 use civbb_core::math::{Pose, add, mat4_mul};
 use civbb_format::Document;
 use civbb_format::math::{Mat4, Vec3};
@@ -32,6 +34,7 @@ use crate::net::{Connect, Link, Network};
 use crate::package::{Handle, Package};
 use crate::player::{Input, Player, RESIZE, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
+use crate::sounds::AvatarSounds;
 use crate::station::Station;
 pub use crate::texture::{Texels, TextureImage, decode_textures, transcode_ktx2};
 use crate::tracking::Scripted;
@@ -77,6 +80,9 @@ pub struct Config {
     pub connect: Option<Connect>,
     /// When the player's microphone is sent there (ADR 0161).
     pub talk: Talk,
+    /// The volume of the avatars' sounds, 0 to 1 ([`AvatarSounds::volume`]); `None` never plays any, and opens no output for
+    /// them.
+    pub sounds: Option<f32>,
     /// Finds other players' avatars that are not shown here by content id (a cache directory, ADR 0141).
     pub find: Option<Loader>,
 }
@@ -308,6 +314,8 @@ pub(crate) struct Viewer {
     timing: Timing,
     validation_errors: u32,
     pub(crate) error: Option<String>,
+    /// Plays voices and avatars' sounds.
+    _output: Option<Output>,
     /// The XR runtime's frame the next [`Viewer::frame`] is for, if it paces them (ADR 0123).
     pub(crate) pace: Option<Pace>,
 }
@@ -333,11 +341,23 @@ impl Viewer {
         if let Some(scripted) = cfg.trackers.clone() {
             runtime.add_trackers(Some(scripted));
         }
+        let (control, mixer) = mixer();
+        let output = (cfg.sounds.is_some() || cfg.connect.is_some()).then(|| {
+            Output::start(mixer, |line| eprintln!("civbb-client: audio: {line}"))
+                .inspect_err(|e| eprintln!("civbb-client: audio thread not started: {e}"))
+        });
+        let output = output.and_then(Result::ok);
+        if let Some(volume) = cfg.sounds.filter(|_| output.is_some()) {
+            match AvatarSounds::start(control.clone(), volume) {
+                Ok(sounds) => runtime.add_sounds(sounds),
+                Err(e) => eprintln!("civbb-client: no avatar sounds: {e}"),
+            }
+        }
         match cfg.connect.map(Link::connect) {
             Some(Ok(mut link)) => {
                 let line = link.voice();
                 runtime.add_network(link);
-                match line.map(|line| Voice::on_devices(line, cfg.talk)) {
+                match line.map(|line| Voice::on_microphone(line, control, cfg.talk)) {
                     Some(Ok(voice)) => runtime.add_voice(voice),
                     Some(Err(e)) => eprintln!("civbb-client: no voices: {e}"),
                     None => {}
@@ -381,6 +401,7 @@ impl Viewer {
             timing: Timing::default(),
             validation_errors: 0,
             error: None,
+            _output: output,
             pace: None,
         }
     }

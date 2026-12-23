@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
+use civbb_audio::clip::Clip;
+use civbb_format::audio::{OpusClip, check_clips};
 use civbb_format::package::{ContentKind, Header, PackageError, Platform};
 use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, VerifyingKey, validate};
 use civbb_protocol::AvatarId;
@@ -38,11 +40,21 @@ impl Package {
 
     /// [`Package::new`] for the package with content id `content`.
     pub fn named(avatar: Document, textures: Vec<Option<TextureImage>>, content: Option<AvatarId>) -> Handle {
+        Self::sounding(avatar, textures, Vec::new(), content)
+    }
+
+    /// [`Package::named`] with the avatar's audio clips.
+    pub fn sounding(
+        avatar: Document,
+        textures: Vec<Option<TextureImage>>,
+        clips: Vec<Arc<Clip>>,
+        content: Option<AvatarId>,
+    ) -> Handle {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Arc::new(Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             content,
-            model: Arc::new(Model::new(&avatar)),
+            model: Arc::new(Model::new(&avatar).with_clips(clips)),
             avatar,
             textures,
         })
@@ -115,12 +127,29 @@ fn public_key(hex: &str) -> Option<VerifyingKey> {
 /// textures.
 #[allow(clippy::type_complexity)]
 pub fn read(path: &Path, keys: &Path) -> Result<(Document, Vec<Option<TextureImage>>), String> {
-    read_named(path, keys).map(|(_, avatar, textures)| (avatar, textures))
+    read_named(path, keys).map(|(_, avatar, textures, _)| (avatar, textures))
 }
 
-/// [`read`], with the package's content id.
+/// An avatar's audio clips, still encoded. One whose clips fail the checks is silent, with a line saying why; so are
+/// packages built without the compiler's stages, which hold WAV files.
+fn clips(avatar: &Document, package: &civbb_format::Package) -> Vec<Arc<Clip>> {
+    let blob = |id| package.blob(id);
+    if let Err(e) = check_clips(&avatar.audio, &Caps::default(), blob) {
+        eprintln!("civbb-client: {} is silent: {e}", avatar.name);
+        return Vec::new();
+    }
+    (avatar.audio.clips.iter())
+        .filter_map(|c| OpusClip::parse(blob(c.blob)?).ok())
+        .map(|c| Arc::new(Clip::new(c.channels, c.pre_skip, c.samples, c.packets())))
+        .collect()
+}
+
+/// [`read`], with the package's content id first and the avatar's audio clips last.
 #[allow(clippy::type_complexity)]
-pub fn read_named(path: &Path, keys: &Path) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>), String> {
+pub fn read_named(
+    path: &Path,
+    keys: &Path,
+) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>, Vec<Arc<Clip>>), String> {
     let keys = trusted_keys(keys)?;
     let limits = ReadLimits::default();
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -135,5 +164,6 @@ pub fn read_named(path: &Path, keys: &Path) -> Result<(AvatarId, Document, Vec<O
         format!("invalid avatar: {}", list.join("; "))
     })?;
     let textures = decode_textures(&avatar, |id| pkg.blob(id));
-    Ok((AvatarId(pkg.id().0), avatar, textures))
+    let clips = clips(&avatar, &pkg);
+    Ok((AvatarId(pkg.id().0), avatar, textures, clips))
 }

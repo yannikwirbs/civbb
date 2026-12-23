@@ -61,7 +61,7 @@ fn from_ahead(sound: &[f32]) -> Vec<f32> {
     let spec = Spec {
         stereo: false,
         normalise: false,
-        spatial: true,
+        spatial: 1.0,
         capacity: sound.len(),
     };
     let mut source = control.add(spec, 1.0).expect("room for a source");

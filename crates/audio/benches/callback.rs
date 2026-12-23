@@ -18,7 +18,7 @@ fn measure(voices: usize, spatial: bool, moving: bool) -> Vec<f64> {
     let spec = Spec {
         stereo: false,
         normalise: true,
-        spatial,
+        spatial: f32::from(u8::from(spatial)),
         capacity: BLOCK,
     };
     let mut sources: Vec<Source> = (0..voices)
