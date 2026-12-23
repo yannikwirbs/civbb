@@ -55,3 +55,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0172: the small model for lip sync in design doc §7 (rules on the voice's spectrum; TH, DD and kk never occur).
 - 0175: the last consequence of 0171 (the node's direction).
 - 0177: in 0168 "left alone while the headset tracks them" (point 4), "nothing is sent" (point 6) and the second consequence; the field bits of 0139 from 15 on (eyes 15, look 16, platform 17, params 18).
+- 0176: the consequence "Known weakness of Opus" of 0161 (a guard after losses bounds it).

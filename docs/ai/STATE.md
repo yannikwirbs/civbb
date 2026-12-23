@@ -700,6 +700,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Voice (ADR 0161): `opus` (ropus 0.12.18; any bytes decode to one frame within ±1, a panic ends that voice only),
   `capture` (microphone to 20 ms mono frames), `resample`, `playout` (jitter buffer), `speaker` (packets to mixer source,
   `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: processing #224.
+  Guard (ADR 0176): `level::Guard` in `Speaker`, between decoder and `lips`: while the codec is unsettled (5 s after a
+  concealed, refused or skipped packet, at a voice's start, after each frame too loud) a frame gets at most 3 dB over the
+  voice's recent loudest 5 ms. Not in `Decoder`, so clips are untouched. Tests: `audio/tests/guard.rs`.
   The client's network thread runs at `THREAD_PRIORITY_HIGHEST` on
   Windows (ADR 0166), so voice frames are not late when every core is busy.
 - Voice controls (ADR 0172): `audio/src/lips.rs`: `Lips::read(frame) -> Mouth { viseme, level }`, about 25 µs per 20 ms, on the

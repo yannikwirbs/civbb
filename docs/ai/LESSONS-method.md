@@ -121,3 +121,7 @@ run that takes minutes.
 - Real-time tests with many audio-class threads: limit how many run at once (a test group in `.config/nextest.toml`,
   `--test-threads` for eight copies) instead of loosening what they assert, or they judge the overload (#240).
 - `grep pattern $F` with an empty `$F` waits for stdin until the Bash timeout: quote it and check it first.
+- On a pure tone Opus never recovers from a loss: the error can hide for over 4 s and break out again. Look at the 5 s after a
+  loss, not the next frames. A fresh decoder that joins a tone midway does the same without any loss, so a lossless decode is
+  no reference there; compare with the source (#231).
+- A new voice's guard (ADR 0176) is unsettled for its first 5 s: tests of a loss must place it later (#231).
