@@ -53,7 +53,7 @@ Add a line to the matching file whenever something costs more than one attempt.
   to the commit and drops your uncommitted edits. Revert the mutation with the inverse edit.
 - Renaming a field with `sed -E 's/\bname\b/new/'` across files also renames same-named fields of other types
   (`local_only` of drivers and of contact receivers): build right after and revert the hits the compiler names.
-- `fuzz/` is its own workspace and the gate never builds it: a format API change that passes `cargo xtask ci` can still break the fuzz CI job. Run `cargo check --manifest-path fuzz/Cargo.toml --bins` after renaming or moving format types.
+- `fuzz/` is its own workspace and the gate never builds it: a format API change that passes `cargo xtask ci` can still break the fuzz CI job. Run `cargo check --manifest-path fuzz/Cargo.toml --bins` after renaming or moving format types. A new dependency of `civbb-audio` or `civbb-client` also changes `fuzz/Cargo.lock`: run `cargo metadata --manifest-path fuzz/Cargo.toml` and commit it.
 - Git Bash's `/tmp` is not a path Windows Python can open (`FileNotFoundError`): put scratch files under
   `target/scratch/`. Git Bash has no `pgrep`; wait on a background job's own output (its log lines) instead.
 - Running a downloaded third-party executable (Tracy's `tracy-capture.exe` from its GitHub release, #136) is
@@ -115,3 +115,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   normalised correlation. Run real-time tests eight at once before trusting them.
 - `Status::Joined` does not mean that poses flow: the player first gets its place, about one round trip later and only
   with an island (ADR 0167). Tests wait for `Network::sent > 0` and measure walks from the player's place, not the origin.
+- Two sprint branches can merge without a conflict and still not compile (both added a `place_system` to `frame.rs`, #218,
+  #223): `cargo check` after the cherry-pick, before the gate.

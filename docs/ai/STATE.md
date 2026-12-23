@@ -662,8 +662,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Audio (`civbb-audio`)
 
-- ADR 0158, 48 kHz stereo f32. `mixer::mixer() -> (Control, Mixer)`: `Control::add(Spec { stereo, normalise, capacity },
-  gain) -> Option<Source>`; `Source::push` (whole frames that fit), `room`, `queued`, `set_gain` (atomic, 0 to 4, ramped
+- ADR 0158, 48 kHz stereo f32. `mixer::mixer() -> (Control, Mixer)`: `Control::add(Spec { stereo, normalise, spatial,
+  capacity }, gain) -> Option<Source>`; `Source::push` (whole frames that fit), `room`, `queued`, `set_gain` (atomic, 0 to 4, ramped
   over a 480-frame block); a dropped source plays out. `Mixer::render(&mut [f32])` is the callback: no allocation, frees
   go back to `Control` through a ring (`tests/alloc.rs`); 64 sources, later ones wait. `level.rs`: `Normaliser` (voice to
   -20 dBFS RMS, at most +12 dB, held in pauses), `Limiter` (look-ahead 2 ms, `DELAY` 95 frames, ceiling -1 dBFS).
@@ -673,8 +673,15 @@ What exists, by area. Read the section for the area you touch; update it when th
   Loopback check (audible): `cargo test -p civbb-audio --test device -- --ignored --nocapture` (440 Hz back, 32 ms).
 - Voice (ADR 0161): `opus` (ropus 0.12.18; any bytes decode to one frame within ±1, a panic ends that voice only),
   `capture` (microphone to 20 ms mono frames), `resample`, `playout` (jitter buffer), `speaker` (packets to mixer source,
-  `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: position #223,
-  processing #224, volume, mute and device choice #225, a VR button #230.
+  `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: processing #224,
+  volume, mute and device choice #225, a VR button #230.
+- Position (ADR 0165, our own filter instead of Steam Audio): `spatial.rs`: `Source::place(Place { towards: [right, up,
+  back], gain })` for `Spec::spatial` sources, one atomic word, silent until placed, faded over 10 ms; one 136-tap FIR per
+  ear in the callback; stereo is mixed to mono. `Falloff { near, far }` is the gain by distance, worked out by the caller;
+  `WorldRules::voice` holds the world's (2 m, 25 m). `build.rs` makes the 36 x 13 x 96 table (left ear, right mirrored)
+  from the SADIE II data crate; `ear.rs` (sphere delay) is shared by both. Client: `voice::place_system` (`Step::Extract`)
+  places remote voices at `Island::head()`, heard from the headset or camera; `Voice::place` hands them to the voice
+  thread. A player without an island (no pose yet) is not heard. Cost: `cargo bench -p civbb-audio --bench callback`.
 
 ## Network (`protocol`, `node`)
 
