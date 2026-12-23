@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use civbb_protocol::pose::{Goal, Platform, Point, Pose, ROOT_STEP, rotation};
+use civbb_protocol::pose::{Eyes, Goal, Platform, Point, Pose, ROOT_STEP, rotation};
 
 /// Shortest playback delay in microseconds: the design doc's target of about 100 ms.
 pub const MIN_DELAY: i64 = 100_000;
@@ -205,6 +205,16 @@ impl Playback<'_> {
                 }
             }
         });
+        out.eyes = match (a.eyes, b.eyes) {
+            (Some(x), Some(y)) => Some(Eyes {
+                look: std::array::from_fn(|k| {
+                    mix(x.look[k].into(), y.look[k].into()).round().clamp(-127.0, 127.0) as i8
+                }),
+                closed: mix(x.closed.into(), y.closed.into()).round() as u8,
+            }),
+            (_, y) if later => y,
+            (x, _) => x,
+        };
         let (pa, pb) = (&a.platform, &b.platform);
         let (choice, unit) = (if later { pb } else { pa }, |x: u8, y: u8| {
             mix(x.into(), y.into()).round() as u8

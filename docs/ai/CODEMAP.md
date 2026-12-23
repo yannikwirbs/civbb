@@ -137,7 +137,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
 - `tests/jitter.rs`: The jitter buffer and the clock estimate (ADR 0148) under simulated delay, jitter and loss: playback stays near the
-- `tests/look.rs`: Automatic eyes on the frame schedule (ADR 0168): avatars blink and look at each other, and leave the eyes alone while
+- `tests/look.rs`: Automatic eyes on the frame schedule (ADR 0168): avatars blink and look at each other, leave the eyes alone while they
 - `tests/measure.rs`: `civbb-client measure` (ADR 0032): debug builds refuse, release builds print CPU times and, with a device, GPU
 - `tests/menu.rs`: The expression menu on the frame schedule (ADR 0117): simulated mouse input opens the lean corpus avatar's menu,
 - `tests/microphone.rs`: The controllers' talk button on the frame schedule (ADR 0170): it holds the microphone open or mutes and unmutes an
@@ -568,6 +568,7 @@ Internal deps: none
 - `docs/adr/0173-bound-hdr-defaults-baked-at-import.md`: 0173: The converted default of an animated `[HDR]` colour is baked at import
 - `docs/adr/0174-a-mirror-as-an-extra-view.md`: 0174: A mirror as an extra view of the frame
 - `docs/adr/0175-a-trickle-past-the-congestion-window.md`: 0175: A trickle past the congestion window while nothing is acknowledged
+- `docs/adr/0177-the-users-own-eyes-in-the-pose.md`: 0177: The user's own eyes in the pose
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

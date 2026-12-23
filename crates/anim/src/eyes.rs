@@ -29,6 +29,15 @@ pub const HOLD: f32 = 1.0;
 /// An animation this far from rest has the shape (weight) or the eye bone (degrees) to itself; before, it fades in.
 const ANIMATED: [f32; 2] = [0.1, 5.0];
 
+/// What tracking says of the user's own eyes (ADR 0177).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gaze {
+    /// Degrees to the left and up from the head's own direction.
+    pub look: [f32; 2],
+    /// How far the lids are closed, 0 to 1; 0 where only the gaze is tracked.
+    pub closed: f32,
+}
+
 /// Where an avatar's eyes are and look, from its head bone.
 #[derive(Clone, Debug)]
 pub struct Head {
@@ -152,8 +161,8 @@ pub struct State {
     target: Option<u64>,
     /// Seconds until the next choice of whom to follow.
     pick: f32,
-    /// Seconds the eyes still count as tracked.
-    tracked: f32,
+    /// The user's own eyes and the seconds they still count as tracked.
+    tracked: Option<(Gaze, f32)>,
 }
 
 impl State {
@@ -167,29 +176,32 @@ impl State {
             look: [0.0; 2],
             target: None,
             pick: 0.0,
-            tracked: 0.0,
+            tracked: None,
         }
     }
 
-    /// Says that the user's own eyes are tracked in this frame; the automatic ones step aside for [`HOLD`] seconds.
-    pub fn track(&mut self) {
-        self.tracked = HOLD;
+    /// Says that the user's own eyes are tracked in this frame: the avatar's follow `gaze` and do nothing by themselves,
+    /// for [`HOLD`] seconds.
+    pub fn track(&mut self, gaze: Gaze) {
+        self.tracked = Some((gaze, HOLD));
     }
 
-    /// Whether the user's own eyes are, or just were, tracked.
-    pub fn tracked(&self) -> bool {
-        self.tracked > 0.0
+    /// The user's own eyes if they are, or just were, tracked, and `dt` seconds less of them.
+    fn tracked(&mut self, dt: f32) -> Option<Gaze> {
+        let (gaze, left) = self.tracked?;
+        self.tracked = (left > dt).then_some((gaze, left - dt));
+        Some(gaze)
     }
 
     /// Lets `dt` seconds pass with the eyes in other hands: they go on from open and ahead, the next blink a pause away.
     pub fn rest(&mut self, dt: f32) {
-        self.tracked -= dt;
+        self.tracked(dt);
         (self.clock, self.look, self.target) = (self.clock.min(-PAUSE[0]), [0.0; 2], None);
     }
 
     /// Lets `dt` seconds pass for avatar `me` with its `head` and last world placements: blinks when it is time and
     /// turns the eyes to the nearest of `heads` (avatar and point between its eyes, sorted by avatar) in view, else
-    /// ahead.
+    /// ahead. Tracked eyes turn where the user looks.
     pub fn advance(
         &mut self,
         dt: f32,
@@ -197,6 +209,17 @@ impl State {
         (me, head, world): (u64, Option<&Head>, &[Pose]),
         heads: &[(u64, Vec3)],
     ) {
+        let step = 1.0 - (-SPEED * dt).exp();
+        let turn = |look: &mut [f32; 2], goal: [f32; 2]| {
+            for (a, g) in look.iter_mut().zip(goal) {
+                *a += (g - *a) * step;
+            }
+        };
+        if let Some(gaze) = self.tracked(dt) {
+            (self.clock, self.target) = (self.clock.min(-PAUSE[0]), None);
+            turn(&mut self.look, gaze.look);
+            return;
+        }
         self.clock += dt;
         if self.clock >= BLINK.iter().sum() {
             self.clock = -self.between(PAUSE);
@@ -217,10 +240,7 @@ impl State {
             .map(|i| heads[i].1)
             .filter(|&p| sees(&at, p, REACH * KEEP, CONE * KEEP).is_some());
         let goal = point.map_or([0.0; 2], |p| angles(&at, p));
-        let step = 1.0 - (-SPEED * dt).exp();
-        for (a, g) in self.look.iter_mut().zip(goal) {
-            *a += (g - *a) * step;
-        }
+        turn(&mut self.look, goal);
     }
 
     fn between(&mut self, [least, most]: [f32; 2]) -> f32 {
@@ -229,6 +249,9 @@ impl State {
 
     /// How far the lids are closed, 0 to 1.
     pub fn closed(&self) -> f32 {
+        if let Some((gaze, _)) = self.tracked {
+            return gaze.closed;
+        }
         let [close, hold, open] = BLINK;
         let opening = (self.clock - close - hold) / open;
         (self.clock / close).min(1.0 - opening).clamp(0.0, 1.0)

@@ -3,16 +3,19 @@
 
 use std::f32::consts::{PI, TAU};
 
+use civbb_anim::eyes::Gaze;
 use civbb_anim::ik::Goal;
 use civbb_format::state::{Entry, Platform as Value, SyncMode};
-use civbb_protocol::pose::{self, ANGULAR_STEP, MAX_PARAMS, Platform, Point, Pose, VELOCITY_STEP, quantise, rotation};
+use civbb_protocol::pose::{
+    self, ANGULAR_STEP, Eyes, GAZE_STEP, MAX_PARAMS, Platform, Point, Pose, VELOCITY_STEP, quantise, rotation,
+};
 
 use crate::island::Island;
 use crate::player::{Input, Player};
 
 /// The pose of the player's `island`, with the platform values of `player` and `input` for an avatar whose own eye
-/// height is `own` metres.
-pub fn of(island: &Island, player: &Player, input: &Input, own: f32) -> Pose {
+/// height is `own` metres, and the user's `eyes` while they are tracked.
+pub fn of(island: &Island, player: &Player, input: &Input, eyes: Option<Gaze>, own: f32) -> Pose {
     let t = &island.targets;
     let goal = |g: Option<Goal>| {
         g.map(|g| pose::Goal {
@@ -46,15 +49,23 @@ pub fn of(island: &Island, player: &Player, input: &Input, own: f32) -> Pose {
         ],
         look: quantise(t.look, PI / 32768.0),
         fingers: [fingers(t.fingers[0]), fingers(t.fingers[1])],
+        eyes: eyes.map(|e| Eyes {
+            look: e.look.map(|a| (a / GAZE_STEP).round().clamp(-127.0, 127.0) as i8),
+            closed: unit(e.closed),
+        }),
         platform: platform(&player.platform_values(input, own)),
         params: pack(table.unwrap_or(&[]), params),
     }
 }
 
+/// 0 to 1 in 255 steps.
+fn unit(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
 /// The wire's platform values from the player's (ADR 0107); visemes stay 0, as every client finds
 /// them in the voices it hears (ADR 0172).
 fn platform(values: &[(Value, f32)]) -> Platform {
-    let unit = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let mut p = Platform::default();
     for &(name, v) in values {
         let flag = |bit: u8| if v != 0.0 { bit } else { 0 };

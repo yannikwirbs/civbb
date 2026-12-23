@@ -258,7 +258,7 @@ async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
     a.datagram(vec![9, 0, 0]);
     dropped(&node, |d| d.malformed, 2).await;
 
-    // Out of range: a gesture past 7 and a hand 10 m from the origin; neither acknowledged.
+    // Out of range: a gesture past 7, a hand 10 m from the origin and a gaze no client writes; none acknowledged.
     let mut bad = at(0.0);
     bad.platform.gestures[0] = 9;
     let gesture = a.pose(&mut tx, &bad);
@@ -268,15 +268,23 @@ async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
         rot: 0,
     });
     let reach = a.pose(&mut tx, &far);
+    let mut askew = at(0.0);
+    askew.eyes = Some(pose::Eyes {
+        look: [0, i8::MIN],
+        closed: 0,
+    });
+    let gaze = a.pose(&mut tx, &askew);
     // Times 2 s ahead of the node's clock and behind it (ADR 0148, ADR 0171).
     let now = a.clock.now() as u32;
     let early = a.pose_at(&mut tx, &at(0.0), now.wrapping_add(2_000_000));
     let late = a.pose_at(&mut tx, &at(0.0), now.wrapping_sub(2_000_000));
-    dropped(&node, |d| d.range, 3).await;
+    dropped(&node, |d| d.range, 4).await;
     dropped(&node, |d| d.stale, 1).await;
     let acked = a.acks(&mut tx).await;
     assert!(
-        [gesture, reach, early, late].iter().all(|seq| !acked.contains(seq)),
+        [gesture, reach, gaze, early, late]
+            .iter()
+            .all(|seq| !acked.contains(seq)),
         "acknowledged {acked:?}"
     );
 
@@ -315,13 +323,13 @@ async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
     .expect("B gets A's last pose");
     for p in seen.lock().expect("not poisoned").iter() {
         assert!(
-            p.platform.gestures[0] <= 7 && p.goals[1].is_none(),
+            p.platform.gestures[0] <= 7 && p.goals[1].is_none() && p.eyes.is_none(),
             "B was relayed {p:?}"
         );
         assert!(p.root_metres()[0] < 3500.0, "B was relayed the dropped jump");
     }
     let d = node.dropped();
-    assert_eq!((d.malformed, d.range, d.spoofed, d.speed), (2, 3, 2, 1), "{d:?}");
+    assert_eq!((d.malformed, d.range, d.spoofed, d.speed), (2, 4, 2, 1), "{d:?}");
 }
 
 #[tokio::test]

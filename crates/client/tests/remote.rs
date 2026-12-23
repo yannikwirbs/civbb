@@ -105,7 +105,7 @@ fn a_remote_island_follows_recorded_pose_messages() {
         runtime.island_mut(0).set_param(toggle as u32, on);
         // The message as the network thread would send it, through bytes, applied against acknowledged states.
         let (player, input) = (runtime.world.resource::<Player>(), runtime.world.resource::<Input>());
-        let wire = pose::of(runtime.islands()[0], player, input, own);
+        let wire = pose::of(runtime.islands()[0], player, input, None, own);
         let update = tx.update(&wire);
         let mut bytes = Vec::new();
         update.write(&mut bytes);

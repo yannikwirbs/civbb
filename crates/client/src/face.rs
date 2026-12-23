@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
+use civbb_anim::eyes::Gaze;
 use civbb_core::math::{conj, mul, rotate};
 use civbb_format::state::{EntryIndex, StateTable};
 use civbb_xr::xr::sys::{EyeExpressionHTC as E, FaceExpression2FB as F, LipExpressionHTC as L};
@@ -418,6 +419,12 @@ pub fn gaze(head: &xr::Posef, gaze: &xr::Posef) -> [f32; 2] {
     [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)]
 }
 
+/// [`gaze`]'s direction in degrees to the left and up, as [`Gaze::look`].
+fn degrees([x, y]: [f32; 2]) -> [f32; 2] {
+    let ahead = (1.0 - x * x - y * y).max(0.0).sqrt();
+    [(-x).atan2(ahead).to_degrees(), y.asin().to_degrees()]
+}
+
 /// The gaze parameters: both eyes look the same way (XR_EXT_eye_gaze_interaction gives one gaze).
 pub fn gaze_params([x, y]: [f32; 2]) -> [(&'static str, f32); 6] {
     [
@@ -470,12 +477,17 @@ fn bind(state: &StateTable, name: &str) -> Vec<Bind> {
 /// The tracking-state bools VRCFaceTracking sets.
 pub(crate) const ACTIVE: [&str; 3] = ["EyeTrackingActive", "LipTrackingActive", "ExpressionTrackingActive"];
 
-/// Face tracking for the player's avatar: where each parameter goes in the avatar shown, found on its first frame.
+/// Face tracking for the player's avatar: where each parameter goes in the avatar shown, found on its first frame, and
+/// the user's eyes for avatars without such parameters.
 #[derive(Resource, Default, Debug)]
 pub struct FaceTracking {
     /// The package the binds are for.
     package: Option<u64>,
     binds: HashMap<&'static str, Vec<Bind>>,
+    /// The user's own eyes in this frame; `None` while they are not tracked.
+    pub(crate) eyes: Option<Gaze>,
+    /// Where they looked last: closed lids can hide the gaze.
+    look: [f32; 2],
 }
 
 impl FaceTracking {
@@ -500,23 +512,31 @@ impl FaceTracking {
 }
 
 /// The face system of `PosesIn`, after the VR system: writes the headset's face and gaze into the player avatar's
-/// parameters; while either is lost its values hold and its tracking bool is false. Tracked eyes stop the island's
-/// automatic ones.
+/// parameters; while either is lost its values hold and its tracking bool is false. Tracked eyes also go to the island
+/// and to the others (ADR 0177), for avatars without those parameters.
 pub(crate) fn face_system(
     poses: Res<HeadsetPoses>,
     mut face: ResMut<FaceTracking>,
     player: Res<Player>,
     mut islands: Query<(&mut Island, &Shows)>,
 ) {
-    let Some((mut island, shows)) = player.island.and_then(|e| islands.get_mut(e).ok()) else {
-        return;
-    };
     let poses = &poses.0;
     let expressions = poses.face.as_ref().map(Expressions::new);
     let gaze = poses.head.zip(poses.gaze).map(|(h, g)| gaze(&h, &g));
     let eyes = gaze.is_some() || expressions.is_some_and(|e| e.eyes);
-    if eyes {
-        island.track_eyes();
+    if let Some(g) = gaze {
+        face.look = degrees(g);
+    }
+    // One lid shut alone is a wink, which the avatar's one blink cannot show.
+    let closed =
+        (expressions.filter(|e| e.eyes)).map_or(0.0, |e| e.get(Shape::EyeClosedRight).min(e.get(Shape::EyeClosedLeft)));
+    let look = face.look;
+    face.eyes = eyes.then_some(Gaze { look, closed });
+    let Some((mut island, shows)) = player.island.and_then(|e| islands.get_mut(e).ok()) else {
+        return;
+    };
+    if let Some(gaze) = face.eyes {
+        island.track_eyes(gaze);
     }
     let Some(state) = shows.0.model.controller().map(|c| &c.state) else {
         return;

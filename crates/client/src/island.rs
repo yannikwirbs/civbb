@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use civbb_anim::action::{PoseSources, coerce, part_index};
-use civbb_anim::eyes::{self, Eyes};
+use civbb_anim::eyes::{self, Eyes, Gaze};
 use civbb_anim::ik::{Solver, Targets};
 use civbb_anim::material;
 use civbb_anim::mouth;
@@ -373,9 +373,10 @@ impl Island {
         self.model.mouth.as_ref().filter(|_| !taken)
     }
 
-    /// Says that the user's own eyes are tracked in this frame: the automatic ones step aside (ADR 0168).
-    pub fn track_eyes(&mut self) {
-        self.eyes.track();
+    /// Says that the user's own eyes are tracked in this frame: the avatar's follow them instead of moving by themselves
+    /// (ADR 0177).
+    pub fn track_eyes(&mut self, gaze: Gaze) {
+        self.eyes.track(gaze);
     }
 
     /// The point between the avatar's eyes in the world after the last step; `None` without a humanoid head.
@@ -394,15 +395,15 @@ impl Island {
             world,
             ..
         } = self;
-        match free_eyes(model, animator.as_ref(), eyes) {
+        match free_eyes(model, animator.as_ref()) {
             Some(e) => eyes.advance(dt, e, (*id, model.eye_point.as_ref(), world), heads),
             None => eyes.rest(dt),
         }
     }
 
-    /// The avatar's automatic eyes, unless its user's are tracked or its animator took them over.
+    /// The avatar's eyes, unless it shows its user's tracked ones itself or its animator took them over.
     fn free_eyes(&self) -> Option<&Eyes> {
-        free_eyes(&self.model, self.animator.as_ref(), &self.eyes)
+        free_eyes(&self.model, self.animator.as_ref())
     }
 
     /// Writes the materials of every animated renderer after the last step into `out`, flattened in
@@ -538,7 +539,7 @@ impl Island {
                 }
                 a.write_constraints(c, &m.constraints, constraint_scratch);
             }
-            if let Some(e) = free_eyes(m, animator.as_ref(), eyes) {
+            if let Some(e) = free_eyes(m, animator.as_ref()) {
                 eyes.turn(e, locals);
             }
         });
@@ -576,10 +577,10 @@ impl Island {
     }
 }
 
-/// `model`'s automatic eyes, unless `state` or the avatar's own entry says that the user's are tracked, or the animator
-/// took the eyes from tracking.
-fn free_eyes<'m>(model: &'m Model, animator: Option<&Instance>, state: &eyes::State) -> Option<&'m Eyes> {
-    let eyes = model.eyes.as_ref().filter(|_| !state.tracked())?;
+/// `model`'s eyes, unless the avatar's own entry says that its parameters move them as the user's, or the animator took
+/// them from tracking.
+fn free_eyes<'m>(model: &'m Model, animator: Option<&Instance>) -> Option<&'m Eyes> {
+    let eyes = model.eyes.as_ref()?;
     let taken = animator.is_some_and(|a| {
         let tracked = model.eye_tracking.is_some_and(|e| a.params[e as usize] != 0.0);
         tracked || a.pose_sources[part_index(PosePart::Eyes)] == PoseSource::Animation

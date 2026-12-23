@@ -2,7 +2,7 @@
 //! states after loss, the measured sizes, and canonical decoding of mutated updates.
 
 use civbb_protocol::pose::{
-    self, FINGERS, Goal, POSITION_STEP, Platform, Point, Pose, ROOT_STEP, Receiver, Sender, Update, rotation,
+    self, Eyes, FINGERS, Goal, POSITION_STEP, Platform, Point, Pose, ROOT_STEP, Receiver, Sender, Update, rotation,
 };
 use civbb_protocol::{ClientDatagram, Message, PlayerId, ServerDatagram};
 
@@ -31,6 +31,7 @@ fn ten_point(t: f32) -> Pose {
         bends: std::array::from_fn(|i| Some(Point::from_metres([wave(i + 7), 0.5, 0.3]))),
         look: 0,
         fingers: [None, None],
+        eyes: None,
         platform: Platform {
             gestures: [1, 0],
             gesture_weights: [255, 0],
@@ -101,10 +102,17 @@ fn deltas_carry_only_changes_and_apply_back() {
     b.goals[1] = None;
     b.bends[0].as_mut().expect("set").0[2] += 1;
     b.fingers[0] = Some([-127; FINGERS]);
+    b.eyes = Some(Eyes::default());
     let d = Update::new(10, &b, Some((9, &a)));
     assert_eq!((d.back, d.base()), (1, Some(9)));
-    assert_eq!(d.changed.count_ones(), 3, "the hand, the elbow and the fingers");
+    assert_eq!(
+        d.changed.count_ones(),
+        4,
+        "the hand, the elbow, the fingers and the eyes"
+    );
     assert_eq!(d.apply(&a), b);
+    let lost = Update::new(11, &a, Some((10, &b)));
+    assert_eq!(lost.apply(&b).eyes, None, "no longer tracked");
     let bytes = ClientDatagram::Pose {
         time: 7,
         update: d.clone().into(),
@@ -203,8 +211,18 @@ fn sizes_against_the_bandwidth_estimate() {
         }
         len(&Update::new(1, &b, Some((0, &a))))
     };
+    let eyes = {
+        let look = |look| Pose {
+            eyes: Some(Eyes { look, closed: 0 }),
+            ..ten_point(0.0)
+        };
+        len(&Update::new(1, &look([3, 4]), Some((0, &look([1, 2])))))
+            - len(&Update::new(1, &ten_point(0.0), Some((0, &ten_point(0.0)))))
+    };
+    // Its three bytes, and two more of field bits as nothing else changed.
+    assert_eq!(eyes, 5);
     println!(
-        "pose datagram bytes: 10-point full {full}, 10-point moving {moving}, 3-point moving {three}, desktop walking {desktop}"
+        "pose datagram bytes: 10-point full {full}, 10-point moving {moving}, 3-point moving {three}, desktop walking {desktop}, tracked eyes alone {eyes}"
     );
     assert!(
         full <= 160 && moving <= 150 && three <= 90 && desktop <= 50,
@@ -217,6 +235,10 @@ fn sizes_against_the_bandwidth_estimate() {
 fn mutated_updates_decode_canonically() {
     let mut rich = ten_point(0.5);
     rich.fingers = [Some([3; FINGERS]), Some([-9; FINGERS])];
+    rich.eyes = Some(Eyes {
+        look: [40, -7],
+        closed: 9,
+    });
     let seeds = [
         ClientDatagram::Pose {
             time: 0x0102_0304,

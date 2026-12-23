@@ -48,7 +48,7 @@ fn main() {
         let ktx2 = civbb_pipeline::texture::encode_ktx2(&image, true, codec).expect("encodes");
         write("ktx2_transcode", name, &ktx2);
     }
-    use civbb_protocol::pose::{Goal, Point, Pose, Update};
+    use civbb_protocol::pose::{Eyes, Goal, Point, Pose, Update};
     use civbb_protocol::{ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl};
     // A pose with every optional field, full and as a delta against the default pose.
     let goal = Some(Goal { pos: Point([1, 2, 3]), rot: 0x4000_0000 });
@@ -59,6 +59,7 @@ fn main() {
         bends: [Some(Point([4, 5, 6])); 4],
         look: -3,
         fingers: [Some([1; 20]), Some([-1; 20])],
+        eyes: Some(Eyes { look: [8, -9], closed: 10 }),
         params: vec![0x5a; 8],
         ..Pose::default()
     };
