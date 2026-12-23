@@ -8,17 +8,19 @@ recheck (#174) only.
 
 ## Next
 
-Either `/continue` with #222, or `/sprint` (ADR 0160, set up but never run) with #222 and #51 as the first two workers
-(ADR numbers 0161 and 0162). #51's worker also does the export half of #226 (its comment says why); playback stays in
-#226. #223 to #225 need #222 first; #200 suits a third worker. A fresh `target/debug` is 12 GB (one per worktree).
+#223 (spatialise voices: HRTF, distance falloff), then #226 (play avatar sounds; its comment lists what is left), #224 and
+#225; #227 and #232 (node, load dependent) when a session has room. As a sprint: #223 with #229 (client, small) or #155;
+#223, #225 and #226 all touch `crates/client/src/voice.rs` and the mixer's `Control`, so not at the same time. #200 needs
+the node to know avatar manifests, which comes with #212: not before.
 
-#222 (voice from microphone to speaker), then M1.6 in order (#223 to #226, #227 when a session has room). Its pieces are
-there: `civbb-audio` (ADR 0158) and voice datagrams through the node (ADR 0159). It decides where Opus is decoded (the
-callback may not allocate or wait) and adds libopus, a native dependency: read LESSONS-parsers.md and check both Linux CI
-jobs and the fuzz build. `net/link.rs` drops `ServerDatagram::Voice` until then.
+Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a
+worktree. Three are kept with their builds: `slot-a`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`; reuse them with
+`tools/slot.sh --merged <name>`. The first sprint closed three issues in about 1 h 50 min; its first builds fought over the
+SATA drive.
 
-Never tried live: changing Windows' default output while sound plays (the output thread should move to the new device within
-a moment). The test tone is too short for it; try it once #222 plays voices, with the owner.
+Voice was never heard by ear. With the owner: a real microphone as Windows' default input (it is a silent virtual cable
+now), headphones, two `civbb-client view --connect ... --voice push` (commands below); switch Windows' default output and
+input while someone talks.
 
 #202's first half is done (its last comment); the rest needs the owner and a friend. Two viewers on one PC: `civbb-node
 serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key <key>.pub --world
@@ -38,12 +40,13 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s175`.
+  Last full run: `corpus/local/unity-ref/scores/s233` (equal to s175 in all 928 views).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
 
 - **#207**: one to three avatar projects as people really wear them, in `corpus/local/worn/`.
+- **Voice by ear** (#222): see Next; needs the owner's microphone and headphones.
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
   the hand axes. `taro.civpkg` from `corpus/local/unity-glb/Taro.glb` has fingers, `lean` has none. Not checkable on
@@ -56,9 +59,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-22 (53): M1.5 closed. #190 load test, #188 interest management on a 60 Hz tick (ADR 0156: 80 players 26 to
-  10.5 MB/s, 3.8 to under 0.4 cores), #189 node manager (ADR 0157). Filed #219 to #226. Next: #202's first half, #220.
 - 2026-12-22 (54): #202's first half done (`view --walk`). #220 closed: `civbb-audio` (ADR 0158), `view --tone`. #221
   closed: voice datagrams, the nearest 12 within 25 m (ADR 0159). Filed #227. Next: #222.
 - 2026-12-23 (55): `/sprint` set up (ADR 0160), no sprint run yet. The node's admin client no longer has its connection
   reset on a refusal (a flaky test). Next: #222, alone or as a sprint with #51.
+- 2026-12-23 (56): first sprint. #222 voice (ADR 0161), #51 and the export half of #226 (ADR 0162, format v37), #138
+  scene memory (ADR 0163) closed; sprint worktrees kept, builds on `G:` (ADR 0164). Filed #228 to #232. Next: #223.
