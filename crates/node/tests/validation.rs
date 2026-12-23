@@ -15,6 +15,8 @@ use civbb_protocol::{
 };
 use tokio::time::timeout;
 
+mod client;
+
 const WAIT: Duration = Duration::from_secs(5);
 
 /// A joined test client.
@@ -29,6 +31,7 @@ struct Client {
 
 impl Client {
     async fn join(node: &Node) -> Client {
+        client::prioritise();
         let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
         endpoint.set_default_client_config(dev::client_config(node.certificate.clone()).expect("client config"));
         let conn = endpoint

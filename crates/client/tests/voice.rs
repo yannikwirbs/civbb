@@ -1,6 +1,9 @@
 //! Voice from microphone to speaker (#222, ADR 0161) without devices: a tone goes through two clients and a loopback node
 //! over lines with delay, jitter and loss and is found in the listener's mixer, with its latency measured; the talk key
 //! opens the microphone and the avatar's platform values say so; broken frames do no harm.
+//!
+//! The threads that stand in for devices, lines and the node's PC run in the class of real audio callbacks, or a loaded PC
+//! would wake them late and the tests would judge that (#233). The client's own threads run as the client starts them.
 
 use std::f32::consts::TAU;
 use std::net::{SocketAddr, UdpSocket};
@@ -9,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use civbb_audio::capture::{Framer, frames};
+use civbb_audio::device::prioritise;
 use civbb_audio::mixer::{Mixer, mixer};
 use civbb_audio::spatial::Place;
 use civbb_audio::{CHANNELS, RATE};
@@ -27,6 +31,18 @@ const WAIT: Duration = Duration::from_secs(10);
 /// What a device hands over at once: 10 ms.
 const PERIOD: Duration = Duration::from_millis(10);
 const BLOCK: usize = RATE as usize / 100;
+/// Until the devices start: a loaded PC takes up to 0.4 s to run a new thread for the first time.
+const LEAD: Duration = Duration::from_secs(1);
+
+/// The node's threads: two, as Windows lets 32 threads of a process and 128 of the PC into the class and refuses the rest.
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .on_thread_start(prioritise)
+        .build()
+        .expect("tokio")
+}
 
 fn node(rt: &tokio::runtime::Runtime) -> Node {
     rt.block_on(async {
@@ -92,6 +108,7 @@ fn rough_line(node: SocketAddr, rough: Rough, on: Arc<AtomicBool>, mut seed: u64
         (seed >> 11) as f64 / (1u64 << 53) as f64
     };
     std::thread::spawn(move || {
+        prioritise();
         let mut buf = [0; 2048];
         let (mut client, mut last) = (None, Instant::now());
         // When each packet goes on, and whether to the node.
@@ -161,6 +178,7 @@ fn device<T: Send + 'static>(
     mut each: impl FnMut(u32) -> T + Send + 'static,
 ) -> std::thread::JoinHandle<Vec<T>> {
     std::thread::spawn(move || {
+        prioritise();
         (0..count)
             .map(|i| {
                 std::thread::sleep((start + PERIOD * i).saturating_duration_since(Instant::now()));
@@ -211,7 +229,7 @@ fn behind(said: &[f32], heard: &[f32], at: usize) -> (usize, f32) {
 /// Sends the tone from one client to another over `rough` lines; the share of it found in what the listener's mixer gives,
 /// and its median latency.
 fn tone_through(rough: Rough) -> (f64, Duration) {
-    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let rt = runtime();
     let node = node(&rt);
     let on = Arc::new(AtomicBool::new(false));
     let line = |seed| rough_line(node.addr, rough, on.clone(), seed);
@@ -229,7 +247,7 @@ fn tone_through(rough: Rough) -> (f64, Duration) {
 
     let seconds = 8;
     let said = tone(RATE as usize * seconds);
-    let start = Instant::now() + Duration::from_millis(50);
+    let start = Instant::now() + LEAD;
     let recording = microphone(framer, said.clone(), start);
     let heard = speaker(mixer, seconds as u32 * 100, start)
         .join()
@@ -290,7 +308,9 @@ fn a_tone_arrives_through_jitter_and_loss() {
 
 #[test]
 fn the_talk_key_opens_the_microphone_and_the_avatar_shows_it() {
-    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    // This thread runs the frames, whose rate is not what is tested.
+    prioritise();
+    let rt = runtime();
     let node = node(&rt);
     let (mut observer, _) = join(&node, node.addr);
     let mut hears = observer.voice().expect("a line");
@@ -357,7 +377,7 @@ fn levels(blocks: &[Vec<f32>]) -> [f32; CHANNELS] {
 
 #[test]
 fn a_player_is_heard_from_where_its_avatar_stands() {
-    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let rt = runtime();
     let node = node(&rt);
     let (mut talker, _) = join(&node, node.addr);
     let (framer, frames) = frames();
@@ -390,7 +410,7 @@ fn a_player_is_heard_from_where_its_avatar_stands() {
         (player.pos, player.right())
     };
     let places = [-3.0, 3.0, -12.0].map(|metres| add(at, scale(right, metres)));
-    let (each, start) = (200, Instant::now());
+    let (each, start) = (200, Instant::now() + LEAD);
     let recording = microphone(framer, buzz(RATE as usize * 2 * places.len()), start);
     let heard = device(start, (each * places.len()) as u32, move |_| {
         let mut out = vec![0.0; BLOCK * CHANNELS];
@@ -424,7 +444,7 @@ fn a_player_is_heard_from_where_its_avatar_stands() {
 
 #[test]
 fn broken_frames_do_no_harm() {
-    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let rt = runtime();
     let node = node(&rt);
     let (mut bad, who) = join(&node, node.addr);
     let (mut good, also) = join(&node, node.addr);
@@ -435,7 +455,7 @@ fn broken_frames_do_no_harm() {
     let (control, mixer) = mixer();
     let listens = Voice::start(listener.voice().expect("a line"), control, None, Talk::Off).expect("a thread");
     listens.place([(who, AHEAD), (also, AHEAD)]);
-    let start = Instant::now();
+    let start = Instant::now() + LEAD;
     let recording = microphone(framer, buzz(RATE as usize * 2), start);
     // Any bytes, one packet per 20 ms with counts and times as they should be.
     let line = bad.voice().expect("a line");
