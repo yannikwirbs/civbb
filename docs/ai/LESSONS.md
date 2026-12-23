@@ -119,3 +119,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   #223): `cargo check` after the cherry-pick, before the gate.
 - A menu list that changes while it is open shifts the controls under the pointer: fix it when it opens, and put controls that
   come and go last (#225).
+- A new field of the protocol's `Pose` also needs `crates/node/benches/load.rs` and `fuzz/src/bin/seeds.rs`; `cargo test` builds
+  neither. The field-bit bytes pinned at the end of `protocol/tests/golden.rs` move with it (#235).

@@ -454,7 +454,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   pass. `Use::Sampled`, `Pass::sampled`. Client: resource `mirror::Mirror { surface, on, faced }`, `Snapshot::mirror`,
   `IslandSnapshot::seen` (`Directly` and `InMirror` for a hidden head, the second under the key's complement); `Gpu` makes the
   image for the target's size and retires it when off. `world::MIRROR`; M or the Locomotion page; `view --world --mirror
-  on|off|near`. No LOD bias (#63), one mirror, none in mirrors; marks above talkers don't show in it. Never seen in a headset.
+  on|off|near`. No LOD bias (#63), one mirror, none in mirrors; marks above talkers don't show in it. Cost with
+  39 avatars at 4128x2208: 0.35 ms of GPU, 0.03 ms of CPU (median of seven alternating runs, #206; single runs jump by 0.3 ms).
+  Never seen in a headset.
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 
@@ -620,15 +622,18 @@ What exists, by area. Read the section for the area you touch; update it when th
   gaze)` -> `v2/EyeX/Y` and per eye; `face_system` (chained after `vr_system` in `add_headset`, `FaceTracking`
   resource) writes them into the player's external entries named so or `<prefix>/` so, and into binary bools
   `name1/2/4..` + `nameNegative`; `EyeTrackingActive`, `LipTrackingActive`, `ExpressionTrackingActive`; values hold
-  while tracking is lost. Tracked eyes call `Island::track_eyes`. Tests in `tests/face.rs`.
+  while tracking is lost. Tracked eyes go to `Island::track_eyes` and, as
+  `FaceTracking::eyes`, into the pose. Tests in `tests/face.rs`.
 - Automatic eyes (#178, ADR 0168): `civbb_anim::eyes`: `Eyes` (compiled `Face::blink` and `Face::eyes`), `Head`
   (viewpoint and axes on the head bone), `State` (seeded blink clock, target choice, look angles). Client `look.rs`:
   `look_system` in `Avatars` before `islands_system`, added by `Runtime::add_eyes` (the viewer only; parity, bench and
   tests without it are unchanged), calls `Island::advance_eyes` with every `Island::eye_point` of the last frame.
   `Island::step` turns the eye bones after the animator, before constraints; `Island::shape_weights` adds the blink and
-  look shapes last. Off while the headset tracks the eyes (and `HOLD` 1 s after), while the avatar's `EyeTrackingActive`
+  look shapes last. While the headset tracks the eyes (and `HOLD` 1 s after) they follow `eyes::Gaze` (degrees left and
+  up, lids) given to `Island::track_eyes`, by `face_system` for the player and `remote::drive` for others (ADR 0177). Off while
+  the avatar's `EyeTrackingActive`
   entry is on, or while the `Eyes` pose part is on Animation; an animation away from rest keeps its shape or bone.
-  Remote users' tracking is only known through those avatar parameters (#235). `civbb_corpus::eyes::add` gives a
+  A user's tracked mouth is not sent (#242). `civbb_corpus::eyes::add` gives a
   generated avatar eyes. 0.8 us per frame for 40 avatars. Tests: `anim/tests/eyes.rs`, `client/tests/look.rs`.
 - Haptics (#173, ADR 0133): xr `haptic` output action per hand on `<hand>/output/haptic` (all four profiles),
   `civbb_xr::Pulse { seconds, frequency, amplitude }` (0 s = runtime's shortest, 0 Hz = runtime's choice),
@@ -740,7 +745,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 - `civbb-protocol` (ADR 0137, spec `docs/spec/protocol.md`): version 1, hand-written bounded canonical codec
   (`wire::Reader`, varints minimal, no trailing bytes), `ClientControl`/`ServerControl` framed on one bidirectional
   control stream the client opens (`frame`, 16 KiB max), `ClientDatagram`/`ServerDatagram` (poses and acks).
-  `pose` (ADR 0139): integer-quantised `Pose` (root, heading, 7 goals, 4 bends, fingers, look, `Platform`, params
+  `pose` (ADR 0139): integer-quantised `Pose` (root, heading, 7 goals, 4 bends, fingers, eyes (ADR 0177: `Option<Eyes>`,
+  2 x `i8` in half degrees and the lids as `u8`, 3 bytes only while tracked), look, `Platform`, params
   ≤ 128 B), `Update` carries changed fields against the state `back` updates earlier (0 = full), `pose::Sender` /
   `pose::Receiver` keep 64 states; sizes 153 B full 10-point, 122 moving, 57 3-point, 46 desktop (with the 4-byte
   sample time, ADR 0148). `Ping { time }` / `Pong { time, server }` on the control stream; pose datagrams and the
