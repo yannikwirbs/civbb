@@ -47,5 +47,6 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0163: rebuilding the scene (point 4 of 0104) and the per-package free lists of its point 3.
 - 0167: the last sentence of 0141 point 3 for players without a pose yet (they are shown from their first pose on).
 - 0165: Steam Audio for the HRTF in design doc §13 (our own filter with SADIE II data; decided again with Phase 2's occlusion and reverb).
+- 0170: the Vive's use button in 0126 point 6 (now only the middle and lower part of the right pad), the two matrix sets of 0131 point 1 (three), and 0161's "VR has no talk button yet".
 - 0164: the removal of a sprint worktree after its merge in 0160 (kept and seeded instead).
 - 0159: speaking as an input of 0156's rates, and 0156's order of senders within a tick (it rotates).

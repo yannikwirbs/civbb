@@ -113,3 +113,5 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   materials adds a `MeshProperty::Material` curve to a clip first (`gpu::tests`, `tests/frame.rs`).
 - State that records what the GPU has been given may count a frame as written only when it returned `Presented`. To test
   that, `Renderer::resize(0, 0)` makes a headless renderer skip frames (#229).
+- Overlay set 1 (`lens`) is a plane per lens: a sharp icon there appears double on headsets with outward-turned displays.
+  Head-fixed icons and text go in set 2 (`microphone::AHEAD`, #230).
