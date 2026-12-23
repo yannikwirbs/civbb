@@ -155,6 +155,7 @@ impl Link {
         let shared = clock.clone();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new().name("civbb-net".into()).spawn(move || {
+            prioritise();
             runtime.block_on(async move {
                 let reason = match session(to, poses_rx, avatar_rx, &events_tx, (spoken_rx, heard_tx), &shared).await {
                     Ok(()) => "left".to_owned(),
@@ -200,6 +201,17 @@ impl Link {
     /// The next event, if one is waiting.
     pub fn poll(&mut self) -> Option<Event> {
         self.events.try_recv().ok()
+    }
+}
+
+/// Lets the calling thread run before the frame's and other programs' threads: a voice frame that waits for them is late
+/// (ADR 0166).
+fn prioritise() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+        // SAFETY: the pseudo handle of the calling thread is always valid.
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     }
 }
 
