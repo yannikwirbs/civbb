@@ -855,6 +855,7 @@ dependencies = [
  "civbb-protocol",
  "getrandom 0.4.3",
  "quinn",
+ "quinn-proto",
  "rcgen",
  "serde",
  "serde_json",

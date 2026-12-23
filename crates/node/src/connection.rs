@@ -9,6 +9,7 @@ use civbb_protocol::{
 use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
 use crate::Clock;
+use crate::congestion::Trickling;
 use crate::instance::Event;
 use crate::manager::Manager;
 use crate::metrics::Meter;
@@ -44,6 +45,7 @@ pub fn transport() -> quinn::TransportConfig {
         .receive_window(STREAM_WINDOW.into())
         .datagram_receive_buffer_size(Some(RECEIVE_BUFFER))
         .datagram_send_buffer_size(SEND_BUFFER)
+        .congestion_controller_factory(Arc::new(Trickling))
         .max_idle_timeout(Some(quinn::IdleTimeout::from(quinn::VarInt::from_u32(SILENT_MS))));
     t
 }

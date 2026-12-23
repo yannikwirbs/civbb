@@ -16,6 +16,8 @@ bytes = "1"
 getrandom = "0.4"
 # QUIC (design doc §12 Transport); ring rather than aws-lc keeps the build free of cmake and nasm.
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+# Names the round trip type of quinn's `Controller`, which quinn does not re-export; already in the tree through quinn.
+quinn-proto = { version = "0.11.19", default-features = false }
 # Development certificates until the hub hands out real ones (M1.7).
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring"] }
 # The admin API's JSON and the config file.
