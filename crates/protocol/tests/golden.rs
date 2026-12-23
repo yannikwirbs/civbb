@@ -3,7 +3,7 @@
 
 use civbb_protocol::frame::{self, MAX_FRAME};
 use civbb_protocol::message::{MAX_ACKS, MAX_BUILD, MAX_VOICE};
-use civbb_protocol::pose::{MAX_PARAMS, Pose, Update};
+use civbb_protocol::pose::{Eyes, MAX_PARAMS, Pose, Update};
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, Error, InstanceId, Message, PlayerId, Refusal, ServerControl,
     ServerDatagram, negotiate,
@@ -135,6 +135,21 @@ fn heading(seq: u16) -> Update {
     u
 }
 
+/// An update against the one before it, holding only the eyes.
+fn eyes(seq: u16) -> Update {
+    let mut u = Update {
+        seq,
+        back: 1,
+        changed: 1 << 15,
+        pose: Pose::default(),
+    };
+    u.pose.eyes = Some(Eyes {
+        look: [10, -10],
+        closed: 255,
+    });
+    u
+}
+
 fn client_datagrams() -> Vec<(ClientDatagram, &'static str)> {
     vec![
         (
@@ -143,6 +158,13 @@ fn client_datagrams() -> Vec<(ClientDatagram, &'static str)> {
                 update: heading(5).into(),
             },
             "01 0d0c0b0a 0500 00 02 0000 3412",
+        ),
+        (
+            ClientDatagram::Pose {
+                time: 0x0a0b_0c0d,
+                update: eyes(5).into(),
+            },
+            "01 0d0c0b0a 0500 01 808002 0020 0af6ff",
         ),
         (
             ClientDatagram::Ack {
@@ -220,7 +242,7 @@ fn bounds_are_refused_before_reading() {
             ..
         })
     ));
-    // A full update of only parameters (field bit 17), stating 129 bytes.
+    // A full update of only parameters (field bit 18), stating 129 bytes.
     // Voice: 161 bytes are too many, none too few.
     let voice = |frame: Vec<u8>| ClientDatagram::decode(&[&hex("03 0000 00000000")[..], &frame].concat());
     assert_eq!(
@@ -233,7 +255,7 @@ fn bounds_are_refused_before_reading() {
     );
     assert!(voice([&hex("a001")[..], &[7; MAX_VOICE]].concat()).is_ok());
     assert_eq!(voice(vec![0]), Err(Error::Invalid("voice frame")));
-    let params = ClientDatagram::decode(&hex("01 00000000 0000 00 808008 0000 8101"));
+    let params = ClientDatagram::decode(&hex("01 00000000 0000 00 808010 0000 8101"));
     assert!(matches!(
         params,
         Err(Error::TooLong {
@@ -262,7 +284,7 @@ fn non_canonical_and_unknown_bytes_fail() {
         Err(Error::Varint("acks"))
     );
     assert_eq!(
-        ClientDatagram::decode(&hex("01 00000000 0000 00 808010 0000")),
+        ClientDatagram::decode(&hex("01 00000000 0000 00 808020 0000")),
         Err(Error::Invalid("pose field bits"))
     );
     assert_eq!(

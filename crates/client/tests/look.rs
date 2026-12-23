@@ -1,17 +1,26 @@
-//! Automatic eyes on the frame schedule (ADR 0168): avatars blink and look at each other, and leave the eyes alone while
-//! they are tracked, by the headset or by what the avatar's own parameters say, or animated.
+//! Automatic eyes on the frame schedule (ADR 0168): avatars blink and look at each other, leave the eyes alone while they
+//! are animated or tracked by what the avatar's own parameters say, and follow the user's own eyes while the headset tracks
+//! them, for this client and for another (ADR 0177).
+
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use civbb_anim::action::part_index;
 use civbb_anim::eyes::{HOLD, PAUSE};
 use civbb_client::frame::Runtime;
-use civbb_client::package::{Handle, Package};
+use civbb_client::net::remote::{Library, RemotePlayer};
+use civbb_client::net::{Connect, Link, Network};
+use civbb_client::package::{self, Handle, Package};
 use civbb_client::player::{Input, Player};
 use civbb_client::vr::{HeadsetPoses, Vr};
 use civbb_core::math::Pose;
 use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::math::Transform;
 use civbb_format::state::{Entry, EntryKind};
-use civbb_xr::{Poses, xr};
+use civbb_node::{Config, Node};
+use civbb_protocol::InstanceId;
+use civbb_xr::xr::sys::FaceExpression2FB as F;
+use civbb_xr::{Face, Poses, xr};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -127,51 +136,181 @@ fn eyes_the_avatar_says_are_tracked_or_animated_are_left_alone() {
     left_alone(animate, "animated");
 }
 
-#[test]
-fn the_headsets_eye_tracking_stops_the_players_automatic_eyes() {
-    let posef = |x: f32| xr::Posef {
-        orientation: xr::Quaternionf {
-            x,
-            y: 0.0,
-            z: 0.0,
-            w: (1.0 - x * x).sqrt(),
-        },
-        position: xr::Vector3f { x: 0.0, y: 1.6, z: 0.0 },
-    };
-    // Without the tracking parameter: only the headset says it.
+/// The lean avatar with eyes moved by shapes and no parameter that says they are tracked.
+fn plain() -> Handle {
     let mut doc = civbb_corpus::generate(&civbb_corpus::lean());
     civbb_corpus::eyes::add(&mut doc, true);
-    let package = Package::new(doc, Vec::new());
+    let id = package::generated_id(&doc);
+    Package::named(doc, Vec::new(), Some(id))
+}
+
+/// A headset looking ahead, its user's eyes turned by the quaternion `gaze` if they are tracked.
+fn headset(gaze: Option<[f32; 4]>) -> Poses {
+    let posef = |[x, y, z, w]: [f32; 4]| xr::Posef {
+        orientation: xr::Quaternionf { x, y, z, w },
+        position: xr::Vector3f { x: 0.0, y: 1.6, z: 0.0 },
+    };
+    Poses {
+        head: Some(posef([0.0, 0.0, 0.0, 1.0])),
+        gaze: gaze.map(posef),
+        ..Poses::default()
+    }
+}
+
+/// `degrees` about the axis `axis` (0 up, 1 to the left).
+fn turned(axis: usize, degrees: f32) -> [f32; 4] {
+    let (s, c) = (degrees / 2.0).to_radians().sin_cos();
+    let mut q = [0.0, 0.0, 0.0, c];
+    q[axis] = s;
+    q
+}
+
+/// Lids closed as far as each weight says (left, right), as XR_FB_face_tracking2 gives them.
+fn lids(closed: [f32; 2]) -> Face {
+    let mut weights = [0.0; 70];
+    weights[F::EYES_CLOSED_L.into_raw() as usize] = closed[0];
+    weights[F::EYES_CLOSED_R.into_raw() as usize] = closed[1];
+    Face::Fb { weights, eyes: true }
+}
+
+fn close(got: &[f32], want: [f32; 5], what: &str) {
+    let near = got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02);
+    assert!(near, "{what}: blink, up, down, left, right {got:?} for {want:?}");
+}
+
+/// A runtime whose player wears `package` and a headset.
+fn in_headset(package: &Handle) -> Runtime {
     let mut runtime = Runtime::default();
     runtime.add_player();
     runtime.add_headset(Vr::default());
     runtime.add_eyes();
-    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    let e = runtime.spawn_package(package, 0, true, Pose::IDENTITY);
     runtime.world.resource_mut::<Player>().island = Some(e);
-    let mut closed = |tracked: bool, seconds: f32| {
+    runtime
+}
+
+/// Steps a player in a headset that stands still.
+fn step(runtime: &mut Runtime, poses: Poses, dt: f32) {
+    let mut input = runtime.world.resource_mut::<Input>();
+    (input.forward, input.right) = (0.0, 0.0);
+    runtime.world.insert_resource(HeadsetPoses(poses));
+    runtime.step(dt);
+}
+
+#[test]
+fn the_headsets_eye_tracking_replaces_the_players_automatic_eyes() {
+    let mut runtime = in_headset(&plain());
+    let mut run = |poses: Poses, seconds: f32| {
         let mut frames = Vec::new();
         for _ in 0..(seconds / DT) as u32 {
-            let mut input = runtime.world.resource_mut::<Input>();
-            (input.forward, input.right) = (0.0, 0.0);
-            runtime.world.insert_resource(HeadsetPoses(Poses {
-                head: Some(posef(0.0)),
-                gaze: tracked.then(|| posef(0.1)),
-                ..Poses::default()
-            }));
-            runtime.step(DT);
-            frames.push(seen(&runtime, 0).0.iter().any(|&w| w != 0.0));
+            step(&mut runtime, poses, DT);
+            frames.push(seen(&runtime, 0).0);
         }
         frames
     };
+    let blinks = |frames: &[Vec<f32>]| frames.iter().any(|w| w[0] != 0.0);
     assert!(
-        closed(false, PAUSE[1] + 1.0).contains(&true),
+        blinks(&run(headset(None), PAUSE[1] + 1.0)),
         "blinks without eye tracking"
     );
-    assert!(!closed(true, 2.0 * PAUSE[1]).contains(&true), "still while tracked");
+    // 12 of the 30 degrees at which the shape is full.
+    let tracked = run(headset(Some(turned(0, 12.0))), 2.0 * PAUSE[1]);
+    assert!(!blinks(&tracked), "no blinks of its own while tracked");
+    for w in &tracked[30..] {
+        close(w, [0.0, 0.4, 0.0, 0.0, 0.0], "looks where the user does");
+    }
+    // The face tracker sees the lids: the less closed one counts, and the gaze behind them is the last one.
+    let mut shut = headset(None);
+    shut.face = Some(lids([0.7, 1.0]));
+    close(&run(shut, 0.5)[20], [0.7, 0.4, 0.0, 0.0, 0.0], "closes its lids");
+    run(headset(Some(turned(0, 12.0))), 0.5);
     let again = HOLD + PAUSE[0];
-    assert!(
-        !closed(false, again - 0.1).contains(&true),
-        "a real blink loses the eyes for a moment"
+    let lost = run(headset(None), again - 0.1);
+    assert!(!blinks(&lost), "a real blink loses the eyes for a moment");
+    close(
+        &lost[(HOLD / DT) as usize - 5],
+        [0.0, 0.4, 0.0, 0.0, 0.0],
+        "and the gaze stays meanwhile",
     );
-    assert!(closed(false, PAUSE[1] + 1.0).contains(&true), "blinks again");
+    close(&lost[lost.len() - 1], [0.0; 5], "then it looks ahead by itself");
+    assert!(blinks(&run(headset(None), PAUSE[1] + 1.0)), "blinks again");
+}
+
+#[test]
+fn another_client_sees_the_users_own_eyes_while_they_are_tracked() {
+    const WAIT: Duration = Duration::from_secs(20);
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let config = Config {
+        listen: "127.0.0.1:0".parse().expect("address"),
+        instances: vec![InstanceId(1)],
+        max_players: 80,
+        flight: false,
+        ..Config::default()
+    };
+    let node = rt.block_on(async { Node::start(config) }).expect("node starts");
+    let link = || {
+        Link::connect(Connect {
+            addr: node.addr,
+            certificate: node.certificate.as_ref().to_vec(),
+            instance: InstanceId(1),
+        })
+        .expect("network thread")
+    };
+    let package = plain();
+    let mut user = in_headset(&package);
+    user.add_network(link());
+    (user.world.resource::<Network>()).set_avatar(package.content.expect("a named package"));
+    // The other client's player shows no avatar, so nobody is there to look at.
+    let mut other = Runtime::default();
+    other.add_player();
+    other.add_eyes();
+    other.add_network(link());
+    let mut library = Library::new(
+        Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new()),
+        None,
+    );
+    library.add(&package);
+    other.add_remotes(library);
+
+    // The user's client runs by the clock, as poses are stamped and played by it; the other's eyes several times as fast.
+    const FAST: f32 = 1.0 / 30.0;
+    let mut last = Instant::now();
+    let mut frame = |poses: Poses| {
+        std::thread::sleep(Duration::from_millis(5));
+        step(&mut user, poses, last.elapsed().as_secs_f32());
+        last = Instant::now();
+        other.step(FAST);
+        let shown = other.world.query::<&RemotePlayer>().iter(&other.world).next().copied();
+        shown.filter(|r| r.avatar.is_some()).map(|_| seen(&other, 0).0)
+    };
+    // Steps until the other client shows the user's eyes as `want` says.
+    let mut watch = |poses: Poses, want: &dyn Fn(&[f32]) -> bool, what: &str| {
+        let start = Instant::now();
+        let mut shown = None;
+        while !shown.as_deref().is_some_and(want) {
+            assert!(start.elapsed() < WAIT, "{what}: {shown:?}");
+            shown = frame(poses);
+        }
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 0.02;
+    watch(headset(None), &|w| w[0] > 0.0, "blinks by itself");
+    let left = headset(Some(turned(1, 12.0)));
+    watch(left, &|w| near(w[3], 0.4), "looks to the left as the user does");
+    // Frame after frame for longer than two pauses between blinks.
+    let steady = Cell::new(2.0 * PAUSE[1]);
+    let still = |w: &[f32]| {
+        close(w, [0.0, 0.0, 0.0, 0.4, 0.0], "nothing by itself while tracked");
+        steady.set(steady.get() - FAST);
+        steady.get() <= 0.0
+    };
+    watch(left, &still, "nothing by itself while tracked");
+    let mut shut = left;
+    shut.face = Some(lids([1.0, 1.0]));
+    watch(
+        shut,
+        &|w| near(w[0], 1.0) && near(w[3], 0.4),
+        "closes the lids with the user",
+    );
+    watch(headset(None), &|w| w[0] == 0.0 && near(w[3], 0.0), "looks ahead again");
+    watch(headset(None), &|w| w[0] > 0.0, "blinks by itself again");
 }

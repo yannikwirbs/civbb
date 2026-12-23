@@ -109,6 +109,7 @@ fn pose(i: usize, players: usize, spacing: f32, t: f32) -> Pose {
         bends: std::array::from_fn(|k| (goals == 7).then(|| goal(k + 7).pos)),
         look: if goals == 0 { (wave(0) * 10_000.0) as i16 } else { 0 },
         fingers: [None, None],
+        eyes: None,
         platform: Platform {
             velocity: [-0.5 * turn.sin(), 0.0, 0.5 * turn.cos()].map(|v| pose::quantise(v, pose::VELOCITY_STEP)),
             upright: 255,

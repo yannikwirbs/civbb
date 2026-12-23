@@ -21,6 +21,8 @@ pub const ROOT_STEP: f32 = 1.0 / 1024.0;
 pub const VELOCITY_STEP: f32 = 1.0 / 256.0;
 /// Units per step of the angular velocity about up: ±512.
 pub const ANGULAR_STEP: f32 = 1.0 / 64.0;
+/// Degrees per step of a gaze angle: ±63.5.
+pub const GAZE_STEP: f32 = 0.5;
 
 /// A position in avatar space (the island origin's frame), in [`POSITION_STEP`]s.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -45,6 +47,15 @@ pub struct Goal {
     pub pos: Point,
     /// Rotation, see [`rotation`].
     pub rot: u32,
+}
+
+/// Where the user's own eyes look and how far their lids are closed (ADR 0177).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Eyes {
+    /// To the left and up from the head's own direction, in [`GAZE_STEP`]s; -128 is not used.
+    pub look: [i8; 2],
+    /// 0 (open, or not known) to 1 in 255 steps.
+    pub closed: u8,
 }
 
 /// The platform values other clients need from the owner (ADR 0096 names), quantised.
@@ -133,6 +144,8 @@ pub struct Pose {
     pub look: i16,
     /// Tracked finger muscles per hand, -1 to 1 in 127 steps each side.
     pub fingers: [Option<[i8; FINGERS]>; 2],
+    /// The user's own eyes; `None` while they are not tracked.
+    pub eyes: Option<Eyes>,
     /// Platform values.
     pub platform: Platform,
     /// The avatar's synced entries' codes (ADR 0098), packed by the client in the package's synced order.
@@ -145,13 +158,14 @@ const HEADING: u32 = 1;
 const GOALS: u32 = 2;
 const BENDS: u32 = 9;
 const FINGER: u32 = 13;
-const LOOK: u32 = 15;
-const PLATFORM: u32 = 16;
-const PARAMS: u32 = 17;
+const EYES: u32 = 15;
+const LOOK: u32 = 16;
+const PLATFORM: u32 = 17;
+const PARAMS: u32 = 18;
 /// Every field.
-pub const ALL: u32 = (1 << 18) - 1;
-// Bits of `present` for the optional fields: goals, then bends, then fingers.
-const OPTIONAL: u32 = 13;
+pub const ALL: u32 = (1 << 19) - 1;
+// Bits of `present` for the optional fields: goals, then bends, then fingers, then eyes.
+const OPTIONAL: u32 = 14;
 
 /// A pose on the wire: the fields changed against the state `back` updates earlier, or every field when `back` is 0.
 ///
@@ -210,6 +224,7 @@ impl Update {
                 o.fingers[i] = pose.fingers[i]
             });
         }
+        take(EYES, pose.eyes != base.eyes, &mut |o| o.eyes = pose.eyes);
         take(PLATFORM, pose.platform != base.platform, &mut |o| {
             o.platform = pose.platform
         });
@@ -248,6 +263,7 @@ impl Update {
                     b.fingers[i]
                 }
             }),
+            eyes: if has(EYES) { p.eyes } else { b.eyes },
             platform: if has(PLATFORM) { p.platform } else { b.platform },
             params: if has(PARAMS) {
                 p.params.clone()
@@ -266,7 +282,8 @@ impl Update {
         let has = |bit: u32| self.changed & (1 << bit) != 0;
         let somes = (p.goals.map(|g| g.is_some()).into_iter())
             .chain(p.bends.map(|b| b.is_some()))
-            .chain(p.fingers.map(|f| f.is_some()));
+            .chain(p.fingers.map(|f| f.is_some()))
+            .chain([p.eyes.is_some()]);
         let present = (somes.enumerate())
             .filter(|&(i, some)| some && has(GOALS + i as u32))
             .fold(0u16, |a, (i, _)| a | 1 << i);
@@ -294,6 +311,9 @@ impl Update {
             if let (true, Some(f)) = (has(bit), f) {
                 out.extend(f.map(|m| m as u8));
             }
+        }
+        if let (true, Some(e)) = (has(EYES), p.eyes) {
+            out.extend([e.look[0] as u8, e.look[1] as u8, e.closed]);
         }
         if has(LOOK) {
             out.extend_from_slice(&p.look.to_le_bytes());
@@ -347,6 +367,13 @@ impl Update {
                 let b = r.bytes(FINGERS, "pose fingers")?;
                 *f = Some(std::array::from_fn(|j| b[j] as i8));
             }
+        }
+        if present & (1 << 13) != 0 {
+            let b = r.bytes(3, "pose eyes")?;
+            p.eyes = Some(Eyes {
+                look: [b[0] as i8, b[1] as i8],
+                closed: b[2],
+            });
         }
         if has(LOOK) {
             let b = r.bytes(2, "pose look")?;

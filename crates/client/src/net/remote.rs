@@ -7,10 +7,11 @@ use std::f32::consts::{PI, TAU};
 
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
+use civbb_anim::eyes::Gaze;
 use civbb_anim::ik::Goal;
 use civbb_core::math::Pose as Origin;
 use civbb_format::state::{Entry, EntryIndex, EntryKind, Platform as Value, SyncMode};
-use civbb_protocol::pose::{self, ANGULAR_STEP, Platform, Pose, VELOCITY_STEP, rotation};
+use civbb_protocol::pose::{self, ANGULAR_STEP, GAZE_STEP, Platform, Pose, VELOCITY_STEP, rotation};
 use civbb_protocol::{AvatarId, PlayerId};
 
 use super::Network;
@@ -180,8 +181,8 @@ fn origin(pose: &Pose, own: f32) -> Origin {
 }
 
 /// Sets `island` to `pose`, the inverse of [`super::pose::of`] for an avatar whose own eye height is `own` metres:
-/// origin, IK targets, platform values and, given the state table `entries` of the player's avatar, its synced
-/// parameters.
+/// origin, IK targets, tracked eyes, platform values and, given the state table `entries` of the player's avatar, its
+/// synced parameters.
 pub fn drive(island: &mut Island, pose: &Pose, own: f32, entries: Option<&[Entry]>) {
     let goal = |g: Option<pose::Goal>| {
         g.map(|g| Goal {
@@ -199,6 +200,12 @@ pub fn drive(island: &mut Island, pose: &Pose, own: f32, entries: Option<&[Entry
     t.knees = [point(pose.bends[2]), point(pose.bends[3])];
     t.look = f32::from(pose.look) * PI / 32768.0;
     t.fingers = pose.fingers.map(fingers);
+    if let Some(e) = pose.eyes {
+        island.track_eyes(Gaze {
+            look: e.look.map(|a| f32::from(a) * GAZE_STEP),
+            closed: f32::from(e.closed) / 255.0,
+        });
+    }
     island.origin = origin(pose, own);
     for (name, v) in platform_values(&pose.platform, island.origin.scale) {
         island.set_platform(name, v);

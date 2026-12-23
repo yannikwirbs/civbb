@@ -65,7 +65,7 @@ ADR 0171), and answers at most 5 pings at once and 2 per second after.
 ## Pose updates
 
 `Update` (ADR 0139): `seq: u16` (wrapping), `back: u8` (the base is update `seq - back`; 0 means a full state
-against the default pose), `changed: varint` (field bits, none above bit 17), `present: u16` (which optional
+against the default pose), `changed: varint` (field bits, none above bit 18), `present: u16` (which optional
 fields hold a value; only bits whose field is changed may be set), then each changed field in bit order:
 
 | Bit | Field | Encoding |
@@ -75,14 +75,18 @@ fields hold a value; only bits whose field is changed may be set), then each cha
 | 2 to 8 | goals: head, left hand, right hand, hips, chest, left foot, right foot | if present: point, then rotation `u32` |
 | 9 to 12 | bends: left elbow, right elbow, left knee, right knee | if present: point |
 | 13, 14 | fingers: left, right | if present: 20 × `i8`, muscle × 127 |
-| 15 | look | `i16`, π / 32768 radians per step |
-| 16 | platform | 19 bytes, below |
-| 17 | params | `bytes(128)`: the synced entries' codes, packed in the package's synced order |
+| 15 | eyes: the user's own, while they are tracked | if present: 3 bytes, below |
+| 16 | look | `i16`, π / 32768 radians per step |
+| 17 | platform | 19 bytes, below |
+| 18 | params | `bytes(128)`: the synced entries' codes, packed in the package's synced order |
 
-`present` bit `i` belongs to field bit `2 + i` (goals 0 to 6, bends 7 to 10, fingers 11 and 12). A changed optional
+`present` bit `i` belongs to field bit `2 + i` (goals 0 to 6, bends 7 to 10, fingers 11 and 12, eyes 13). A changed optional
 field whose present bit is clear became absent. A point is 3 × `i16` in avatar space, metres × 2048. A rotation is
 smallest-three: bits 30 and 31 the index of the dropped largest component of `[x, y, z, w]` (made positive), then
 the other three in order, 10 bits each at bits 20, 10 and 0, as `round(c × 511√2) + 511`.
+
+Eyes (ADR 0177): 2 × `i8`, the gaze to the left and up from the head's own direction in half degrees (the node refuses -128),
+then a `u8`, how far the lids are closed (× 255; 0 where they are not tracked).
 
 Platform: `gestures` 2 × `u8`, `gesture_weights` 2 × `u8` (× 255), `velocity` 3 × `i16` (m/s × 256), `angular_y`
 `i16` (× 64), `upright` `u8` (× 255), `eye_height` `u16` (mm), `tracking`, `viseme`, `voice` (× 255) and `flags` as

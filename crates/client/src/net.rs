@@ -20,6 +20,7 @@ pub use buffer::Buffer;
 pub use link::{Connect, Event, Line, Link};
 
 use crate::controller::WorldMesh;
+use crate::face::FaceTracking;
 use crate::frame::Shows;
 use crate::island::Island;
 use crate::player::{Input, Player};
@@ -182,7 +183,7 @@ pub(crate) fn place_system(
 pub(crate) fn network_system(
     dt: Res<Dt>,
     mut net: ResMut<Network>,
-    (player, input): (Res<Player>, Res<Input>),
+    (player, input, face): (Res<Player>, Res<Input>, Option<Res<FaceTracking>>),
     islands: Query<(&Island, &Shows)>,
 ) {
     while let Some(event) = net.link.poll() {
@@ -201,7 +202,8 @@ pub(crate) fn network_system(
         return;
     };
     let own = shows.0.avatar.avatar().map_or(0.0, |a| a.viewpoint[1]);
-    if net.link.send(pose::of(island, &player, &input, own)) {
+    let eyes = face.and_then(|f| f.eyes);
+    if net.link.send(pose::of(island, &player, &input, eyes, own)) {
         net.sent += 1;
     }
 }
