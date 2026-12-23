@@ -145,7 +145,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
-- `tests/stall.rs`: A line that stalls (#236, ADR 0171): whatever it held or lost for seconds, the one talking through it stays in the
+- `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
@@ -223,6 +223,7 @@ Internal deps: civbb-protocol
 
 - `benches/load.rs`: Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
 - `src/admin.rs`: The admin API (ADR 0157): HTTP with JSON on a local address, every request carrying the node's token. The CLI
+- `src/congestion.rs`: How much may be on the way to a client (ADR 0175): Cubic's window, and a trickle beyond it while nothing is acknowledged,
 - `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 - `src/dev.rs`: Development TLS: a fresh self-signed certificate per node start, and the client config that trusts one.
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
@@ -561,6 +562,7 @@ Internal deps: none
 - `docs/adr/0171-late-is-no-violation.md`: 0171: Late is no violation, and a stalled line does not silence a client
 - `docs/adr/0172-voice-controls-and-lip-sync.md`: 0172: Voice controls, and visemes from the outline of a voice's spectrum
 - `docs/adr/0173-bound-hdr-defaults-baked-at-import.md`: 0173: The converted default of an animated `[HDR]` colour is baked at import
+- `docs/adr/0175-a-trickle-past-the-congestion-window.md`: 0175: A trickle past the congestion window while nothing is acknowledged
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
