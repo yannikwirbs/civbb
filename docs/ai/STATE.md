@@ -32,7 +32,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   Poiyomi's add/multiply/replace weights and emission, both its matcaps, slots on their `_<Slot>UV`, #106, ADR
   0053); lilToon rim shade, the emission gradient's start and `_EmissionMainStrength`
   (ADRs 0052, 0053). Plain colours linearise as Unity does (`pow(x, 2.2)` above 1); `[HDR]` ones (lilToon, Poiyomi
-  emission, UTS2 emissive) are taken as saved (ADR 0062). lilToon's shadow ramp in
+  emission, UTS2 emissive) are taken as saved (ADR 0062), converted where a clip animates them (ADR 0173). lilToon's shadow ramp in
   half-Lambert terms, shadow bands (strength, second shadow, main strength, border colour), rim ramp and masks, and
   emission main strength times the full albedo (ADR 0057), main texture tone correction (ADR 0058, format v19). Scores
   on #82 and #87. From each shader's source (#101): Mobile Toon Lit and MatCap Lit unshaded with no colour or
@@ -456,7 +456,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   and `Island::materials` give each island its own records for animated renderers; the viewer rewrites changed
   records through `Forward::add`'s upload pass. As recorded (ADR 0067): defaults from the renderer's material 0 (0
   when it lacks the field), components no curve animates are 0 (baked by the importer, ADR 0099), animated colours
-  converted from gamma even when `[HDR]` (an `[HDR]` default still round-trips, #93).
+  converted from gamma even when `[HDR]`; the default of a bound `[HDR]` emission is its saved value
+  converted too, baked by the importer into that renderer's material (ADR 0173, `bound_emission` in
+  `unity_material.rs`).
 - `civbb-core`: shared math, `jobs` (ADR 0105, #140: an own fork-join `Pool`; `broadcast(job)` wakes every pool
   thread with one `notify_all`, runs the job on the caller too and waits only for threads that took it in time; pool
   threads spin 200 µs for the next job before sleeping; `islands(pool, ..)` broadcasts one closure that takes islands

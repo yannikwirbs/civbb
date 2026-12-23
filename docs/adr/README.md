@@ -50,3 +50,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0170: the Vive's use button in 0126 point 6 (now only the middle and lower part of the right pad), the two matrix sets of 0131 point 1 (three), and 0161's "VR has no talk button yet".
 - 0164: the removal of a sprint worktree after its merge in 0160 (kept and seeded instead).
 - 0159: speaking as an input of 0156's rates, and 0156's order of senders within a tick (it rotates).
+- 0173: the `[HDR]` default in point 3 of 0067 (baked at import as the converted value; no format flag).
