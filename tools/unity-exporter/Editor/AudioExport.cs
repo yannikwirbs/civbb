@@ -123,7 +123,8 @@ namespace Civbb.Exporter
         }
 
         /// A clip's samples as its source file has them: reimported uncompressed at the file's own rate, read, then its
-        /// import settings restored. Null when Unity cannot read it.
+        /// .meta file put back as it was (saving the settings again would rewrite an older one in Unity's current format).
+        /// Null when Unity cannot read it.
         static byte[] Read(AudioClip clip)
         {
             var path = AssetDatabase.GetAssetPath(clip);
@@ -132,17 +133,14 @@ namespace Civbb.Exporter
             {
                 return Samples(clip);
             }
-            var settings = importer.defaultSampleSettings;
-            bool background = importer.loadInBackground;
-            var overrides = Platforms.Where(importer.ContainsSampleSettingsOverride)
-                .ToDictionary(p => p, importer.GetOverrideSampleSettings);
-            var plain = settings;
+            var meta = File.ReadAllBytes(path + ".meta");
+            var plain = importer.defaultSampleSettings;
             plain.loadType = AudioClipLoadType.DecompressOnLoad;
             plain.compressionFormat = AudioCompressionFormat.PCM;
             plain.sampleRateSetting = AudioSampleRateSetting.PreserveSampleRate;
             importer.defaultSampleSettings = plain;
             importer.loadInBackground = false;
-            foreach (var p in overrides.Keys)
+            foreach (var p in Platforms.Where(importer.ContainsSampleSettingsOverride))
             {
                 importer.ClearSampleSettingOverride(p);
             }
@@ -153,13 +151,8 @@ namespace Civbb.Exporter
             }
             finally
             {
-                importer.defaultSampleSettings = settings;
-                importer.loadInBackground = background;
-                foreach (var p in overrides)
-                {
-                    importer.SetOverrideSampleSettings(p.Key, p.Value);
-                }
-                importer.SaveAndReimport();
+                File.WriteAllBytes(path + ".meta", meta);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
             }
         }
 
