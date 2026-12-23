@@ -9,10 +9,12 @@ use civbb_core::{Counters, System, jobs};
 use civbb_format::material::Material;
 use civbb_format::math::{Mat4, Vec3};
 use civbb_format::mesh::Mesh;
+use civbb_render::Surface;
 
 use crate::frame::{Shows, Spawned, Workers};
 use crate::island::Island;
 use crate::menu::Overlay;
+use crate::mirror::Mirror;
 use crate::package::Handle;
 use crate::view::skin_matrices;
 
@@ -32,12 +34,26 @@ pub struct Camera {
     pub stage: Option<Pose>,
 }
 
+/// Which views show an entry of a snapshot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Seen {
+    /// All of them.
+    #[default]
+    Everywhere,
+    /// The eyes', not a mirror's: an avatar drawn without its head for its own first-person view.
+    Directly,
+    /// Only a mirror's: that avatar as it is.
+    InMirror,
+}
+
 /// One island as the renderer reads it.
 pub struct IslandSnapshot {
     /// The island's key, stable while it lives: the render thread keys its GPU instance by it (ADR 0104).
     pub key: u64,
     /// The package it shows.
     pub package: Handle,
+    /// The views that show it.
+    pub seen: Seen,
     /// Where the avatar's root parent is in the world.
     pub origin: Vec3,
     /// Per mesh, its skinning matrices; `None` for a mesh whose node is inactive.
@@ -55,8 +71,11 @@ pub struct IslandSnapshot {
 pub struct Snapshot {
     /// The camera.
     pub camera: Camera,
-    /// Every island, in spawn order.
+    /// Every island, in spawn order; after them, with a mirror, a second entry for one whose head is hidden, under
+    /// the complement of its key ([`Seen::InMirror`]).
     pub islands: Vec<IslandSnapshot>,
+    /// The mirror, while it is on (ADR 0174).
+    pub mirror: Option<Surface>,
     /// Screen-space UI over the frame (ADR 0117).
     pub overlay: Overlay,
 }
@@ -67,9 +86,8 @@ type Source<'a> = (u64, &'a Handle, &'a Island);
 impl Snapshot {
     /// Copies `islands`, each with its key and the package it shows, and `camera` into the snapshot.
     pub fn extract<'a>(&mut self, islands: impl ExactSizeIterator<Item = Source<'a>>, camera: Camera) {
-        let islands: Vec<_> = islands.collect();
-        for (s, (key, package, island)) in self.entries(&islands, camera) {
-            s.fill(key, package, island);
+        for (s, source, seen) in self.entries(islands, camera) {
+            s.fill(source, seen);
         }
     }
 
@@ -81,25 +99,35 @@ impl Snapshot {
         islands: impl ExactSizeIterator<Item = Source<'a>>,
         camera: Camera,
     ) -> Counters {
-        let islands: Vec<_> = islands.collect();
-        let mut pairs: Vec<_> = self.entries(&islands, camera).collect();
-        jobs::islands(pool, &mut pairs, |(s, (key, package, island)), c| {
-            c.time(System::Extract, || s.fill(*key, package, island));
+        let mut entries = self.entries(islands, camera);
+        jobs::islands(pool, &mut entries, |(s, source, seen), c| {
+            c.time(System::Extract, || s.fill(*source, *seen));
         })
     }
 
-    /// Sets the camera and one entry per island, keeping existing entries' buffers; pairs each with its island.
+    /// Sets the camera and the entries, keeping existing ones' buffers; pairs each with its island.
     fn entries<'s, 'a>(
         &'s mut self,
-        islands: &[Source<'a>],
+        islands: impl ExactSizeIterator<Item = Source<'a>>,
         camera: Camera,
-    ) -> impl Iterator<Item = (&'s mut IslandSnapshot, Source<'a>)> {
+    ) -> Vec<(&'s mut IslandSnapshot, Source<'a>, Seen)> {
         self.camera = camera;
-        self.islands.truncate(islands.len());
-        for &(key, package, _) in &islands[self.islands.len()..] {
+        let mut all: Vec<_> = islands.map(|i| (i, Seen::Everywhere)).collect();
+        if self.mirror.is_some() {
+            for k in 0..all.len() {
+                let (key, package, island) = all[k].0;
+                if island.hidden().is_some() {
+                    all[k].1 = Seen::Directly;
+                    all.push(((!key, package, island), Seen::InMirror));
+                }
+            }
+        }
+        self.islands.truncate(all.len());
+        for &((key, package, _), seen) in &all[self.islands.len()..] {
             self.islands.push(IslandSnapshot {
                 key,
                 package: Arc::clone(package),
+                seen,
                 origin: [0.0; 3],
                 joints: Vec::new(),
                 weights: Vec::new(),
@@ -107,14 +135,16 @@ impl Snapshot {
                 slots: Vec::new(),
             });
         }
-        self.islands.iter_mut().zip(islands.iter().copied())
+        (self.islands.iter_mut().zip(all))
+            .map(|(s, (source, seen))| (s, source, seen))
+            .collect()
     }
 }
 
 impl IslandSnapshot {
-    /// Overwrites the entry with `island`, which has key `key` and shows `package`.
-    fn fill(&mut self, key: u64, package: &Handle, island: &Island) {
-        self.key = key;
+    /// Overwrites the entry with the island of `source`, for the views `seen`.
+    fn fill(&mut self, (key, package, island): Source, seen: Seen) {
+        (self.key, self.seen) = (key, seen);
         if !Arc::ptr_eq(&self.package, package) {
             self.package = Arc::clone(package);
         }
@@ -125,7 +155,7 @@ impl IslandSnapshot {
         self.joints.resize(avatar.meshes.len(), None);
         self.slots.resize_with(avatar.meshes.len(), Vec::new);
         let (world, active) = (island.world(), island.active());
-        let hidden = island.hidden();
+        let hidden = island.hidden().filter(|_| seen != Seen::InMirror);
         for (m, mesh) in avatar.meshes.iter().enumerate() {
             if active[mesh.node as usize] {
                 let joints = self.joints[m].get_or_insert_with(Vec::new);
@@ -163,7 +193,7 @@ pub(crate) fn extract_system(
     q: Query<(Entity, &Spawned, &Shows, &Island)>,
     camera: Res<Camera>,
     workers: Res<Workers>,
-    overlay: Option<Res<Overlay>>,
+    (overlay, mirror): (Option<Res<Overlay>>, Option<Res<Mirror>>),
     mut snapshot: ResMut<Snapshot>,
     mut counters: ResMut<Counters>,
 ) {
@@ -178,6 +208,7 @@ pub(crate) fn extract_system(
         }
         None => *s = Overlay::default(),
     }
+    snapshot.mirror = mirror.filter(|m| m.on).map(|m| m.surface);
     let mut all: Vec<_> = q.iter().collect();
     all.sort_unstable_by_key(|(_, spawned, ..)| **spawned);
     let islands = all

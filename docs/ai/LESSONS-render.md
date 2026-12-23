@@ -115,3 +115,7 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   that, `Renderer::resize(0, 0)` makes a headless renderer skip frames (#229).
 - Overlay set 1 (`lens`) is a plane per lens: a sharp icon there appears double on headsets with outward-turned displays.
   Head-fixed icons and text go in set 2 (`microphone::AHEAD`, #230).
+- The corpus avatars' cylinders are wound clockwise: with back faces culled you see their far inner side, and outlines cover
+  the mesh. A test of outlines or winding swaps two indices per triangle first (`mirror::tests::dressed`, #206).
+- `PrintWindow` captures can hold a few fully transparent pixels that look like white dots; check with a readback before
+  looking for NaNs (#206).

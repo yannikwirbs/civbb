@@ -26,6 +26,7 @@ use civbb_xr::Pulse;
 use crate::comfort::Comfort;
 use crate::frame::Shows;
 use crate::island::Island;
+use crate::mirror::Mirror;
 use crate::net::remote::RemotePlayer;
 use crate::player::{FloorPose, Player, RESIZE, WorldRules};
 use crate::talking::Talker;
@@ -293,6 +294,7 @@ pub(crate) fn menu_system(
     mut q: Query<(&Shows, &mut Island, Option<&RemotePlayer>)>,
     mut controls: voice::Controls,
     mut overlay: ResMut<Overlay>,
+    mut mirror: Option<ResMut<Mirror>>,
 ) {
     let m = &mut *menu;
     if m.fonts.as_ref().is_some_and(JoinHandle::is_finished) {
@@ -335,7 +337,14 @@ pub(crate) fn menu_system(
     }
     if m.voice.refresh(&mut controls) || m.built != built {
         let own = (shows.0.avatar.avatar()).and_then(|r| r.expressions.as_ref());
-        let mut root = with_locomotion(own.map(|x| &x.menu), first, poses, rules.flight, vr.is_some());
+        let mut root = with_locomotion(
+            own.map(|x| &x.menu),
+            first,
+            poses,
+            rules.flight,
+            vr.is_some(),
+            mirror.is_some(),
+        );
         root.controls
             .extend(m.voice.build(first + LOCOMOTION as EntryIndex, &controls));
         (m.menu, m.built) = (Some(root), built);
@@ -392,6 +401,7 @@ pub(crate) fn menu_system(
                     vr.iter_mut()
                         .for_each(|vr| vr.height = head.map(|p| p.position.y).or(vr.height));
                 }
+                4 => mirror.iter_mut().for_each(|m| m.toggle()),
                 _ => {}
             },
             Some(p) => m.voice.apply(p - LOCOMOTION as EntryIndex, v, &mut controls),
@@ -443,8 +453,9 @@ fn control(name: &str, kind: ControlKind, parameter: Option<EntryIndex>, value: 
 /// 2 as [`FloorPose::value`]) when the avatar has [`POSE`], fly on `first + 1` where the world allows it (ADR 0121),
 /// the vignette's strength as a dial on `first + 2`, and in VR seated mode on `first + 3` and one-handed mode on
 /// `first + 4` (1 left, 2 right; ADR 0131), and buttons on `first + 5` making the avatar bigger (1) or smaller (2) and
-/// taking the head's height as the user's standing eye height (3; ADR 0144).
-fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool, vr: bool) -> Menu {
+/// taking the head's height as the user's standing eye height (3; ADR 0144). In a world with a mirror, which it has from
+/// the start or never, a button on the same entry switches that (4; ADR 0174).
+fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool, vr: bool, mirror: bool) -> Menu {
     let mut page = Vec::new();
     if poses {
         page.push(control("Stand", ControlKind::Button, Some(first), 0.0));
@@ -458,6 +469,9 @@ fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: b
         sub_parameters: vec![Some(first + 2)],
         ..control("Vignette", ControlKind::RadialPuppet, None, 0.0)
     });
+    if mirror {
+        page.push(control("Mirror", ControlKind::Button, Some(first + 5), 4.0));
+    }
     if vr {
         page.push(control("Seated", ControlKind::Toggle, Some(first + 3), 1.0));
         page.push(control("Left hand only", ControlKind::Toggle, Some(first + 4), 1.0));

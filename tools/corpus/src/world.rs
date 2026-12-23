@@ -27,6 +27,10 @@ pub const SEAT: Vec3 = [0.0, 0.0, -3.25];
 /// Where a player leaving the bench stands.
 pub const EXIT: Vec3 = [0.0, 0.0, -2.4];
 
+/// The mirror (ADR 0174): its middle, and from there to its right and its upper edge for who looks into it. It faces
+/// the origin across the way to the ramp, 8 m wide and 3 m high; not a mesh, so nobody walks into it.
+pub const MIRROR: [Vec3; 3] = [[0.0, 1.5, 3.0], [-4.0, 0.0, 0.0], [0.0, 1.5, 0.0]];
+
 /// Flat-shaded triangles of one material.
 #[derive(Default)]
 struct Part {

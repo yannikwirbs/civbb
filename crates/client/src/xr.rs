@@ -906,6 +906,7 @@ mod tests {
                 warmup: 90,
                 world: Some(Package::new(civbb_corpus::world(), Vec::new())),
                 stations: Vec::new(),
+                mirror: None,
                 trackers: None,
                 walk: None,
                 turning: crate::gamepad::Turning::default(),

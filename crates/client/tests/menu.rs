@@ -201,6 +201,42 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
     assert_eq!(runtime.world.resource::<Player>().floor_pose, Some(FloorPose::Lying));
 }
 
+/// The locomotion page of a world with a mirror switches it with each press, held or not (ADR 0174).
+#[test]
+fn the_locomotion_page_switches_the_mirror() {
+    use civbb_client::mirror::Mirror;
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let pages = package.avatar.avatar().unwrap().expressions.as_ref().unwrap();
+    let pages = pages.menu.controls.len() + 1;
+    let [center, right, up] = civbb_corpus::world::MIRROR;
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.world.insert_resource(Mirror {
+        surface: civbb_render::Surface { center, right, up },
+        on: false,
+        faced: None,
+    });
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime.world.resource_mut::<ExpressionMenu>().screen = SCREEN;
+    runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
+    runtime.step(DT);
+    let press = |runtime: &mut Runtime, n, i| {
+        runtime.world.resource_mut::<ExpressionMenu>().pointer = press_on(n, i);
+        for _ in 0..3 {
+            runtime.step(DT);
+        }
+        runtime.world.resource_mut::<ExpressionMenu>().pointer.release = true;
+        runtime.step(DT);
+        runtime.world.resource::<Mirror>().on
+    };
+    assert!(!press(&mut runtime, pages, pages - 1));
+    // The vignette, then the mirror.
+    assert!(press(&mut runtime, 2, 1));
+    assert!(!press(&mut runtime, 2, 1));
+}
+
 /// A play-space pose at `pos` turned by `rot`.
 fn posef(pos: [f32; 3], rot: [f32; 4]) -> civbb_xr::xr::Posef {
     use civbb_xr::xr;

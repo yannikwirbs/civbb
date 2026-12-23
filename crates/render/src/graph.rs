@@ -26,6 +26,8 @@ pub enum Use {
     DepthAttachment,
     /// Written by a pass's depth resolve: the depth layout, synchronised as colour output (resolves are).
     DepthResolve,
+    /// Sampled by fragment shaders.
+    Sampled,
     /// Copied from.
     TransferSrc,
     /// Handed to the presentation engine.
@@ -33,12 +35,13 @@ pub enum Use {
 }
 
 impl Use {
-    fn layout(self) -> vk::ImageLayout {
+    pub(crate) fn layout(self) -> vk::ImageLayout {
         match self {
             Use::Undefined => vk::ImageLayout::UNDEFINED,
             Use::ColorAttachment => vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
             // The depth layout OpenXR swapchains expect (ADR 0134).
             Use::DepthAttachment | Use::DepthResolve => vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+            Use::Sampled => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
             Use::TransferSrc => vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
             Use::Present => vk::ImageLayout::PRESENT_SRC_KHR,
         }
@@ -52,6 +55,7 @@ impl Use {
             Use::DepthAttachment => {
                 vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS
             }
+            Use::Sampled => vk::PipelineStageFlags2::FRAGMENT_SHADER,
             Use::TransferSrc => vk::PipelineStageFlags2::COPY,
             // The submit's semaphore signal (all commands) orders presentation after the transition.
             Use::Present => vk::PipelineStageFlags2::NONE,
@@ -67,6 +71,7 @@ impl Use {
             Use::DepthAttachment => {
                 vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE
             }
+            Use::Sampled => vk::AccessFlags2::SHADER_SAMPLED_READ,
             Use::TransferSrc => vk::AccessFlags2::TRANSFER_READ,
         }
     }
@@ -145,6 +150,7 @@ pub struct Pass<'a> {
     depth: Option<(ImageId, Load)>,
     resolve: Option<ImageId>,
     depth_resolve: Option<ImageId>,
+    sampled: Vec<ImageId>,
     views: u32,
     buffers: Vec<(BufferId, Access)>,
     record: Option<Record<'a>>,
@@ -159,6 +165,7 @@ impl<'a> Pass<'a> {
             depth: None,
             resolve: None,
             depth_resolve: None,
+            sampled: Vec::new(),
             views: 1,
             buffers: Vec::new(),
             record: None,
@@ -195,6 +202,12 @@ impl<'a> Pass<'a> {
     /// Sets the depth attachment.
     pub fn depth(mut self, image: ImageId, load: Load) -> Self {
         self.depth = Some((image, load));
+        self
+    }
+
+    /// Declares an image that the pass's fragment shaders sample.
+    pub fn sampled(mut self, image: ImageId) -> Self {
+        self.sampled.push(image);
         self
     }
 
@@ -471,6 +484,9 @@ impl<'a> Graph<'a> {
         let mut buffer_barriers = Vec::with_capacity(self.passes.len());
         for p in &self.passes {
             let mut out = Vec::new();
+            for &image in &p.sampled {
+                step(image, Use::Sampled, &mut out);
+            }
             for &(image, _) in &p.colors {
                 step(image, Use::ColorAttachment, &mut out);
             }
