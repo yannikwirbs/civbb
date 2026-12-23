@@ -200,7 +200,7 @@ pub fn tracking_type(calibration: &Calibration) -> f32 {
 }
 
 /// The VR system of `PosesIn`, before the player's: sets the player's [`Input`] from the headset (sticks, jump,
-/// run, use, hand gestures, the body turning after the head, room-scale motion, the head's height), keeps the play space on the
+/// run, use, talk, hand gestures, the body turning after the head, room-scale motion, the head's height), keeps the play space on the
 /// avatar, estimates the user's standing eye height, and writes the head, wrists, body trackers and tracked fingers
 /// into the [`Trackers`], asking to calibrate the body trackers on the button.
 pub(crate) fn vr_system(
@@ -279,6 +279,7 @@ pub(crate) fn vr_system(
         vr.pad.button(Button::LeftThumb, &mut input);
     }
     input.jump |= poses.jump;
+    input.talk |= poses.talk;
     // Tracked joints make the gesture where the runtime has them (ADR 0129), else the controller's touches; the
     // trigger's pull closes the fist (ADR 0109), else the tracked index finger's bend. A hand with neither is neutral.
     let tracked = [0, 1].map(|h| poses.hands[h].as_ref().map(|j| hands::muscles(j, h == 1)));

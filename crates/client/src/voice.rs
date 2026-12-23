@@ -127,6 +127,16 @@ impl Voice {
         self.shared.open.load(Relaxed)
     }
 
+    /// Whether what the player says is sent; `None` when the microphone was never opened (ADR 0170).
+    pub fn microphone(&self) -> Option<bool> {
+        (self.talk != Talk::Off).then(|| self.open())
+    }
+
+    /// Sends nothing until the next [`Voice::press`]: no frames run, so nobody sees whether the microphone is on.
+    pub fn pause(&self) {
+        self.shared.open.store(false, Relaxed);
+    }
+
     /// Says where each player is heard from now, in place of what was said before. Who has never been placed is not heard.
     pub fn place(&self, players: impl IntoIterator<Item = (PlayerId, Place)>) {
         let mut places = self.shared.places.lock().unwrap_or_else(PoisonError::into_inner);

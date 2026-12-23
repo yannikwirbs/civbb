@@ -19,6 +19,7 @@ use crate::face::{FaceTracking, face_system};
 use crate::island::Island;
 use crate::look::look_system;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
+use crate::microphone::microphone_system;
 use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::Handle;
@@ -288,10 +289,14 @@ impl Runtime {
     }
 
     /// Lets the player talk and hears the others (ADR 0161, after [`Self::add_network`]), those [`Self::add_remotes`] shows
-    /// from where they are (ADR 0165).
+    /// from where they are (ADR 0165), and shows whether the microphone is on (ADR 0170).
     pub fn add_voice(&mut self, voice: Voice) {
         self.world.insert_resource(voice);
-        (self.schedule).add_systems(voice_system.before(network_system).in_set(Step::NetworkApply));
+        let systems = (
+            voice_system.before(network_system),
+            microphone_system.after(voice_system),
+        );
+        self.schedule.add_systems(systems.in_set(Step::NetworkApply));
         self.schedule.add_systems(voice::place_system.in_set(Step::Extract));
     }
 

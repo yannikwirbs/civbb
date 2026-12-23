@@ -544,6 +544,13 @@ impl Viewer {
         self.runtime.world.insert_resource(HeadsetPoses(poses));
     }
 
+    /// No frames for a while: the microphone is not sent (ADR 0170).
+    pub(crate) fn pause(&self) {
+        if let Some(voice) = self.runtime.world.get_resource::<Voice>() {
+            voice.pause();
+        }
+    }
+
     /// The controller vibrations the last [`Viewer::frame`] asked for, per hand (ADR 0133); cleared.
     pub(crate) fn pulses(&mut self) -> [Option<civbb_xr::Pulse>; 2] {
         (self.runtime.world.get_resource_mut::<Haptics>()).map_or([None; 2], |mut h| std::mem::take(&mut h.0))

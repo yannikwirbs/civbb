@@ -353,7 +353,8 @@ pub(crate) fn draw(
 
 /// As [`draw`] from `views`, one per layer of the target by multiview (the eyes of a headset), into `into` or the
 /// renderer's own target, keeping the depth in `depth` (a headset's depth swapchain image, ADR 0134). A mesh is drawn when any view sees it; the overlay on its VR panel in every view (ADR 0130),
-/// in window pixels only with one view, and the comfort vignette in front of every eye (ADR 0131).
+/// in window pixels only with one view, and the comfort vignette (ADR 0131) and the microphone's state (ADR 0170) in
+/// front of every eye.
 pub(crate) fn draw_views(
     renderer: &mut Renderer,
     gpu: &mut Gpu,
@@ -428,13 +429,16 @@ pub(crate) fn draw_views(
         let depth = depth.map(|d| graph.import_depth(d.image, d.view, extent, d.layers, Use::Undefined, d.last));
         b.forward
             .add(graph, &b.scene, target, depth, skinned, views, batches, updates, clear);
-        // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131).
+        // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131) and the
+        // plane ahead of the head (ADR 0170).
         let mut matrices = match panel {
             Some(m) => m,
             None if views.len() == 1 => vec![pixels(extent.width, extent.height)],
             None => vec![[0.0; 16]; views.len()],
         };
         matrices.extend(views.iter().map(|v| lens(v.tangents)));
+        let ahead = crate::microphone::ahead(views, camera.stage.map_or(1.0, |s| s.scale));
+        matrices.extend(views.iter().map(|v| mat4_mul(&v.view_proj, &ahead)));
         b.overlay.add(graph, &b.scene, target, &matrices, overlay);
     });
     let status = match into {
@@ -490,6 +494,7 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
     if let Some(ray) = &o.ray {
         ray.draw(out);
     }
+    crate::microphone::draw(o.microphone, out);
     Ok(())
 }
 

@@ -370,6 +370,7 @@ fn frame_loop(
                 continue;
             }
             Status::Idle => {
+                viewer.pause();
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
             }
@@ -594,6 +595,65 @@ mod tests {
             (disparity - expected).abs() < expected * 0.25,
             "disparity {disparity:.2} px, expected about {expected:.2}"
         );
+        s.destroy();
+    }
+
+    /// The microphone's icon (ADR 0170) is at one place a metre ahead of the head for both eyes, on displays turned
+    /// outwards by 5 degrees as on flat ones, and as large to a big avatar's player. Skips without a device.
+    #[test]
+    fn the_microphone_icon_is_one_place_for_both_eyes() {
+        use crate::microphone::{PLACE, RADIUS};
+        let Some(mut s) = Stereo::new(1) else { return };
+        let ipd = 0.064;
+        for (size, cant) in [(1.0, 0.0), (1.0, 5.0f32), (2.0, 5.0)] {
+            let cant = cant.to_radians();
+            s.place.scale = size;
+            let mut views = eyes(0.0, s.height, ipd);
+            for (v, sign) in views.iter_mut().zip([1.0, -1.0]) {
+                (v.pose.orientation.y, v.pose.orientation.w) = ((sign * cant / 2.0).sin(), (cant / 2.0).cos());
+            }
+            let into = s.target();
+            let shown = [None, Some(true)].map(|on| {
+                let mut snapshot = s.runtime.world.resource_mut::<Snapshot>();
+                snapshot.overlay.microphone = on;
+                snapshot.camera.stage = Some(s.place);
+                let views = eye_views(&s.place, &views);
+                let scratch = &mut Scratch::default();
+                draw_views(
+                    &mut s.renderer,
+                    &mut s.gpu,
+                    &snapshot,
+                    scratch,
+                    &views,
+                    Some(into),
+                    None,
+                )
+                .unwrap();
+                let ctx = s.renderer.context();
+                ctx.read_image(s.image.handle, SIZE, SIZE, 2).unwrap()
+            });
+            let layer = (SIZE * SIZE) as usize;
+            for (l, sign) in [(0, 1.0f32), (1, -1.0)] {
+                // What the icon changed: its middle and its area.
+                let (mut at, mut n) = ([0.0f32; 2], 0.0);
+                for i in 0..layer {
+                    let px = |k: usize| &shown[k][(l * layer + i) * 4..][..3];
+                    if px(0) != px(1) {
+                        at = [at[0] + (i as u32 % SIZE) as f32, at[1] + (i as u32 / SIZE) as f32];
+                        n += 1.0;
+                    }
+                }
+                // From the eye, half the IPD off the head, turned outwards.
+                let (x, (sin, cos)) = (PLACE[0] + sign * ipd / 2.0, (sign * cant).sin_cos());
+                let (x, z) = (x * cos + sin, cos - x * sin);
+                let half = SIZE as f32 / 2.0;
+                let want = [half * (1.0 + x / z), half * (1.0 + PLACE[1] / z)];
+                let off = (at[0] / n + 0.5 - want[0]).hypot(at[1] / n + 0.5 - want[1]);
+                assert!(off < 1.0, "layer {l}, size {size}, cant {cant}: {off} px off {want:?}");
+                let area = std::f32::consts::PI * (RADIUS * half).powi(2);
+                assert!((n / area - 1.0).abs() < 0.3, "{n} pixels, expected about {area}");
+            }
+        }
         s.destroy();
     }
 

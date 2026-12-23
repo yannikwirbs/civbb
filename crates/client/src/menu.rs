@@ -272,6 +272,8 @@ pub struct Overlay {
     pub vignette: f32,
     /// The VR pointer, drawn on the panel after the list; `None` without a panel or a pointing controller.
     pub ray: Option<Ray>,
+    /// Whether the microphone is on, shown in a corner of the view ([`crate::microphone`]); `None`: not shown.
+    pub microphone: Option<bool>,
 }
 
 /// The menu system of [`civbb_core::schedule::Step::PosesIn`]: opens, closes and drives the player avatar's menu
