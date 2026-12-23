@@ -1,0 +1,111 @@
+//! Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use ropus::{Application, Bitrate, Channels, DecodeMode, Signal};
+
+use crate::RATE;
+
+/// Samples of one frame: 20 ms.
+pub const FRAME: usize = 960;
+/// The longest packet [`Encoder::encode`] makes, in bytes.
+pub const MAX_PACKET: usize = 160;
+/// Bits per second while talking (design doc §13: 24 to 32 kbit/s).
+const BITRATE: u32 = 28_000;
+/// The longest packet that says "silence goes on" instead of holding sound (RFC 6716 §2.1.9).
+const SILENCE: usize = 2;
+/// How much more power than the silence before it a single frame needs to count as the start of speech: 6 dB.
+const ONSET: f32 = 4.0;
+
+/// The mean square of `samples`.
+pub fn power(samples: &[f32]) -> f32 {
+    samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32
+}
+
+/// Encodes one voice.
+pub struct Encoder {
+    inner: ropus::Encoder,
+    packet: [u8; MAX_PACKET],
+    /// The power of the last silent frame, while the last frame was silent.
+    silent: Option<f32>,
+}
+
+impl Default for Encoder {
+    fn default() -> Self {
+        let inner = ropus::Encoder::builder(RATE, Channels::Mono, Application::Voip)
+            .bitrate(Bitrate::Bits(BITRATE))
+            .signal(Signal::Voice)
+            .dtx(true)
+            .build()
+            .expect("Opus takes these constants");
+        Encoder {
+            inner,
+            packet: [0; MAX_PACKET],
+            silent: None,
+        }
+    }
+}
+
+impl Encoder {
+    /// The packet for the next frame, or `None` when there is nothing to send: the voice has been silent for 200 ms.
+    pub fn encode(&mut self, frame: &[f32; FRAME]) -> Option<&[u8]> {
+        let frame = frame.map(|s| if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 });
+        let n = self.inner.encode_float(&frame, &mut self.packet).ok()?;
+        let power = power(&frame);
+        if n <= SILENCE {
+            self.silent = Some(power);
+            return None;
+        }
+        // Every 400 ms of silence Opus sends a frame of the background noise. Alone it would be heard as a puff.
+        if self.silent.take().is_some_and(|silent| power < silent * ONSET) {
+            return None;
+        }
+        Some(&self.packet[..n])
+    }
+}
+
+/// Decodes one voice. Packets are untrusted: whatever they hold, exactly one frame comes out.
+pub struct Decoder {
+    /// `None` after a packet made the codec panic: silent from then on.
+    inner: Option<ropus::Decoder>,
+}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        Decoder {
+            inner: ropus::Decoder::new(RATE, Channels::Mono).ok(),
+        }
+    }
+}
+
+impl Decoder {
+    /// Decodes `packet` into `out`. A lost packet (`None`) or a broken one is concealed: the voice goes on for a moment
+    /// and fades. Returns whether `packet` was decoded.
+    pub fn decode(&mut self, packet: Option<&[u8]>, out: &mut [f32; FRAME]) -> bool {
+        out.fill(0.0);
+        let packet = packet.unwrap_or_default();
+        if self.run(packet, out) {
+            return !packet.is_empty();
+        }
+        self.run(&[], out);
+        false
+    }
+
+    /// Runs the codec on `packet`, or conceals when it is empty; false when it refuses.
+    fn run(&mut self, packet: &[u8], out: &mut [f32; FRAME]) -> bool {
+        let Some(inner) = &mut self.inner else {
+            return false;
+        };
+        // The decoder is dropped after a panic, so nothing sees its broken state.
+        match catch_unwind(AssertUnwindSafe(|| {
+            inner.decode_float(packet, out, DecodeMode::Normal).is_ok()
+        })) {
+            Ok(done) => done,
+            Err(_) => {
+                self.inner = None;
+                out.fill(0.0);
+                false
+            }
+        }
+    }
+}

@@ -54,9 +54,11 @@ Internal deps: none
 - `src/level.rs`: Loudness protection on the listener's side (design doc §13): the normaliser of one voice and the hard limiter on the
 - `src/lib.rs`: Audio (design doc §13, ADR 0158): sources mixed to stereo by the audio callback, a normaliser per voice, a hard
 - `src/mixer.rs`: The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
+- `src/opus.rs`: Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes.
 - `tests/alloc.rs`: The audio callback's rule (ADR 0158): rendering allocates and frees nothing, not when sources come or go either. A
 - `tests/device.rs`: The output thread (ADR 0158), with a device or without: sources drain in real time and dropping it ends it. The
 - `tests/mixer.rs`: The mixer stepped by hand, without a device (ADR 0158): sums and gains, what a source does at its end, the
+- `tests/opus.rs`: Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
 
 ## `crates/client` (civbb-client)
 
