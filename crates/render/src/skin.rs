@@ -5,7 +5,7 @@ use ash::vk;
 use civbb_format::math::Mat4;
 
 use crate::memory::{bytes, update};
-use crate::scene::{MeshData, SKINNED, Scene};
+use crate::scene::{MeshData, REST, SKINNED, Scene};
 use crate::{Buffer, Context, MemoryLocation, Result};
 
 const SPIRV: &[u8] = include_bytes!("../shaders/spv/skin.spv");
@@ -50,9 +50,8 @@ pub fn active_shapes(shapes: &[(u32, u32)], weights: &[f32], out: &mut Vec<Activ
 /// One skinned instance of a mesh: its per-frame joints and active shapes, its blendshape accumulator, and its
 /// range of the scene's skinned buffer. Rest vertices and deltas are the mesh's, shared by every instance.
 pub struct SkinnedMesh {
-    rest: vk::DeviceAddress,
-    deltas: vk::DeviceAddress,
-    output: vk::DeviceAddress,
+    /// The mesh's first rest vertex.
+    rest: u32,
     shapes: Vec<(u32, u32)>,
     joints: Buffer,
     active: Buffer,
@@ -67,15 +66,13 @@ impl SkinnedMesh {
     /// one joint: pass its node's world matrix.
     pub fn new(ctx: &Context, scene: &mut Scene, mesh: &MeshData) -> Result<Self> {
         let n = u64::from(mesh.vertex_count);
-        let base = scene.alloc_skinned(mesh.vertex_count)?;
+        let base = scene.alloc_skinned(ctx, mesh.vertex_count)?;
         use vk::BufferUsageFlags as U;
         let gpu = MemoryLocation::GpuOnly;
         let storage_dst = U::STORAGE_BUFFER | U::TRANSFER_DST;
         // Buffers created before an error leak to the allocator; the device is unusable by then anyway.
         Ok(SkinnedMesh {
-            rest: scene.rest().address + u64::from(mesh.vertex_base) * 80,
-            deltas: scene.deltas().address,
-            output: scene.skinned().address + u64::from(base) * SKINNED,
+            rest: mesh.vertex_base,
             shapes: mesh.shapes.clone(),
             joints: ctx.create_buffer("skin joints", u64::from(mesh.joint_count) * 64, storage_dst, gpu)?,
             active: ctx.create_buffer("skin active", mesh.shapes.len() as u64 * 16, storage_dst, gpu)?,
@@ -106,12 +103,13 @@ impl SkinnedMesh {
         self.shapes.len()
     }
 
-    /// Destroys the instance's own buffers (its range of the skinned buffer stays taken).
+    /// Destroys the instance's own buffers and frees its range of `scene`'s skinned buffer.
     ///
     /// # Safety
     ///
     /// The GPU no longer uses them.
-    pub unsafe fn destroy(self, ctx: &Context) {
+    pub unsafe fn destroy(self, ctx: &Context, scene: &mut Scene) {
+        scene.free_skinned(self.base, self.vertex_count);
         for b in [self.joints, self.active, self.accum] {
             // SAFETY: per the contract.
             unsafe { ctx.destroy_buffer(b) };
@@ -202,7 +200,7 @@ impl Skinning {
         }
     }
 
-    /// Records skinning for every job: uploads joints and active shapes, clears the accumulators of meshes with
+    /// Records skinning for every job, whose meshes are instances in `scene`: uploads joints and active shapes, clears the accumulators of meshes with
     /// active shapes, runs `morph` for those and `skin` for all, with three barriers in total. Ordering the outputs
     /// against their readers is the caller's: in a graph, the pass declares [`Scene::skinned`] as a compute write.
     ///
@@ -213,7 +211,7 @@ impl Skinning {
     /// # Panics
     ///
     /// If a job's joint or weight count does not match its mesh.
-    pub unsafe fn record(&self, device: &ash::Device, cmd: vk::CommandBuffer, jobs: &[Job]) {
+    pub unsafe fn record(&self, device: &ash::Device, cmd: vk::CommandBuffer, scene: &Scene, jobs: &[Job]) {
         let mut active = Vec::new();
         let plans: Vec<(Vec<Active>, u32)> = jobs
             .iter()
@@ -260,7 +258,7 @@ impl Skinning {
             device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.morph);
             for (job, (active, threads)) in jobs.iter().zip(&plans) {
                 if *threads > 0 {
-                    self.push(device, cmd, job.mesh, active.len() as u32, *threads);
+                    self.push(device, cmd, scene, job.mesh, [active.len() as u32, *threads]);
                     device.cmd_dispatch(cmd, threads.div_ceil(GROUP), 1, 1);
                 }
             }
@@ -274,7 +272,7 @@ impl Skinning {
             );
             device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.skin);
             for (job, (active, threads)) in jobs.iter().zip(&plans) {
-                self.push(device, cmd, job.mesh, active.len() as u32, *threads);
+                self.push(device, cmd, scene, job.mesh, [active.len() as u32, *threads]);
                 device.cmd_dispatch(cmd, job.mesh.vertex_count.div_ceil(GROUP), 1, 1);
             }
         }
@@ -283,15 +281,22 @@ impl Skinning {
     /// # Safety
     ///
     /// As [`Skinning::record`].
-    unsafe fn push(&self, device: &ash::Device, cmd: vk::CommandBuffer, m: &SkinnedMesh, active: u32, threads: u32) {
+    unsafe fn push(
+        &self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        scene: &Scene,
+        m: &SkinnedMesh,
+        [active, threads]: [u32; 2],
+    ) {
         let mut push = Vec::with_capacity(PUSH_SIZE as usize);
         for address in [
-            m.rest,
-            m.deltas,
+            scene.rest().address + u64::from(m.rest) * REST,
+            scene.deltas().address,
             m.active.address,
             m.joints.address,
             m.accum.address,
-            m.output,
+            scene.skinned().address + u64::from(m.base) * SKINNED,
         ] {
             push.extend(address.to_le_bytes());
         }

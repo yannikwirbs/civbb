@@ -342,7 +342,7 @@ impl Forward {
     pub fn new(ctx: &Context, scene: &Scene, output: Output, max_draws: u32) -> Result<Self> {
         use vk::BufferUsageFlags as U;
         let gpu = MemoryLocation::GpuOnly;
-        let n = u64::from(max_draws);
+        let [records, commands] = draw_buffers(ctx, max_draws)?;
         let d = ctx.device();
         let code: Vec<u32> = SPIRV.as_chunks().0.iter().map(|&c| u32::from_le_bytes(c)).collect();
         let range = vk::PushConstantRange {
@@ -360,18 +360,8 @@ impl Forward {
                 U::STORAGE_BUFFER | U::TRANSFER_DST,
                 gpu,
             )?,
-            records: ctx.create_buffer(
-                "draw records",
-                n * RECORD_WORDS as u64 * 4,
-                U::STORAGE_BUFFER | U::TRANSFER_DST,
-                gpu,
-            )?,
-            commands: ctx.create_buffer(
-                "draw commands",
-                n * COMMAND_WORDS as u64 * 4,
-                U::INDIRECT_BUFFER | U::TRANSFER_DST,
-                gpu,
-            )?,
+            records,
+            commands,
             max_draws,
             output,
         };
@@ -401,6 +391,21 @@ impl Forward {
         }
     }
 
+    /// Makes room for `max_draws` draws a frame, at least twice the old number if that is too few; returns the
+    /// buffers it replaced, to be destroyed once the GPU no longer uses them.
+    pub fn reserve(&mut self, ctx: &Context, max_draws: u32) -> Result<Vec<Buffer>> {
+        if max_draws <= self.max_draws {
+            return Ok(Vec::new());
+        }
+        let n = max_draws.max(self.max_draws.saturating_mul(2));
+        let [records, commands] = draw_buffers(ctx, n)?;
+        self.max_draws = n;
+        Ok(vec![
+            std::mem::replace(&mut self.records, records),
+            std::mem::replace(&mut self.commands, commands),
+        ])
+    }
+
     /// Adds the frame's two passes to `graph`: one writing the views, draw records, commands and the changed
     /// `materials` (index from [`Scene::add_material`], record from [`crate::material::pack`]), then the forward pass
     /// drawing `batches` into `target` (cleared to `clear`) with a transient depth buffer, view `i` into layer `i`;
@@ -411,8 +416,8 @@ impl Forward {
     ///
     /// # Panics
     ///
-    /// If `batches` holds more draws than the `max_draws` given to [`Forward::new`], a material index was not
-    /// added to the scene, or `views` and `target`'s layers are not the [`Output`]'s view count.
+    /// If `batches` holds more draws than [`Forward::new`] or [`Forward::reserve`] made room for, a material index is
+    /// past the scene's buffer, or `views` and `target`'s layers are not the [`Output`]'s view count.
     #[allow(clippy::too_many_arguments)]
     pub fn add<'a>(
         &'a self,
@@ -428,13 +433,16 @@ impl Forward {
     ) {
         assert!(
             batches.len() <= self.max_draws as usize,
-            "more draws than Forward::new allowed"
+            "more draws than Forward has room for"
         );
         let record = (MATERIAL_WORDS * 4) as u64;
         let material_writes: Vec<(u64, Vec<u8>)> = materials
             .iter()
             .map(|(index, words)| {
-                assert!(*index < scene.used().materials, "material {index} is not in the scene");
+                assert!(
+                    *index < scene.capacity().materials,
+                    "material {index} is not in the scene"
+                );
                 (u64::from(*index) * record, bytes(words))
             })
             .collect();
@@ -569,6 +577,19 @@ impl Forward {
             ctx.destroy_buffer(self.commands);
         }
     }
+}
+
+/// The draw record and command buffers for `max_draws` draws.
+fn draw_buffers(ctx: &Context, max_draws: u32) -> Result<[Buffer; 2]> {
+    use vk::BufferUsageFlags as U;
+    let create = |name, words: usize, usage| {
+        let size = u64::from(max_draws) * words as u64 * 4;
+        ctx.create_buffer(name, size, usage | U::TRANSFER_DST, MemoryLocation::GpuOnly)
+    };
+    Ok([
+        create("draw records", RECORD_WORDS, U::STORAGE_BUFFER)?,
+        create("draw commands", COMMAND_WORDS, U::INDIRECT_BUFFER)?,
+    ])
 }
 
 /// One pipeline per key, in key index order.

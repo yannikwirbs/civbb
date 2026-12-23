@@ -300,6 +300,7 @@ Internal deps: civbb-core, civbb-format
 - `src/material.rs`: Materials as the uber-shaders read them: one fixed-size record per material in the material buffer, and the
 - `src/memory.rs`: GPU buffers (each with its device address) and images allocated with `gpu-allocator`, plus one-shot submits and
 - `src/overlay.rs`: The overlay pass: UI triangles in pixels drawn over the frame after the forward pass, placed by a matrix per view
+- `src/pool.rs`: Shared buffers handed out in ranges of elements: first fit, freed ranges merge with their free neighbours, and a
 - `src/renderer.rs`: Renders frames to a window: two frames in flight, acquire, record a frame's graph, submit and present,
 - `src/scene.rs`: The GPU-resident data draws reach: shared rest-vertex, attribute, blendshape, index and skinned-vertex buffers,
 - `src/skin.rs`: Compute skinning and sparse blendshapes: once per mesh per frame, applying only shapes with non-zero weight
@@ -521,6 +522,7 @@ Internal deps: none
 - `docs/adr/0160-sprints-with-parallel-workers.md`: 0160: Sprints: a coordinator session with parallel workers in worktrees, merged one at a time
 - `docs/adr/0161-voice-in-the-client.md`: 0161: Voice in the client: Opus in Rust, decoded on a voice thread, a delay the network sets
 - `docs/adr/0162-avatar-audio-in-the-package.md`: 0162: Avatar audio in the package
+- `docs/adr/0163-scene-ranges-freed-and-grown-in-place.md`: 0163: Scene ranges are freed when avatars leave, and a full scene grows in place
 - `docs/adr/0164-sprint-worktrees-are-kept-and-seeded.md`: 0164: Sprint worktrees are kept between issues, and new ones start with main's built dependencies
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

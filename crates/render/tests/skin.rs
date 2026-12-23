@@ -154,7 +154,7 @@ fn run(ctx: &Context, scene: &Scene, skinning: &Skinning, jobs: &[Job]) -> Vec<V
     // SAFETY: `cmd` is recording on the device the pipelines, meshes and buffers were created on, outside a
     // rendering scope.
     ctx.one_shot(|d, cmd| unsafe {
-        skinning.record(d, cmd, jobs);
+        skinning.record(d, cmd, scene, jobs);
         let b = vk::MemoryBarrier2::default()
             .src_stage_mask(vk::PipelineStageFlags2::COMPUTE_SHADER)
             .src_access_mask(vk::AccessFlags2::SHADER_STORAGE_WRITE)
@@ -269,7 +269,7 @@ fn matches_the_dense_reference_on_the_bloated_avatar() {
     // SAFETY: every `run` waited for its GPU work; nothing uses these any more.
     unsafe {
         for m in meshes {
-            m.destroy(&ctx);
+            m.destroy(&ctx, &mut scene);
         }
         skinning.destroy(ctx.device());
         scene.destroy(&ctx);

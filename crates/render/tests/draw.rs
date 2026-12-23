@@ -158,7 +158,6 @@ fn render_views(
         )
         .unwrap();
     let mut pool = Transients::default();
-    let scene = &*scene;
     // SAFETY: `cmd` is recording on `ctx`'s device; the imported target, scene buffers and pool all belong to `ctx`,
     // and the target starts undefined.
     ctx.one_shot(|d, cmd| unsafe {
@@ -179,11 +178,11 @@ fn render_views(
         graph.add(
             Pass::new("skin")
                 .buffer(skinned, Access::ComputeWrite)
-                .record(|d, cmd| skinning.record(d, cmd, &jobs)),
+                .record(|d, cmd| skinning.record(d, cmd, &*scene, &jobs)),
         );
         forward.add(
             &mut graph,
-            scene,
+            &*scene,
             image,
             None,
             skinned,
@@ -230,7 +229,7 @@ fn render_views(
         forward.destroy(ctx);
         skinning.destroy(ctx.device());
         for i in instances {
-            i.destroy(ctx);
+            i.destroy(ctx, scene);
         }
     }
     pixels

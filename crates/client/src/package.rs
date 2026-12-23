@@ -26,7 +26,7 @@ pub struct Package {
     pub avatar: Document,
     /// Its systems compiled once; islands share it.
     pub model: Arc<Model>,
-    /// Its decoded textures, kept for uploads to a rebuilt scene (ADR 0104).
+    /// Its decoded textures, kept for the next upload after its last island left (ADR 0163).
     pub textures: Vec<Option<TextureImage>>,
 }
 
