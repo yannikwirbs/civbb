@@ -17,7 +17,9 @@ Add a line to the matching file whenever something costs more than one attempt.
   install may lack it: `export PATH="$HOME/.cargo/bin:$PATH"`).
 - `cargo xtask ci 2>&1 | tail -3 && git commit ...` commits even when CI fails: the pipeline's status is `tail`'s.
   Start such Bash calls with `set -o pipefail`. Likewise `a && b >> file` skips the append when `a` fails (a `grep`
-  with no match): check that an appended file changed.
+  with no match): check that an appended file changed. `set -e` has no effect at the top level of a Bash tool call: a
+  failed check there committed on a red gate (only the pre-push hook stopped it). Chain with `&&`, or put the steps in a
+  script file, where it works.
 - Never `canonicalize()` repo paths on Windows: it adds a verbatim `\\?\` prefix and breaks comparisons with cargo
   metadata paths.
 - The workspace globs `crates/*` and `tools/*`: an empty `crates/<name>/` without a `Cargo.toml` breaks every cargo
