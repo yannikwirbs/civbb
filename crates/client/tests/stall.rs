@@ -232,15 +232,17 @@ fn talk_through(whose: Whose, stall: Stall, lengths: &[Duration]) {
     }
     assert_eq!(ended, None, "{:?}", node.dropped());
     assert_eq!(node.dropped().range, 0);
-    // About 85 of 95 on a quiet PC: the buzz is quieter than that around the ends of its glide. A loaded one runs the
-    // devices late, which costs blocks, so only a voice that is mostly missing fails.
-    assert!(loud(start + LEAD) > 30, "not heard before the stall");
+    // The buzz is quieter than that around the ends of its glide, a tenth of the time. A PC that runs the devices late costs
+    // blocks too: `.config/nextest.toml` limits how many of these tests run at once.
+    let before = loud(start + LEAD);
+    assert!(before > 75, "{before} of 95 blocks heard before the stall");
     for (_, to) in stalls {
         assert!(
             first(to).is_some_and(|t| t < Duration::from_secs(1)),
             "heard again too late"
         );
-        assert!(later(to) > 30, "not heard any longer a second after the stall");
+        let later = later(to);
+        assert!(later > 75, "{later} of 95 blocks heard a second after the stall");
     }
 }
 

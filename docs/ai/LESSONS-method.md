@@ -114,3 +114,10 @@ run that takes minutes.
   stall may be the sender's, not the receiver's (#236).
 - Windows' `SpeechSynthesizer.VisemeReached` gives timed visemes for judging lip sync; with 48 kHz output its `AudioPosition`
   was 3 times too large (#225).
+- quinn sends nothing while its congestion window is full and datagrams wait, not even acknowledgements. An acknowledgement of a
+  packet from before a stall counts as a round trip of seconds and delays the next probe by seconds (#240).
+- A quinn `Controller`'s `on_sent` comes once per batch, after the window was checked for each packet in it: an "unlimited"
+  window for one packet lets a whole batch through (#240).
+- Real-time tests with many audio-class threads: limit how many run at once (a test group in `.config/nextest.toml`,
+  `--test-threads` for eight copies) instead of loosening what they assert, or they judge the overload (#240).
+- `grep pattern $F` with an empty `$F` waits for stdin until the Bash timeout: quote it and check it first.

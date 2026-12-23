@@ -1,0 +1,8 @@
+# Each test of a stalling line runs devices, lines and a node in the class of real audio callbacks, which Windows admits a
+# limited number of threads to (LESSONS-method.md). All at once they would judge the overload, not the line (#240).
+[test-groups]
+stall = { max-threads = 6 }
+
+[[profile.default.overrides]]
+filter = 'package(civbb-client) and binary(stall)'
+test-group = 'stall'
