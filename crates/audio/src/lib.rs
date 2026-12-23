@@ -6,6 +6,7 @@
 pub mod device;
 pub mod level;
 pub mod mixer;
+pub mod opus;
 
 /// Frames per second of every source and of the output.
 pub const RATE: u32 = 48_000;
