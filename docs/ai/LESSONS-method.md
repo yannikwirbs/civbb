@@ -103,3 +103,7 @@ run that takes minutes.
   21 `range` drops, then silence. Print `Node::dropped()` when a test hears nothing at all.
 - When comparing levels of a sound whose pitch moves, take windows at the same phase of it, or 2 dB of difference is the
   sound itself (#223).
+- Looking for clicks in decoded Opus: its noise bends a pure tone more sharply than the tone itself. Compare with the same
+  tone out of the codec with nothing happening to it, not with the source (#226).
+- A gain ramp set before a source's first samples are queued is over before they sound, so the sound still starts with a
+  step. Start at gain 0 and raise it once something was pushed (#226).
