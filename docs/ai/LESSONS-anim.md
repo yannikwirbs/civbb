@@ -97,3 +97,7 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
   answer). It showed that distributed CCD stalls on goals nearly in line with a straight chain (7 mm short after 16
   passes) and that FABRIK from a straight rest chain needs ~40 passes near full extension; 3-point tests missed both
   because the hips absorbed the remainder.
+- "The animator wrote this slot" (`Instance::written`) is no sign that an animation wants the value: with Write Defaults on,
+  every state writes every bound slot at rest. Compare with the rest value instead (ADR 0168).
+- A test that a source switches something off must remove the other sources: the eye-tracking test's avatar also had an
+  `EyeTrackingActive` entry, which could hide a missing `track_eyes` (#178).
