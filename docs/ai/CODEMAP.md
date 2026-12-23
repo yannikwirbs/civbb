@@ -51,7 +51,7 @@ Internal deps: civbb-core, civbb-format
 
 Audio: a mixer stepped by the audio thread, loudness protection and the output device (ADR 0158).
 
-Internal deps: none
+Internal deps: civbb-format
 
 - `benches/callback.rs`: What the audio callback costs per 10 ms (#223, ADR 0165): voices that are only mixed, heard from a place, and heard from
 - `benches/clip.rs`: What decoding avatars' sounds costs the thread that does it (ADR 0169), per clip playing and 10 ms of sound:
@@ -62,16 +62,18 @@ Internal deps: none
 - `src/ear.rs`: How sound reaches the left ear of a rigid sphere, for `build.rs` and [`crate::spatial`] alike: the build takes this delay
 - `src/level.rs`: Loudness protection on the listener's side (design doc §13): the normaliser of one voice and the hard limiter on the
 - `src/lib.rs`: Audio (design doc §13, ADR 0158): sources mixed to stereo by the audio callback, a normaliser per voice, a hard
+- `src/lips.rs`: Lip sync (design doc §7, ADR 0172): the viseme of a voice from the outline of its spectrum, 20 ms at a time, by rules
 - `src/mixer.rs`: The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
 - `src/opus.rs`: Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes, also
 - `src/playout.rs`: The jitter buffer of one speaker (ADR 0161): holds its packets until their time on the server clock plus a delay that
 - `src/resample.rs`: A windowed-sinc resampler for one channel (ADR 0161): brings a microphone to 48 kHz and plays a voice a little faster
 - `src/spatial.rs`: Where a source is heard from (design doc §13, ADR 0165): each ear's response to its direction, measured on a dummy head,
-- `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, and the source kept filled just far enough
+- `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, what its mouth does (ADR 0172), and the source
 - `tests/alloc.rs`: The audio callback's rule (ADR 0158): rendering allocates and frees nothing, not when sources come or go either. A
 - `tests/capture.rs`: What a device records becomes 20 ms frames of one channel at 48 kHz with the right times (ADR 0161), whatever its format.
 - `tests/clip.rs`: Clips from their packets to the mixer (ADR 0169), stepped by hand: they play whole and from anywhere, loop without a gap,
 - `tests/device.rs`: The output thread (ADR 0158), with a device or without: sources drain in real time and dropping it ends it. The
+- `tests/lips.rs`: Lip sync (ADR 0172) on a generated voice: a buzz through the resonances of a mouth, and hissing. Each sound gets its
 - `tests/mixer.rs`: The mixer stepped by hand, without a device (ADR 0158): sums and gains, what a source does at its end, the
 - `tests/opus.rs`: Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
 - `tests/playout.rs`: The jitter buffer of a voice (ADR 0161) under simulated networks: the delay is what the network needs and no more, lost

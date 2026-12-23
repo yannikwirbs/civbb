@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The visemes (ADR 0172).
+civbb-format.workspace = true
 # Audio devices on every platform; its `realtime` feature is off (MPL-2.0), `device.rs` raises the thread itself.
 cpal = "0.18.2"
 ropus.workspace = true

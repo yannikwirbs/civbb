@@ -1,6 +1,6 @@
 //! The output device (ADR 0158) and the microphone (ADR 0161): for each a thread keeps a stream open on the system's
-//! default device and opens it again when the default changes or the device goes. Without an output device it steps the
-//! mixer by the clock, so sources always drain.
+//! default device, or the one chosen while it is there (ADR 0172), and opens it again when the default changes or the
+//! device goes. Without an output device it steps the mixer by the clock, so sources always drain.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{BufferSize, ErrorKind, StreamConfig};
+use cpal::{BufferSize, DeviceId, ErrorKind, StreamConfig};
 
 use crate::capture::Framer;
 use crate::mixer::Mixer;
@@ -17,6 +17,8 @@ use crate::{CHANNELS, RATE};
 
 /// How long to wait without a device before the default one is tried again.
 const RETRY: Duration = Duration::from_secs(1);
+/// How often a chosen device that went away is looked for.
+const RETURN: Duration = Duration::from_secs(3);
 /// The step without a device.
 const STEP: Duration = Duration::from_millis(10);
 
@@ -25,6 +27,37 @@ enum Note {
     Stop,
     /// The stream opened as this one ended.
     Ended(u32, String),
+    /// Use this device, or the default one.
+    Choose(Option<DeviceId>),
+}
+
+/// A device to choose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// Stays the same when it is unplugged and comes back.
+    pub id: DeviceId,
+    /// As the system calls it.
+    pub name: String,
+}
+
+/// The devices sound can be played on now. Takes some milliseconds.
+pub fn outputs() -> Vec<Device> {
+    named(cpal::default_host().output_devices())
+}
+
+/// The microphones there are now. Takes some milliseconds.
+pub fn inputs() -> Vec<Device> {
+    named(cpal::default_host().input_devices())
+}
+
+fn named(devices: Result<impl Iterator<Item = cpal::Device>, cpal::Error>) -> Vec<Device> {
+    let named = |d: cpal::Device| {
+        Some(Device {
+            id: d.id().ok()?,
+            name: d.description().ok()?.name().into(),
+        })
+    };
+    devices.into_iter().flatten().filter_map(named).collect()
 }
 
 /// Plays a mixer until dropped.
@@ -34,7 +67,13 @@ impl Output {
     /// Starts the thread. `report` gets a line whenever a device opens, ends or cannot be opened (once per cause).
     pub fn start(mixer: Mixer, report: impl FnMut(&str) + Send + 'static) -> std::io::Result<Output> {
         let silence = |mixer: &mut Mixer| mixer.render(&mut [0.0; RATE as usize / 100 * CHANNELS]);
-        Kept::start("civbb-audio", ["playing on", "no output"], mixer, silence, play, report).map(Output)
+        let words = ["playing on", "no output"];
+        Kept::start("civbb-audio", words, (mixer, None), silence, play, report).map(Output)
+    }
+
+    /// Plays on `device` from now on, on the default one for `None` and while `device` is away.
+    pub fn choose(&self, device: Option<DeviceId>) {
+        self.0.choose(device);
     }
 
     /// From the callback to the speaker as the device reports it, for the last callback; `None` without a device.
@@ -43,14 +82,24 @@ impl Output {
     }
 }
 
-/// Records the default microphone until dropped.
+/// Records a microphone until dropped.
 pub struct Microphone(Kept);
 
 impl Microphone {
-    /// Starts the thread, which hands what it records to `framer`. `report` as for [`Output::start`].
-    pub fn start(framer: Framer, report: impl FnMut(&str) + Send + 'static) -> std::io::Result<Microphone> {
+    /// Starts the thread, which hands what it records of `device` ([`Microphone::choose`]) to `framer`. `report` as for
+    /// [`Output::start`].
+    pub fn start(
+        framer: Framer,
+        device: Option<DeviceId>,
+        report: impl FnMut(&str) + Send + 'static,
+    ) -> std::io::Result<Microphone> {
         let words = ["recording from", "no microphone"];
-        Kept::start("civbb-mic", words, framer, |_| {}, record, report).map(Microphone)
+        Kept::start("civbb-mic", words, (framer, device), |_| {}, record, report).map(Microphone)
+    }
+
+    /// Records `device` from now on, the default one for `None` and while `device` is away.
+    pub fn choose(&self, device: Option<DeviceId>) {
+        self.0.choose(device);
     }
 
     /// From the microphone to the callback as the device reports it, for the last callback; `None` without a device.
@@ -66,16 +115,17 @@ struct Kept {
     thread: Option<JoinHandle<()>>,
 }
 
-/// Opens a stream whose callback works on what it is lent; the stream and its device's name.
-type Open<T> = fn(Lent<T>, Ending, Arc<AtomicU32>) -> Result<(cpal::Stream, String), String>;
+/// Opens a stream whose callback works on what it is lent, on the device given or the default one.
+type Open<T> = fn(Lent<T>, Ending, Arc<AtomicU32>, Option<cpal::Device>) -> Result<(cpal::Stream, String), String>;
 
 impl Kept {
-    /// `words`: what the thread reports before a device's name and before why there is none. `idle` is called every
+    /// `words`: what the thread reports before a device's name and before why there is none. With `item` comes the device
+    /// chosen from the start. `idle` is called every
     /// [`STEP`] without a device.
     fn start<T: Send + 'static>(
         name: &str,
         words: [&'static str; 2],
-        item: T,
+        item: (T, Option<DeviceId>),
         idle: fn(&mut T),
         open: Open<T>,
         report: impl FnMut(&str) + Send + 'static,
@@ -91,6 +141,10 @@ impl Kept {
             latency,
             thread: Some(thread),
         })
+    }
+
+    fn choose(&self, device: Option<DeviceId>) {
+        let _ = self.notes.send(Note::Choose(device));
     }
 
     fn latency(&self) -> Option<Duration> {
@@ -141,7 +195,7 @@ impl Ending {
 }
 
 fn run<T>(
-    mut item: T,
+    (mut item, mut chosen): (T, Option<DeviceId>),
     [opened_on, none]: [&str; 2],
     (idle, open): (fn(&mut T), Open<T>),
     notes: Sender<Note>,
@@ -151,6 +205,7 @@ fn run<T>(
 ) {
     let (home, back) = channel();
     let mut failed = String::new();
+    let find = |id: &DeviceId| cpal::default_host().device_by_id(id);
     for stream in 0.. {
         let lent = Lent {
             item: Some(item),
@@ -161,16 +216,30 @@ fn run<T>(
             notes: notes.clone(),
         };
         let opened = Instant::now();
-        match open(lent, ending, latency.clone()) {
+        let device = chosen.as_ref().and_then(find);
+        let away = chosen.is_some() && device.is_none();
+        let mut again = false;
+        match open(lent, ending, latency.clone(), device) {
             Ok((playing, device)) => {
                 report(&format!("{opened_on} {device}"));
                 failed.clear();
                 let why = loop {
-                    match waiting.recv() {
+                    match waiting.recv_timeout(RETURN) {
                         Ok(Note::Ended(of, why)) if of == stream => break why,
                         // An earlier stream's last words.
                         Ok(Note::Ended(..)) => {}
-                        Ok(Note::Stop) | Err(_) => return,
+                        Ok(Note::Choose(device)) if device == chosen => {}
+                        Ok(Note::Choose(device)) => {
+                            (chosen, again) = (device, true);
+                            break "another device was chosen".into();
+                        }
+                        Err(RecvTimeoutError::Timeout) => {
+                            if away && chosen.as_ref().and_then(find).is_some() {
+                                again = true;
+                                break "the chosen device is back".into();
+                            }
+                        }
+                        Ok(Note::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                     }
                 };
                 drop(playing);
@@ -189,14 +258,14 @@ fn run<T>(
         };
         item = returned;
         // A stream that went on for a while is replaced at once: usually the default device changed.
-        if opened.elapsed() < RETRY && !wait(&mut item, idle, waiting) {
+        if !again && opened.elapsed() < RETRY && !wait(&mut item, idle, waiting, &mut chosen) {
             return;
         }
     }
 }
 
-/// Calls `idle` by the clock for [`RETRY`]; false when told to stop.
-fn wait<T>(item: &mut T, idle: fn(&mut T), waiting: &Receiver<Note>) -> bool {
+/// Calls `idle` by the clock for [`RETRY`], or until another device is `chosen`; false when told to stop.
+fn wait<T>(item: &mut T, idle: fn(&mut T), waiting: &Receiver<Note>, chosen: &mut Option<DeviceId>) -> bool {
     let start = Instant::now();
     let mut next = start;
     while next < start + RETRY {
@@ -206,6 +275,10 @@ fn wait<T>(item: &mut T, idle: fn(&mut T), waiting: &Receiver<Note>) -> bool {
             match waiting.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(Note::Stop) | Err(RecvTimeoutError::Disconnected) => return false,
                 Ok(Note::Ended(..)) => {}
+                Ok(Note::Choose(device)) => {
+                    *chosen = device;
+                    return true;
+                }
                 Err(RecvTimeoutError::Timeout) => break,
             }
         }
@@ -221,10 +294,15 @@ fn note(latency: &AtomicU32, took: Duration) {
     );
 }
 
-/// A mixer playing on the default output.
-fn play(mut lent: Lent<Mixer>, ending: Ending, latency: Arc<AtomicU32>) -> Result<(cpal::Stream, String), String> {
-    let device = cpal::default_host()
-        .default_output_device()
+/// A mixer playing on `device` or the default output.
+fn play(
+    mut lent: Lent<Mixer>,
+    ending: Ending,
+    latency: Arc<AtomicU32>,
+    device: Option<cpal::Device>,
+) -> Result<(cpal::Stream, String), String> {
+    let device = device
+        .or_else(|| cpal::default_host().default_output_device())
         .ok_or("there is no output device")?;
     let config = StreamConfig {
         channels: CHANNELS as u16,
@@ -253,10 +331,15 @@ fn play(mut lent: Lent<Mixer>, ending: Ending, latency: Arc<AtomicU32>) -> Resul
     Ok((playing, device.to_string()))
 }
 
-/// The default microphone, in the format it has: Windows converts what is played, not what is recorded.
-fn record(mut lent: Lent<Framer>, ending: Ending, latency: Arc<AtomicU32>) -> Result<(cpal::Stream, String), String> {
-    let device = cpal::default_host()
-        .default_input_device()
+/// `device` or the default microphone, in the format it has: Windows converts what is played, not what is recorded.
+fn record(
+    mut lent: Lent<Framer>,
+    ending: Ending,
+    latency: Arc<AtomicU32>,
+    device: Option<cpal::Device>,
+) -> Result<(cpal::Stream, String), String> {
+    let device = device
+        .or_else(|| cpal::default_host().default_input_device())
         .ok_or("there is no input device")?;
     let config = device.default_input_config().map_err(|e| e.to_string())?.config();
     if let Some(framer) = &mut lent.item {

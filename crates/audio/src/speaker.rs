@@ -1,9 +1,10 @@
-//! One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, and the source kept filled just far enough
-//! ahead of the audio callback. Runs on a thread of its own; the callback only ever reads the source.
+//! One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, what its mouth does (ADR 0172), and the source
+//! kept filled just far enough ahead of the audio callback. Runs on a thread of its own; the callback only ever reads the source.
 
 use std::time::Duration;
 
 use crate::RATE;
+use crate::lips::{Lips, Mouth};
 use crate::mixer::{Control, Source, Spec};
 use crate::opus::{Decoder, FRAME};
 use crate::playout::{Playout, Step};
@@ -23,6 +24,8 @@ pub struct Speaker {
     decoder: Decoder,
     resampler: Resampler,
     source: Source,
+    lips: Lips,
+    mouth: Mouth,
     /// What goes to the source next.
     samples: Vec<f32>,
 }
@@ -46,6 +49,8 @@ impl Speaker {
             decoder: Decoder::default(),
             resampler: Resampler::new(1.0),
             source: control.add(spec, 1.0)?,
+            lips: Lips::default(),
+            mouth: Mouth::REST,
             samples: Vec::with_capacity(spec.capacity),
         })
     }
@@ -60,6 +65,16 @@ impl Speaker {
         self.source.place(place);
     }
 
+    /// Sets how loud the listener wants it, 0 (muted) to [`crate::mixer::MAX_GAIN`], on top of the place's gain.
+    pub fn set_gain(&self, gain: f32) {
+        self.source.set_gain(gain);
+    }
+
+    /// What its mouth does in the frame queued last, whatever its gain; at rest once all is played.
+    pub fn mouth(&self) -> Mouth {
+        self.mouth
+    }
+
     /// Queues what is due at server time `now` for a mixer whose callbacks take `callback` frames.
     pub fn fill(&mut self, now: i64, callback: usize) {
         let ahead = callback.min(CALLBACK) + AHEAD;
@@ -69,7 +84,12 @@ impl Speaker {
                 return;
             }
             let (packet, after, speed) = match self.playout.next(now + micros(queued), micros(ahead)) {
-                Step::Wait => return,
+                Step::Wait => {
+                    if queued == 0 {
+                        self.mouth = Mouth::REST;
+                    }
+                    return;
+                }
                 Step::Conceal => (None, 0, 1.0),
                 Step::Play { data, after, speed } => (Some(data), after, speed),
             };
@@ -77,6 +97,7 @@ impl Speaker {
             (self.samples).resize((after * i64::from(RATE) / 1_000_000) as usize, 0.0);
             let mut frame = [0.0; FRAME];
             self.decoder.decode(packet.as_deref(), &mut frame);
+            self.mouth = self.lips.read(&frame);
             for s in frame {
                 self.resampler.push(s, speed, |s| self.samples.push(s));
             }
