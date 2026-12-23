@@ -18,9 +18,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   Textures other than PNG/JPEG (PSD, TGA) are re-encoded as PNG from Unity's import (readable, uncompressed, then
   restored); normal maps in those formats are still skipped.
 - Audio (ADR 0162): `AudioExport.cs` writes AudioSources and every clip they or a play audio behaviour use as `X_audio`,
-  16-bit WAV in buffer views. Clips are reimported as PCM for the read, then their import settings are restored. Missing
+  16-bit WAV in buffer views. Clips are reimported as PCM for the read, then their `.meta` is put back byte for byte. Missing
   or unreadable clips share an empty "(none)" clip. Disabled or muted sources are counted in `civbb_dropped`.
-  `BehaviourExport.PlayAudio` maps the state behaviour (names from public MIT tools, not yet run against the SDK).
+  `BehaviourExport.PlayAudio` maps the state behaviour (names from public MIT tools, not yet checked against the SDK's
+  class; no local avatar has one). KohzieBoi's export has its one source, on the root, played once on spawn.
 - Materials (ADR 0043): `X_toon_material` is the material as Unity saved it plus the shader GUID; the importer
   fingerprints GUID (lilToon variant table), name, markers, and maps lilToon, Poiyomi, UTS2, MToon, Standard,
   VRChat Mobile, TSF and unlit to Toon/PBR/Unlit (`gltf_import/unity_material.rs`). Toon materials name their light
