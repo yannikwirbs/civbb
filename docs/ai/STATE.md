@@ -362,7 +362,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `remove_material`, `remove_texture`, `SkinnedMesh::destroy(ctx, scene)`); a full one moves to max(2x old, need) by a
   GPU copy (`Scene::reserve`, `take_outgrown`; `Forward::reserve` for draws), the skinned one without a copy. The first
   snapshot sizes the scene exactly (parity allocates as before). Buffers never shrink. No VRAM budget (#228); `Package`
-  keeps its texels in RAM. Tests: `gpu::tests::churn_...`, `growing_...`.
+  keeps its texels in RAM. Tests: `gpu::tests::churn_...`, `growing_...`. A skipped frame clears every
+  `Instance::packed`, so the next one writes all animated material records again (#229, `a_skipped_frame_...`).
 
 - XR (#162, ADR 0122): `civbb_render::Create` (instance from an info, an optional required physical device, device
   from an info; `Direct` is `Context::new`'s path) and `Context::create(validation, window, creator)`; `Context::entry`;

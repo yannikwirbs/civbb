@@ -109,3 +109,7 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
 - Anything that caches a scene buffer's device address goes stale when the buffer grows (ADR 0163): keep element offsets
   and take the address from `Scene` when recording. Free GPU things by `Renderer::submitted`/`finished`, not by counting
   snapshots: skipped frames submit nothing.
+- The corpus avatars animate no materials, so `IslandSnapshot::materials` is empty for them: a test of animated
+  materials adds a `MeshProperty::Material` curve to a clip first (`gpu::tests`, `tests/frame.rs`).
+- State that records what the GPU has been given may count a frame as written only when it returned `Presented`. To test
+  that, `Renderer::resize(0, 0)` makes a headless renderer skip frames (#229).
