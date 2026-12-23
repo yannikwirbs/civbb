@@ -181,7 +181,7 @@ const MAGIC: &[u8; 8] = b"CIVBOPUS";
 /// Magic, channels, pre-skip, samples.
 const HEADER: usize = 8 + 1 + 2 + 4;
 /// Largest Opus packet of one frame: its first byte and 1,275 bytes of frame (RFC 6716).
-const MAX_PACKET: usize = 1276;
+pub const MAX_PACKET: usize = 1276;
 
 /// A clip's Opus packets, checked (ADR 0162). All integers little-endian:
 ///

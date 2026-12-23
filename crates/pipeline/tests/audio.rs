@@ -66,8 +66,8 @@ fn packages_hold_opus_clips() {
     assert_eq!(names, ["Broken", "Tone", "Same"]);
     assert_eq!(d.audio.sources[0].clip, Some(1));
     let samples = |i: usize| OpusClip::parse(clip(d.audio.clips[i].blob).unwrap()).unwrap().samples;
-    assert_eq!(samples(0), 0);
-    assert_eq!(samples(1), samples(2));
+    assert_eq!([samples(0), samples(1), samples(2)], [0, 4800, 4800]);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     assert!(
         report.warnings.iter().any(|w| w.contains("\"Broken\" is silent")),
         "{:?}",
