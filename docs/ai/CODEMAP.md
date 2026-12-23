@@ -537,6 +537,7 @@ Internal deps: none
 - `docs/adr/0163-scene-ranges-freed-and-grown-in-place.md`: 0163: Scene ranges are freed when avatars leave, and a full scene grows in place
 - `docs/adr/0164-sprint-worktrees-are-kept-and-seeded.md`: 0164: Sprint worktrees are kept between issues, and new ones start with main's built dependencies
 - `docs/adr/0165-voices-from-where-they-are.md`: 0165: Voices from where they are: measured ear responses in our mixer, not Steam Audio yet
+- `docs/adr/0166-priority-of-the-network-thread.md`: 0166: The client's network thread runs before normal threads
 - `docs/adr/0167-places-of-joining-players.md`: 0167: Joining players take a free place around the origin
 - `docs/adr/0168-automatic-blinking-and-eye-look.md`: 0168: Automatic blinking and eye look
 - `docs/adr/README.md`: Architecture decision records
