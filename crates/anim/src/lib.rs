@@ -16,6 +16,7 @@ pub mod machine;
 pub mod material;
 mod mix;
 pub mod motion;
+pub mod mouth;
 pub mod muscle;
 pub mod tracking;
 

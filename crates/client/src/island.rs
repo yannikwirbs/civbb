@@ -6,8 +6,10 @@ use civbb_anim::action::{PoseSources, coerce, part_index};
 use civbb_anim::eyes::{self, Eyes};
 use civbb_anim::ik::{Solver, Targets};
 use civbb_anim::material;
+use civbb_anim::mouth;
 use civbb_anim::{Constraints, Controller, Instance, Slot, Target};
 use civbb_audio::clip::Clip;
+use civbb_audio::lips::Mouth;
 use civbb_core::math::{Pose, world_poses_into};
 use civbb_core::{Counters, System};
 use civbb_dynamics::contact::{Participant, Receiver};
@@ -55,6 +57,10 @@ pub struct Model {
     eye_point: Option<eyes::Head>,
     /// The entry that says the user's own eyes are tracked, if the avatar has it.
     eye_tracking: Option<EntryIndex>,
+    /// The visemes' blendshapes (ADR 0172); `None` for a face without any.
+    mouth: Option<mouth::Mouth>,
+    /// The entries that say the user's own mouth is tracked, those the avatar has.
+    mouth_tracking: Vec<EntryIndex>,
     audio: Vec<AudioSource>,
     /// The avatar's clips; empty until [`Model::with_clips`].
     clips: Vec<Arc<Clip>>,
@@ -148,11 +154,15 @@ impl Model {
                 }
                 (h, under)
             });
-        let tracking = |c: &Controller| crate::face::find(&c.state, crate::face::ACTIVE[0]);
+        let [eyes, lips, all] = crate::face::ACTIVE;
+        let tracking = |name| crate::face::find(&controller.as_ref()?.state, name);
+        let (eye_tracking, mouth_tracking) = (tracking(eyes), [lips, all].into_iter().filter_map(tracking).collect());
         Self {
             eyes: Eyes::new(avatar, controller.as_ref()),
             eye_point: eyes::Head::new(avatar),
-            eye_tracking: controller.as_ref().and_then(tracking),
+            eye_tracking,
+            mouth: mouth::Mouth::new(avatar),
+            mouth_tracking,
             controller,
             constraints: Constraints::new(avatar),
             ik: Solver::new(avatar),
@@ -222,6 +232,8 @@ pub struct Island {
     felt: Option<ContactRig>,
     /// The automatic eyes, still until [`Island::advance_eyes`] is called.
     eyes: eyes::State,
+    /// Shut until [`Island::speak`] is called.
+    mouth: mouth::State,
     locals: Vec<Transform>,
     /// Each node's own active flag, before its ancestors are taken into account.
     own_active: Vec<bool>,
@@ -248,6 +260,7 @@ impl Island {
             contacts: ContactState::new(&model.contacts),
             felt: None,
             eyes: eyes::State::new(id),
+            mouth: mouth::State::default(),
             locals: model.rest.clone(),
             own_active: model.active.clone(),
             active: vec![false; n],
@@ -325,7 +338,7 @@ impl Island {
     }
 
     /// Writes each mesh's blendshape weights (0 to 1) after the last step into `out`: the animator's value where a
-    /// clip binds the shape, its default weight elsewhere; then the automatic eyes' shapes.
+    /// clip binds the shape, its default weight elsewhere; then the automatic eyes' shapes and the visemes'.
     pub fn shape_weights(&self, out: &mut Vec<Vec<f32>>) {
         out.clone_from(&self.model.shapes);
         if let (Some(c), Some(a)) = (&self.model.controller, &self.animator) {
@@ -338,6 +351,26 @@ impl Island {
         if let Some(e) = self.free_eyes() {
             self.eyes.shapes(e, &self.model.shapes, out);
         }
+        if let Some(m) = self.free_mouth() {
+            self.mouth.shapes(m, &self.model.shapes, out);
+        }
+    }
+
+    /// Moves the mouth as in `mouth` from the next step on: the platform values the animator reads and the visemes'
+    /// shapes (ADR 0172).
+    pub fn speak(&mut self, mouth: Mouth) {
+        self.set_platform(Platform::Viseme, f32::from(mouth.viseme as u8));
+        self.set_platform(Platform::Voice, mouth.level);
+        self.mouth.say(mouth.viseme, mouth.level);
+    }
+
+    /// The visemes' shapes, unless the avatar says that its user's mouth is tracked or its animator took it over.
+    fn free_mouth(&self) -> Option<&mouth::Mouth> {
+        let taken = self.animator.as_ref().is_some_and(|a| {
+            let tracked = (self.model.mouth_tracking.iter()).any(|&e| a.params[e as usize] != 0.0);
+            tracked || a.pose_sources[part_index(PosePart::Mouth)] == PoseSource::Animation
+        });
+        self.model.mouth.as_ref().filter(|_| !taken)
     }
 
     /// Says that the user's own eyes are tracked in this frame: the automatic ones step aside (ADR 0168).
@@ -462,10 +495,12 @@ impl Island {
             constraint_scratch,
             targets,
             eyes,
+            mouth,
             sounds,
             ..
         } = self;
         let m = &**model;
+        mouth.advance(dt);
         counters.time(System::Animator, || {
             locals.copy_from_slice(&m.rest);
             own_active.copy_from_slice(&m.active);

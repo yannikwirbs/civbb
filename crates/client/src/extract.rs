@@ -174,6 +174,7 @@ pub(crate) fn extract_system(
             s.list.vertices.clone_from(&o.list.vertices);
             (s.atlas, s.icons, s.panel, s.vignette, s.ray) = (o.atlas.clone(), o.icons, o.panel, o.vignette, o.ray);
             s.microphone = o.microphone;
+            s.talkers.clone_from(&o.talkers);
         }
         None => *s = Overlay::default(),
     }

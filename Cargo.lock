@@ -877,6 +877,7 @@ dependencies = [
  "civbb-core",
  "civbb-corpus",
  "civbb-format",
+ "civbb-protocol",
  "civbb-render",
  "getrandom 0.2.17",
  "gltf",

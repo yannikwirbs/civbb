@@ -32,6 +32,7 @@ bevy_ecs.workspace = true
 civbb-audio.workspace = true
 civbb-client = { path = "../client" }
 civbb-corpus.workspace = true
+civbb-protocol.workspace = true
 civbb-render = { path = "../render" }
 jsonschema = { version = "0", default-features = false }
 

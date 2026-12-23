@@ -14,6 +14,8 @@ use civbb_audio::spatial::{Falloff, Place};
 use civbb_audio::{CHANNELS, RATE};
 use civbb_client::extract::Camera;
 use civbb_client::frame::Runtime;
+use civbb_client::hearing::Hearing;
+use civbb_client::net::remote::RemotePlayer;
 use civbb_client::package::{Handle, Package, read_named};
 use civbb_client::sounds::{AvatarSounds, Band, MIXED, PER_AVATAR, TOTAL};
 use civbb_core::math::Pose;
@@ -22,6 +24,7 @@ use civbb_format::audio::{AudioAction, AudioClip, AudioSource, ClipFormat, Rollo
 use civbb_format::package::Platform;
 use civbb_format::{BlobId, Document, SigningKey};
 use civbb_pipeline::{Imported, compile};
+use civbb_protocol::PlayerId;
 
 /// What a device takes at once: 10 ms; here also a frame and a wake-up of the sounds' thread.
 const BLOCK: usize = RATE as usize / 100;
@@ -268,6 +271,22 @@ fn a_packages_sources_play_as_its_toggles_and_states_say() {
     let on = scene.hear(50);
     assert!(share(&on[on.len() - 4800..], 300.0) > 0.99);
     assert!(sharpest(&on) < 1.5 * steady);
+    // Its player's volume and mute are its own too, but it does not get louder than a voice (ADR 0172).
+    let (player, on) = (PlayerId(4), rms(&on[on.len() - 4800..]));
+    (scene.runtime.world.entity_mut(avatar)).insert(RemotePlayer { player, avatar: None });
+    for (volume, muted, want) in [(0.5, false, 0.5), (2.0, true, 0.0), (2.0, false, 1.0)] {
+        let mut hearing = scene.runtime.world.resource_mut::<Hearing>();
+        let other = hearing.other_mut(player);
+        (other.volume, other.muted) = (volume, muted);
+        let heard = scene.hear(50);
+        let heard = rms(&heard[heard.len() - 4800..]);
+        assert!(
+            (heard / on - want).abs() < 0.02,
+            "{} of what it was at {volume}",
+            heard / on
+        );
+    }
+    let on = scene.hear(50);
     assert!(scene.runtime.despawn(avatar));
     let off = scene.hear(20);
     assert_eq!(power(&off[4800..]), 0.0);
