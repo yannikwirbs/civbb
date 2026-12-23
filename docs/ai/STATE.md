@@ -508,6 +508,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   package id, `civbb/pose` presence and `WorldRules::flight`): Stand/Sit/Lie down on synthetic entry n (the island's
   parameter count), Fly on n + 1; the menu reads `fill`'s buffer (island params then those two from `Player`) and
   routes writes at or past n to `Player::floor_pose`/`flying`.
+- Lip sync (ADR 0172): `civbb_anim::mouth` fades the face's viseme shapes, at rest until `Island::speak`, so parity is
+  unchanged; it stays out while the animator has the `Mouth` part or the avatar's mouth is tracked. Menu page "Voice":
+  `menu/voice.rs`, entries after the locomotion page's; only there when the `Hearing` resource is.
 - Scaling and stations (#147, ADR 0114): `Player::eye_height` (`None` = the avatar's viewpoint height; chosen within
   0.2 to 5 m, `=`/`-` multiply by 1.1) gives `Player::scale` = eye over own, written to `Island::origin.scale`
   (viewpoint, cameras, bones, IK goals in avatar space follow); speeds and `Body::scale` (capsule, step) scale by
@@ -684,9 +687,15 @@ What exists, by area. Read the section for the area you touch; update it when th
   Loopback check (audible): `cargo test -p civbb-audio --test device -- --ignored --nocapture` (440 Hz back, 32 ms).
 - Voice (ADR 0161): `opus` (ropus 0.12.18; any bytes decode to one frame within ±1, a panic ends that voice only),
   `capture` (microphone to 20 ms mono frames), `resample`, `playout` (jitter buffer), `speaker` (packets to mixer source,
-  `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: processing #224,
-  volume, mute and device choice #225. The client's network thread runs at `THREAD_PRIORITY_HIGHEST` on
+  `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: processing #224.
+  The client's network thread runs at `THREAD_PRIORITY_HIGHEST` on
   Windows (ADR 0166), so voice frames are not late when every core is busy.
+- Voice controls (ADR 0172): `audio/src/lips.rs`: `Lips::read(frame) -> Mouth { viseme, level }`, about 25 µs per 20 ms, on the
+  voice thread; `Speaker::mouth`, `set_gain`. `Control::set_volume` (0 to 1, before the limiter). `device::{outputs, inputs}`,
+  `Output::choose`, `Microphone::choose`. Client: `hearing.rs` (`Hearing`: volume, earmuffs, per player `other`/`other_mut`,
+  `gain`, `distance`; `Devices`), `Voice::{speaking, mouth, mute, set_talk, choose}`, `mouth_system` calls `Island::speak`.
+  `talking.rs`: marks above talkers in overlay matrix set `WORLD` (3). Tests: `client/tests/voice_controls.rs`,
+  `audio/tests/lips.rs`. Not kept across sessions. Never seen or heard by a person.
 - Talk in VR (ADR 0170): `Poses::talk` (held) from the `talk` action (Touch left X, Index either trackpad's force, simple
   left select) or the Vive's shared right pad (`input.rs` `Pad`: a click beginning at y >= 0.3 talks, else it is use);
   `vr_system` ORs it into `Input::talk`. `microphone.rs`: `microphone_system` (after `voice_system`) puts

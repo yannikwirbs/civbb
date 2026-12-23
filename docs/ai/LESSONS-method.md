@@ -107,7 +107,10 @@ run that takes minutes.
   tone out of the codec with nothing happening to it, not with the source (#226).
 - A gain ramp set before a source's first samples are queued is over before they sound, so the sound still starts with a
   step. Start at gain 0 and raise it once something was pushed (#226).
-- Opus' DTX takes a steady buzz for noise and stops sending it: test voice with a gliding pitch (#236).
+- Opus' DTX takes a steady buzz for noise and stops sending it: test voice with a gliding pitch, about
+  three glides a second (#236, #225).
 - nextest's `--no-capture` runs tests one after another; `--success-output final` shows output and keeps them parallel.
 - After seconds of loss a QUIC sender with a full congestion window sends only probes, at doubling intervals: silence after a
   stall may be the sender's, not the receiver's (#236).
+- Windows' `SpeechSynthesizer.VisemeReached` gives timed visemes for judging lip sync; with 48 kHz output its `AudioPosition`
+  was 3 times too large (#225).
