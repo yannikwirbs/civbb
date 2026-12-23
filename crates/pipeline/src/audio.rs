@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
-use civbb_format::audio::{ClipFormat, OpusClip, SAMPLE_RATE};
+use civbb_format::audio::{ClipFormat, MAX_PACKET, OpusClip, PACKET_SAMPLES, SAMPLE_RATE};
 use civbb_format::{BlobId, Caps};
+use ropus::{Application, Bitrate, Channels};
 
 use crate::Imported;
 
@@ -110,6 +111,9 @@ pub fn decode_wav(bytes: &[u8], longest: usize) -> Result<Pcm, String> {
     })
 }
 
+/// Bits per second and channel: where Opus is hard to tell from the source.
+const BITRATE: u32 = 64_000;
+
 /// Zero crossings of the resampling filter on each side.
 const CROSSINGS: f64 = 32.0;
 
@@ -176,8 +180,31 @@ fn encode_opus(pcm: &Pcm) -> Result<Vec<u8>, String> {
 
 /// The encoder: its delay in samples, and [`OpusClip::packets_for`] packets of one 20 ms frame each, the input padded
 /// with silence to fill them.
-fn opus_packets(_pcm: &Pcm) -> Result<(u16, Vec<Vec<u8>>), String> {
-    Err("this build has no Opus encoder yet".into())
+fn opus_packets(pcm: &Pcm) -> Result<(u16, Vec<Vec<u8>>), String> {
+    let layout = if pcm.channels == 1 {
+        Channels::Mono
+    } else {
+        Channels::Stereo
+    };
+    let channels = usize::from(pcm.channels);
+    let mut encoder = ropus::Encoder::builder(SAMPLE_RATE, layout, Application::Audio)
+        .bitrate(Bitrate::Bits(BITRATE * u32::from(pcm.channels)))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let pre_skip = u16::try_from(encoder.lookahead()).map_err(|e| e.to_string())?;
+    let samples = u32::try_from(pcm.samples.len() / channels).map_err(|e| e.to_string())?;
+    let mut frame = vec![0.0; PACKET_SAMPLES as usize * channels];
+    let mut packet = [0; MAX_PACKET];
+    let mut input = pcm.samples.as_slice();
+    let packets = (0..OpusClip::packets_for(pre_skip, samples)).map(|_| {
+        let (now, later) = input.split_at(frame.len().min(input.len()));
+        input = later;
+        frame.fill(0.0);
+        frame[..now.len()].copy_from_slice(now);
+        let n = encoder.encode_float(&frame, &mut packet).map_err(|e| e.to_string())?;
+        Ok(packet[..n].to_vec())
+    });
+    Ok((pre_skip, packets.collect::<Result<_, String>>()?))
 }
 
 #[cfg(test)]
@@ -260,6 +287,53 @@ mod tests {
             .collect();
         let out = resample(&input, 1, 96_000);
         assert!(out[200..out.len() - 200].iter().all(|s| s.abs() < 1e-3));
+    }
+
+    /// What a player hears is the clip, sample for sample in place, each channel by itself; any length and silence
+    /// work too.
+    #[test]
+    fn opus_keeps_the_sound_and_its_place() {
+        for channels in [1u8, 2] {
+            for length in [0usize, 1, 648, 649, 9_600] {
+                let ch = usize::from(channels);
+                let samples: Vec<f32> = (0..length)
+                    .flat_map(|n| [0.05f32, 0.02].map(|w| (n as f32 * w).sin() * 0.5).into_iter().take(ch))
+                    .collect();
+                let blob = encode_opus(&Pcm {
+                    channels,
+                    samples: samples.clone(),
+                })
+                .unwrap();
+                let clip = OpusClip::parse(&blob).unwrap();
+                assert_eq!((clip.channels, clip.samples as usize), (channels, length));
+                let layout = if ch == 1 { Channels::Mono } else { Channels::Stereo };
+                let mut decoder = ropus::Decoder::new(SAMPLE_RATE, layout).unwrap();
+                let mut out = Vec::new();
+                for p in clip.packets() {
+                    let mut frame = vec![0.0; PACKET_SAMPLES as usize * ch];
+                    let n = decoder.decode_float(p, &mut frame, ropus::DecodeMode::Normal).unwrap();
+                    assert_eq!(n, PACKET_SAMPLES as usize);
+                    out.extend(frame);
+                }
+                let out = &out[usize::from(clip.pre_skip) * ch..][..length * ch];
+                if length < 9_600 {
+                    continue;
+                }
+                for c in 0..ch {
+                    let of = |v: &[f32]| v.iter().skip(c).step_by(ch).copied().collect::<Vec<f32>>();
+                    let (got, want) = (of(out), of(&samples));
+                    let power = |v: &mut dyn Iterator<Item = f32>| v.map(|x| x * x).sum::<f32>();
+                    let error = power(&mut got.iter().zip(&want).map(|(g, w)| g - w));
+                    let ratio = error / power(&mut want.iter().copied());
+                    assert!(ratio < 0.01, "{channels} channels, channel {c}: error {ratio}");
+                }
+            }
+        }
+        let silence = Pcm {
+            channels: 2,
+            samples: vec![0.0; 96_000],
+        };
+        assert!(encode_opus(&silence).unwrap().len() < 5_000);
     }
 
     #[test]

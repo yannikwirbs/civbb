@@ -16,7 +16,7 @@ clips are untrusted content.
    or entry value, volume and pitch ranges, loop, stop and play on entry and exit, delay. Settings are optional, each
    with "only while stopped". Sources: Unity's documentation, VRChat's public documentation and public MIT-licensed
    tools; no SDK code (ADR 0155).
-2. **The compiler makes every clip Opus** at 48 kHz. Only `--unstaged` packages hold the source's WAV files.
+2. **The compiler makes every clip Opus** at 48 kHz and 64 kbit/s per channel, with `ropus` (ADR 0161). Only `--unstaged` packages hold the source's WAV files.
 3. **Own container instead of Ogg**: channels, pre-skip, length, then length-prefixed packets, each one 20 ms frame. Only
    our compiler writes it, so its parser is a page of code, knows the decoded length without decoding, and no player
    needs an Ogg parser for untrusted files.

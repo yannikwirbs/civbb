@@ -740,6 +740,7 @@ dependencies = [
  "hound",
  "image",
  "meshopt",
+ "ropus",
  "schemars",
  "serde",
  "serde_json",
