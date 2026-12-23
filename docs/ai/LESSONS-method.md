@@ -99,11 +99,15 @@ run that takes minutes.
   priority it ships with, or its own defects are hidden. Start them 1 s ahead: a new thread took up to 0.4 s to run first.
 - Windows admits 32 threads per process to the "Pro Audio" class and about 128 on the whole PC. It refuses the rest, and
   `prioritise()` does not report that; give test runtimes two workers.
-- A test that stamps voice or poses with its schedule instead of the clock gets its client disconnected once it lags 1 s:
-  21 `range` drops, then silence. Print `Node::dropped()` when a test hears nothing at all.
+- A test that stamps voice or poses with its schedule instead of the clock goes unheard once it lags 1 s: the node drops them
+  as `stale` (ADR 0171). Print `Node::dropped()` when a test hears nothing at all.
 - When comparing levels of a sound whose pitch moves, take windows at the same phase of it, or 2 dB of difference is the
   sound itself (#223).
 - Looking for clicks in decoded Opus: its noise bends a pure tone more sharply than the tone itself. Compare with the same
   tone out of the codec with nothing happening to it, not with the source (#226).
 - A gain ramp set before a source's first samples are queued is over before they sound, so the sound still starts with a
   step. Start at gain 0 and raise it once something was pushed (#226).
+- Opus' DTX takes a steady buzz for noise and stops sending it: test voice with a gliding pitch (#236).
+- nextest's `--no-capture` runs tests one after another; `--success-output final` shows output and keeps them parallel.
+- After seconds of loss a QUIC sender with a full congestion window sends only probes, at doubling intervals: silence after a
+  stall may be the sender's, not the receiver's (#236).
