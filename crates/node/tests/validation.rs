@@ -268,12 +268,15 @@ async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
         rot: 0,
     });
     let reach = a.pose(&mut tx, &far);
-    // A time 2 s off the node's clock (ADR 0148).
-    let late = a.pose_at(&mut tx, &at(0.0), (a.clock.now() as u32).wrapping_sub(2_000_000));
+    // Times 2 s ahead of the node's clock and behind it (ADR 0148, ADR 0171).
+    let now = a.clock.now() as u32;
+    let early = a.pose_at(&mut tx, &at(0.0), now.wrapping_add(2_000_000));
+    let late = a.pose_at(&mut tx, &at(0.0), now.wrapping_sub(2_000_000));
     dropped(&node, |d| d.range, 3).await;
+    dropped(&node, |d| d.stale, 1).await;
     let acked = a.acks(&mut tx).await;
     assert!(
-        !acked.contains(&gesture) && !acked.contains(&reach) && !acked.contains(&late),
+        [gesture, reach, early, late].iter().all(|seq| !acked.contains(seq)),
         "acknowledged {acked:?}"
     );
 
@@ -339,6 +342,33 @@ async fn repeated_violations_end_the_connection() {
         })
     );
     assert_eq!(c.next().await, None);
+}
+
+#[tokio::test]
+async fn late_messages_are_no_violations_but_times_ahead_are() {
+    let node = node(false);
+    let mut c = Client::join(&node).await;
+    let mut tx = pose::Sender::default();
+    // What a line held for two seconds: more than the strikes allow, and past the burst it counts against the rate.
+    for _ in 0..200 {
+        let time = (c.clock.now() as u32).wrapping_sub(2_000_000);
+        c.pose_at(&mut tx, &at(0.0), time);
+    }
+    dropped(&node, |d| d.rate, 120).await;
+    let d = node.dropped();
+    assert!(d.stale >= 40 && d.range == 0, "{d:?}");
+    c.until_acked(&mut tx, &at(0.0)).await;
+    for seq in 0..40 {
+        let time = (c.clock.now() as u32).wrapping_add(2_000_000);
+        let frame = vec![7; 80];
+        let voice = ClientDatagram::Voice { seq, time, frame }.encode();
+        if c.conn.send_datagram(voice.into()).is_err() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let reason = Refusal::Protocol;
+    assert_eq!(c.next().await, Some(ServerControl::Refused { reason }));
 }
 
 #[tokio::test]

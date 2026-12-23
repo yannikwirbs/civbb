@@ -206,16 +206,12 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                         Ok(ClientDatagram::Pose { .. }) if !poses.take(1.0) => Err(Reason::Rate),
                         Ok(ClientDatagram::Voice { .. }) if !voices.take(1.0) => Err(Reason::Rate),
                         Ok(ClientDatagram::Ack { acks: a }) if !acks.take(a.len().max(1) as f64) => Err(Reason::Rate),
-                        Ok(ClientDatagram::Pose { time, update })
-                            if !validate::in_range(&update) || !validate::on_time(time, clock.now()) =>
-                        {
-                            Err(Reason::Range)
+                        Ok(ClientDatagram::Pose { update, .. }) if !validate::in_range(&update) => Err(Reason::Range),
+                        Ok(ClientDatagram::Voice { seq, time, frame }) => validate::on_time(time, clock.now())
+                            .map(|()| Event::Voice { player, seq, time, frame }),
+                        Ok(ClientDatagram::Pose { time, update }) => {
+                            validate::on_time(time, clock.now()).map(|()| Event::Pose { player, time, update })
                         }
-                        Ok(ClientDatagram::Voice { time, .. }) if !validate::on_time(time, clock.now()) => {
-                            Err(Reason::Range)
-                        }
-                        Ok(ClientDatagram::Voice { seq, time, frame }) => Ok(Event::Voice { player, seq, time, frame }),
-                        Ok(ClientDatagram::Pose { time, update }) => Ok(Event::Pose { player, time, update }),
                         Ok(ClientDatagram::Ack { acks }) => Ok(Event::Acks { player, acks }),
                         Err(_) => Err(Reason::Malformed),
                     };

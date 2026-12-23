@@ -155,7 +155,7 @@ async fn floods_and_frames_out_of_bounds_are_dropped_and_counted() {
             .unwrap_or_else(|_| panic!("{want} drops, got {:?}", node.dropped()));
     };
     let raw = |bytes: Vec<u8>| speaker.c.conn.send_datagram(bytes.into()).expect("datagram");
-    // One byte too long (the length is a two-byte varint), empty, and two seconds old.
+    // One byte too long (the length is a two-byte varint), empty, two seconds ahead, and two seconds old.
     let full = ClientDatagram::Voice {
         seq: 0,
         time: 0,
@@ -168,10 +168,13 @@ async fn floods_and_frames_out_of_bounds_are_dropped_and_counted() {
     raw(long);
     raw(vec![3, 0, 0, 0, 0, 0, 0, 0]);
     dropped(|d| d.malformed, 2).await;
-    let time = (node.clock().now() as u32).wrapping_sub(2_000_000);
-    let frame = vec![7; 80];
-    raw(ClientDatagram::Voice { seq: 0, time, frame }.encode());
+    let now = node.clock().now() as u32;
+    for time in [now.wrapping_add(2_000_000), now.wrapping_sub(2_000_000)] {
+        let frame = vec![7; 80];
+        raw(ClientDatagram::Voice { seq: 0, time, frame }.encode());
+    }
     dropped(|d| d.range, 1).await;
+    dropped(|d| d.stale, 1).await;
     // 200 at once: the burst and a little refill pass.
     for seq in 0..200 {
         speaker.c.voice(seq, frame_of(speaker.id, seq));

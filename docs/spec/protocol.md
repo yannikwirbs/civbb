@@ -59,7 +59,8 @@ Server time is the node's clock in microseconds since it started (ADR 0148). `Po
 pose's `time` is the low 32 bits of the server time at which its sender sampled it, by the sender's estimate, and
 the node relays it unchanged (in the join snapshot, the newest pose's). A receiver expands it to the full server
 time nearest its own estimate of now. `Ping.time` is the client's own clock, echoed in `Pong.time`. The node drops
-a pose whose `time` is more than 1 s from its clock, and answers at most 5 pings at once and 2 per second after.
+a pose or voice frame whose `time` is more than 1 s from its clock (one ahead of it is a violation, a late one is not,
+ADR 0171), and answers at most 5 pings at once and 2 per second after.
 
 ## Pose updates
 

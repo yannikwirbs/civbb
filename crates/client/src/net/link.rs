@@ -1,10 +1,11 @@
 //! The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 //! the simulation by bounded queues that the simulation only ever tries, so a frame never waits on the network.
 
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
@@ -12,6 +13,7 @@ use civbb_protocol::{
     ALPN, AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, ServerControl, ServerDatagram,
     VERSION, frame,
 };
+use quinn::congestion::{Controller, ControllerFactory};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::rustls::pki_types::CertificateDer;
 use quinn::rustls::{self, RootCertStore};
@@ -37,6 +39,10 @@ const PING: Duration = Duration::from_secs(1);
 /// Time between acknowledgement datagrams, each with the newest update applied per player: one datagram per pose
 /// would be 2,370 a second in a full instance. A base one interval older costs a delta nothing.
 const ACKS: Duration = Duration::from_millis(33);
+
+/// Bytes that may be on the way to the node unacknowledged ([`Steady`]): everything a client sends in a full instance, about
+/// 20 kB/s, until the node gives a silent client up after 10 s.
+const WINDOW: u64 = 256 * 1024;
 
 /// A frame the player said: its count, its time and the packet.
 type Spoken = (u16, i64, Vec<u8>);
@@ -230,10 +236,45 @@ fn client_config(certificate: &[u8]) -> Result<quinn::ClientConfig, String> {
     let mut transport = quinn::TransportConfig::default();
     transport
         .max_concurrent_bidi_streams(0u32.into())
-        .max_concurrent_uni_streams(0u32.into());
+        .max_concurrent_uni_streams(0u32.into())
+        .congestion_controller_factory(Arc::new(Steady));
     let mut client = quinn::ClientConfig::new(Arc::new(crypto));
     client.transport_config(Arc::new(transport));
     Ok(client)
+}
+
+/// A congestion window that stays at [`WINDOW`] (ADR 0171). What a client sends is little and paced by its frames, so slowing
+/// down saves nothing. The usual controllers' windows are full after seconds without an acknowledgement, and smaller after
+/// every stall; then nothing is sent until a probe gets through, which takes up to as long again as the stall.
+#[derive(Clone)]
+struct Steady;
+
+impl ControllerFactory for Steady {
+    fn build(self: Arc<Self>, _: Instant, _: u16) -> Box<dyn Controller> {
+        Box::new(Steady)
+    }
+}
+
+impl Controller for Steady {
+    fn on_congestion_event(&mut self, _: Instant, _: Instant, _: bool, _: u64) {}
+
+    fn on_mtu_update(&mut self, _: u16) {}
+
+    fn window(&self) -> u64 {
+        WINDOW
+    }
+
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(Steady)
+    }
+
+    fn initial_window(&self) -> u64 {
+        WINDOW
+    }
+
+    fn into_any(self: Box<Self>) -> Box<dyn Any> {
+        self
+    }
 }
 
 /// The control stream's receiving half and the bytes read past the last whole frame.
