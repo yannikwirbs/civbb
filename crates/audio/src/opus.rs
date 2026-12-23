@@ -93,19 +93,42 @@ impl Decoder {
 
     /// Runs the codec on `packet`, or conceals when it is empty; false when it refuses.
     fn run(&mut self, packet: &[u8], out: &mut [f32; FRAME]) -> bool {
-        let Some(inner) = &mut self.inner else {
-            return false;
-        };
-        // The decoder is dropped after a panic, so nothing sees its broken state.
-        match catch_unwind(AssertUnwindSafe(|| {
-            inner.decode_float(packet, out, DecodeMode::Normal).is_ok()
-        })) {
-            Ok(done) => done,
-            Err(_) => {
-                self.inner = None;
-                out.fill(0.0);
-                false
-            }
+        let done = guarded(&mut self.inner, |codec| {
+            codec.decode_float(packet, out, DecodeMode::Normal).is_ok()
+        });
+        if self.inner.is_none() {
+            out.fill(0.0);
         }
+        done
+    }
+}
+
+/// Whether `run` succeeds with what is in `codec`. A panic is caught, and drops the codec, so nothing sees its broken state.
+fn guarded<T>(codec: &mut Option<T>, run: impl FnOnce(&mut T) -> bool) -> bool {
+    let Some(inner) = codec else {
+        return false;
+    };
+    let done = catch_unwind(AssertUnwindSafe(|| run(inner)));
+    if done.is_err() {
+        *codec = None;
+    }
+    done.unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_in_the_codec_ends_that_codec_only() {
+        let mut codec = Some(1);
+        assert!(guarded(&mut codec, |c| *c == 1));
+        assert!(!guarded(&mut codec, |_| panic!("a packet the codec cannot take")));
+        assert_eq!(codec, None);
+        assert!(!guarded(&mut codec, |_| unreachable!("the codec is gone")));
+        // A decoder without its codec gives silence.
+        let (mut decoder, mut out) = (Decoder { inner: None }, [1.0; FRAME]);
+        assert!(!decoder.decode(Some(&[0x78; 40]), &mut out));
+        assert_eq!(out, [0.0; FRAME]);
     }
 }
