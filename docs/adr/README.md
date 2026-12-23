@@ -45,5 +45,6 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0148: the pose datagram sizes in the consequences of 0139 (4 bytes more for the sample time) and, for version 1 only, the version rule of 0137 point 6 (version 1 changed in place before any release).
 - 0160: "No subagent definitions for now" in 0092 (sprints with parallel workers).
 - 0163: rebuilding the scene (point 4 of 0104) and the per-package free lists of its point 3.
+- 0167: the last sentence of 0141 point 3 for players without a pose yet (they are shown from their first pose on).
 - 0164: the removal of a sprint worktree after its merge in 0160 (kept and seeded instead).
 - 0159: speaking as an input of 0156's rates, and 0156's order of senders within a tick (it rotates).

@@ -738,8 +738,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
   control stream and datagrams; it owns the `pose::Sender` (acked by `ServerDatagram::Ack`) and a `pose::Receiver`
-  per player (the newest applied update per player acked every 33 ms in one datagram, snapshot poses too, ADR 0149), pings once a second, and sends `Event`s
-  (`Joined`, `PlayerJoined { player, avatar }`, `Avatar`, `PlayerLeft`, `Pose { player, time, arrival, pose }` in
+  per player (the newest applied update per player acked every 33 ms in one datagram, snapshot poses too, ADR 0149), pings right after the join and once a second, and sends `Event`s
+  (`Joined`, `Present` (the first pong after the join: the snapshot is complete), `PlayerJoined { player, avatar }`, `Avatar`, `PlayerLeft`, `Pose { player, time, arrival, pose }` in
   server µs, `Ended(reason)`; 1,024
   deep, relayed poses dropped when full). `Link::set_avatar` / `Network::set_avatar` (a `watch`, newest wins, sent
   once joined). Dropping the link sends `Leave`.
@@ -750,6 +750,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   codes in table order LSB first, cut at 128 B). `view --connect <host:port> --cert <node.der> [--instance <id>]`
   (IPv4 first). `civbb-node` is a client dev-dependency; `tests/net.rs` (packing, 30 Hz to a second client with the
   frame median within noise of a runtime without the network, refusal and closed node end it, the player walks on).
+- Places on joining (#218, ADR 0167): `spawn::place(world, id, taken, scale)` gives rings of 2 to 11.6 m around the
+  origin, facing the middle, on free ground, `CLEAR` 1 m from others. `net::place_system` (`PosesIn`, after `vr_system`,
+  before `player_system`) moves the player once, when joined, `Event::Present` has come and `Player::island` is set. No
+  pose is sent before; `Network::moved` tells the orbit camera. `remote::sync` spawns an island only once a player's first
+  pose is here. World spawn points replace `spawn::place` in Phase 2. Tests: `tests/spawn.rs`.
 - Remote players (ADR 0142): `Runtime::add_remotes(Library)`: between frames (`remote::sync`, end of
   `Runtime::step`) an island per `Network::players` entry, `RemotePlayer { player, avatar }` (avatar `None` = the
   placeholder, lean corpus), island id `1 << 32 | player`, swapped on avatar change/arrival, despawned on leave;
