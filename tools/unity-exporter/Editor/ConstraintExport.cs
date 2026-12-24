@@ -13,9 +13,9 @@ namespace Civbb.Exporter
     static class ConstraintExport
     {
         /// The extension JSON (null without constraints) and a report fragment; `works` says whether a component does anything,
-        /// `extra` (VRChat constraints, ADR 0042) go after Unity's.
+        /// `skip` counts what is left out, `extra` (VRChat constraints, ADR 0042) go after Unity's.
         public static (string json, string report) Write(Transform root, Func<Transform, int> node, Func<Component, bool> works,
-            IList<string> extra)
+            Action<string, int> skip, IList<string> extra)
         {
             var list = new List<string>();
             int missingSources = 0, skipped = 0;
@@ -51,6 +51,7 @@ namespace Civbb.Exporter
                         $"\"weight\":{Num(c.weight)},\"active\":{Bool(c.constraintActive && ((Behaviour)c).enabled)},\"axes\":{axes},\"rest\":{rest}}}");
                 }
             }
+            skip("constraint source outside the avatar", missingSources);
             var report = $"{list.Count} Unity constraints ({skipped} skipped, {missingSources} sources outside the prefab)";
             list.AddRange(extra);
             return (list.Count > 0 ? "[" + string.Join(",", list) + "]" : null, report);

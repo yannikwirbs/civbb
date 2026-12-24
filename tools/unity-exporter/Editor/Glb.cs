@@ -30,7 +30,7 @@ namespace Civbb.Exporter
             w.Face = vrc.Face();
             w.Humanoid(root.transform);
             var audio = new AudioExport(root.transform, w.NodeIndex, bytes => w.View(bytes, null), vrc.Skip);
-            var animator = AnimatorExport.Write(root.transform, layers, vrc.Masks, w.MaterialFor, audio);
+            var animator = AnimatorExport.Write(root.transform, layers, vrc.Skip, vrc.Masks, w.MaterialFor, w.Submesh, audio);
             // What works in Unity from the start: components that are off, and that no clip switches on, do nothing there.
             vrc.SwitchedOn = animator.switchedOn;
             void Put(string name, string json)
@@ -41,13 +41,14 @@ namespace Civbb.Exporter
                 }
             }
             Put("X_animator", animator.json);
-            var constraints = ConstraintExport.Write(root.transform, w.NodeIndex, vrc.Works, vrc.Constraints());
+            var constraints = ConstraintExport.Write(root.transform, w.NodeIndex, vrc.Works, vrc.Skip, vrc.Constraints());
             Put("X_constraints", constraints.json);
             Put("X_dynamics", vrc.Dynamics());
             Put("X_contacts", vrc.Contacts());
             Put("X_expressions", vrc.Expressions());
             Put("X_audio", audio.Extension());
             vrc.CountOthers();
+            w.Lost(vrc.Skip);
             w.Dropped = vrc.Dropped();
             return (w.Finish(), $"{w.Report()}; {animator.report}; {constraints.report}; {audio.Report()}; {vrc.Report()}");
         }
@@ -64,7 +65,9 @@ namespace Civbb.Exporter
             readonly Dictionary<Transform, int> nodeIndex = new Dictionary<Transform, int>();
             readonly Dictionary<Material, int> materialIndex = new Dictionary<Material, int>();
             readonly Dictionary<string, int> textureIndex = new Dictionary<string, int>();
-            /// `asset.extras.civbb_dropped`: components left out, by type.
+            /// Per renderer, the glTF primitive of each submesh, -1 for one left out.
+            readonly Dictionary<Transform, int[]> submeshes = new Dictionary<Transform, int[]>();
+            /// `asset.extras.civbb_dropped`: what was left out, by kind.
             public string Dropped;
             public readonly SortedDictionary<string, string> extensions = new SortedDictionary<string, string>();
             int editorOnly, primitives, vertices, triangles, shapes, multiFrameShapes, skippedTextures, skippedSubmeshes,
@@ -87,7 +90,7 @@ namespace Civbb.Exporter
                     var renderer = t.GetComponent<MeshRenderer>();
                     if (smr != null && smr.sharedMesh != null)
                     {
-                        mesh = Mesh(smr.sharedMesh, smr.sharedMaterials, smr);
+                        mesh = Mesh(t, smr.sharedMesh, smr.sharedMaterials, smr);
                         hidden = !smr.enabled;
                         if (smr.sharedMesh.bindposes.Length > 0 && smr.bones.Length > 0)
                         {
@@ -96,7 +99,7 @@ namespace Civbb.Exporter
                     }
                     else if (filter != null && renderer != null && filter.sharedMesh != null)
                     {
-                        mesh = Mesh(filter.sharedMesh, renderer.sharedMaterials, null);
+                        mesh = Mesh(t, filter.sharedMesh, renderer.sharedMaterials, null);
                         hidden = !renderer.enabled;
                     }
                     nodes.Add(Node(t, t == root, mesh, skin, hidden));
@@ -168,7 +171,7 @@ namespace Civbb.Exporter
                 return sb.Append('}').ToString();
             }
 
-            int Mesh(Mesh mesh, Material[] mats, SkinnedMeshRenderer smr)
+            int Mesh(Transform at, Mesh mesh, Material[] mats, SkinnedMeshRenderer smr)
             {
                 int n = mesh.vertexCount;
                 vertices += n;
@@ -269,6 +272,7 @@ namespace Civbb.Exporter
 
                 var prims = new List<string>();
                 extraMaterials += Math.Max(0, mats.Length - mesh.subMeshCount);
+                var kept = submeshes[at] = Enumerable.Repeat(-1, mesh.subMeshCount).ToArray();
                 for (int sub = 0; sub < mesh.subMeshCount; sub++)
                 {
                     if (mesh.GetTopology(sub) != MeshTopology.Triangles || sub >= mats.Length)
@@ -298,6 +302,7 @@ namespace Civbb.Exporter
                     {
                         p.Append(",\"targets\":[").Append(string.Join(",", targets)).Append(']');
                     }
+                    kept[sub] = prims.Count;
                     prims.Add(p.Append('}').ToString());
                     primitives++;
                 }
@@ -640,6 +645,19 @@ namespace Civbb.Exporter
 
             /// The glTF node of a transform in the prefab, or -1.
             public int NodeIndex(Transform t) => t != null && nodeIndex.TryGetValue(t, out int i) ? i : -1;
+
+            /// The glTF primitive of a renderer's submesh, -1 for one left out.
+            public int Submesh(Transform t, int sub) =>
+                t != null && submeshes.TryGetValue(t, out var kept) && sub < kept.Length ? kept[sub] : sub;
+
+            /// Counts what of meshes and materials did not go in.
+            public void Lost(Action<string, int> skip)
+            {
+                skip("blendshape frames before the last", multiFrameShapes);
+                skip("submesh without triangles or a material", skippedSubmeshes);
+                skip("material beyond the mesh's submeshes", extraMaterials);
+                skip("texture", skippedTextures);
+            }
 
             string Vec3(Vector3[] a, bool bounds)
             {
