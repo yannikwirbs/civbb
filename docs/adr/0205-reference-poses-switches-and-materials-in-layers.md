@@ -7,7 +7,7 @@ Changes ADR 0197's table (switches, material slots) and ADR 0063's point 4 (addi
 
 ## Context
 
-#265 left three differences between Unity's layers and ours (#272). About 2,650 small controllers were recorded in plain Unity
+#265 left three differences between Unity's layers and ours (#272). About 3,400 small controllers were recorded in plain Unity
 6000.3 (`Goldens.Record`) to find the rules.
 
 ## Decision
@@ -29,9 +29,10 @@ Changes ADR 0197's table (switches, material slots) and ADR 0063's point 4 (addi
    Before, a fade between materials 1 and 3 showed 2 on its way.
 5. **The default fills up** what a slot's sources lack to a weight of 1, but takes nothing off when a direct tree's clips weigh more:
    two clips that switch a node off at weight 1 each gave -1, which rule 1 would show.
-6. **The mask of a controller's first layer** holds back muscles but not the body pose. The exporter writes this into the mask: it
-   adds the Root part of the first layer's own mask, still within the descriptor's mask. Not for Gesture and FX, whose first mask
-   VRChat applies to the whole playable layer. The runtime keeps to the masks it gets, so exports made before are unchanged.
+6. **The mask of a controller's only layer** holds back muscles but not the body pose. #265 took this for a rule about first layers;
+   with a second layer in the controller, even one without states, the mask holds both back. The exporter writes it into the mask:
+   it adds the Root part to the layer's own mask, still within the descriptor's. Not for Gesture and FX, whose first mask VRChat
+   applies to the whole playable layer. The runtime keeps to the masks it gets, so exports made before are unchanged.
 
 ## Known differences from the recordings
 
@@ -47,4 +48,4 @@ Changes ADR 0197's table (switches, material slots) and ADR 0063's point 4 (addi
 ## Consequences
 
 - Toggles with a fade show both parts during the fade.
-- Avatars need a new export for a reference pose or a masked first layer; everything else reaches existing exports.
+- Avatars need a new export for a reference pose or a masked only layer; everything else reaches existing exports.

@@ -40,10 +40,15 @@ public static class ExporterCase
             Switches(root.transform, fx);
             var other = AnimatorController.CreateAnimatorControllerAtPath(Folder + "/Other.controller");
             Losses(root.transform, fx, other);
+            var single = AnimatorController.CreateAnimatorControllerAtPath(Folder + "/Single.controller");
+            var only = single.layers;
+            only[0].avatarMask = Asset(single, Leg());
+            single.layers = only;
 
             // The exporter's assembly is not referenced by default, so by reflection.
             var write = Type.GetType("Civbb.Exporter.Glb, Civbb.Exporter.Editor", true).GetMethod("Write");
-            var layers = new List<(string, string)> { ("FX", AssetDatabase.GetAssetPath(fx)), ("Other", AssetDatabase.GetAssetPath(other)) };
+            var layers = new List<(string, string)> { ("FX", AssetDatabase.GetAssetPath(fx)), ("Other", AssetDatabase.GetAssetPath(other)),
+                ("Action", AssetDatabase.GetAssetPath(single)), ("Gesture", AssetDatabase.GetAssetPath(single)) };
             var (glb, report) = ((byte[], string))write.Invoke(null, new object[] { root, layers });
             File.WriteAllBytes(Path.Combine(output, "exporter.glb"), glb);
             Debug.Log($"CIVBB exported: {report}");
@@ -198,6 +203,7 @@ public static class ExporterCase
         Layer(other, "Mirrored", clip);
         other.AddLayer("Synced");
         var layers = other.layers;
+        layers[0].avatarMask = Asset(other, Leg());
         layers[1].defaultWeight = 0;
         layers[2].syncedLayerIndex = 1;
         other.layers = layers;
@@ -205,6 +211,15 @@ public static class ExporterCase
         from.name = "From another";
         AnimationUtility.SetAdditiveReferencePose(from, clip, 0.5f);
         Layer(other, "From another", from);
+    }
+
+    /// A mask that passes the left leg only.
+    static AvatarMask Leg()
+    {
+        var mask = new AvatarMask { name = "Leg" };
+        for (var part = AvatarMaskBodyPart.Root; part < AvatarMaskBodyPart.LastBodyPart; part++)
+            mask.SetHumanoidBodyPartActive(part, part == AvatarMaskBodyPart.LeftLeg);
+        return mask;
     }
 
     static string Lines(IEnumerable<string> items) => "\n    " + string.Join(",\n    ", items) + "\n  ";

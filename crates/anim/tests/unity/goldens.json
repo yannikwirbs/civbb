@@ -325,6 +325,16 @@
       {"~Left Arm Down-Up": 0.319999963, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
       {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0}
     ],
+    "mask_of_one_layer_of_two": [
+      {"~Left Arm Down-Up": 0.6, "A.x": 1, "~RootQ.x": 0, "~RootQ.y": 0, "~RootQ.z": 0, "~RootQ.w": 1},
+      {"~Left Arm Down-Up": 0.6999999, "A.x": 1, "~RootQ.x": 0, "~RootQ.y": 0, "~RootQ.z": 0, "~RootQ.w": 1},
+      {"~Left Arm Down-Up": 0.7999999, "A.x": 1, "~RootQ.x": 0, "~RootQ.y": 0, "~RootQ.z": 0, "~RootQ.w": 1}
+    ],
+    "mask_of_only_layer": [
+      {"~Left Arm Down-Up": 0.6, "~RootT.x": 0.190000013, "~RootT.y": 0.950000048, "~RootT.z": 0.18, "~RootQ.x": 0, "~RootQ.y": 0.1451004, "~RootQ.z": 0, "~RootQ.w": 0.989417},
+      {"~Left Arm Down-Up": 0.6999999, "~RootT.x": 0.279999971, "~RootT.y": 1, "~RootT.z": 0.159999982, "~RootQ.x": 0, "~RootQ.y": 0.204281464, "~RootQ.z": 0, "~RootQ.w": 0.978912234},
+      {"~Left Arm Down-Up": 0.8000002, "~RootT.x": 0.369999975, "~RootT.y": 1.05, "~RootT.z": 0.14, "~RootQ.x": 0, "~RootQ.y": 0.264072567, "~RootQ.z": 0, "~RootQ.w": 0.9645028}
+    ],
     "masked_layer": [
       {"A.x": 2, "B.x": 1},
       {"A.x": 2, "B.x": 1}

@@ -1,0 +1,19 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): with another layer in its controller, whatever it does, a mask holds the body pose back too.",
+  "nodes": [{"name": "A"}],
+  "params": [],
+  "clips": {
+    "Up": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, 0.5], [1, 1.5]]], ["~RootT.x", [[0, 0.1], [1, 1]]], ["~RootT.y", [[0, 0.9], [1, 1.4]]], ["~RootT.z", [[0, 0.2], [1, 0]]], ["~RootQ.x", [[0, 0], [1, 0]]], ["~RootQ.y", [[0, 0.087156], [1, 0.642788]]], ["~RootQ.z", [[0, 0], [1, 0]]], ["~RootQ.w", [[0, 0.996195], [1, 0.766044]]]]},
+    "Other": {"length": 1, "looping": false, "curves": [["A.x", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "mask": ["~LeftArm"]},
+    {"name": "o", "states": [{"name": "s", "motion": {"clip": "Other"}, "wd": true}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"~Left Arm Down-Up": 0.6, "A.x": 1, "~RootQ.x": 0, "~RootQ.y": 0, "~RootQ.z": 0, "~RootQ.w": 1}},
+    {"expect": {"~Left Arm Down-Up": 0.7, "A.x": 1, "~RootQ.x": 0, "~RootQ.y": 0, "~RootQ.z": 0, "~RootQ.w": 1}},
+    {"expect": {"~Left Arm Down-Up": 0.8, "A.x": 1, "~RootQ.x": 0, "~RootQ.y": 0, "~RootQ.z": 0, "~RootQ.w": 1}}
+  ]
+}
