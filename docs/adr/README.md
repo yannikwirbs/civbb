@@ -57,3 +57,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0177: in 0168 "left alone while the headset tracks them" (point 4), "nothing is sent" (point 6) and the second consequence; the field bits of 0139 from 15 on (eyes 15, look 16, platform 17, params 18).
 - 0176: the consequence "Known weakness of Opus" of 0161 (a guard after losses bounds it).
 - 0178 adds to 0149 (join rate, time limit on writing) and 0159 (who has no place hears nobody).
+- 0180 narrows 0163's rule that buffers never shrink (they do after a refusal).

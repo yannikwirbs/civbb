@@ -316,7 +316,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   queue, gpu-allocator, buffers by device address, bindless and multi-draw-indirect features), `Renderer` (FIFO
   sRGB swapchain with resize, two frames in flight, GPU timestamps `gpu_ms`, `blocked_ms`), `Graph` (colour and
   depth attachments, pooled transient images, buffer resources, sync2 barriers, dynamic rendering), `Scene`
-  (shared rest-vertex, attribute, delta, index and skinned buffers, one material buffer, 4096-slot bindless
+  (shared rest-vertex, attribute, delta, index and skinned buffers, one material buffer, 4096-slot (the last for the UI) bindless
   textures), `skin` (compute skinning, sparse blendshapes via fixed-point atomics), `Forward` (twelve pipelines:
   PBR, Toon, Unlit x blend x culling; draws batched into runs, one indirect multi-draw per run, vertices pulled by
   address). Shaders are Slang in `crates/render/shaders/` (`skin`, `mesh`), compiled by `cargo xtask shaders`
@@ -361,10 +361,21 @@ What exists, by area. Read the section for the area you touch; update it when th
   is retired, so it reuses that room. `Scene` buffers are `pool::Pool`s (first fit, merged on free; `remove_mesh`,
   `remove_material`, `remove_texture`, `SkinnedMesh::destroy(ctx, scene)`); a full one moves to max(2x old, need) by a
   GPU copy (`Scene::reserve`, `take_outgrown`; `Forward::reserve` for draws), the skinned one without a copy. The first
-  snapshot sizes the scene exactly (parity allocates as before). Buffers never shrink. No VRAM budget (#228); `Package`
+  snapshot sizes the scene exactly (parity allocates as before). Buffers shrink only after a refusal. No VRAM budget (#228); `Package`
   keeps its texels in RAM. Tests: `gpu::tests::churn_...`, `growing_...`. A skipped frame clears every
   `Instance::packed`, so the next one writes all animated material records again (#229, `a_skipped_frame_...`).
 
+- What does not fit (#246, ADR 0180): `Error::Memory` = no room, nothing broken (failed allocation, Vulkan's out-of-memory
+  results, no texture slot); what returns it has taken nothing. `Gpu::sync` then leaves the island out (`Built::refused`:
+  `Package` or `Island`, while the snapshots have it), and `Scene::trim` gives the grown room back (`Built::slack` retries it).
+  `Context::limit_memory` simulates a full card, `Context::memory` counts bytes. Still fatal: memory the frame itself needs
+  (#228). Residency is in `gpu.rs`, drawing in `gpu/draw.rs`. A load that panics is an `Err` (`package::spawn`).
+- Errors on the render thread (#247): the failing frame's snapshot comes back with the error, later frames are skipped, and the
+  thread ends only with `RenderThread::end` or drop, so an XR session goes before the device. `Gpu::new` cannot fail; pipelines
+  are made with the first snapshot. `Renderer::external` is made before the session and told its targets by `retarget`.
+  `Viewer::rest`: after two skipped frames in a row (minimised) the window loop runs at `net::INTERVAL`; XR does not use it.
+  `eye_views` projects with `NEAR * stage.scale`: near plane and submitted depth are in the user's metres. `morph` dispatches
+  rows of 65,535 groups (`ROW` in `skin.rs` and `skin.slang`).
 - XR (#162, ADR 0122): `civbb_render::Create` (instance from an info, an optional required physical device, device
   from an info; `Direct` is `Context::new`'s path) and `Context::create(validation, window, creator)`; `Context::entry`;
   `Error::Create`. `civbb-xr` (engine crate, `openxr` 0.22 `loaded`: `CIVBB_OPENXR_LOADER` path, else the system

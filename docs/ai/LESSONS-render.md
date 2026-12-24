@@ -119,3 +119,12 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   the mesh. A test of outlines or winding swaps two indices per triangle first (`mirror::tests::dressed`, #206).
 - `PrintWindow` captures can hold a few fully transparent pixels that look like white dots; check with a readback before
   looking for NaNs (#206).
+- A weaker GPU simulated (#247), to run the render and client tests against limits an RTX does not have: `VK_LAYER_PATH=<sdk>/Bin
+  VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation;VK_LAYER_KHRONOS_profiles"
+  VK_KHRONOS_PROFILES_PROFILE_DIRS=<sdk>/Config/VK_LAYER_KHRONOS_profiles
+  VK_KHRONOS_PROFILES_PROFILE_FILE=<that dir>/VP_LUNARG_desktop_baseline.json
+  VK_KHRONOS_PROFILES_PROFILE_NAME=VP_LUNARG_desktop_baseline_2024
+  VK_KHRONOS_PROFILES_SIMULATE_CAPABILITIES="SIMULATE_API_VERSION_BIT;SIMULATE_FEATURES_BIT;SIMULATE_PROPERTIES_BIT"
+  VK_KHRONOS_PROFILES_EMULATE_PORTABILITY=false`. Break a limit once to see that it is on.
+- Leaked Vulkan objects are reported only when the device is destroyed, after a test's `validation_errors() == 0`: read stderr
+  for "leaked objects" with `--nocapture` (#246).
