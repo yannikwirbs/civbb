@@ -564,6 +564,56 @@ fn mtoon0_shade_curves_drive_both_native_fields() {
     assert!(off < 1e-5, "{off}");
 }
 
+/// The stored V offset is `1 - scale - offset` of Unity's, whenever either is keyed.
+#[test]
+fn v_scale_and_offset_curves_may_be_keyed_at_different_times() {
+    let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+    let key = |time: f32, value: f32, slope: Option<f32>| json!({"time": time, "value": value, "in_tangent": slope, "out_tangent": slope});
+    // The largest distance from Unity's own curves over the clip, and the number of offset keys.
+    let mut off = |scale: Value, offset: Value| {
+        let read = |v: &Value| serde_json::from_value::<Vec<Key>>(v.clone()).unwrap();
+        let (s, o) = (read(&scale), read(&offset));
+        let curve = |name: &str, keys: Value| json!({"binding": {"path": "Body", "property": {"Material": name}}, "keys": keys});
+        doc["extensions"]["X_animator"]["clips"][1]["curves"] =
+            json!([curve("_MainTex_ST.y", scale), curve("_MainTex_ST.w", offset)]);
+        let i = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files).unwrap();
+        assert!(!i.warnings.iter().any(|w| w.contains("V scale")), "{:?}", i.warnings);
+        let curves = &i.avatar.clips.last().unwrap().curves;
+        let stored = |c: u8| {
+            let is = |t: &Target| {
+                matches!(t, Target::Mesh { property: MeshProperty::Material { field: MaterialField::BaseColorTransform,
+                    component, .. }, .. } if *component == c)
+            };
+            &curves.iter().find(|x| is(&x.target)).expect("a curve").keys
+        };
+        let at = |i: u16| {
+            let t = f32::from(i) / 1000.0;
+            let want = [eval(&s, t), 1.0 - eval(&s, t) - eval(&o, t)];
+            let got = [eval(stored(1), t), eval(stored(3), t)];
+            (got[0] - want[0]).abs().max((got[1] - want[1]).abs())
+        };
+        ((0..=2000).map(at).fold(0.0, f32::max), stored(3).len())
+    };
+    let moving = json!([key(0.2, 1.0, Some(3.0)), key(0.8, 2.0, Some(-1.0))]);
+    let (far, keys) = off(
+        moving.clone(),
+        json!([
+            key(0.0, 0.0, Some(1.0)),
+            key(0.5, 0.7, Some(0.5)),
+            key(1.5, 0.1, Some(2.0))
+        ]),
+    );
+    assert!(far < 1e-5 && keys == 5, "{far}, {keys} keys");
+    // A flipbook's steps beside a moving scale, also where both have the same keys.
+    for steps in [
+        json!([key(0.1, 0.0, None), key(0.5, 0.25, None)]),
+        json!([key(0.2, 0.0, None), key(0.8, 0.5, None)]),
+    ] {
+        let (far, _) = off(moving.clone(), steps);
+        assert!(far < 1e-5, "{far}");
+    }
+}
+
 /// 0.x moves every texture but the matcap by the main one's tiling; the native curve moves the base texture alone.
 #[test]
 fn an_animated_mtoon_tiling_is_reported_where_other_textures_stay_behind() {

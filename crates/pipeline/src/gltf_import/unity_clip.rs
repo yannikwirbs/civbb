@@ -134,7 +134,7 @@ pub(super) fn lower(clips: Vec<XClip>, s: &Scope) -> (Vec<Clip>, Vec<String>, Ve
                 .collect(),
         })
         .collect();
-    let bakes = material::finish(&mut clips, s.meshes, s.materials, &mut dropped);
+    let bakes = material::finish(&mut clips, s.meshes, s.materials);
     let warnings = (dropped.into_iter())
         .map(|(reason, n)| format!("X_animator: {n} curves dropped: {reason}"))
         .chain(material::moved_alone(&clips, s))

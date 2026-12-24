@@ -5,7 +5,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use civbb_format::Caps;
-use civbb_pipeline::gltf_import::{Limits, import};
+use civbb_pipeline::gltf_import::{ImportError, Imported, Limits, import};
+use image::{DynamicImage, ImageFormat};
 use serde_json::{Value, json};
 
 /// The system allocator, measuring what the current thread holds.
@@ -42,13 +43,19 @@ unsafe impl GlobalAlloc for Measuring {
 #[global_allocator]
 static GLOBAL: Measuring = Measuring;
 
+/// Imports `bytes` and returns the memory it took at its peak.
+fn measured(bytes: &[u8], limits: &Limits) -> (usize, Result<Imported, ImportError>) {
+    let before = LIVE.get();
+    PEAK.set(before);
+    let result = import(bytes, limits, |_| None);
+    ((PEAK.get() - before) as usize, result)
+}
+
 /// Imports `bytes`, which must take less than 100 times their size (parsed JSON alone takes up to 65 times its text) and
 /// 1 MiB, and returns the error, if any.
 fn within(bytes: &[u8], limits: &Limits) -> Option<String> {
-    let before = LIVE.get();
-    PEAK.set(before);
-    let error = import(bytes, limits, |_| None).err().map(|e| e.to_string());
-    let peak = (PEAK.get() - before) as usize;
+    let (peak, result) = measured(bytes, limits);
+    let error = result.err().map(|e| e.to_string());
     println!(
         "{} kB in, {} kB at the peak, {error:?}",
         bytes.len() / 1000,
@@ -213,4 +220,65 @@ fn a_spring_that_names_one_joint_many_times_stops_at_the_cap() {
         &Limits::default(),
         "nodes ignored by spring chains exceed",
     );
+}
+
+/// Images whose texels the importer reads: MToon's outline width texture and Unity's ramps. One colour compresses to next
+/// to nothing, so what they take is limited on its own, from the header.
+#[test]
+fn a_texture_read_at_import_is_limited_before_it_is_decoded() {
+    // An outline width texture through VRM 0.x and a ramp through a Unity material.
+    let files = |image: &DynamicImage, format| {
+        let mut bin = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bin, format).unwrap();
+        let bin = bin.into_inner();
+        let doc = |material: Value, extensions: Value| {
+            let doc = json!({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{}],
+                "extensionsUsed": ["VRM", "X_toon_material"], "extensions": extensions, "materials": [material],
+                "textures": [{"source": 0}], "images": [{"bufferView": 0, "mimeType": "image/png"}],
+                "buffers": [{"byteLength": bin.len()}], "bufferViews": [{"buffer": 0, "byteLength": bin.len()}]});
+            glb(&doc, &bin)
+        };
+        let outline = json!({"shader": "VRM/MToon", "floatProperties": {"_OutlineWidthMode": 1, "_OutlineWidth": 0.5},
+            "textureProperties": {"_OutlineWidthTexture": 0}});
+        let ramp = json!({"shader": "VRChat/Mobile/Toon Standard",
+            "textures": {"_Ramp": {"index": 0, "scale_offset": [1, 1, 0, 0]}}});
+        [
+            doc(
+                json!({}),
+                json!({"VRM": {"humanoid": {"humanBones": []}, "materialProperties": [outline]}}),
+            ),
+            doc(json!({"extensions": {"X_toon_material": ramp}}), json!({})),
+        ]
+    };
+    // Red alone differs from green, so the outline gets its grey copy.
+    let red = |w, h| DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb([200, 0, 0])));
+    let grey = |w, h| DynamicImage::ImageLuma8(image::GrayImage::new(w, h));
+    let mut worst = 0;
+    for (image, format, read) in [
+        (red(4096, 4096), ImageFormat::Png, true),
+        (red(4096, 4096), ImageFormat::Jpeg, true),
+        (grey(8192, 2048), ImageFormat::Png, true),
+        (red(4097, 4096), ImageFormat::Png, false),
+        (grey(8192, 8192), ImageFormat::Jpeg, false),
+        (grey(8192, 8192), ImageFormat::Png, false),
+    ] {
+        for file in files(&image, format) {
+            let (peak, result) = measured(&file, &Limits::default());
+            let warnings = result.unwrap().warnings;
+            println!(
+                "{} kB in, {} MB at the peak, {warnings:?}",
+                file.len() / 1000,
+                peak / 1_000_000
+            );
+            let refused = warnings.iter().any(|w| w.contains("too many to read"));
+            assert_eq!(refused, !read, "{warnings:?}");
+            if read {
+                worst = worst.max(peak);
+            } else {
+                assert!(peak < 10 * file.len() + (1 << 20), "{peak} bytes");
+            }
+        }
+    }
+    // As stored and as RGBA8 (64 MiB each at most), and what the decoder holds itself.
+    assert!(worst < 160 << 20, "{worst} bytes");
 }

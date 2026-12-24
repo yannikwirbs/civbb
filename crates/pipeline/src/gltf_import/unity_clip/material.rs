@@ -3,7 +3,7 @@
 //! animates them (ADR 0067) baked into the renderer's materials, as are the converted defaults of animated `[HDR]`
 //! colours (ADR 0173); MToon 0.x's shade shift and toony to the model's.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use civbb_anim::curve::eval;
 use civbb_anim::material::{get, set};
@@ -70,12 +70,7 @@ pub(in crate::gltf_import) struct Bake {
 /// curves from MToon 0.x's to the model's, and lists the components of animated fields that no clip animates, at the value
 /// Unity holds them at, and the animated ones of emission and rim. Until then component 3 of
 /// [`MaterialField::BaseColorTransform`] curves holds Unity's V offset.
-pub(super) fn finish(
-    clips: &mut [Clip],
-    meshes: &[Mesh],
-    materials: &[Material],
-    dropped: &mut BTreeMap<&'static str, usize>,
-) -> Vec<Bake> {
+pub(super) fn finish(clips: &mut [Clip], meshes: &[Mesh], materials: &[Material]) -> Vec<Bake> {
     // Components animated in any clip, per mesh and field, in first-seen order.
     let mut animated: Vec<(MeshIndex, MaterialField, [bool; 4])> = Vec::new();
     for c in clips.iter().flat_map(|c| &c.curves) {
@@ -106,7 +101,7 @@ pub(super) fn finish(
     for &(mesh, field, mut a) in &animated {
         if field == MaterialField::BaseColorTransform {
             for clip in clips.iter_mut() {
-                offset(clip, mesh, a, renderer_default(meshes, materials, mesh, field), dropped);
+                offset(clip, mesh, a, renderer_default(meshes, materials, mesh, field));
             }
             // The stored offset follows Unity's V scale and V offset.
             a[3] |= a[1];
@@ -212,13 +207,7 @@ fn renderer_default(meshes: &[Mesh], materials: &[Material], mesh: MeshIndex, fi
 
 /// The clip's stored V offset curve, `1 - v_scale - v_offset_up`, from Unity's V scale and V offset curves on
 /// `mesh`; components the clip lacks hold their default where another clip animates them, else 0 (`animated`).
-fn offset(
-    clip: &mut Clip,
-    mesh: MeshIndex,
-    animated: [bool; 4],
-    default: [f32; 4],
-    dropped: &mut BTreeMap<&'static str, usize>,
-) {
+fn offset(clip: &mut Clip, mesh: MeshIndex, animated: [bool; 4], default: [f32; 4]) {
     let find = |clip: &Clip, c: u8| {
         (clip.curves.iter()).position(|x| material(&x.target) == Some((mesh, MaterialField::BaseColorTransform, c)))
     };
@@ -234,15 +223,10 @@ fn offset(
     };
     let keys = |i: Option<usize>| i.map(|i| clip.curves[i].keys.as_slice());
     let combined = match (keys(y), keys(w)) {
-        (Some(y), Some(w)) if y.len() == w.len() && y.iter().zip(w).all(|(a, b)| a.time == b.time) => {
-            y.iter().zip(w).map(|(a, b)| sum(a, b)).collect()
-        }
-        (Some(y), Some(_)) => {
-            *dropped
-                .entry("V scale and V offset keyed at different times")
-                .or_default() += 1;
-            y.iter().map(|k| shift(k, w_default)).collect()
-        }
+        (Some(y), Some(w)) => match aligned(y, w) {
+            Some((y, w)) => y.iter().zip(&w).map(|(a, b)| sum(a, b)).collect(),
+            None => return,
+        },
         (Some(y), None) => y.iter().map(|k| shift(k, w_default)).collect(),
         (None, Some(w)) => w.iter().map(|k| shift(k, y_default)).collect(),
         (None, None) => unreachable!("returned above"),

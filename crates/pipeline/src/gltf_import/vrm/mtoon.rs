@@ -82,6 +82,8 @@ impl Importer<'_> {
         let shade_tex = self.mtoon_slot(&x["shadeMultiplyTexture"], ColorSpace::Srgb);
         let outline_width_tex = self.mtoon_slot(&x["outlineWidthMultiplyTexture"], ColorSpace::Linear);
         let matcap_strength = arr(&x["matcapFactor"], [1.0; 3]).into_iter().fold(0.0, f32::max);
+        let matcap_shown = matcap_tex.is_some() && matcap_strength != 0.0;
+        self.mtoon1_losses(&base.name, x, matcap_shown, outline_width != 0.0);
         Material {
             model: MaterialModel::Toon(Toon {
                 base_color,
@@ -117,6 +119,35 @@ impl Importer<'_> {
             }),
             order: base.order + offset,
             ..base
+        }
+    }
+
+    /// Reports what a MToon 1.0 material shows that the Toon model has no place for
+    /// (`vrmc_materials_mtoon_lighting_mtoon.hlsl`; defaults from the extension's specification).
+    fn mtoon1_losses(&mut self, name: &str, x: &Value, matcap: bool, outline: bool) {
+        let mut lost = |what: &str| self.warnings.push(format!("material `{name}`: MToon {what} dropped"));
+        let coloured = |key: &str| arr(&x[key], [0.0; 3]) != [0.0; 3];
+        let shift = &x["shadingShiftTexture"];
+        if index(&shift["index"]).is_some() && num(&shift["scale"], 1.0) != 0.0 {
+            lost("shading shift texture (shadingShiftTexture)");
+        }
+        let rim = coloured("parametricRimColorFactor");
+        // The matcap is part of the rim in 1.0.
+        if (rim || matcap) && index(&x["rimMultiplyTexture"]["index"]).is_some() {
+            lost("rim texture (rimMultiplyTexture)");
+        }
+        if rim && num(&x["parametricRimLiftFactor"], 0.0) != 0.0 {
+            lost("rim lift (parametricRimLiftFactor)");
+        }
+        if (rim || matcap) && num(&x["rimLightingMixFactor"], 1.0) != 0.0 {
+            lost("light on the rim and matcap (rimLightingMixFactor)");
+        }
+        if outline && coloured("outlineColorFactor") && num(&x["outlineLightingMixFactor"], 1.0) != 0.0 {
+            lost("light on the outline (outlineLightingMixFactor)");
+        }
+        // The default leaves a tenth of the ambient light by direction, as 0.x does: not worth a report.
+        if num(&x["giEqualizationFactor"], 0.9) < 0.9 {
+            lost("ambient light by direction (giEqualizationFactor)");
         }
     }
 
@@ -164,7 +195,7 @@ impl Importer<'_> {
         let hdr = |key: &str| rgb(arr(&v[key], [0.0, 0.0, 0.0, 1.0]));
         let name = self.materials[i].name.clone();
         let has = |k: &str| index(&t[k]).is_some();
-        self.mtoon0_losses(&name, |k, d| num(&f[k], d), has, hdr("_RimColor"));
+        self.mtoon0_losses(&name, |k, d| num(&f[k], d), has, hdr);
         let [shade_shift, shade_toony] = mtoon0_shade(num(&f["_ShadeShift"], 0.0), num(&f["_ShadeToony"], 0.9));
         Material {
             name,

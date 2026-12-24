@@ -1,12 +1,14 @@
 //! glTF materials and textures: metallic-roughness and unlit materials, texture slots and their images.
 
+use std::io::Cursor;
+
 use civbb_format::BlobId;
 use civbb_format::material::{
     AlphaMode, ColorSpace, ImageFormat, Material, MaterialModel, Pbr, Texture, TextureSlot, Unlit,
 };
 use civbb_format::math::Vec3;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-use image::{ExtendedColorType, ImageEncoder};
+use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, RgbaImage};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -47,9 +49,31 @@ pub(super) fn mtoon0_saved([shift, toony]: [f32; 2]) -> [f32; 2] {
     [shade, if shade == 1.0 { 0.0 } else { (1.0 - lit) / (1.0 - shade) }]
 }
 
+/// The most an image whose texels the importer reads may take decoded, as stored and as RGBA8: 4096 by 4096 texels
+/// (ADR 0202). A PNG of a few kB can state a hundred times that.
+const MAX_READ: u64 = 64 << 20;
+
+/// Decodes a PNG or JPEG whose texels decide how a material is imported; one over [`MAX_READ`] is refused from its header.
+pub(super) fn texels(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage, String> {
+    let format = match format {
+        ImageFormat::Png => image::ImageFormat::Png,
+        ImageFormat::Jpeg => image::ImageFormat::Jpeg,
+        ImageFormat::Ktx2 => return Err("KTX2 is not read at import".into()),
+    };
+    let decoder = image::ImageReader::with_format(Cursor::new(bytes), format)
+        .into_decoder()
+        .map_err(|e| e.to_string())?;
+    let (width, height) = decoder.dimensions();
+    if decoder.total_bytes().max(u64::from(width) * u64::from(height) * 4) > MAX_READ {
+        return Err(format!("{width} x {height} texels are too many to read at import"));
+    }
+    let image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+    Ok(image.into_rgba8())
+}
+
 /// An image's R channel as a grey PNG; `None` where G is the same.
 fn red_as_grey(bytes: &[u8], format: ImageFormat) -> Result<Option<Vec<u8>>, String> {
-    let image = crate::texture::decode(bytes, format)?;
+    let image = texels(bytes, format)?;
     if image.pixels().all(|p| p[0] == p[1]) {
         return Ok(None);
     }
@@ -62,14 +86,14 @@ fn red_as_grey(bytes: &[u8], format: ImageFormat) -> Result<Option<Vec<u8>>, Str
 }
 
 impl Importer<'_> {
-    /// Reports what a MToon 0.x material shows that the Toon model has no place for. `float` reads a property with its
-    /// default, `has` tells whether a texture is set, `rim` is the rim colour.
+    /// Reports what a MToon 0.x material shows that the Toon model has no place for (`MToonCore.cginc`). `float` reads a
+    /// property with its default, `color` one that is black by default, `has` tells whether a texture is set.
     pub(super) fn mtoon0_losses(
         &mut self,
         name: &str,
         float: impl Fn(&str, f32) -> f32,
         has: impl Fn(&str) -> bool,
-        rim: Vec3,
+        color: impl Fn(&str) -> Vec3,
     ) {
         let speeds = ["_UvAnimScrollX", "_UvAnimScrollY", "_UvAnimRotation"];
         let moving: Vec<&str> = speeds.into_iter().filter(|k| float(k, 0.0) != 0.0).collect();
@@ -77,8 +101,29 @@ impl Importer<'_> {
         if !moving.is_empty() {
             lost(&format!("UV animation ({})", moving.join(", ")));
         }
-        if has("_RimTexture") && rim != [0.0; 3] {
-            lost("rim texture (_RimTexture)");
+        if color("_RimColor") != [0.0; 3] {
+            if has("_RimTexture") {
+                lost("rim texture (_RimTexture)");
+            }
+            if float("_RimLift", 0.0) != 0.0 {
+                lost("rim lift (_RimLift)");
+            }
+            if float("_RimLightingMix", 0.0) != 0.0 {
+                lost("light on the rim (_RimLightingMix)");
+            }
+        }
+        // The outline is drawn unlit: `_OutlineColorMode` 0, or a black one.
+        let lit = float("_OutlineColorMode", 0.0) as i32 == 1 && float("_OutlineLightingMix", 1.0) != 0.0;
+        let drawn = float("_OutlineWidthMode", 0.0) as i32 == 1 && float("_OutlineWidth", 0.0) != 0.0;
+        if lit && drawn && color("_OutlineColor") != [0.0; 3] {
+            lost("light on the outline (_OutlineLightingMix)");
+        }
+        if float("_LightColorAttenuation", 0.0) != 0.0 {
+            lost("light colour attenuation (_LightColorAttenuation)");
+        }
+        // Every material has the shader's default, a tenth of the ambient light by direction: not worth a report.
+        if float("_IndirectLightIntensity", 0.1) > 0.1 {
+            lost("ambient light by direction (_IndirectLightIntensity)");
         }
         if has("_ShadingGradeTexture") && float("_ShadingGradeRate", 1.0) != 0.0 {
             lost("shading grade texture (_ShadingGradeTexture)");
