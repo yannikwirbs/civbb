@@ -69,6 +69,20 @@ fn layers_that_are_not_plain_toggles_stay() {
     a.state.entries[p].kind = EntryKind::Float;
     assert_eq!(collapsed(&a).1, 46);
 
+    // An additive layer adds to what toggles with Write Defaults off hold (ADR 0184); with it on they hold nothing.
+    let mut a = bloated();
+    let an = a.animator.as_mut().unwrap();
+    an.layers[47].blending = LayerBlending::Additive;
+    assert_eq!(collapsed(&a).1, 0);
+    let states = |l: &mut Layer| {
+        l.state_machine
+            .states
+            .iter_mut()
+            .for_each(|s| s.unwritten = Unwritten::Rest)
+    };
+    a.animator.as_mut().unwrap().layers.iter_mut().for_each(states);
+    assert_eq!(collapsed(&a).1, 46);
+
     // Layer 11's on clip also writes layer 10's node: both stay, as summing them is not layering them.
     let mut a = bloated();
     let target = a.clips[layer_clip(&a, 10, 1)].curves[0].target.clone();

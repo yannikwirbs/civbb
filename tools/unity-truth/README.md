@@ -35,7 +35,8 @@ A minimal Unity project that records Unity's behaviour as JSON test data (ADR 00
   controller with the AnimatorController API, plays its frames (parameters set, then one evaluation of `dt`) and
   records every expected value and current state. Nodes with `materials` get a renderer (`Unlit/Color` or `Standard`);
   `<node>:<material>:<property>` keys read what that material's shader receives (the renderer's property block, else
-  the material), ADR 0067.
+  the material), ADR 0067. Layers with a `group` go into a controller of their own, stacked by a layer mixer. A new case may
+  hold any expected values at first: record, copy the recorded ones in, and say in `source` what they show.
   `tools/unity-batch.sh tools/unity-truth Goldens.Record -civbbCases <abs path>/crates/anim/tests/golden -civbbOut <abs path>/crates/anim/tests/unity/goldens.json`;
   `crates/anim/tests/golden.rs` checks the cases' expectations against it. It needs no SDK, so it also runs in the SDK
   host project (2022.3) unchanged.

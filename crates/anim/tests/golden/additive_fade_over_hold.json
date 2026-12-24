@@ -1,0 +1,28 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #252): a layer fading from a Write Defaults off motion to one with it on decides how much of A.x an additive layer adds to, though a layer below it holds A.x whole; after the fade that one does again.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "one", "kind": "float", "default": 1}, {"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Rise": {"length": 1, "curves": [["A.x", [[0, 0], [1, 0.1]]]]},
+    "B1": {"length": 1, "curves": [["B.x", [[0, 1]]]]},
+    "C1": {"length": 1, "curves": [["C.x", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "Base", "states": [{"name": "Empty", "motion": null, "wd": true}]},
+    {"name": "Hold", "states": [{"name": "Hold", "motion": {"clip": "B1"}, "wd": false}]},
+    {"name": "L", "states": [{"name": "Off", "motion": {"clip": "C1"}, "wd": false, "transitions": [{"to": "On", "if": ["go"], "duration": 0.45}]}, {"name": "On", "motion": {"clip": "C1"}, "wd": true}]},
+    {"name": "Add", "states": [{"name": "Rise", "motion": {"clip": "Rise"}, "wd": true, "time_param": "one"}], "additive": true}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 0.1, "C.x": 1, "L": "Off"}},
+    {"expect": {"A.x": 0.2, "C.x": 1, "L": "Off"}},
+    {"set": {"go": 1}, "expect": {"A.x": 0.3, "C.x": 1, "L": "Off"}},
+    {"expect": {"A.x": 0.33333, "C.x": 1, "L": "Off"}},
+    {"expect": {"A.x": 0.28519, "C.x": 1, "L": "Off"}},
+    {"expect": {"A.x": 0.19506, "C.x": 1, "L": "Off"}},
+    {"expect": {"A.x": 0.12167, "C.x": 1, "L": "Off"}},
+    {"expect": {"A.x": 0.22167, "C.x": 1, "L": "On"}},
+    {"expect": {"A.x": 0.32167, "C.x": 1, "L": "On"}}
+  ]
+}

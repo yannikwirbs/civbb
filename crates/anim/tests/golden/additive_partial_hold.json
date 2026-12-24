@@ -1,0 +1,25 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #252): of several layers below that play a Write Defaults off motion the lowest decides what an additive layer adds to: at weight 0.5 it keeps half of the last value of A.x, though one at weight 1 follows; D.x is kept whole by a layer below both whose mask lists only D.",
+  "nodes": [{"name": "A"}, {"name": "D"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "one", "kind": "float", "default": 1}, {"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Rise": {"length": 1, "curves": [["A.x", [[0, 0], [1, 0.1]]], ["D.x", [[0, 0], [1, 0.1]]]]},
+    "B1": {"length": 1, "curves": [["B.x", [[0, 1]]]]},
+    "C1": {"length": 1, "curves": [["C.x", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "Base", "states": [{"name": "Empty", "motion": null, "wd": true}]},
+    {"name": "Mask", "states": [{"name": "Hold", "motion": {"clip": "C1"}, "wd": false}], "mask": ["D"]},
+    {"name": "Half", "states": [{"name": "Hold", "motion": {"clip": "B1"}, "wd": false}], "weight": 0.5},
+    {"name": "Whole", "states": [{"name": "Hold", "motion": {"clip": "C1"}, "wd": false}]},
+    {"name": "Add", "states": [{"name": "Rise", "motion": {"clip": "Rise"}, "wd": true, "time_param": "one"}], "additive": true}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 0.1, "D.x": 0.1, "C.x": 1}},
+    {"expect": {"A.x": 0.15, "D.x": 0.2, "C.x": 1}},
+    {"expect": {"A.x": 0.175, "D.x": 0.3, "C.x": 1}},
+    {"expect": {"A.x": 0.1875, "D.x": 0.4, "C.x": 1}},
+    {"expect": {"A.x": 0.19375, "D.x": 0.5, "C.x": 1}}
+  ]
+}

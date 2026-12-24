@@ -2,6 +2,7 @@
 
 use civbb_format::animator::{
     Condition, ConditionMode, InterruptionSource, State, StateIndex, StateMachine, Transition, TransitionDest,
+    Unwritten,
 };
 use civbb_format::state::{Entry, EntryKind};
 
@@ -209,6 +210,26 @@ impl LayerRun {
             leaving: s,
             active: None,
         }
+    }
+
+    /// How much of the motions playing now belongs to states with Write Defaults off, 0 to 1.
+    pub(crate) fn holding(&self, states: &[State]) -> f32 {
+        let progress = self.active.map_or(0.0, |a| a.progress.clamp(0.0, 1.0));
+        let (mut off, mut all) = (0.0, 0.0);
+        for (s, w) in [
+            (Some(self.current), 1.0 - progress),
+            (self.active.map(|a| a.to.state), progress),
+        ] {
+            if let Some(s) = s.map(|s| &states[s as usize])
+                && s.motion.is_some()
+            {
+                all += w;
+                if s.unwritten == Unwritten::Hold {
+                    off += w;
+                }
+            }
+        }
+        if all > 0.0 { off / all } else { 0.0 }
     }
 
     /// The state the layer is in or heading to.
