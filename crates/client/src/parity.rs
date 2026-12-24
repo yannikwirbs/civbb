@@ -332,17 +332,8 @@ pub fn run(reference: Reference, test: Side, images: Option<&Path>) -> Result<Pa
     let packages: Vec<Handle> = (sides.iter())
         .map(|s| Package::new(s.avatar.clone(), s.textures.to_vec()))
         .collect();
-    let mut gpus = Vec::with_capacity(2);
-    for _ in &sides {
-        // Single-sampled, as Unity's references are (ADRs 0048, 0120).
-        match Gpu::new(&renderer, 1, 1) {
-            Ok(gpu) => gpus.push(gpu),
-            Err(e) => {
-                destroy(&renderer, gpus);
-                return Err(e.into());
-            }
-        }
-    }
+    // Single-sampled, as Unity's references are (ADRs 0048, 0120).
+    let mut gpus: Vec<Gpu> = sides.iter().map(|_| Gpu::new(&renderer, 1, 1)).collect();
     let mut scratch = [Scratch::default(), Scratch::default()];
     let mut snapshots = [Snapshot::default(), Snapshot::default()];
     let mut scored = Vec::new();

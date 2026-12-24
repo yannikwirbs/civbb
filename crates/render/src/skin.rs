@@ -13,6 +13,8 @@ const SPIRV: &[u8] = include_bytes!("../shaders/spv/skin.spv");
 pub const SCALE: f32 = 1_048_576.0;
 const GROUP: u32 = 64;
 const PUSH_SIZE: u32 = 64;
+/// Groups in a row of `morph`'s dispatch (`ROW` in `skin.slang`): the most per dimension Vulkan guarantees.
+const ROW: u32 = 65_535;
 
 /// A shape with non-zero weight as the morph pass reads it: deltas `first .. first + count`, threads
 /// `start .. start + count`.
@@ -45,6 +47,12 @@ pub fn active_shapes(shapes: &[(u32, u32)], weights: &[f32], out: &mut Vec<Activ
         }
     }
     start
+}
+
+/// The groups of a `morph` dispatch for `threads` deltas: rows of [`ROW`], as a mesh may have more than one holds.
+fn rows(threads: u32) -> [u32; 2] {
+    let n = threads.div_ceil(GROUP);
+    [n.min(ROW), n.div_ceil(ROW)]
 }
 
 /// One skinned instance of a mesh: its per-frame joints and active shapes, its blendshape accumulator, and its
@@ -275,7 +283,8 @@ impl Skinning {
             for (job, (active, threads)) in jobs.iter().zip(&plans) {
                 if *threads > 0 {
                     self.push(device, cmd, scene, job.mesh, [active.len() as u32, *threads]);
-                    device.cmd_dispatch(cmd, threads.div_ceil(GROUP), 1, 1);
+                    let [x, y] = rows(*threads);
+                    device.cmd_dispatch(cmd, x, y, 1);
                 }
             }
             barrier(
@@ -340,4 +349,19 @@ unsafe fn barrier(
         .dst_access_mask(dst_access);
     // SAFETY: per the contract.
     unsafe { device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().memory_barriers(&[b])) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dispatch_stays_within_the_guaranteed_groups() {
+        let row = ROW * GROUP;
+        assert_eq!([1, 64, 65].map(rows), [[1, 1], [1, 1], [2, 1]]);
+        assert_eq!([row, row + 1].map(rows), [[ROW, 1], [ROW, 2]]);
+        // The most deltas the format allows.
+        let [x, y] = rows(40_000_000);
+        assert!(x <= ROW && y <= ROW && u64::from(x) * u64::from(y) * u64::from(GROUP) >= 40_000_000);
+    }
 }

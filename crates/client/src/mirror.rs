@@ -162,7 +162,7 @@ mod tests {
                 }
                 Err(e) => panic!("{e}"),
             };
-            let gpu = Gpu::new(&renderer, msaa, 1).unwrap();
+            let gpu = Gpu::new(&renderer, msaa, 1);
             let mut runtime = Runtime::default();
             runtime.extract_to_snapshot();
             let package = dressed();
@@ -406,7 +406,7 @@ mod tests {
                     layers,
                     last: Use::TransferSrc,
                 };
-                let mut gpu = Gpu::new(&renderer, msaa, layers).unwrap();
+                let mut gpu = Gpu::new(&renderer, msaa, layers);
                 let scratch = &mut Scratch::default();
                 draw_views(&mut renderer, &mut gpu, snapshot, scratch, views, Some(into), None).unwrap();
                 let ctx = renderer.context();

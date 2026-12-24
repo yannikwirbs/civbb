@@ -14,7 +14,7 @@ use super::{Built, Gpu};
 use crate::cull::Frustum;
 use crate::extract::{Camera, Seen, Snapshot};
 
-/// The near plane's distance in metres, for the desktop camera and a headset's eyes.
+/// The near plane's distance in metres: the world's for the desktop camera, the user's for a headset's eyes.
 pub(crate) const NEAR: f32 = 0.05;
 
 /// Per-frame scratch reused across frames.
@@ -98,6 +98,7 @@ pub(crate) fn draw_views(
         .map(|p| p.matrix(&camera.stage.unwrap_or_else(|| crate::xr::stage(camera))))
         .map(|m| views.iter().map(|v| mat4_mul(&v.view_proj, &m)).collect::<Vec<_>>());
     let b = &*b;
+    let skinning = gpu.skinning.as_ref().expect("synced above");
     let mut jobs = Vec::new();
     for island in &snapshot.islands {
         let Some(instance) = b.instances.get(&island.key) else {
@@ -134,7 +135,7 @@ pub(crate) fn draw_views(
     batch(&mut s.draws, &mut s.batches);
     batch(&mut s.mirror_draws, &mut s.mirror_batches);
     let (draws, skinned) = (s.draws.len() + s.mirror_draws.len(), jobs.len());
-    let (batches, updates, overlay, skinning) = (&s.batches, &s.updates, &s.overlay, &gpu.skinning);
+    let (batches, updates, overlay) = (&s.batches, &s.updates, &s.overlay);
     let mirror = b.mirror.as_ref().zip(reflection.as_ref());
     let mirror = mirror.map(|(m, r)| (m, r, &s.mirror_batches));
     let build = graph_of(|graph, target| {

@@ -209,7 +209,8 @@ impl Built {
 
 /// Everything on the GPU: the scene with the packages and islands of the last snapshot, and the pipelines.
 pub(crate) struct Gpu {
-    skinning: Skinning,
+    /// `None` until the first snapshot, as what is built, so that only drawing fails.
+    skinning: Option<Skinning>,
     /// The forward pass's samples per pixel and views by multiview (ADR 0120).
     samples: vk::SampleCountFlags,
     views: u32,
@@ -222,14 +223,14 @@ pub(crate) struct Gpu {
 impl Gpu {
     /// The GPU side of a renderer drawing with up to `msaa` samples per pixel, as far as the device supports them,
     /// and `views` views at once into as many target layers (2 for a headset, ADR 0120).
-    pub(crate) fn new(renderer: &Renderer, msaa: u32, views: u32) -> Result<Self> {
-        Ok(Gpu {
-            skinning: Skinning::new(renderer.context())?,
+    pub(crate) fn new(renderer: &Renderer, msaa: u32, views: u32) -> Self {
+        Gpu {
+            skinning: None,
             samples: renderer.context().samples(msaa),
             views,
             built: None,
             synced: 0,
-        })
+        }
     }
 
     /// Whether it holds a mirror's image.
@@ -245,7 +246,9 @@ impl Gpu {
         let ctx = renderer.context();
         // SAFETY: per the contract.
         unsafe {
-            self.skinning.destroy(ctx.device());
+            if let Some(s) = self.skinning {
+                s.destroy(ctx.device());
+            }
             if let Some(b) = self.built {
                 b.destroy(ctx);
             }
@@ -260,6 +263,9 @@ impl Gpu {
         self.synced += 1;
         let seen = self.synced;
         let ctx = renderer.context();
+        if self.skinning.is_none() {
+            self.skinning = Some(Skinning::new(ctx)?);
+        }
         let extra = need(snapshot, self.built.as_ref());
         let b = match &mut self.built {
             Some(b) => b,
@@ -576,7 +582,7 @@ mod tests {
     #[test]
     fn churn_keeps_the_scene_to_what_is_shown() {
         let Some(mut renderer) = renderer() else { return };
-        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut gpu = Gpu::new(&renderer, 1, 1);
         let mut scratch = Scratch::default();
         let packages: Vec<Handle> = (0..30).map(package).collect();
         let mut runtime = runtime();
@@ -620,7 +626,7 @@ mod tests {
             }
             if frame % 50 == 5 {
                 let image = renderer.read_last().unwrap();
-                let mut fresh = Gpu::new(&renderer, 1, 1).unwrap();
+                let mut fresh = Gpu::new(&renderer, 1, 1);
                 draw(&mut renderer, &mut fresh, snapshot, &mut scratch).unwrap();
                 assert!(
                     image == renderer.read_last().unwrap(),
@@ -639,7 +645,7 @@ mod tests {
     #[test]
     fn growing_keeps_what_is_shown() {
         let Some(mut renderer) = renderer() else { return };
-        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut gpu = Gpu::new(&renderer, 1, 1);
         let mut scratch = Scratch::default();
         let mut runtime = runtime();
         let mut frame = |runtime: &mut Runtime, gpu: &mut Gpu| {
@@ -647,7 +653,7 @@ mod tests {
             let snapshot = runtime.world.resource::<Snapshot>();
             let counts = draw(&mut renderer, gpu, snapshot, &mut scratch).unwrap().unwrap();
             let image = renderer.read_last().unwrap();
-            let mut fresh = Gpu::new(&renderer, 1, 1).unwrap();
+            let mut fresh = Gpu::new(&renderer, 1, 1);
             draw(&mut renderer, &mut fresh, snapshot, &mut scratch).unwrap();
             assert!(image == renderer.read_last().unwrap(), "differs from a fresh scene's");
             end(&renderer, fresh);
@@ -678,7 +684,7 @@ mod tests {
     #[test]
     fn a_skipped_frame_keeps_material_changes() {
         let Some(mut renderer) = renderer() else { return };
-        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut gpu = Gpu::new(&renderer, 1, 1);
         let mut scratch = Scratch::default();
         // The body's emission is animated, so each island has its own record of its material.
         let mut avatar = generate(&lean());
@@ -714,7 +720,7 @@ mod tests {
         draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap();
         let after = renderer.read_last().unwrap();
 
-        let mut fresh = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut fresh = Gpu::new(&renderer, 1, 1);
         draw(&mut renderer, &mut fresh, &snapshot, &mut scratch).unwrap();
         let expected = renderer.read_last().unwrap();
         assert!(before != expected, "the change is in view");
@@ -728,7 +734,7 @@ mod tests {
     #[test]
     fn a_talkers_mark_is_drawn_in_the_world() {
         let Some(mut renderer) = renderer() else { return };
-        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut gpu = Gpu::new(&renderer, 1, 1);
         let mut scratch = Scratch::default();
         let mut runtime = runtime();
         runtime.spawn_package(&package(0), 0, true, at(0.0));
@@ -764,7 +770,7 @@ mod tests {
     #[test]
     fn an_avatar_that_does_not_fit_is_left_out() {
         let Some(mut renderer) = renderer() else { return };
-        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut gpu = Gpu::new(&renderer, 1, 1);
         let mut scratch = Scratch::default();
         let mut runtime = runtime();
         let mut frame = |runtime: &mut Runtime, gpu: &mut Gpu, limit: u64| {
@@ -821,7 +827,7 @@ mod tests {
             }
             assert!(refused > 10, "{refused} limits");
         }
-        let mut fresh = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut fresh = Gpu::new(&renderer, 1, 1);
         let snapshot = runtime.world.resource::<Snapshot>();
         draw(&mut renderer, &mut fresh, snapshot, &mut scratch).unwrap();
         assert!(shown == renderer.read_last().unwrap(), "differs from a fresh scene's");
@@ -834,7 +840,7 @@ mod tests {
     #[test]
     fn an_avatar_with_too_many_textures_is_left_out() {
         let Some(mut renderer) = renderer() else { return };
-        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut gpu = Gpu::new(&renderer, 1, 1);
         let mut scratch = Scratch::default();
         let mut runtime = runtime();
         let one = package(1);

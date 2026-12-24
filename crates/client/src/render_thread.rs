@@ -96,8 +96,9 @@ pub(crate) struct RenderThread {
 }
 
 impl RenderThread {
-    /// Starts the thread presenting through `present`; it ends when an error is handed back or after
-    /// [`RenderThread::end`], destroying `present` and `gpu`.
+    /// Starts the thread presenting through `present`. After an error it hands back it skips every frame, and only ends
+    /// with [`RenderThread::end`] or when dropped, destroying `present`, `gpu` and `renderer`: a headset's session has to go
+    /// before the device.
     pub(crate) fn spawn(renderer: Renderer, gpu: Gpu, present: Box<dyn Present>) -> Self {
         let (to, inbox) = sync_channel(1);
         let (outbox, from) = channel();
@@ -136,12 +137,12 @@ impl RenderThread {
         }
     }
 
-    /// The thread stopped early: it panicked (passed on here) or was handed more work after reporting an error.
+    /// The thread stopped early: it panicked, which is passed on here.
     fn gone(&mut self) -> ! {
         if let Some(Err(panic)) = self.thread.take().map(JoinHandle::join) {
             std::panic::resume_unwind(panic);
         }
-        panic!("the render thread was handed work after it failed");
+        panic!("the render thread ended early");
     }
 
     /// Ends the thread after the snapshots already handed over; returns the validation errors reported, or the
@@ -176,13 +177,19 @@ fn run(
     outbox: &Sender<Handed>,
 ) -> u32 {
     let mut scratch = Scratch::default();
+    let mut failed = false;
     while let Ok(m) = inbox.recv() {
         match m {
             Message::Resize(width, height) => renderer.resize(width, height),
             Message::Frame(snapshot, pace) => {
                 let start = Instant::now();
                 let zone = civbb_core::profile::zone("render");
-                let drawn = (present.present(&mut renderer, &mut gpu, &snapshot, pace, &mut scratch)).map(|counts| {
+                let counts = match failed {
+                    true => Ok(None),
+                    false => present.present(&mut renderer, &mut gpu, &snapshot, pace, &mut scratch),
+                };
+                failed |= counts.is_err();
+                let drawn = counts.map(|counts| {
                     let blocked = renderer.blocked_ms() + present.blocked_ms();
                     Drawn {
                         counts,
@@ -192,8 +199,7 @@ fn run(
                     }
                 });
                 drop(zone);
-                let failed = drawn.is_err();
-                if outbox.send((snapshot, drawn)).is_err() || failed {
+                if outbox.send((snapshot, drawn)).is_err() {
                     break;
                 }
             }
@@ -209,4 +215,147 @@ fn run(
     // Before the renderer: a headset's swapchain goes before the device it was made on.
     drop(present);
     errors
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use civbb_render::{Context, Error, HEADLESS_FORMAT};
+
+    use super::*;
+    use crate::package::{self, Package};
+    use crate::view::{Config, Viewer};
+
+    /// `None` without a device.
+    fn renderer() -> Option<Renderer> {
+        match Context::headless(cfg!(debug_assertions)) {
+            Ok(ctx) => Some(Renderer::external(ctx, HEADLESS_FORMAT, 64, 64).unwrap()),
+            Err(e @ (Error::Load(_) | Error::NoDevice)) => {
+                eprintln!("skipped: {e}");
+                None
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    fn viewer() -> Viewer {
+        let lean = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+        Viewer::new(Config {
+            packages: vec![package::spawn(move || Ok(lean))],
+            copies: 1,
+            frames: None,
+            warmup: 0,
+            world: None,
+            stations: Vec::new(),
+            mirror: None,
+            trackers: None,
+            walk: None,
+            turning: crate::gamepad::Turning::default(),
+            steer: crate::vr::Steer::Head,
+            vignette: 0.0,
+            seated: false,
+            one_handed: None,
+            msaa: 1,
+            connect: None,
+            sounds: None,
+            talk: crate::voice::Talk::Off,
+            find: None,
+        })
+    }
+
+    type Log = Arc<Mutex<Vec<&'static str>>>;
+
+    /// Notes when it is dropped.
+    struct Notes(&'static str, Log);
+
+    impl Drop for Notes {
+        fn drop(&mut self) {
+            self.1.lock().unwrap().push(self.0);
+        }
+    }
+
+    /// The headset's runtime fails a call, as after `XR_ERROR_SESSION_LOST`.
+    struct Lost(#[allow(dead_code)] Notes);
+
+    impl Present for Lost {
+        fn present(
+            &mut self,
+            _: &mut Renderer,
+            _: &mut Gpu,
+            _: &Snapshot,
+            _: Option<Pace>,
+            _: &mut Scratch,
+        ) -> Result<Option<(usize, usize)>> {
+            Err(Error::Target("the session is lost".into()))
+        }
+    }
+
+    /// The end of [`crate::xr::run`] after an error while drawing: the error comes out of the frame loop, and the session
+    /// goes before what the render thread owns. Skips without a device.
+    #[test]
+    fn after_an_error_the_session_goes_before_the_device() {
+        let Some(renderer) = renderer() else { return };
+        let log = Log::default();
+        let session = Notes("session", Arc::clone(&log));
+        let mut viewer = viewer();
+        viewer.start_on(renderer, 2, Box::new(Lost(Notes("swapchain", Arc::clone(&log)))));
+        let error = (0..3).find_map(|_| viewer.frame().err());
+        assert!(error.is_some_and(|e| e.to_string().contains("the session is lost")));
+        viewer.settle().unwrap();
+        drop(session);
+        viewer.shutdown().unwrap();
+        assert_eq!(*log.lock().unwrap(), ["session", "swapchain"]);
+    }
+
+    /// A window resized between the error and the next frame. Skips without a device.
+    #[test]
+    fn a_resize_after_an_error_keeps_the_error() {
+        let Some(renderer) = renderer() else { return };
+        let gpu = Gpu::new(&renderer, 1, 1);
+        let mut thread = RenderThread::spawn(renderer, gpu, Box::new(Lost(Notes("", Log::default()))));
+        thread.draw(Box::default(), None);
+        for size in 1..10 {
+            thread.resize(size, size);
+        }
+        assert!(thread.drawn().1.is_err());
+        thread.draw(Box::default(), None);
+        assert!(
+            thread.drawn().1.is_ok_and(|d| d.counts.is_none()),
+            "later frames are skipped"
+        );
+    }
+
+    /// What drawing to a minimised window does: nothing, at once.
+    struct Minimised;
+
+    impl Present for Minimised {
+        fn present(
+            &mut self,
+            _: &mut Renderer,
+            _: &mut Gpu,
+            _: &Snapshot,
+            _: Option<Pace>,
+            _: &mut Scratch,
+        ) -> Result<Option<(usize, usize)>> {
+            Ok(None)
+        }
+    }
+
+    /// Frames go on at a low rate: they carry the network's events and the microphone's button. Skips without a device.
+    #[test]
+    fn a_minimised_window_gets_few_frames() {
+        let Some(renderer) = renderer() else { return };
+        let mut viewer = viewer();
+        viewer.start_on(renderer, 1, Box::new(Minimised));
+        let (start, mut n) = (Instant::now(), 0);
+        while start.elapsed() < Duration::from_secs(1) {
+            viewer.frame().unwrap();
+            viewer.rest();
+            n += 1;
+        }
+        // Three before two are known to be skipped; fewer than 30 on a busy machine.
+        assert!((5..=34).contains(&n), "{n} frames in a second");
+    }
 }
