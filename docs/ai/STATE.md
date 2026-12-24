@@ -540,7 +540,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Expression menu (#149, ADR 0117): `menu.rs`, `Runtime::add_menu` (`ExpressionMenu` and `Overlay` resources;
   `menu_system` in `PosesIn` before the player's): reads the player island's package menu, applies `Tab`/Start
   toggles and the viewer's `Pointer` (position, press, release, back; presses cleared after each frame), writes
-  through `Island::set_param` (coerced to the entry's kind; `Island::params` reads), draws into `Overlay` (atlas
+  through `Island::set_param` (coerced to the type the entry holds; `Island::params` reads), draws into `Overlay` (atlas
   `Arc` and the island key for icons), which `extract_system` copies into `Snapshot::overlay`. The viewer starts
   `ExpressionMenu::load_fonts` (a thread) at start; opening frees the cursor, closing recaptures outside orbit view.
   Toggles persist only in the running animator (no saved parameters yet). Sticks (#158): `ExpressionMenu::stick`
@@ -723,7 +723,10 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Chains below mirrored, uneven and zero scales (#254, ADR 0192): `dynamics/src/world.rs` gives nodes at or below such a scale a `Shape`
   (3x3, what the pose's rotation leaves out); `Place::{vector, point, local}` go through it, all other nodes take the old path bit for
   bit. `State::write` turns such bones in their parent's space. A bone whose rest was under 1 µm (`GONE`) restarts at rest. Contacts
-  keep their last centre as an `Option`: off or new means no speed. Their offsets still use `Pose` (#268).
+  keep their last centre as an `Option`: off or new means no speed. Contacts at or below such
+  a scale take centre and axes from the node's matrix (`Participant::drawn`, ADR 0200); sizes use the absolute X scale.
+- Whole-number entries (#269, ADR 0199): `action::held` gives the type an entry holds (float with an int range: int; `Int 0..1`: bool);
+  pass it to `coerce`, never `Entry::kind`. Halves round to even, `Entry::encode` too; a driver's Copy to an int rounds down.
 - Speeds, cycle offsets, normalised durations and simple directional trees follow Unity with their edge cases (ADR 0183): a negative
   speed or time scale samples backwards while time runs on, a negative speed parameter runs time backwards. Additive layers add
   to the default or to what lower layers of their group hold (ADR 0184).
