@@ -8,7 +8,8 @@ use civbb_format::hierarchy::HumanBone::{self, *};
 use civbb_format::hierarchy::{BoneNode, Hierarchy, Humanoid, NodeIndex};
 use civbb_format::math::{Quat, Transform, Vec3};
 
-/// Places a humanoid's hips from a body pose (`RootT` then `RootQ`, Unity's units; ADR 0063).
+/// Places a humanoid's hips from a body pose (`RootT` then `RootQ`, Unity's units; ADR 0063). It works in the avatar's space
+/// without its root's scale, as Unity does: the hips' local transform is the same whatever the root's scale (ADR 0198).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BodyRig {
     hips: NodeIndex,
@@ -56,7 +57,10 @@ impl BodyRig {
             chains.push((bone, chain));
         }
         let parents: Vec<_> = hierarchy.nodes.iter().map(|n| n.parent).collect();
-        let locals: Vec<Transform> = hierarchy.nodes.iter().map(|n| n.rest).collect();
+        let mut locals: Vec<Transform> = hierarchy.nodes.iter().map(|n| n.rest).collect();
+        if let Some(&root) = above.first() {
+            locals[root as usize].scale = [1.0; 3];
+        }
         let world = world_poses(&parents, Pose::IDENTITY, &locals);
         let at = |b: HumanBone| h.node(b).map(|n| world[n as usize].pos);
         let rest_axes = orientation(at)?;
@@ -89,10 +93,13 @@ impl BodyRig {
     /// that turns the pose's orientation into the body rotation, then the position that puts its centre of mass
     /// at the body position times the human scale.
     pub fn place(&self, body: [f32; 7], locals: &mut [Transform]) {
-        let parent = self
-            .above
-            .iter()
-            .fold(Pose::IDENTITY, |p, &n| p.then(&locals[n as usize]));
+        let parent = (self.above.iter().enumerate()).fold(Pose::IDENTITY, |p, (i, &n)| {
+            let mut local = locals[n as usize];
+            if i == 0 {
+                local.scale = [1.0; 3];
+            }
+            p.then(&local)
+        });
         let hips = &locals[self.hips as usize];
         let s = parent.scale * hips.scale[0];
         let below: Vec<(HumanBone, Vec3)> = (self.chains.iter())

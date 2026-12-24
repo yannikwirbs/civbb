@@ -5,18 +5,20 @@
 
 use std::sync::Arc;
 
+use civbb_anim::ik::Goal;
 use civbb_client::extract::{Camera, Snapshot};
 use civbb_client::frame::{self, Runtime};
 use civbb_client::package::Package;
 use civbb_client::view::skin_matrices;
 use civbb_client::{Island, Model};
-use civbb_core::math::Pose;
+use civbb_core::math::{Pose, length, sub, world_poses};
 use civbb_core::{System, jobs};
-use civbb_format::Document;
 use civbb_format::animator::{MeshProperty, Target};
 use civbb_format::dynamics::ReceiverKind;
+use civbb_format::hierarchy::HumanBone;
 use civbb_format::material::{Material, MaterialField, MaterialModel};
 use civbb_format::state::{Entry, EntryKind};
+use civbb_format::{Document, validate};
 
 const DT: f32 = 1.0 / 90.0;
 
@@ -438,5 +440,63 @@ fn spawning_and_despawning_between_frames_leaves_the_other_islands_unchanged() {
     assert_eq!(ours.islands.len(), 5);
     for (a, b) in ours.islands.iter().zip(&theirs.islands) {
         assert_eq!((a.origin, &a.joints, &a.weights), (b.origin, &b.joints, &b.weights));
+    }
+}
+
+/// An avatar resized by its root moves as one resized by its user: animation, IK, chains and contacts (ADR 0198).
+#[test]
+fn a_scaled_root_is_the_same_as_a_scaled_origin() {
+    const SIZE: f32 = 1.5;
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    let hierarchy = avatar.hierarchy.clone();
+    let humanoid = avatar.avatar_mut().unwrap().humanoid.as_mut().unwrap();
+    humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
+    let mut resized = avatar.clone();
+    resized.hierarchy.nodes[0].rest.scale = [SIZE; 3];
+    resized.avatar_mut().unwrap().viewpoint = avatar.avatar().unwrap().viewpoint.map(|x| x * SIZE);
+    for a in [&mut avatar, &mut resized] {
+        assert!(civbb_anim::defaults::apply(a), "it gets the default animations");
+        validate(a, &Default::default(), |_| true).expect("a valid avatar");
+    }
+    let origin = |scale| Pose {
+        scale,
+        ..Pose::IDENTITY
+    };
+    let mut islands = [
+        Island::new(Arc::new(Model::new(&avatar)), 1, true, origin(SIZE)),
+        Island::new(Arc::new(Model::new(&resized)), 1, true, origin(1.0)),
+    ];
+    let head = avatar
+        .avatar()
+        .unwrap()
+        .humanoid
+        .as_ref()
+        .unwrap()
+        .node(HumanBone::Head);
+    let head = head.unwrap() as usize;
+    let rest = world_poses(
+        &hierarchy.nodes.iter().map(|n| n.parent).collect::<Vec<_>>(),
+        Pose::IDENTITY,
+        &hierarchy.nodes.iter().map(|n| n.rest).collect::<Vec<_>>(),
+    )[head];
+    for frame in 0..90 {
+        let sway = 0.1 * (frame as f32 * DT * 4.0).sin();
+        for (island, size) in islands.iter_mut().zip([1.0, SIZE]) {
+            island.origin.pos[0] = sway;
+            let pos = [rest.pos[0] + sway, rest.pos[1] - 0.1, rest.pos[2]].map(|x| x * size);
+            // The first half without IK, so that the animated body shows.
+            island.targets.head = (frame >= 45).then_some(Goal { pos, rot: rest.rot });
+            frame::step(std::slice::from_mut(island), |_, _| true, DT);
+        }
+        let [a, b] = &islands;
+        for (i, (p, q)) in a.world().iter().zip(b.world()).enumerate() {
+            let off = length(sub(p.pos, q.pos));
+            assert!(off < 1e-3, "frame {frame}: node {i} is {off} m off");
+        }
+        let eyes = islands.each_ref().map(|i| i.eye_point().expect("a head"));
+        assert!(
+            length(sub(eyes[0], eyes[1])) < 1e-3,
+            "frame {frame}: the eyes at {eyes:?}"
+        );
     }
 }

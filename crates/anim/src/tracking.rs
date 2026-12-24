@@ -2,7 +2,9 @@
 //! and the per-user, per-avatar offsets that turn them into IK targets: fixed for the head and hands, calibrated by a
 //! pose for body trackers.
 
-use civbb_core::math::{Pose, add, conj, cross, dot, mul, qnormalize, rotate, scale, sub, unit, world_poses};
+use civbb_core::math::{
+    Pose, add, conj, cross, dot, evenly_scaled, mul, qnormalize, rotate, scale, sub, unit, world_matrices, world_poses,
+};
 use civbb_format::Document;
 use civbb_format::hierarchy::HumanBone;
 use civbb_format::math::Quat;
@@ -80,12 +82,18 @@ impl Role {
 /// user's metres, floor at y 0, mapped by the source so that the avatar's origin and forward (+Z) are its own.
 pub type Devices = [Option<Goal>; ROLES];
 
-/// Every node of the avatar in its rest pose, in avatar space.
-fn rest_world(avatar: &Document) -> Vec<Pose> {
+/// Every node of the avatar in its rest pose, in avatar space, positions where they are drawn (ADR 0189).
+pub(crate) fn rest_world(avatar: &Document) -> Vec<Pose> {
     let nodes = &avatar.hierarchy.nodes;
     let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
     let locals: Vec<_> = nodes.iter().map(|n| n.rest).collect();
-    world_poses(&parents, Pose::IDENTITY, &locals)
+    let mut world = world_poses(&parents, Pose::IDENTITY, &locals);
+    if !evenly_scaled(&locals) {
+        for (p, m) in (world.iter_mut()).zip(world_matrices(&parents, Pose::IDENTITY, &locals)) {
+            p.pos = [m[12], m[13], m[14]];
+        }
+    }
+    world
 }
 
 /// Each role's bone in the avatar's rest pose, in avatar space: the pose the body trackers' calibration step asks the

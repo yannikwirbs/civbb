@@ -35,6 +35,9 @@ A minimal Unity project that records Unity's behaviour as JSON test data (ADR 00
   scaled transforms (#253, ADR 0189): world matrix, the normal and tangent a shader gets, the side drawn. It renders:
   `tools/unity-batch.sh --graphics tools/unity-truth Scales.Record -civbbOut <abs path>/crates/pipeline/tests/unity/scales.json`;
   `crates/pipeline/tests/scale.rs` replays it.
+- `Assets/Editor/ExporterCase.cs`: exports a generated avatar with `tools/unity-exporter` (a package of this project) and
+  records what Unity shows of it (#256, ADR 0198): `tools/unity-batch.sh tools/unity-truth ExporterCase.Record -civbbOut
+  <abs path>/crates/pipeline/tests/unity`; `crates/pipeline/tests/exporter.rs` compares them. Run it after exporter changes.
 - `Assets/Editor/Goldens.cs`: the animator golden cases (#54, ADR 0065): builds each `crates/anim/tests/golden/*.json`
   controller with the AnimatorController API, plays its frames (parameters set, then one evaluation of `dt`) and
   records every expected value and current state. Nodes with `materials` get a renderer (`Unlit/Color` or `Standard`);

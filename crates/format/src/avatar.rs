@@ -16,7 +16,8 @@ pub struct Avatar {
     /// Humanoid mapping; `None` for non-humanoid avatars.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub humanoid: Option<Humanoid>,
-    /// Eye position in avatar space, used for first-person view and eye-height calibration.
+    /// Eye position in avatar space (where the root stands, its scale included), used for first-person view and
+    /// eye-height calibration.
     pub viewpoint: Vec3,
     /// Lip sync, blink and eye look; `None` for avatars without a face.
     #[serde(skip_serializing_if = "Option::is_none")]

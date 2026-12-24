@@ -264,7 +264,6 @@ namespace Civbb.Exporter
                 root.SetActive(true);
                 var c = new Copy { root = root, home = new Vector3(id % side, 0, id / side) };
                 root.transform.SetPositionAndRotation(c.home, Quaternion.identity);
-                root.transform.localScale = Vector3.one;
                 if (!Environment.GetCommandLineArgs().Contains("-civbbEmulator"))
                 {
                     Layers(c);

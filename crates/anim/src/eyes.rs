@@ -1,7 +1,7 @@
 //! Automatic blinking and eye look from an avatar's [`Face`](civbb_format::face::Face) (design doc §7, ADR 0168): when
 //! the lids close, whose head the eyes turn to, and both written over an animated pose.
 
-use civbb_core::math::{Pose, conj, dot, length, mul, qnormalize, rotate, scale, sub, world_poses};
+use civbb_core::math::{Pose, conj, dot, length, mul, qnormalize, rotate, scale, sub};
 use civbb_format::Document;
 use civbb_format::face::{EyeDriver, EyeLook, RangeMap, ShapeBind};
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
@@ -9,6 +9,7 @@ use civbb_format::math::{Quat, Transform, Vec3};
 
 use crate::action::Rng;
 use crate::controller::{Controller, Instance};
+use crate::tracking::rest_world;
 
 /// Seconds from one blink to the next, least and most.
 pub const PAUSE: [f32; 2] = [2.0, 6.0];
@@ -75,13 +76,6 @@ impl Head {
             scale: head.scale,
         })
     }
-}
-
-fn rest_world(avatar: &Document) -> Vec<Pose> {
-    let nodes = &avatar.hierarchy.nodes;
-    let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
-    let locals: Vec<_> = nodes.iter().map(|n| n.rest).collect();
-    world_poses(&parents, Pose::IDENTITY, &locals)
 }
 
 /// The distance from `at` to `point` if it is within `reach` metres and `cone` degrees of its forward direction.

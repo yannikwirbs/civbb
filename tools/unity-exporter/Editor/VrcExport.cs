@@ -111,7 +111,8 @@ namespace Civbb.Exporter
             return Playable.Select(g => (g, groups[g])).ToList();
         }
 
-        /// Avatar-space eye position (VRChat's view position is relative to the avatar root).
+        /// Avatar-space eye position. VRChat's view position is a distance in the world from the avatar's root, which the
+        /// root's scale does not change (NDMF's `VRChatPlatform` reads it so), as the format's is.
         public Vector3? Viewpoint() => descriptor != null ? P(descriptor, "ViewPosition").vector3Value : (Vector3?)null;
 
         /// `X_avatar.face`: format `Face` JSON whose binds name the glTF node carrying the mesh (ADR 0042).

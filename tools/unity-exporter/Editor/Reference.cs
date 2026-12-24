@@ -98,10 +98,9 @@ namespace Civbb.Exporter
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
                 // As a runtime loads an avatar (ADR 0042): instantiated, which resets Unity constraints' at-rest values.
                 avatar = Object.Instantiate(prefab);
-                // The root is avatar space: the exporter writes none of its transform.
+                // The root is avatar space: the exporter writes only its scale (ADR 0198).
                 avatar.transform.localPosition = Vector3.zero;
                 avatar.transform.localRotation = Quaternion.identity;
-                avatar.transform.localScale = Vector3.one;
                 camera =new GameObject("civbb camera").AddComponent<Camera>();
                 var light = new GameObject("civbb light").AddComponent<Light>();
                 light.type = LightType.Directional;

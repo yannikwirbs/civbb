@@ -5,8 +5,8 @@
 
 use civbb_anim::action::{PoseSources, part_index};
 use civbb_anim::ik::{Goal, Solver, Targets};
-use civbb_anim::tracking::{Calibration, Devices, ROLES, Role};
-use civbb_core::math::{Pose, dot, euler_to_quat, length, mul, rotate, scale, sub, world_poses};
+use civbb_anim::tracking::{Calibration, Devices, ROLES, Role, rest};
+use civbb_core::math::{Pose, dot, euler_to_quat, length, mul, rotate, scale, sub, world_matrices, world_poses};
 use civbb_format::Document;
 use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
@@ -455,5 +455,37 @@ fn an_arm_too_long_for_f32_does_not_panic() {
             ..Targets::default()
         };
         a.solver.solve(&mut locals, &targets, &TRACKED);
+    }
+}
+
+/// Ostgaroa's prefab has root scale (1, 1, 1.2): what is asked for in avatar space is where the bones are drawn, and
+/// calibration sees them there too (ADR 0198).
+#[test]
+fn a_root_with_uneven_scales_reaches_targets_where_it_is_drawn() {
+    use HumanBone as H;
+    let mut a = avatar();
+    let plain = rest(&a.doc).expect("a humanoid")[Role::LeftHand as usize].expect("a hand");
+    a.rest[0].scale = [1.1, 0.9, 1.3];
+    a.doc.hierarchy.nodes[0].rest = a.rest[0];
+    let hand = rest(&a.doc).expect("a humanoid")[Role::LeftHand as usize].expect("a hand");
+    let stretched = |p: Vec3| [p[0] * 1.1, p[1] * 0.9, p[2] * 1.3];
+    assert!(distance(hand.pos, stretched(plain.pos)) < 1e-5, "{:?}", hand.pos);
+
+    let pos = [hand.pos[0] - 0.15, hand.pos[1] - 0.1, hand.pos[2] + 0.2];
+    let hips = Goal {
+        pos: [0.02, 0.8, 0.1],
+        rot: [0.0, 0.0, 0.0, 1.0],
+    };
+    let mut targets = Targets {
+        hips: Some(hips),
+        ..Targets::default()
+    };
+    targets.hands[0] = Some(Goal { pos, rot: hand.rot });
+    let (locals, _) = a.solve(&targets, &TRACKED);
+    let drawn = world_matrices(&a.parents, Pose::IDENTITY, &locals);
+    for (bone, want) in [(H::Hips, hips.pos), (H::LeftHand, pos)] {
+        let m = &drawn[a.node(bone)];
+        let got = [m[12], m[13], m[14]];
+        assert!(distance(got, want) < 1e-3, "{bone:?} at {got:?} for {want:?}");
     }
 }
