@@ -108,3 +108,8 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
   for additive layers (#252).
 - Put independent questions about one rule on layers with a node each in one case, except where layers interact: Write Defaults
   and additive layers do, so each such case needs its own controller (#252).
+- Small recordings and the parity references can disagree (#263: a motionless state zeroes all muscles in the one, not in the other).
+  Look at a reference image of a real avatar that has the set-up before modelling a harsh rule.
+- To fit a model to many recordings, write the recorded values into the cases as expectations and run them all through
+  `golden.rs` in a temporary test that catches panics and lists mismatches: 2,144 cases take 0.4 s, and grouping the names shows
+  which rule is missing (#263). Such recordings belong in a mixer, as playable layers are; `Goldens.cs` always uses one now.
