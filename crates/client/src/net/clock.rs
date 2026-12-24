@@ -7,6 +7,8 @@ use std::time::Instant;
 
 /// Pongs the estimate picks from: the last 16 s at one ping a second.
 const WINDOW: usize = 16;
+/// The latest server time believed, in microseconds: 285 years. Sums and differences of times up to it cannot overflow.
+const LATEST: u64 = 1 << 53;
 
 /// The local clock and its offset to the node's, shared by the network thread (which sets the offset) and the
 /// simulation. Times are microseconds.
@@ -57,13 +59,17 @@ pub struct Estimator {
 
 impl Estimator {
     /// Takes a pong to a ping sent at local time `sent`, received at `received`, saying the server clock was `server`;
-    /// returns the offset (server minus local) to use now.
-    pub fn pong(&mut self, sent: i64, server: i64, received: i64) -> i64 {
+    /// returns the offset (server minus local) to use now, or `None` if the times, both the node's word, cannot be.
+    pub fn pong(&mut self, sent: u64, server: u64, received: i64) -> Option<i64> {
+        if server > LATEST || sent > received as u64 {
+            return None;
+        }
+        let (sent, server) = (sent as i64, server as i64);
         if self.pongs.len() == WINDOW {
             self.pongs.pop_front();
         }
         self.pongs.push_back((received - sent, server - (sent + received) / 2));
-        self.best().1
+        Some(self.best().1)
     }
 
     /// The shortest round trip of the window, if a pong arrived.

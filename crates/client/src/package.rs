@@ -61,9 +61,8 @@ impl Package {
     }
 }
 
-/// Runs `load` on the I/O pool (a quarter of the logical cores, at least one thread); poll the task between frames. A
-/// panic in it is an error like any other: one package a decoder cannot take must not end the client.
-pub fn spawn(load: impl FnOnce() -> Result<Handle, String> + Send + 'static) -> Task<Result<Handle, String>> {
+/// The I/O pool: a quarter of the logical cores, at least one thread.
+fn pool() -> &'static IoTaskPool {
     IoTaskPool::get_or_init(|| {
         let n = std::thread::available_parallelism().map_or(1, |n| n.get() / 4).max(1);
         TaskPoolBuilder::new()
@@ -71,7 +70,17 @@ pub fn spawn(load: impl FnOnce() -> Result<Handle, String> + Send + 'static) -> 
             .thread_name("civbb io".into())
             .build()
     })
-    .spawn(async move {
+}
+
+/// Lets go of `package` on the I/O pool: freeing a hundred megabytes of textures takes several frames' time.
+pub fn free(package: Handle) {
+    pool().spawn(async move { drop(package) }).detach();
+}
+
+/// Runs `load` on the I/O pool; poll the task between frames. A panic in it is an error like any other: one package a
+/// decoder cannot take must not end the client.
+pub fn spawn(load: impl FnOnce() -> Result<Handle, String> + Send + 'static) -> Task<Result<Handle, String>> {
+    pool().spawn(async move {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
             .unwrap_or_else(|_| Err("the package made the loader panic".into()))
     })

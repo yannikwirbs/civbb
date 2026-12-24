@@ -30,6 +30,11 @@ const EVENTS: usize = 1024;
 const SPOKEN: usize = 8;
 /// Voice frames queued for the voice thread: a quarter of a second of the twelve speakers a node forwards.
 const HEARD: usize = 128;
+/// The other players a client believes in: more than six times a full instance (design doc §12). The node is not trusted, and
+/// each costs an island.
+const PLAYERS: usize = 512;
+/// The error of a node whose pong cannot be.
+const CLOCK: &str = "the node sent an impossible time";
 /// How long connecting, the hello and the join may take together.
 const CONNECT: Duration = Duration::from_secs(10);
 /// The name the node's development certificate is issued to (`civbb_node::dev::SERVER_NAME`).
@@ -346,10 +351,10 @@ async fn session(
             other => return Err(format!("node answered the hello with {other:?}")),
         }
         // The clock is synced before the join, so every pose this client sends or receives has a server time.
-        let sent = clock.local();
-        let ping = ClientControl::Ping { time: sent as u64 };
+        let sent = clock.local() as u64;
+        let ping = ClientControl::Ping { time: sent };
         match ask(&mut send, &mut control, &ping, "ping").await? {
-            ServerControl::Pong { server, .. } => clock.set(estimator.pong(sent, server as i64, clock.local())),
+            ServerControl::Pong { server, .. } => clock.set(estimator.pong(sent, server, clock.local()).ok_or(CLOCK)?),
             other => return Err(format!("node answered the ping with {other:?}")),
         }
         let join = ClientControl::Join { instance: to.instance };
@@ -427,6 +432,10 @@ async fn session(
             }
             m = control.next() => match m? {
                 ServerControl::PlayerJoined { player, avatar, pose } => {
+                    receivers.entry(player).or_default();
+                    if receivers.len() > PLAYERS {
+                        return Err("the node announced too many players".into());
+                    }
                     let _ = events.send(Event::PlayerJoined { player, avatar }).await;
                     // The join snapshot's pose is the first update of the node's relay: applied and acknowledged
                     // like a relayed one (ADR 0141).
@@ -443,7 +452,7 @@ async fn session(
                     let _ = events.send(Event::PlayerLeft(player)).await;
                 }
                 ServerControl::Pong { time, server } => {
-                    clock.set(estimator.pong(time as i64, server as i64, clock.local()));
+                    clock.set(estimator.pong(time, server, clock.local()).ok_or(CLOCK)?);
                     if !std::mem::replace(&mut present, true) {
                         let _ = events.send(Event::Present).await;
                     }
@@ -478,7 +487,8 @@ async fn session(
 }
 
 /// Applies a relayed pose update sampled at server time `time` (low 32 bits), notes it in `acks` and reports the pose
-/// with its time and arrival on `clock`; a stale one or one without its base is dropped unacknowledged.
+/// with its time and arrival on `clock`; a stale one, one without its base or one of a player not announced is dropped
+/// unacknowledged.
 fn receive(
     receivers: &mut HashMap<PlayerId, pose::Receiver>,
     acks: &mut BTreeMap<PlayerId, u16>,
@@ -488,7 +498,7 @@ fn receive(
     update: &pose::Update,
 ) {
     let arrival = clock.now();
-    let Some(pose) = receivers.entry(player).or_default().receive(update) else {
+    let Some(pose) = receivers.get_mut(&player).and_then(|r| r.receive(update)) else {
         return;
     };
     let pose = Box::new(pose.clone());
