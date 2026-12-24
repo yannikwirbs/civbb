@@ -1,0 +1,22 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #252): an additive layer adds 0.1 to A.x every frame without growing: the Write Defaults off state below it has no motion, and the one with a motion is above it. That the additive state has Write Defaults off changes nothing.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "one", "kind": "float", "default": 1}, {"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Rise": {"length": 1, "curves": [["A.x", [[0, 0], [1, 0.1]]]]},
+    "B1": {"length": 1, "curves": [["B.x", [[0, 1]]]]},
+    "C1": {"length": 1, "curves": [["C.x", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "Empty", "states": [{"name": "Empty", "motion": null, "wd": false}]},
+    {"name": "Add", "states": [{"name": "Rise", "motion": {"clip": "Rise"}, "wd": false, "time_param": "one"}], "additive": true},
+    {"name": "Above", "states": [{"name": "Hold", "motion": {"clip": "B1"}, "wd": false}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 0.1, "B.x": 1, "C.x": 0}},
+    {"expect": {"A.x": 0.1, "B.x": 1, "C.x": 0}},
+    {"expect": {"A.x": 0.1, "B.x": 1, "C.x": 0}},
+    {"expect": {"A.x": 0.1, "B.x": 1, "C.x": 0}}
+  ]
+}

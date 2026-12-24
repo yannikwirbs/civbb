@@ -101,7 +101,12 @@ pub fn collapse(a: &mut Document) -> usize {
             None => groups.push((g, vec![t])),
         }
     }
-    groups.retain(|(_, ts)| ts.len() > 1);
+    // An additive layer adds to what Write Defaults off motions below it hold, which the collapsed layer would not
+    // (ADR 0184).
+    groups.retain(|(group, ts)| {
+        let additive = |l: &Layer| l.group == *group && l.blending == LayerBlending::Additive;
+        ts.len() > 1 && !(any_wd_off(an) && an.layers.iter().any(additive))
+    });
     if groups.is_empty() {
         return 0;
     }

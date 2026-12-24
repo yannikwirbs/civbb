@@ -3,7 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use civbb_format::Document;
-use civbb_format::animator::{Action, Animator, BodyPart, PartSource, PoseSource, State, StateIndex, Unwritten};
+use civbb_format::animator::{
+    Action, Animator, BodyPart, LayerBlending, PartSource, PoseSource, State, StateIndex, Unwritten,
+};
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Transform};
 use civbb_format::state::{EntryIndex, Platform, StateTable};
@@ -14,7 +16,7 @@ use crate::action::{
 use crate::bind::{Bound, Slot, Target, bind};
 use crate::constraint::{Constraints, Scratch};
 use crate::machine::{Ctx, LayerRun};
-use crate::mix::Mixer;
+use crate::mix::{Held, Mixer};
 use crate::muscle::{self, COUNT, MUSCLES};
 
 /// An avatar's animator with its clips bound to slots and its masks resolved. Shared by every instance.
@@ -187,6 +189,8 @@ pub struct Instance {
     runs: Vec<Option<LayerRun>>,
     pose: Vec<f32>,
     written: Vec<bool>,
+    /// The override layers of this update that play a Write Defaults off motion.
+    held: Vec<Held>,
     mixer: Mixer,
 }
 
@@ -220,6 +224,7 @@ impl Instance {
             runs: vec![None; a.layers.len()],
             pose: c.bound.bindings.defaults.clone(),
             written: vec![false; n],
+            held: Vec::with_capacity(a.layers.len()),
             mixer: Mixer::new(n),
         };
         for p in Platform::ALL {
@@ -322,6 +327,7 @@ impl Instance {
             }
         }
         self.written.fill(false);
+        self.held.clear();
         for (li, layer) in c.animator.layers.iter().enumerate() {
             let ctx = Ctx {
                 sm: &layer.state_machine,
@@ -366,7 +372,20 @@ impl Instance {
             let w = (lw * self.group_weights[layer.group as usize]).clamp(0.0, 1.0);
             if w > 0.0 {
                 let run = self.runs[li].as_ref().expect("started above");
-                self.mixer.layer(c, li, run, &self.params, &self.pose);
+                if layer.blending == LayerBlending::Additive {
+                    self.mixer.layer(c, li, run, &self.params, &self.pose);
+                    self.mixer.start(c, li, &self.held, &mut self.pose, &self.written);
+                } else {
+                    self.mixer.layer(c, li, run, &self.params, &self.pose);
+                    let share = run.holding(&layer.state_machine.states);
+                    if share > 0.0 {
+                        self.held.push(Held {
+                            layer: li,
+                            weight: w,
+                            share,
+                        });
+                    }
+                }
                 self.mixer.apply(c, li, w, &mut self.pose, &mut self.written);
             }
         }

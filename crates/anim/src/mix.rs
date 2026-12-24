@@ -11,6 +11,15 @@ use civbb_core::math::{conj, mul, qnormalize};
 
 const IDENTITY: Quat = [0.0, 0.0, 0.0, 1.0];
 
+/// An override layer that plays a Write Defaults off motion.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Held {
+    pub(crate) layer: usize,
+    pub(crate) weight: f32,
+    /// How much of what it plays has Write Defaults off; below 1 during a cross-fade with a state that has it on.
+    pub(crate) share: f32,
+}
+
 /// Scratch buffers for evaluating one layer at a time.
 pub(crate) struct Mixer {
     /// Weighted sum of (value - default) per slot; additive layers: of (value - first-frame value).
@@ -190,6 +199,41 @@ impl Mixer {
     /// The layer's values, for an interruption snapshot.
     pub(crate) fn snapshot(&self) -> Vec<(Slot, f32)> {
         self.written.iter().map(|&s| (s, self.val[s as usize])).collect()
+    }
+
+    /// Gives the evaluated additive layer's slots that no lower layer wrote what Unity adds to: the default, or the last
+    /// frame's value as far as the lower layers of its controller in `held` keep it, each within its mask: the lowest
+    /// by its weight, then those in a cross-fade by their share (recorded, ADR 0184).
+    pub(crate) fn start(&self, c: &Controller, li: usize, held: &[Held], pose: &mut [f32], written: &[bool]) {
+        let defaults = &c.bound.bindings.defaults;
+        let group = |l: usize| c.animator.layers[l].group;
+        let allows = |l: usize, s: usize| c.masks[l].as_deref().is_none_or(|m| m[s]);
+        let mut i = 0;
+        while i < self.written.len() {
+            let s = self.written[i] as usize;
+            let n = if c.rot[s] == 1 { 4 } else { 1 };
+            i += n;
+            if written[s] || !allows(li, s) {
+                continue;
+            }
+            let mut kept: Option<f32> = None;
+            for h in (held.iter()).filter(|h| group(h.layer) == group(li) && allows(h.layer, s)) {
+                let below = kept.unwrap_or(0.0);
+                kept = if h.share < 1.0 {
+                    Some(below + h.weight * (h.share - below))
+                } else {
+                    kept.or(Some(h.weight))
+                };
+            }
+            let lost = 1.0 - kept.unwrap_or(0.0);
+            if n == 4 {
+                let last = quat(pose, s);
+                let q = qnormalize(lerp(last, align(quat(defaults, s), last), lost));
+                pose[s..s + 4].copy_from_slice(&q);
+            } else {
+                pose[s] += lost * (defaults[s] - pose[s]);
+            }
+        }
     }
 
     /// Blends the evaluated layer over `pose` at `weight`, within its mask; marks written slots.
