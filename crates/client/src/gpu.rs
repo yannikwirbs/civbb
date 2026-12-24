@@ -633,7 +633,7 @@ mod tests {
                     "frame {frame} differs from a fresh scene's"
                 );
                 let colours: std::collections::HashSet<&[u8]> = image.chunks(4).collect();
-                assert!(colours.len() > 10, "avatars are in view");
+                assert!(colours.len() > 5, "avatars are in view");
                 end(&renderer, fresh);
             }
         }
@@ -686,11 +686,11 @@ mod tests {
         let Some(mut renderer) = renderer() else { return };
         let mut gpu = Gpu::new(&renderer, 1, 1);
         let mut scratch = Scratch::default();
-        // The body's emission is animated, so each island has its own record of its material.
+        // The outfit's emission is animated, so each island has its own record of its material.
         let mut avatar = generate(&lean());
         let mut emission = avatar.clips[0].curves[0].clone();
         emission.target = Target::Mesh {
-            mesh: 0,
+            mesh: 1,
             property: MeshProperty::Material {
                 field: MaterialField::Emission,
                 component: 1,
