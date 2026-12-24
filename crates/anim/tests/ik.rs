@@ -433,3 +433,27 @@ fn trackers_not_worn_at_calibration_set_nothing_and_lost_devices_nothing() {
     assert_eq!((targets.hips, targets.chest, targets.feet), (None, None, [None; 2]));
     assert_eq!((targets.elbows, targets.knees), ([None; 2], [None; 2]));
 }
+
+/// A clip can move a bone further than f32 can square, whatever validation bounds: the limb is lost, the client is not.
+#[test]
+fn an_arm_too_long_for_f32_does_not_panic() {
+    let a = avatar();
+    for bones in [
+        &[HumanBone::LeftLowerArm][..],
+        &[HumanBone::LeftLowerArm, HumanBone::LeftHand],
+    ] {
+        let mut locals = a.rest.clone();
+        for &b in bones {
+            locals[a.node(b)].translation = [1e20, 0.0, 0.0];
+        }
+        let goal = Goal {
+            pos: [0.25, 1.2, 0.3],
+            rot: [0.0, 0.0, 0.0, 1.0],
+        };
+        let targets = Targets {
+            hands: [Some(goal); 2],
+            ..Targets::default()
+        };
+        a.solver.solve(&mut locals, &targets, &TRACKED);
+    }
+}

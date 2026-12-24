@@ -3,11 +3,18 @@
 
 use crate::Document;
 use crate::animator::{
-    Action, Animator, BlendTreeKind, EntryOp, HumanoidProperty, MeshProperty, Motion, NodeProperty, Target, Transition,
-    TransitionDest,
+    Action, Animator, BlendTreeKind, Clip, EntryOp, HumanoidProperty, MeshProperty, Motion, NodeProperty, Target,
+    Transition, TransitionDest,
 };
 
 use super::V;
+
+/// What the motions of all states add up to.
+#[derive(Default)]
+struct Played {
+    children: usize,
+    curves: usize,
+}
 
 impl V {
     /// After [`V::state`]: curves on entries are checked against the platform values.
@@ -86,14 +93,21 @@ impl V {
 
     /// `params` is the number of state entries, `nodes` of nodes.
     pub(super) fn animator(&mut self, a: &Animator, doc: &Document, params: usize, nodes: usize) {
-        let (c, clips) = (self.caps, doc.clips.len());
+        let (c, clips) = (self.caps, doc.clips.as_slice());
         self.cap(a.layers.len(), c.layers, "animator.layers");
+        self.cap(a.groups.len(), c.layers, "animator.groups");
+        for (i, g) in a.groups.iter().enumerate() {
+            self.finite(&[g.weight], || format!("animator.groups[{i}]"));
+        }
         let (mut states, mut transitions, mut audio_actions) = (0, 0, 0);
+        let (mut conditions, mut actions, mut mask_nodes, mut played) = (0, 0, 0, Played::default());
         for (li, layer) in a.layers.iter().enumerate() {
             let p = || format!("animator.layers[{li}]");
             self.string(&layer.name, p);
             self.index(layer.group as usize, a.groups.len(), p, "group");
+            self.finite(&[layer.weight], p);
             if let Some(mask) = &layer.mask {
+                mask_nodes += mask.body_parts.len() + mask.transforms.as_ref().map_or(0, Vec::len);
                 for &t in mask.transforms.iter().flatten() {
                     self.index(t as usize, nodes, p, "mask node");
                 }
@@ -107,11 +121,13 @@ impl V {
             let all = all.chain(sm.states.iter().flat_map(|s| &s.transitions));
             for t in all {
                 transitions += 1;
+                conditions += t.conditions.len();
                 self.transition(t, n, params, p);
             }
             for (si, s) in sm.states.iter().enumerate() {
                 let sp = || format!("animator.layers[{li}].states[{si}]");
                 self.string(&s.name, sp);
+                self.finite(&[s.speed, s.cycle_offset], sp);
                 for o in [s.speed_param, s.cycle_offset_param, s.time_param, s.mirror_param]
                     .into_iter()
                     .flatten()
@@ -119,11 +135,13 @@ impl V {
                     self.index(o as usize, params, sp, "parameter");
                 }
                 if let Some(m) = &s.motion {
-                    self.motion(m, 0, params, clips, &sp);
+                    self.motion(m, 0, params, clips, &mut played, &sp);
                 }
+                actions += s.actions.len();
                 for b in &s.actions {
                     match b {
                         Action::Entries { ops, .. } => {
+                            actions += ops.len();
                             for op in ops {
                                 let (a, b) = match *op {
                                     EntryOp::Set { param, .. }
@@ -141,13 +159,19 @@ impl V {
                             audio_actions += 1;
                             self.audio_action(x, &doc.audio, params, sp);
                         }
-                        Action::PoseSource { .. } | Action::Locomotion { .. } => {}
+                        Action::PoseSource { parts } => actions += parts.len(),
+                        Action::Locomotion { .. } => {}
                     }
                 }
             }
         }
         self.cap(states, c.states, "total animator states");
         self.cap(transitions, c.transitions, "total animator transitions");
+        self.cap(conditions, c.conditions, "total transition conditions");
+        self.cap(actions, c.actions, "total animator actions");
+        self.cap(mask_nodes, c.mask_nodes, "total mask nodes and body parts");
+        self.cap(played.children, c.blend_tree_children, "total blend tree children");
+        self.cap(played.curves, c.played_curves, "total curves of the clips states play");
         self.cap(audio_actions, c.audio_actions, "total audio actions");
     }
 
@@ -161,10 +185,22 @@ impl V {
         self.finite(&[t.exit_time, t.duration, t.offset], path);
     }
 
-    fn motion(&mut self, m: &Motion, depth: usize, params: usize, clips: usize, path: &dyn Fn() -> String) {
+    /// Adds what `m` plays to `played`.
+    fn motion(
+        &mut self,
+        m: &Motion,
+        depth: usize,
+        params: usize,
+        clips: &[Clip],
+        played: &mut Played,
+        path: &dyn Fn() -> String,
+    ) {
         let cap = self.caps.blend_tree_depth;
         match m {
-            Motion::Clip { clip: c } => self.index(*c as usize, clips, path, "clip"),
+            Motion::Clip { clip: c } => {
+                self.index(*c as usize, clips.len(), path, "clip");
+                played.curves += clips.get(*c as usize).map_or(0, |c| c.curves.len());
+            }
             Motion::BlendTree(_) if depth >= cap => self.fail(path, format!("blend trees nested deeper than {cap}")),
             Motion::BlendTree(tree) => {
                 let axes = match tree.kind {
@@ -177,11 +213,22 @@ impl V {
                 for a in axes {
                     self.index(a as usize, params, path, "blend parameter");
                 }
+                let freeform = matches!(
+                    tree.kind,
+                    BlendTreeKind::FreeformDirectional2D { .. } | BlendTreeKind::FreeformCartesian2D { .. }
+                );
+                let most = self.caps.freeform_children;
+                if freeform && tree.children.len() > most {
+                    self.fail(path, format!("freeform blend tree with more than {most} children"));
+                }
+                played.children += tree.children.len();
                 for child in &tree.children {
+                    let [x, y] = child.position;
+                    self.finite(&[child.threshold, x, y, child.time_scale, child.cycle_offset], path);
                     if let Some(d) = child.direct_param {
                         self.index(d as usize, params, path, "direct parameter");
                     }
-                    self.motion(&child.motion, depth + 1, params, clips, path);
+                    self.motion(&child.motion, depth + 1, params, clips, played, path);
                 }
             }
         }

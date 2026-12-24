@@ -5,18 +5,19 @@
 use std::collections::HashSet;
 
 use crate::BlobId;
-use crate::constraint::{Constraint, ConstraintKind, WorldUp};
 use crate::document::{Document, Role};
-use crate::dynamics::{ContactShape, ContactVolume, Contacts, Dynamics, Graded, Limit, Shape};
 use crate::hierarchy::Hierarchy;
 use crate::material::{MATCAPS, MaterialModel, TextureSlot};
-use crate::math::Transform;
-use crate::mesh::{Mesh, Skin};
+use crate::math::{Quat, Transform, is_unit};
+use crate::mesh::{Mesh, Skin, Submesh};
 use crate::state::{EntryIndex, EntryKind, PLATFORM_NAMESPACE, Platform, StateTable, SyncMode};
 
 mod animator;
 mod audio;
 mod avatar;
+mod dynamics;
+#[cfg(test)]
+mod limits;
 
 /// Hard limits for one avatar.
 #[allow(missing_docs)] // Each field caps the count its name says.
@@ -26,6 +27,8 @@ pub struct Caps {
     pub meshes: usize,
     pub vertices: usize,
     pub indices: usize,
+    pub submeshes: usize,
+    pub joints: usize,
     pub blend_shapes: usize,
     pub shape_deltas: usize,
     pub materials: usize,
@@ -34,17 +37,34 @@ pub struct Caps {
     pub layers: usize,
     pub states: usize,
     pub transitions: usize,
+    pub conditions: usize,
+    /// Actions of all states, with the operations and parts in them.
+    pub actions: usize,
+    pub mask_nodes: usize,
     pub clips: usize,
     pub curves: usize,
     pub keys: usize,
     pub blend_tree_depth: usize,
+    /// Children of all blend trees together.
+    pub blend_tree_children: usize,
+    /// Curves of the clips all states play, one counted for each place that plays its clip.
+    pub played_curves: usize,
+    /// Children of one freeform tree, whose cost grows with their square.
+    pub freeform_children: usize,
     pub menu_depth: usize,
     pub menu_controls: usize,
+    pub face_binds: usize,
     pub synced_bits: u32,
     pub chains: usize,
+    /// Nodes ignored by all chains together.
+    pub chain_ignored: usize,
+    /// Colliders of all chains together, one counted for each chain that names it.
+    pub chain_colliders: usize,
     pub colliders: usize,
     pub contacts: usize,
     pub constraints: usize,
+    /// Sources of all constraints together.
+    pub constraint_sources: usize,
     pub graded_points: usize,
     pub audio_clips: usize,
     pub audio_sources: usize,
@@ -63,6 +83,8 @@ impl Default for Caps {
             meshes: 512,
             vertices: 4_000_000,
             indices: 12_000_000,
+            submeshes: 4096,
+            joints: 65_536,
             blend_shapes: 16_384,
             shape_deltas: 40_000_000,
             materials: 512,
@@ -71,17 +93,27 @@ impl Default for Caps {
             layers: 512,
             states: 16_384,
             transitions: 65_536,
+            conditions: 262_144,
+            actions: 65_536,
+            mask_nodes: 65_536,
             clips: 16_384,
             curves: 500_000,
             keys: 10_000_000,
             blend_tree_depth: 16,
+            blend_tree_children: 16_384,
+            played_curves: 2_000_000,
+            freeform_children: 256,
             menu_depth: 16,
             menu_controls: 4096,
+            face_binds: 4096,
             synced_bits: 1024,
             chains: 1024,
+            chain_ignored: 4096,
+            chain_colliders: 4096,
             colliders: 512,
             contacts: 1024,
             constraints: 4096,
+            constraint_sources: 16_384,
             graded_points: 64,
             audio_clips: 256,
             audio_sources: 256,
@@ -107,6 +139,12 @@ pub struct ValidationError {
 const MAX_ERRORS: usize = 100;
 /// Levels of detail below the full mesh.
 const MAX_LODS: usize = 8;
+/// Largest offset, size or distance, in the units of its node. Larger ones overflow once squared (ADR 0179).
+pub const MAX_LENGTH: f32 = 1e5;
+/// Largest scale, negative ones included.
+pub const MAX_SCALE: f32 = 1e4;
+/// Largest value of the settings of dynamics and constraints.
+pub const MAX_SETTING: f32 = 1e6;
 
 /// Checks every cross reference, stream length, ordering and cap. `has_blob` reports whether a texture's or audio
 /// clip's blob exists.
@@ -132,6 +170,8 @@ struct V {
 struct Totals {
     vertices: usize,
     indices: usize,
+    submeshes: usize,
+    joints: usize,
     shapes: usize,
     deltas: usize,
 }
@@ -153,14 +193,19 @@ impl V {
     }
 
     fn index(&mut self, i: usize, len: usize, path: impl FnOnce() -> String, what: &str) {
-        self.ensure(i < len, path, format!("{what} index {i} out of range ({len})"));
+        // The text only when needed: lists reach millions of indices.
+        if i >= len {
+            self.fail(path, format!("{what} index {i} out of range ({len})"));
+        }
     }
 
     /// An entry content writes: in range and not a platform value.
     fn written(&mut self, e: EntryIndex, path: impl Fn() -> String, what: &str) {
         let platform = self.platform.get(e as usize).copied();
         self.index(e as usize, self.platform.len(), &path, what);
-        self.ensure(platform != Some(true), path, format!("{what} {e} is a platform value"));
+        if platform == Some(true) {
+            self.fail(path, format!("{what} {e} is a platform value"));
+        }
     }
 
     fn cap(&mut self, n: usize, cap: usize, what: &str) {
@@ -169,16 +214,30 @@ impl V {
 
     fn string(&mut self, s: &str, path: impl FnOnce() -> String) {
         let cap = self.caps.string_len;
-        self.ensure(s.len() <= cap, path, format!("string longer than {cap} bytes"));
+        if s.len() > cap {
+            self.fail(path, format!("string longer than {cap} bytes"));
+        }
     }
 
     fn finite(&mut self, values: &[f32], path: impl FnOnce() -> String) {
         self.ensure(values.iter().all(|x| x.is_finite()), path, "non-finite number");
     }
 
-    fn transform(&mut self, t: &Transform, path: impl FnOnce() -> String) {
-        let all = [t.translation.as_slice(), &t.rotation, &t.scale].concat();
-        self.finite(&all, path);
+    /// Finite numbers no larger than `max`, whatever their sign.
+    fn bounded(&mut self, values: &[f32], max: f32, path: impl FnOnce() -> String) {
+        if !values.iter().all(|x| x.abs() <= max) {
+            self.fail(path, format!("non-finite number or one beyond {max}"));
+        }
+    }
+
+    fn rotation(&mut self, q: &Quat, path: impl FnOnce() -> String) {
+        self.ensure(is_unit(q), path, "rotation is not a unit quaternion");
+    }
+
+    fn transform(&mut self, t: &Transform, path: impl Fn() -> String) {
+        self.bounded(&t.translation, MAX_LENGTH, &path);
+        self.rotation(&t.rotation, &path);
+        self.bounded(&t.scale, MAX_SCALE, path);
     }
 
     /// Every part of the avatar, in this order: errors come out in it and stop at [`MAX_ERRORS`].
@@ -196,6 +255,8 @@ impl V {
         }
         self.cap(totals.vertices, c.vertices, "total vertices");
         self.cap(totals.indices, c.indices, "total indices");
+        self.cap(totals.submeshes, c.submeshes, "total submeshes");
+        self.cap(totals.joints, c.joints, "total joints");
         self.cap(totals.shapes, c.blend_shapes, "total blend shapes");
         self.cap(totals.deltas, c.shape_deltas, "total blend shape deltas");
         self.materials(a, has_blob);
@@ -241,6 +302,8 @@ impl V {
         let n = m.positions.len();
         totals.vertices += n;
         totals.indices += m.indices.len();
+        totals.submeshes += m.submeshes.len();
+        totals.joints += m.skin.as_ref().map_or(0, |s| s.joints.len());
         totals.shapes += m.blend_shapes.len();
         self.string(&m.name, || p(".name"));
         self.index(m.node as usize, nodes, || p(".node"), "node");
@@ -278,11 +341,17 @@ impl V {
             self.ensure(s.index_count % 3 == 0, sp, "index count not a multiple of 3");
             self.index(s.material as usize, materials, sp, "material");
         }
+        self.ensure(
+            drawn(&m.submeshes) <= m.indices.len() as u64,
+            || p(".submeshes"),
+            "more indices than the mesh's",
+        );
         self.lods(mi, m, totals);
         for (bi, b) in m.blend_shapes.iter().enumerate() {
             let bp = || p(&format!(".blend_shapes[{bi}]"));
             totals.deltas += b.deltas.len();
             self.string(&b.name, bp);
+            self.finite(&[b.default_weight], bp);
             self.ensure(
                 b.deltas.windows(2).all(|w| w[0].vertex < w[1].vertex),
                 bp,
@@ -366,6 +435,11 @@ impl V {
                 }),
                 lp,
                 "submesh index range out of bounds",
+            );
+            self.ensure(
+                drawn(&l.submeshes) <= l.indices.len() as u64,
+                lp,
+                "submeshes have more indices than the level",
             );
             self.ensure(
                 l.error.is_finite() && l.error >= 0.0,
@@ -455,153 +529,19 @@ impl V {
             self.platform.push(platform);
         }
     }
+}
 
-    fn dynamics(&mut self, d: &Dynamics, nodes: usize) {
-        let colliders = d.colliders.len();
-        self.cap(d.chains.len(), self.caps.chains, "dynamics.chains");
-        self.cap(colliders, self.caps.colliders, "dynamics.colliders");
-        for (i, ch) in d.chains.iter().enumerate() {
-            let p = || format!("dynamics.chains[{i}]");
-            self.index(ch.root as usize, nodes, p, "root node");
-            for n in &ch.ignore {
-                self.index(*n as usize, nodes, p, "ignored node");
-            }
-            for col in &ch.colliders {
-                self.index(*col as usize, colliders, p, "collider");
-            }
-            self.finite(&ch.endpoint, p);
-            let mut graded = vec![
-                &ch.pull,
-                &ch.spring,
-                &ch.stiffness,
-                &ch.gravity,
-                &ch.gravity_falloff,
-                &ch.immobile,
-                &ch.radius,
-                &ch.max_stretch,
-                &ch.max_squish,
-            ];
-            match &ch.limit {
-                Limit::None => {}
-                Limit::Angle { max_angle, rotation } | Limit::Hinge { max_angle, rotation } => {
-                    graded.push(max_angle);
-                    self.finite(rotation, p);
-                }
-                Limit::Polar {
-                    max_pitch,
-                    max_yaw,
-                    rotation,
-                } => {
-                    graded.extend([max_pitch, max_yaw]);
-                    self.finite(rotation, p);
-                }
-            }
-            for g in graded {
-                self.graded(g, p);
-            }
-            for e in ch.outputs.entries().into_iter().flatten() {
-                self.written(e, p, "entry");
-            }
-        }
-        for (i, col) in d.colliders.iter().enumerate() {
-            let p = || format!("dynamics.colliders[{i}]");
-            self.index(col.node as usize, nodes, p, "node");
-            let dims = match col.shape {
-                Shape::Sphere { radius } => vec![radius],
-                Shape::Capsule { radius, height } => vec![radius, height],
-                Shape::Plane => vec![],
-            };
-            self.finite(&[col.position.as_slice(), &col.rotation, &dims].concat(), p);
-        }
-    }
-
-    fn contacts(&mut self, c: &Contacts, nodes: usize) {
-        self.cap(c.senders.len() + c.receivers.len(), self.caps.contacts, "contacts");
-        let senders = c.senders.iter().map(|s| (&s.volume, &s.tags, None));
-        let receivers = c.receivers.iter().map(|r| (&r.volume, &r.tags, r.parameter));
-        for (i, (vol, tags, param)) in senders.chain(receivers).enumerate() {
-            let p = || format!("contacts[{i}]");
-            self.volume(vol, nodes, p);
-            for t in tags {
-                self.string(t, p);
-            }
-            if let Some(e) = param {
-                self.written(e, p, "entry");
-            }
-        }
-    }
-
-    fn constraints(&mut self, constraints: &[Constraint], nodes: usize) {
-        self.cap(constraints.len(), self.caps.constraints, "constraints");
-        for (i, k) in constraints.iter().enumerate() {
-            let p = || format!("constraints[{i}]");
-            self.index(k.target as usize, nodes, p, "target node");
-            for s in &k.sources {
-                self.index(s.node as usize, nodes, p, "source node");
-                self.transform(&s.offset, p);
-                self.finite(&[s.weight], p);
-            }
-            self.transform(&k.rest, p);
-            self.finite(&[k.weight], p);
-            let (numbers, up) = match &k.kind {
-                ConstraintKind::Position { offset }
-                | ConstraintKind::Rotation { offset }
-                | ConstraintKind::Scale { offset } => (offset.to_vec(), None),
-                ConstraintKind::Parent { .. } | ConstraintKind::RestRotation => (vec![], None),
-                ConstraintKind::RestRoll { axis } | ConstraintKind::RestAim { axis } => (axis.to_vec(), None),
-                ConstraintKind::Aim {
-                    offset,
-                    aim_axis,
-                    up_axis,
-                    world_up,
-                } => {
-                    let (node, v) = match *world_up {
-                        WorldUp::Vector { up: v } => (None, v),
-                        WorldUp::ObjectUp { node: n } => (Some(n), [0.0; 3]),
-                        WorldUp::ObjectRotationUp { node: n, up: v } => (Some(n), v),
-                        WorldUp::SceneUp | WorldUp::None => (None, [0.0; 3]),
-                    };
-                    ([offset.as_slice(), aim_axis, up_axis, &v].concat(), node)
-                }
-                ConstraintKind::LookAt {
-                    offset,
-                    roll,
-                    world_up_node,
-                } => ([offset.as_slice(), &[*roll]].concat(), *world_up_node),
-            };
-            self.finite(&numbers, p);
-            if let Some(n) = up {
-                self.index(n as usize, nodes, p, "up node");
-            }
-        }
-    }
-
-    fn graded(&mut self, g: &Graded, path: impl Fn() -> String) {
-        let cap = self.caps.graded_points;
-        self.ensure(g.curve.len() <= cap, &path, format!("graded curve over {cap} points"));
-        self.finite(&[&[g.value], g.curve.as_flattened()].concat(), path);
-    }
-
-    fn volume(&mut self, v: &ContactVolume, nodes: usize, path: impl Fn() -> String) {
-        self.index(v.node as usize, nodes, &path, "node");
-        if let Some(c) = v.component {
-            self.index(c as usize, nodes, &path, "component node");
-        }
-        let dims = match v.shape {
-            ContactShape::Sphere { radius } => vec![radius],
-            ContactShape::Capsule { radius, height } => vec![radius, height],
-            ContactShape::Box { size } => size.to_vec(),
-        };
-        let ok = dims.iter().all(|d| *d >= 0.0);
-        self.ensure(ok, &path, "negative or non-finite contact size");
-        self.finite(&[v.position.as_slice(), &v.rotation, &dims].concat(), path);
-    }
+/// The indices `submeshes` draw together; more than the list has would draw some of it again and again.
+fn drawn(submeshes: &[Submesh]) -> u64 {
+    submeshes.iter().map(|s| u64::from(s.index_count)).sum()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::animator::TransitionDest;
+    use crate::constraint::ConstraintKind;
+    use crate::dynamics::{ContactShape, Shape};
     use crate::expressions::{ControlKind, Menu};
     use crate::state::{Entry, EntryKind};
     use crate::testutil::sample_avatar;

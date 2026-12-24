@@ -138,6 +138,8 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
+- `tests/hostile/avatar.rs`: Avatars that try to stall or crash who shows them: one with some of everything, changes to it read from bytes, and a
+- `tests/hostile.rs`: Avatars from strangers: what passes validation runs without a panic (ADR 0179). The fuzz target `avatar_run` does the
 - `tests/jitter.rs`: The jitter buffer and the clock estimate (ADR 0148) under simulated delay, jitter and loss: playback stays near the
 - `tests/look.rs`: Automatic eyes on the frame schedule (ADR 0168): avatars blink and look at each other, leave the eyes alone while they
 - `tests/measure.rs`: `civbb-client measure` (ADR 0032): debug builds refuse, release builds print CPU times and, with a device, GPU
@@ -215,6 +217,8 @@ Internal deps: none
 - `src/validate/animator.rs`: Validation of clips and animator controllers: curves and keys, layers, states, transitions, blend trees and
 - `src/validate/audio.rs`: Validation of audio clips, sources and the state action that drives them. The clips' bytes are checked by
 - `src/validate/avatar.rs`: Validation of the avatar role: humanoid map, viewpoint, face, expression menu and metadata.
+- `src/validate/dynamics.rs`: Validation of what moves nodes after the animator: chains, colliders, contacts and constraints.
+- `src/validate/limits.rs`: Tests of the caps on lists and the ranges of numbers (ADR 0179): one avatar per rule, each refused where it breaks it.
 - `src/validate.rs`: Structural validation and hard caps for untrusted avatars. After [`validate`] passes, every index is in range.
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
 
@@ -574,6 +578,7 @@ Internal deps: none
 - `docs/adr/0176-a-guard-after-lost-voice-frames.md`: 0176: After a loss a voice gets no louder than it was: a guard between decoder and normaliser
 - `docs/adr/0177-the-users-own-eyes-in-the-pose.md`: 0177: The user's own eyes in the pose
 - `docs/adr/0178-what-one-hostile-client-can-do-to-the-others.md`: 0178: Joins have a rate, who does not read is disconnected, and who has no place hears nobody
+- `docs/adr/0179-ranges-and-caps-of-a-strangers-avatar.md`: 0179: Ranges for an avatar's numbers and caps for its lists
 - `docs/adr/0180-what-does-not-fit-is-left-out.md`: 0180: An avatar that does not fit in video memory is left out
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

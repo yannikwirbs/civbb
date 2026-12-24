@@ -3,7 +3,7 @@
 //! pose and the reported parameters.
 
 use civbb_core::math::{Pose, length, normalize, sub};
-use civbb_dynamics::rig::eval;
+use civbb_dynamics::rig::{MAX_TOTAL, eval};
 use civbb_dynamics::{Rig, State};
 use civbb_format::Document;
 use civbb_format::dynamics::*;
@@ -391,6 +391,12 @@ fn graded_values_follow_their_curve_over_depth() {
         assert!((eval(&v, d) - want).abs() < 1e-6, "{d}");
     }
     assert_eq!(eval(&g(0.3), 0.7), 0.3);
+    // An overflow between two finite points, times 0: a limit of this panicked.
+    let overflow = Graded {
+        value: 0.0,
+        curve: vec![[0.0, -3e38], [1.0, 3e38]],
+    };
+    assert_eq!(eval(&overflow, 0.5), 0.0);
     // Out-of-range values from untrusted content are clamped when compiled.
     let rig = Rig::new(&avatar(
         1,
@@ -552,4 +558,16 @@ fn colliders_push_bones_out_or_keep_them_in() {
     let cage = collider(Shape::Sphere { radius: 0.12 }, [0.1, 1.0, 0.0], I, true);
     let held = with(0.0, cage).0;
     assert!(held > 0.28f32.acos().to_degrees() && held < 80.0, "{held}");
+}
+
+/// Chains may name the same nodes over and over; together they get a bounded number of particles, each at least its root.
+#[test]
+fn overlapping_chains_share_a_bounded_number_of_particles() {
+    let mut a = avatar(255, chain(1));
+    a.dynamics.chains = vec![a.dynamics.chains[0].clone(); 100];
+    let rig = Rig::new(&a);
+    assert_eq!(rig.chains[0].count, 256);
+    assert_eq!(rig.chains[99].count, 1);
+    assert_eq!(rig.len(), MAX_TOTAL + 100 - MAX_TOTAL / 256);
+    run(&a, &mut State::new(&rig), &rig, 0.05, 60.0, |_| [0.0; 3]);
 }

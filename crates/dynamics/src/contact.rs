@@ -7,7 +7,7 @@ use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::state::EntryIndex;
 
-use civbb_core::math::{Pose, add, conj, cross, dot, length, mul, rotate, scale, sub};
+use civbb_core::math::{Pose, add, conj, cross, dot, length, mul, qnormalize, rotate, scale, sub};
 
 /// Largest radius after scaling, metres.
 pub const MAX_RADIUS: f32 = 3.0;
@@ -17,6 +17,9 @@ pub const MAX_HEIGHT: f32 = 6.0;
 pub const MAX_TAGS: usize = 16;
 /// Broadphase cell edge, metres.
 pub const CELL: f32 = 1.0;
+/// A contact over more cells than this is compared with every other instead of being entered in each cell: a box of 6 m
+/// reaches over 1,500 (ADR 0179).
+const MAX_CELLS: f32 = 27.0;
 
 /// A compiled sender or receiver volume.
 #[derive(Clone, Debug, PartialEq)]
@@ -185,7 +188,8 @@ struct Placed {
 }
 
 impl Placed {
-    fn cells(&self) -> impl Iterator<Item = [i32; 3]> {
+    /// The cells the body reaches; `None` for more than [`MAX_CELLS`].
+    fn cells(&self) -> Option<impl Iterator<Item = [i32; 3]>> {
         let (lo, hi): (Vec3, Vec3) = match self.body {
             Body::Round { a, b, radius } => (
                 std::array::from_fn(|k| a[k].min(b[k]) - radius),
@@ -199,7 +203,10 @@ impl Placed {
         };
         let lo: [i32; 3] = lo.map(|x| (x / CELL).floor() as i32);
         let hi: [i32; 3] = hi.map(|x| (x / CELL).floor() as i32);
-        (lo[0]..=hi[0]).flat_map(move |x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| [x, y, z])))
+        let count: f32 = (0..3).map(|k| hi[k] as f32 - lo[k] as f32 + 1.0).product();
+        let cells = (lo[0]..=hi[0])
+            .flat_map(move |x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| [x, y, z])));
+        (count <= MAX_CELLS).then_some(cells)
     }
 }
 
@@ -212,10 +219,11 @@ fn place(v: &Volume, p: &Participant, last: Vec3, dt: f32) -> Option<(Placed, Ve
     }
     let w = p.world[v.node as usize];
     let centre = w.point(v.position);
-    let rot = mul(w.rot, v.rotation);
+    // Whatever the avatar holds: a mirrored node's sizes stay positive, a rotation never stretches the shape (ADR 0179).
+    let (rot, size) = (qnormalize(mul(w.rot, v.rotation)), w.scale.abs());
     let round = |radius: f32, height: f32| {
-        let radius = (radius * w.scale).min(MAX_RADIUS);
-        let half = ((height * w.scale).min(MAX_HEIGHT) * 0.5 - radius).max(0.0);
+        let radius = (radius * size).min(MAX_RADIUS);
+        let half = ((height * size).min(MAX_HEIGHT) * 0.5 - radius).max(0.0);
         let up = rotate(rot, [0.0, 1.0, 0.0]);
         Body::Round {
             a: add(centre, scale(up, -half)),
@@ -226,10 +234,10 @@ fn place(v: &Volume, p: &Participant, last: Vec3, dt: f32) -> Option<(Placed, Ve
     let body = match v.shape {
         ContactShape::Sphere { radius } => round(radius, 0.0),
         ContactShape::Capsule { radius, height } => round(radius, height),
-        ContactShape::Box { size } => Body::Box {
+        ContactShape::Box { size: edges } => Body::Box {
             centre,
             rot,
-            half: size.map(|s| (s * w.scale).min(MAX_HEIGHT) * 0.5),
+            half: edges.map(|s| (s * size).min(MAX_HEIGHT) * 0.5),
         },
     };
     let velocity = if p.state.started && dt > 0.0 {
@@ -247,6 +255,8 @@ pub struct Scratch {
     senders: Vec<(usize, u32, Placed)>,
     /// The broadphase grid: (cell, sender) pairs, sorted.
     cells: Vec<([i32; 3], u32)>,
+    /// The senders over too many cells for the grid.
+    wide: Vec<u32>,
     /// Senders sharing a cell with the receiver at hand.
     candidates: Vec<u32>,
     /// Senders touching the receiver at hand.
@@ -266,6 +276,7 @@ pub fn step_with(scratch: &mut Scratch, avatars: &mut [Participant], permits: im
     let Scratch {
         senders,
         cells,
+        wide,
         candidates,
         now,
     } = scratch;
@@ -279,8 +290,12 @@ pub fn step_with(scratch: &mut Scratch, avatars: &mut [Participant], permits: im
         }
     }
     cells.clear();
+    wide.clear();
     for (k, (_, _, s)) in senders.iter().enumerate() {
-        cells.extend(s.cells().map(|cell| (cell, k as u32)));
+        match s.cells() {
+            Some(reached) => cells.extend(reached.map(|cell| (cell, k as u32))),
+            None => wide.push(k as u32),
+        }
     }
     cells.sort_unstable();
 
@@ -296,12 +311,17 @@ pub fn step_with(scratch: &mut Scratch, avatars: &mut [Participant], permits: im
             };
             state.receivers[i] = centre;
             candidates.clear();
-            for cell in rp.cells() {
-                let first = cells.partition_point(|&(c, _)| c < cell);
-                candidates.extend(cells[first..].iter().take_while(|&&(c, _)| c == cell).map(|&(_, k)| k));
+            if let Some(reached) = rp.cells() {
+                for cell in reached {
+                    let first = cells.partition_point(|&(c, _)| c < cell);
+                    candidates.extend(cells[first..].iter().take_while(|&&(c, _)| c == cell).map(|&(_, k)| k));
+                }
+                candidates.extend_from_slice(wide);
+                candidates.sort_unstable();
+                candidates.dedup();
+            } else {
+                candidates.extend(0..senders.len() as u32);
             }
-            candidates.sort_unstable();
-            candidates.dedup();
 
             now.clear();
             let mut value: f32 = 0.0;
@@ -317,7 +337,8 @@ pub fn step_with(scratch: &mut Scratch, avatars: &mut [Participant], permits: im
                 if !allowed || !shares_tag(&r.volume.tags, &sender.rig.senders[s_index as usize].tags) {
                     continue;
                 }
-                if gap(&rp.body, &sp.body) > 0.0 {
+                let gap = gap(&rp.body, &sp.body);
+                if gap > 0.0 || gap.is_nan() {
                     continue;
                 }
                 let sid = (sender.id, s_index);

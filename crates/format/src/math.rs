@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 pub type Vec3 = [f32; 3];
 /// `[x, y, z, w]` unit quaternion.
 pub type Quat = [f32; 4];
+/// Whether `q` is a unit quaternion, but for rounding; [`crate::validate()`] refuses rotations that are not.
+pub fn is_unit(q: &Quat) -> bool {
+    (q.iter().map(|c| c * c).sum::<f32>() - 1.0).abs() < 1e-3
+}
+
 /// Column-major 4x4 matrix.
 pub type Mat4 = [f32; 16];
 

@@ -54,6 +54,10 @@ found, each with a path (`constraints[3]: source node index 40 out of range (12)
 - Names of state entries are unique; humanoid bones, visemes and muscle frames are mapped at most once.
 - Content never writes a platform value (`platform/*` entries): no driver, curve, menu control, contact receiver or
   chain output may target one.
+- Rotations are unit quaternions; the importer normalises those of nodes, colliders, contacts and constraints. Offsets and
+  sizes are at most 100,000 in the units of their node, scales 10,000, settings of chains and constraints 1,000,000,
+  whatever their sign (ADR 0179).
+- A chain names a collider at most once. The submeshes of a mesh together have at most as many indices as the mesh.
 - Counts are capped. The defaults (`Caps::default`; a platform tier may lower them):
 
 | Cap | Default | Cap | Default |
@@ -72,6 +76,13 @@ found, each with a path (`constraints[3]: source node index 40 out of range (12)
 | contacts (senders + receivers) | 1,024 | points per graded or rolloff curve | 64 |
 | audio clips | 256 | audio sources | 256 |
 | audio actions (all states) | 4,096 | seconds of audio (all clips) | 600 |
+| submeshes | 4,096 | skin joints (all meshes) | 65,536 |
+| nodes ignored (all chains) | 4,096 | colliders named (all chains) | 4,096 |
+| constraint sources (all constraints) | 16,384 | blendshapes bound by the face | 4,096 |
+| transition conditions (all layers) | 262,144 | state actions, their operations and parts | 65,536 |
+| mask nodes and body parts (all layers) | 65,536 | layer groups | 512 |
+| blend tree children (all states) | 16,384 | children of one freeform blend tree | 256 |
+| curves of the clips played (all states) | 2,000,000 | | |
 
 ## Changing the format
 

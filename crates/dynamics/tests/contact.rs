@@ -335,6 +335,42 @@ fn scale_grows_volumes_up_to_the_caps() {
     close(s.at(1, [0.0, 3.11, 0.0]).value(), 0.0);
 }
 
+/// A mirrored prop's node has scale -1: its contacts are as large as on scale 1, boxes included (they panicked).
+#[test]
+fn contacts_on_mirrored_nodes_keep_their_size() {
+    let cube = ContactShape::Box { size: [0.2; 3] };
+    for shape in [sphere(0.1), cube] {
+        for (x, touches) in [(0.19, 1.0), (0.21, 0.0)] {
+            for (own, other) in [(-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                let mut s = pair(receiver(shape, ReceiverKind::Constant), 0.1, x);
+                (s.poses[0].scale, s.poses[1].scale) = (own, other);
+                close(s.value(), touches);
+            }
+        }
+    }
+}
+
+/// Validation keeps rotations of contacts unit, but the node's may be off: it turns the shape and never stretches it.
+#[test]
+fn a_long_rotation_does_not_stretch_a_contact() {
+    let mut s = pair(
+        receiver(ContactShape::Box { size: [0.2; 3] }, ReceiverKind::Constant),
+        0.1,
+        0.21,
+    );
+    s.poses[0].rot = [0.0, 0.0, 0.0, 100.0];
+    close(s.value(), 0.0);
+    s.at(1, [0.19, 0.0, 0.0]);
+    close(s.value(), 1.0);
+}
+
+/// An avatar whose bones overflowed is nowhere, so it touches nobody.
+#[test]
+fn contacts_at_no_place_touch_nothing() {
+    let mut s = pair(receiver(sphere(3.0), ReceiverKind::Constant), 3.0, f32::NAN);
+    close(s.value(), 0.0);
+}
+
 #[test]
 fn on_enter_fires_once_per_entry() {
     let mut s = pair(receiver(sphere(0.1), ReceiverKind::OnEnter), 0.05, 1.0);
@@ -412,7 +448,8 @@ fn the_grid_finds_pairs_across_cell_boundaries() {
 
 #[test]
 fn the_grid_matches_brute_force() {
-    // 40 avatars, each with a sender and a constant receiver of LCG-picked radii and places in an 8 m cube.
+    // 40 avatars, each with a sender and a constant receiver of LCG-picked radii and places in an 8 m cube, the largest
+    // over too many cells for the grid.
     let mut seed: u32 = 12345;
     let mut rand = move || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);

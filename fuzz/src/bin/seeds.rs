@@ -1,5 +1,8 @@
 //! Writes seed inputs for every fuzz target into `fuzz/corpus/<target>/`, generated from the CC0 corpus.
 
+#[path = "../../../crates/client/tests/hostile/avatar.rs"]
+mod avatar;
+
 use std::fs;
 use std::path::Path;
 
@@ -39,6 +42,18 @@ fn main() {
     write("compile", "lean.glb", &glb);
     write("compile", "toon-materials.gltf", TOON.as_bytes());
     write("avatar_validate", "lean.cbor", &cbor::to_vec(&lean));
+    // For `avatar_run`: every way to change a number and one to repeat a list, in every part of the document.
+    let base = avatar::Base::new();
+    avatar::show(base.change(&[]).expect("valid as it is"));
+    let mut valid = 0;
+    for how in (0u8..17).chain([200]) {
+        for part in 0..10 {
+            let change = |n: u8| -> [u8; avatar::CHANGE] { [part, how.wrapping_mul(31).wrapping_add(n), 0, how, 3 + n, 0, 0, 0] };
+            valid += u32::from(base.change(&change(0)).is_some());
+            write("avatar_run", &format!("{part}-{how}.bin"), &[change(0), change(97)].concat());
+        }
+    }
+    assert!(valid > 60, "only {valid} of the changes are valid");
     let imported = import(&glb, &Limits::default(), |_| None).expect("lean imports");
     let signed = package(imported, Platform::Desktop).encode_signed(&SigningKey::from_bytes(&[7; 32]));
     write("package_decode", "lean.civpkg", &signed);

@@ -616,7 +616,8 @@ fn advance(rig: &Rig, c: usize, ctx: &Ctx, ps: &mut Particles, turn: &mut [Quat]
             let len = length(base(k));
             let to = sub(target, ps.pos[p]);
             let reach = if k == g as usize {
-                length(to).clamp(len * (1.0 - rig.max_squish[k]), len * (1.0 + rig.max_stretch[k]))
+                // Not `clamp`, which panics if a bone's length is no number.
+                (length(to).max(len * (1.0 - rig.max_squish[k]))).min(len * (1.0 + rig.max_stretch[k]))
             } else {
                 len
             };

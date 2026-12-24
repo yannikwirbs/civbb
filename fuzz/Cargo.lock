@@ -717,15 +717,19 @@ dependencies = [
 name = "civbb-fuzz"
 version = "0.0.0"
 dependencies = [
+ "civbb-anim",
  "civbb-audio",
  "civbb-client",
+ "civbb-core",
  "civbb-corpus",
  "civbb-format",
  "civbb-pipeline",
  "civbb-protocol",
+ "civbb-render",
  "ed25519-dalek",
  "image",
  "libfuzzer-sys",
+ "serde_json",
 ]
 
 [[package]]

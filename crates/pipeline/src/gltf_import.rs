@@ -8,9 +8,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
+use civbb_core::math::qnormalize;
 use civbb_format::hierarchy::{Hierarchy, Node, NodeIndex};
 use civbb_format::material::{Material, Texture};
-use civbb_format::math::{Transform, Vec3};
+use civbb_format::math::{Quat, Transform, Vec3, is_unit};
 use civbb_format::mesh::Mesh;
 use civbb_format::{Avatar, BlobId, Caps, Document, Role};
 use gltf::Document as Gltf;
@@ -190,6 +191,7 @@ pub fn import(
         avatar.audio = n.audio;
         avatar.state = n.state;
     }
+    unit_rotations(&mut avatar);
     let validate = |avatar: &Document| {
         civbb_format::validate(avatar, &limits.caps, |id| im.blobs.contains_key(&id)).map_err(|errors| {
             let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -214,6 +216,26 @@ pub fn import(
         blobs: im.blobs,
         warnings: im.warnings,
     })
+}
+
+/// Normalises the rotations beside the nodes', as Unity does when it uses them; the format takes unit ones only.
+fn unit_rotations(a: &mut Document) {
+    let contacts = &mut a.contacts;
+    let volumes = (contacts.senders.iter_mut().map(|s| &mut s.volume))
+        .chain(contacts.receivers.iter_mut().map(|r| &mut r.volume))
+        .map(|v| &mut v.rotation);
+    let colliders = a.dynamics.colliders.iter_mut().map(|c| &mut c.rotation);
+    let constraints = (a.constraints.iter_mut())
+        .flat_map(|c| std::iter::once(&mut c.rest).chain(c.sources.iter_mut().map(|s| &mut s.offset)))
+        .map(|t| &mut t.rotation);
+    for q in volumes.chain(colliders).chain(constraints) {
+        *q = unit_rotation(*q);
+    }
+}
+
+/// `q` as it is if [`is_unit`] accepts it, so that files with good rotations keep their bits.
+fn unit_rotation(q: Quat) -> Quat {
+    if is_unit(&q) { q } else { qnormalize(q) }
 }
 
 impl Importer<'_> {
@@ -452,7 +474,7 @@ impl Importer<'_> {
                     parent,
                     rest: Transform {
                         translation,
-                        rotation,
+                        rotation: unit_rotation(rotation),
                         scale,
                     },
                     active,
