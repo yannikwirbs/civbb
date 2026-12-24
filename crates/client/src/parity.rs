@@ -266,7 +266,7 @@ pub fn rig(avatar: &Document) -> Rig {
     }
 }
 
-/// The world-space bounds of what the avatar shows at rest: the vertices of meshes on active nodes after
+/// The world-space bounds of what the avatar shows at rest: the vertices of the meshes drawn after
 /// [`FRAMES_PER_STATE`] frames, skinned and with shape weights applied. All zero when nothing shows.
 pub fn rest_bounds(avatar: &Document) -> (Vec3, Vec3) {
     let mut island = Island::new(Arc::new(Model::new(avatar)), 1, true, Pose::IDENTITY);
@@ -274,8 +274,8 @@ pub fn rest_bounds(avatar: &Document) -> (Vec3, Vec3) {
         frame::step(std::slice::from_mut(&mut island), |_, _| true, DT);
     }
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for (mesh, vertices) in avatar.meshes.iter().zip(placed(avatar, &island)) {
-        if island.active()[mesh.node as usize] {
+    for (&drawn, vertices) in island.drawn().iter().zip(placed(avatar, &island)) {
+        if drawn {
             for p in vertices {
                 for k in 0..3 {
                     lo[k] = lo[k].min(p[k]);

@@ -62,6 +62,9 @@ struct NodeFlags {
     /// First-person visibility of the node's mesh; only on a node carrying a mesh.
     #[serde(default)]
     first_person: FirstPerson,
+    /// Whether the node's mesh starts not drawn, until a clip makes it visible; only on a node carrying a mesh.
+    #[serde(default)]
+    hidden: bool,
 }
 
 fn yes() -> bool {
@@ -152,7 +155,7 @@ impl Importer<'_> {
         Ok(Some(d))
     }
 
-    /// Applies `CIVBB_node` (activity, first-person visibility) and `CIVBB_materials_toon` to the imported nodes,
+    /// Applies `CIVBB_node` (activity, visibility) and `CIVBB_materials_toon` to the imported nodes,
     /// meshes and materials.
     pub(super) fn native_nodes_and_materials(&mut self) -> Result<(), String> {
         let doc = self.doc;
@@ -167,7 +170,8 @@ impl Importer<'_> {
             self.nodes[at as usize].active = flags.active;
             if let Some(&m) = self.node_meshes.get(&at) {
                 self.meshes[m].first_person = flags.first_person;
-            } else if flags.first_person != FirstPerson::default() {
+                self.meshes[m].hidden = flags.hidden;
+            } else if flags.first_person != FirstPerson::default() || flags.hidden {
                 return Err(format!("CIVBB_node: node {} has no mesh", node.index()));
             }
         }

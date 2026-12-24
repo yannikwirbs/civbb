@@ -38,6 +38,10 @@ pub struct Model {
     parents: Vec<Option<NodeIndex>>,
     rest: Vec<Transform>,
     active: Vec<bool>,
+    /// Per mesh, its node and whether it starts hidden.
+    meshes: Vec<(NodeIndex, bool)>,
+    /// The meshes clips show and hide, each with its animator slot.
+    switched: Vec<(MeshIndex, Slot)>,
     /// Per mesh, each blendshape's default weight (0 to 1).
     shapes: Vec<Vec<f32>>,
     /// Per contact receiver, the state entry its value goes to; `None` without one or without an animator.
@@ -136,12 +140,15 @@ impl Model {
         }
         renderers.sort_by_key(|r| r.mesh);
         let mut swaps = vec![Vec::new(); avatar.meshes.len()];
+        let mut switched = Vec::new();
         for (slot, t) in controller
             .iter()
             .flat_map(|c| c.bound.bindings.targets.iter().enumerate())
         {
-            if let Target::MaterialSlot(mesh, submesh) = *t {
-                swaps[mesh as usize].push((submesh, slot as Slot));
+            match *t {
+                Target::MaterialSlot(mesh, submesh) => swaps[mesh as usize].push((submesh, slot as Slot)),
+                Target::RendererEnabled(mesh) => switched.push((mesh, slot as Slot)),
+                _ => {}
             }
         }
         let nodes = &avatar.hierarchy.nodes;
@@ -172,6 +179,8 @@ impl Model {
             parents: nodes.iter().map(|n| n.parent).collect(),
             rest: nodes.iter().map(|n| n.rest).collect(),
             active: nodes.iter().map(|n| n.active).collect(),
+            meshes: avatar.meshes.iter().map(|m| (m.node, m.hidden)).collect(),
+            switched,
             shapes: avatar
                 .meshes
                 .iter()
@@ -239,6 +248,8 @@ pub struct Island {
     /// Each node's own active flag, before its ancestors are taken into account.
     own_active: Vec<bool>,
     active: Vec<bool>,
+    /// Per mesh, whether it is drawn.
+    drawn: Vec<bool>,
     world: Vec<Pose>,
     /// Each node's world matrix while any node scales its axes differently, else empty: `world` says it all (ADR 0189).
     matrices: Vec<Mat4>,
@@ -267,6 +278,7 @@ impl Island {
             locals: model.rest.clone(),
             own_active: model.active.clone(),
             active: vec![false; n],
+            drawn: vec![false; model.meshes.len()],
             world: Vec::with_capacity(n),
             matrices: Vec::new(),
             constraint_scratch: Default::default(),
@@ -358,6 +370,11 @@ impl Island {
     /// Whether each node is active after the last step, its ancestors included.
     pub fn active(&self) -> &[bool] {
         &self.active
+    }
+
+    /// Whether each mesh is drawn after the last step: its node is active and its renderer on.
+    pub fn drawn(&self) -> &[bool] {
+        &self.drawn
     }
 
     /// Writes each mesh's blendshape weights (0 to 1) after the last step into `out`: the animator's value where a
@@ -515,6 +532,7 @@ impl Island {
             locals,
             own_active,
             active,
+            drawn,
             world,
             matrices,
             constraint_scratch,
@@ -589,6 +607,15 @@ impl Island {
             }
             for i in 0..active.len() {
                 active[i] = own_active[i] && m.parents[i].is_none_or(|p| active[p as usize]);
+            }
+            for (d, &(node, hidden)) in drawn.iter_mut().zip(&m.meshes) {
+                *d = !hidden && active[node as usize];
+            }
+            if let Some(a) = animator.as_ref() {
+                for &(mesh, slot) in &m.switched {
+                    let node = m.meshes[mesh as usize].0;
+                    drawn[mesh as usize] = a.pose()[slot as usize] >= 0.5 && active[node as usize];
+                }
             }
         });
         // In the step itself, so that no event is lost however often an island steps between frames.

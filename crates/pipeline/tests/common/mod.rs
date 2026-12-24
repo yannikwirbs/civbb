@@ -47,8 +47,8 @@ pub fn same_look(before: &Document, after: &Document, name: &str) {
 /// weights and skinning, sorted.
 pub fn look(avatar: &Document, island: &Island) -> Vec<(u32, [[f32; 3]; 3])> {
     let mut out = Vec::new();
-    for (mesh, placed) in avatar.meshes.iter().zip(placed(avatar, island)) {
-        if !island.active()[mesh.node as usize] {
+    for ((mesh, placed), &drawn) in (avatar.meshes.iter().zip(placed(avatar, island))).zip(island.drawn()) {
+        if !drawn {
             continue;
         }
         for s in &mesh.submeshes {

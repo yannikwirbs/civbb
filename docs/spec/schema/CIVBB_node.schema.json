@@ -40,6 +40,11 @@
       "default": "auto",
       "description": "First-person visibility of the node's mesh; only on a node carrying a mesh."
     },
+    "hidden": {
+      "default": false,
+      "description": "Whether the node's mesh starts not drawn, until a clip makes it visible; only on a node carrying a mesh.",
+      "type": "boolean"
+    },
     "version": {
       "description": "Extension version (ADR 0087).",
       "maximum": 1,

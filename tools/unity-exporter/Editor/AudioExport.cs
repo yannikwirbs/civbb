@@ -34,7 +34,7 @@ namespace Civbb.Exporter
         public AudioExport(Transform root, Func<Transform, int> node, Func<byte[], int> view, Action<string> skip)
         {
             (this.root, this.view, this.skip) = (root, view, skip);
-            foreach (var s in root.GetComponentsInChildren<AudioSource>(true))
+            foreach (var s in root.GetComponentsInChildren<AudioSource>(true).Where(s => node(s.transform) >= 0))
             {
                 if (!s.enabled || s.mute)
                 {

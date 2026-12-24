@@ -12,9 +12,10 @@ namespace Civbb.Exporter
 {
     static class ConstraintExport
     {
-        /// The extension JSON (null without constraints) and a report fragment; `extra` (VRChat constraints, ADR
-        /// 0042) go after Unity's.
-        public static (string json, string report) Write(Transform root, Func<Transform, int> node, IList<string> extra)
+        /// The extension JSON (null without constraints) and a report fragment; `works` says whether a component does anything,
+        /// `extra` (VRChat constraints, ADR 0042) go after Unity's.
+        public static (string json, string report) Write(Transform root, Func<Transform, int> node, Func<Component, bool> works,
+            IList<string> extra)
         {
             var list = new List<string>();
             int missingSources = 0, skipped = 0;
@@ -22,6 +23,10 @@ namespace Civbb.Exporter
             {
                 foreach (var c in t.GetComponents<IConstraint>())
                 {
+                    if (!works((Component)c))
+                    {
+                        continue;
+                    }
                     var kind = Kind(c, node, out var axes, out var rest, out var offsets);
                     if (kind == null)
                     {
@@ -43,7 +48,7 @@ namespace Civbb.Exporter
                         parts.Add($"{{\"node\":{n},\"weight\":{Num(sources[i].weight)},\"offset\":{offset}}}");
                     }
                     list.Add($"{{\"kind\":{kind},\"target\":{node(t)},\"sources\":[{string.Join(",", parts)}]," +
-                        $"\"weight\":{Num(c.weight)},\"active\":{Bool(c.constraintActive)},\"axes\":{axes},\"rest\":{rest}}}");
+                        $"\"weight\":{Num(c.weight)},\"active\":{Bool(c.constraintActive && ((Behaviour)c).enabled)},\"axes\":{axes},\"rest\":{rest}}}");
                 }
             }
             var report = $"{list.Count} Unity constraints ({skipped} skipped, {missingSources} sources outside the prefab)";

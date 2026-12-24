@@ -225,6 +225,15 @@ pub fn import(
     })
 }
 
+/// The flag `name` of a node's `extras`: the Unity exporter's `active` (ADR 0041) and `hidden` (ADR 0198).
+fn extra(node: &gltf::Node, name: &str) -> Option<bool> {
+    let raw = node.extras().as_ref()?;
+    serde_json::from_str::<serde_json::Value>(raw.get())
+        .ok()?
+        .get(name)?
+        .as_bool()
+}
+
 /// Normalises the rotations beside the nodes', as Unity does when it uses them; the format takes unit ones only.
 fn unit_rotations(a: &mut Document) {
     let contacts = &mut a.contacts;
@@ -481,10 +490,7 @@ impl<'a> Importer<'a> {
                 }
                 let (translation, rotation, scale) = node.transform().decomposed();
                 // `extras.active: false` marks an inactive node (ADR 0041).
-                let active = node.extras().as_ref().is_none_or(|raw| {
-                    serde_json::from_str::<serde_json::Value>(raw.get())
-                        .map_or(true, |v| v.get("active") != Some(&serde_json::Value::Bool(false)))
-                });
+                let active = extra(node, "active") != Some(false);
                 self.map[c] = Some(self.nodes.len() as NodeIndex);
                 self.nodes.push(Node {
                     name,

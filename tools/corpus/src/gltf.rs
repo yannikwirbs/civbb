@@ -85,8 +85,8 @@ pub fn to_glb(a: &Document) -> Vec<u8> {
     glb(serde_json::to_vec(&doc).expect("json"), bin)
 }
 
-/// As [`to_glb`], plus the native `CIVBB_*` extensions (ADRs 0086, 0101) for what glTF lacks: node activity and
-/// first-person flags, toon materials, the avatar role, state table, behaviour and clips, constraints, dynamics,
+/// As [`to_glb`], plus the native `CIVBB_*` extensions (ADRs 0086, 0101) for what glTF lacks: node activity,
+/// visibility and first-person flags, toon materials, the avatar role, state table, behaviour and clips, constraints, dynamics,
 /// contacts and audio sources. Node indices are glTF indices, which [`to_glb`] keeps equal to the document's; mesh
 /// references name the node carrying the mesh.
 pub fn to_source_glb(a: &Document) -> Vec<u8> {
@@ -105,6 +105,9 @@ pub fn to_source_glb(a: &Document) -> Vec<u8> {
     }
     for m in a.meshes.iter().filter(|m| m.first_person != FirstPerson::default()) {
         flags[m.node as usize].insert("first_person".into(), json!(m.first_person));
+    }
+    for m in a.meshes.iter().filter(|m| m.hidden) {
+        flags[m.node as usize].insert("hidden".into(), json!(true));
     }
     for (i, f) in flags.into_iter().enumerate().filter(|(_, f)| !f.is_empty()) {
         doc["nodes"][i]["extensions"] = json!({"CIVBB_node": versioned(Value::Object(f))});

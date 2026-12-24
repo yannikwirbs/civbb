@@ -7,7 +7,7 @@ use civbb_format::math::{Mat4, Vec3};
 use civbb_format::mesh::{BlendShape, Mesh, ShapeDelta, Skin, Submesh};
 use gltf::mesh::{Mode, Semantic};
 
-use super::Importer;
+use super::{Importer, extra};
 use crate::accessor::{arrays, floats, uints};
 use crate::merge::NO_TANGENT;
 
@@ -67,6 +67,7 @@ impl Importer<'_> {
             name: self.nodes[at as usize].name.clone(),
             node: at,
             skin: node.skin().map(|s| self.skin(&s)).transpose()?,
+            hidden: extra(node, "hidden") == Some(true),
             ..Mesh::default()
         };
         let any = |s: Semantic| gmesh.primitives().any(|p| p.get(&s).is_some());
