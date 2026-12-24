@@ -3,14 +3,15 @@
 # the release binaries, then per export: compile the package, run `civbb-client parity`, keep the full report.
 # Prints one line per export with numbers copied from the report unrounded: the overall light, the number of red
 # states, and the rest state's per-view means (and interior means when present). With --against <old out dir>,
-# each line also shows that run's rest view means. Encoded textures are cached in corpus/local/texture-cache
+# each line also shows that run's rest view means, and every state that got worse gets a line of its own: another
+# light, or a view's mean up by more than 0.002. Encoded textures are cached in corpus/local/texture-cache
 # (ADR 0097): ~15 min for all 13 exports on an empty cache,
 # ~1 min when no texture changed. Run it in the background.
 # Usage: tools/parity.sh [--against <old out dir>] <out dir> [name regex]
 set -u
 against=
 if [ "${1:-}" = --against ]; then against=$2; shift 2; fi
-[ $# -ge 1 ] || { sed -n '2,9p' "$0" >&2; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,11p' "$0" >&2; exit 2; }
 out=$1
 filter=${2:-.}
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,9 +38,21 @@ line += " ".join(repr(v["mean"]) for v in r["views"])
 if all("interior" in v for v in r["views"]):
     line += "  interior " + " ".join(repr(v["interior"]["mean"]) for v in r["views"])
 if sys.argv[2]:
-    _, o = rest(sys.argv[2])
+    old, o = rest(sys.argv[2])
     line += "  | before " + (" ".join(repr(v["mean"]) for v in o["views"]) if o else "none")
 print(line)
+if sys.argv[2] and o:
+    was = {s["name"]: s for s in old["states"]}
+    order = ["green", "yellow", "red"]
+    for s in states:
+        b = was.pop(s["name"], None)
+        if b is None:
+            continue
+        rise = max(v["mean"] - w["mean"] for v, w in zip(s["views"], b["views"]))
+        if rise > 0.002 or order.index(s["light"]) > order.index(b["light"]):
+            print("  worse:", s["name"], b["light"], "->", s["light"], "largest rise of a view mean", repr(rise))
+    if was:
+        print("  gone: " + ", ".join(was))
 '
 while IFS='|' read -r name _; do
   echo "$name" | grep -qE "$filter" || continue
