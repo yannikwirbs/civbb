@@ -11,7 +11,7 @@ fuzz_target!(|data: &[u8]| {
         let written = OpusClip::write(clip.channels, clip.pre_skip, clip.samples, &packets);
         assert_eq!(written.as_deref(), Ok(data));
     }
-    if let Ok(a) = cbor::from_slice::<Document>(data, 16 << 20) {
+    if let Ok(a) = cbor::from_slice::<Document>(data, 16 << 20, 256 << 20) {
         let _ = validate(&a, &Caps::default(), |_| true);
     }
 });

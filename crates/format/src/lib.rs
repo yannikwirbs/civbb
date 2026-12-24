@@ -465,13 +465,13 @@ pub(crate) mod testutil {
     #[test]
     fn avatar_cbor_round_trip() {
         let a = sample_avatar();
-        let back: Document = cbor::from_slice(&cbor::to_vec(&a), usize::MAX).unwrap();
+        let back: Document = cbor::from_slice(&cbor::to_vec(&a), usize::MAX, usize::MAX).unwrap();
         assert_eq!(a, back);
     }
 
     #[test]
     fn decode_rejects_oversized_input() {
         let bytes = cbor::to_vec(&sample_avatar());
-        assert!(cbor::from_slice::<Document>(&bytes, bytes.len() - 1).is_err());
+        assert!(cbor::from_slice::<Document>(&bytes, bytes.len() - 1, usize::MAX).is_err());
     }
 }

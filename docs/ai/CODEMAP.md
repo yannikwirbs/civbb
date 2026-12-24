@@ -139,6 +139,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/bench.rs`: `civbb-client bench` end to end: a tiny run prints a JSON report with one run per worker count, of a corpus
 - `tests/controller.rs`: The character controller over the test world (ADR 0110, #144): stairs and the 30° ramp climb to the platform on
 - `tests/cull.rs`: Frustum culling of mesh instances (ADR 0077): the bounds hold every skinned vertex in every parity state, and
+- `tests/decode.rs`: Decoding a stranger's package root takes no more memory than its limit, whatever the root holds, and real avatars stay far
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
@@ -203,7 +204,7 @@ Internal deps: none
 - `src/audio.rs`: Audio sources and their clips, the state action that drives them, and the blob an Opus clip is stored in (ADR
 - `src/avatar.rs`: The avatar role: what a document needs to be worn (ADR 0085 point 5).
 - `src/blob.rs`: Content addresses: BLAKE3 hashes identifying blobs.
-- `src/cbor.rs`: CBOR encoding helpers with bounded decoding for untrusted input.
+- `src/cbor.rs`: CBOR encoding, and decoding of untrusted input within a bound on the memory it takes (ADR 0188).
 - `src/constraint.rs`: Transform constraints (position, rotation, scale, parent, aim, look-at) with Unity's semantics (ADR 0018).
 - `src/cost.rs`: Cost profile: counted and measured CPU, GPU, memory and network cost of content (design doc §8).
 - `src/document.rs`: The document root: parts shared by every kind of content, and the role saying which kind it is (ADR 0085).
@@ -599,6 +600,7 @@ Internal deps: none
 - `docs/adr/0185-write-defaults-as-unity-evaluates-them.md`: 0185: Write Defaults as Unity evaluates them: controllers on their own, layers that hold, freeze and pass through
 - `docs/adr/0186-tangents-for-normal-maps.md`: 0186: The importer computes missing tangents with MikkTSpace; the renderer leaves a normal map out where there is none
 - `docs/adr/0187-what-the-microphone-goes-through.md`: 0187: What the microphone goes through: echo cancellation, noise suppression, automatic gain
+- `docs/adr/0188-a-packages-root-has-a-memory-limit.md`: 0188: A package's root has a memory limit, kept by our own CBOR reader
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
