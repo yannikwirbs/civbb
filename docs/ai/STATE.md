@@ -314,6 +314,12 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 - A tangent of `[0, 0, 0, 1]` means none: the normal map is left out there, and where the tangent lies along the normal (ADR 0186).
   Test helpers of `render/tests/draw.rs`: `tests/common/mod.rs`.
+- Node scale (#253, ADR 0189): drawing uses `Island::matrix`/`place` (`math::world_matrices`, filled only while `evenly_scaled` is
+  false), everything that moves bones uses `Pose`; `Island::world` positions come from the matrices then. The importer's `scale.rs`
+  winds triangles, flips tangent handedness and corrects rigid normals for the rest pose, by the mesh node's determinant or the
+  skin's `skeleton` (Unity's root bone). Format meshes are therefore wound as drawn, not as glTF has them: generated documents
+  with mirrored nodes go through `to_source_glb` and `import`. `civbb_corpus::scales::add` has such parts. `Scales.cs`
+  (unity-truth, needs `--graphics`) records how Unity draws them; `pipeline/tests/scale.rs` replays it.
 - Toon outlines (ADR 0034): inverted hulls, a second indirect draw per outlined toon submesh (`Shader::Outline`,
   front faces culled), width in metres times the width texture's G channel sampled in the vertex shader, unlit
   outline colour times the outline texture. Material records are 164 words (toon: light model and bounds, matcap blend, tint and mask, rim
@@ -758,6 +764,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Voice::process(Parts)`: all on through `on_microphone`, none through `Voice::start`, so tests with tones are untouched.
   Toggles in `menu/voice.rs` under Microphone. Tests: `audio/tests/process.rs` (generated voice in `tests/made`),
   `client/tests/voice_controls.rs`. Clocks over 50 ppm apart let echo through now and then. Never heard by a person.
+- The voice encoder is always told to expect 5 % loss (`opus::EXPECTED_LOSS`, ADR 0191): 24 kbit/s, pinned in `audio/tests/opus.rs`.
 - Voice controls (ADR 0172): `audio/src/lips.rs`: `Lips::read(frame) -> Mouth { viseme, level }`, about 25 µs per 20 ms, on the
   voice thread; `Speaker::mouth`, `set_gain`. `Control::set_volume` (0 to 1, before the limiter). `device::{outputs, inputs}`,
   `Output::choose`, `Microphone::choose`. Client: `hearing.rs` (`Hearing`: volume, earmuffs, per player `other`/`other_mut`,

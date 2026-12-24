@@ -128,3 +128,7 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   VK_KHRONOS_PROFILES_EMULATE_PORTABILITY=false`. Break a limit once to see that it is on.
 - Leaked Vulkan objects are reported only when the device is destroyed, after a test's `validation_errors() == 0`: read stderr
   for "leaked objects" with `--nocapture` (#246).
+- Unity turns skinned normals by the plain bone matrix and rigid ones by the inverse transpose, and winds a skinned mesh by its root
+  bone, not its bones (#253). Render a normal and `VFACE` to an ARGBFloat target to see such rules; a scratch project with only a
+  few modules starts in about 30 s.
+- A matrix's longest column does not bound how far it stretches once it shears; for a box use the length of each row (#253).
