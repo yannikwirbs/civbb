@@ -5,6 +5,8 @@ use civbb_format::material::{
     AlphaMode, ColorSpace, ImageFormat, Material, MaterialModel, Pbr, Texture, TextureSlot, Unlit,
 };
 use civbb_format::math::Vec3;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{ExtendedColorType, ImageEncoder};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -45,7 +47,78 @@ pub(super) fn mtoon0_saved([shift, toony]: [f32; 2]) -> [f32; 2] {
     [shade, if shade == 1.0 { 0.0 } else { (1.0 - lit) / (1.0 - shade) }]
 }
 
+/// An image's R channel as a grey PNG; `None` where G is the same.
+fn red_as_grey(bytes: &[u8], format: ImageFormat) -> Result<Option<Vec<u8>>, String> {
+    let image = crate::texture::decode(bytes, format)?;
+    if image.pixels().all(|p| p[0] == p[1]) {
+        return Ok(None);
+    }
+    let red: Vec<u8> = image.pixels().map(|p| p[0]).collect();
+    let mut png = Vec::new();
+    PngEncoder::new_with_quality(&mut png, CompressionType::Best, FilterType::Adaptive)
+        .write_image(&red, image.width(), image.height(), ExtendedColorType::L8)
+        .map_err(|e| e.to_string())?;
+    Ok(Some(png))
+}
+
 impl Importer<'_> {
+    /// Reports what a MToon 0.x material shows that the Toon model has no place for. `float` reads a property with its
+    /// default, `has` tells whether a texture is set, `rim` is the rim colour.
+    pub(super) fn mtoon0_losses(
+        &mut self,
+        name: &str,
+        float: impl Fn(&str, f32) -> f32,
+        has: impl Fn(&str) -> bool,
+        rim: Vec3,
+    ) {
+        let speeds = ["_UvAnimScrollX", "_UvAnimScrollY", "_UvAnimRotation"];
+        let moving: Vec<&str> = speeds.into_iter().filter(|k| float(k, 0.0) != 0.0).collect();
+        let mut lost = |what: &str| self.warnings.push(format!("material `{name}`: MToon {what} dropped"));
+        if !moving.is_empty() {
+            lost(&format!("UV animation ({})", moving.join(", ")));
+        }
+        if has("_RimTexture") && rim != [0.0; 3] {
+            lost("rim texture (_RimTexture)");
+        }
+        if has("_ShadingGradeTexture") && float("_ShadingGradeRate", 1.0) != 0.0 {
+            lost("shading grade texture (_ShadingGradeTexture)");
+        }
+    }
+
+    /// The slot of a texture whose R channel is the outline width (MToon 0.x), for the renderer, which reads G: the same
+    /// texture where both are equal, else a grey copy of R.
+    pub(super) fn width_from_red(&mut self, slot: TextureSlot) -> TextureSlot {
+        let t = self.textures[slot.texture as usize].clone();
+        let texture = match self.red_widths.get(&t.blob) {
+            Some(i) => *i,
+            None => {
+                let i = match red_as_grey(&self.blobs[&t.blob], t.format) {
+                    Ok(None) => slot.texture,
+                    Ok(Some(png)) => {
+                        let blob = BlobId::of(&png);
+                        self.blobs.insert(blob, png);
+                        self.textures.push(Texture {
+                            format: ImageFormat::Png,
+                            blob,
+                            ..t.clone()
+                        });
+                        self.textures.len() as u32 - 1
+                    }
+                    Err(e) => {
+                        self.warnings.push(format!(
+                            "outline width texture `{}`: {e}; its G channel is read",
+                            t.name
+                        ));
+                        slot.texture
+                    }
+                };
+                self.red_widths.insert(t.blob, i);
+                i
+            }
+        };
+        TextureSlot { texture, ..slot }
+    }
+
     pub(super) fn material(&mut self, m: &gltf::Material) -> Material {
         let pbr = m.pbr_metallic_roughness();
         let alpha = match m.alpha_mode() {

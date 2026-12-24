@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 
 use bevy_mikktspace::{Geometry, TangentSpace, generate_tangents};
-use civbb_format::material::MaterialModel;
-use civbb_format::mesh::{Mesh, ShapeDelta};
+use civbb_format::animator::{Clip, MeshProperty, Target};
+use civbb_format::material::{Material, MaterialModel, TextureSlot};
+use civbb_format::mesh::{Mesh, MeshIndex, ShapeDelta};
 
 use super::Importer;
 use crate::merge::NO_TANGENT;
@@ -13,17 +14,34 @@ use crate::merge::NO_TANGENT;
 const FAN: u8 = 128;
 
 impl Importer<'_> {
-    /// Gives vertices tangents where a normal map needs them and the file has none. Runs once the materials are final.
-    pub(super) fn tangents(&mut self) -> Result<(), String> {
+    /// Gives vertices tangents where a normal map needs them and the file has none, also one that only a material `clips`
+    /// swap in brings. Runs once the materials are final.
+    pub(super) fn tangents<'c>(&mut self, clips: impl Iterator<Item = &'c Clip>) -> Result<(), String> {
+        // Per mesh and submesh, the first normal map among the materials swapped in.
+        let mut swapped: HashMap<(MeshIndex, u8), TextureSlot> = HashMap::new();
+        for c in clips.flat_map(|c| &c.curves) {
+            if let Target::Mesh {
+                mesh,
+                property: MeshProperty::MaterialSlot { submesh },
+            } = c.target
+            {
+                // The animator refuses the other values.
+                let index = |v: f32| (v >= 0.0 && v.fract() == 0.0).then_some(v as usize);
+                let materials = c.keys.iter().filter_map(|k| self.materials.get(index(k.value)?));
+                if let Some(map) = materials.filter_map(normal_map).next() {
+                    swapped.entry((mesh, submesh)).or_insert(map);
+                }
+            }
+        }
         for mesh in 0..self.meshes.len() {
             let mut m = std::mem::take(&mut self.meshes[mesh]);
-            self.mesh_tangents(&mut m)?;
+            self.mesh_tangents(&mut m, |s| swapped.get(&(mesh as u32, u8::try_from(s).ok()?)).copied())?;
             self.meshes[mesh] = m;
         }
         Ok(())
     }
 
-    fn mesh_tangents(&mut self, m: &mut Mesh) -> Result<(), String> {
+    fn mesh_tangents(&mut self, m: &mut Mesh, swapped: impl Fn(usize) -> Option<TextureSlot>) -> Result<(), String> {
         let count = m.positions.len();
         let none = |t: &[f32; 4]| t[..3] == [0.0; 3];
         let missing: Vec<bool> = if m.tangents.is_empty() {
@@ -34,13 +52,11 @@ impl Importer<'_> {
         // A vertex whose triangles disagree is split: the vertex and the tangent of each copy, and their indices.
         let mut copies: Vec<(u32, [f32; 4])> = Vec::new();
         let mut index: HashMap<(u32, [u32; 4]), u32> = HashMap::new();
-        for s in m.submeshes.clone() {
-            let map = match &self.materials[s.material as usize].model {
-                MaterialModel::Pbr(p) => p.normal_tex,
-                MaterialModel::Toon(t) => t.normal.map(|n| n.tex),
-                MaterialModel::Unlit(_) => None,
+        for (i, s) in m.submeshes.clone().into_iter().enumerate() {
+            let own = normal_map(&self.materials[s.material as usize]);
+            let Some(map) = own.or_else(|| swapped(i)) else {
+                continue;
             };
-            let Some(map) = map else { continue };
             // The renderer takes a second UV set that is not there from the first.
             let second = map.uv_set == 1 && !m.uv1.is_empty();
             let uv = if second { &m.uv1 } else { &m.uv0 };
@@ -103,6 +119,14 @@ impl Importer<'_> {
             }
         }
         Ok(())
+    }
+}
+
+fn normal_map(m: &Material) -> Option<TextureSlot> {
+    match &m.model {
+        MaterialModel::Pbr(p) => p.normal_tex,
+        MaterialModel::Toon(t) => t.normal.map(|n| n.tex),
+        MaterialModel::Unlit(_) => None,
     }
 }
 

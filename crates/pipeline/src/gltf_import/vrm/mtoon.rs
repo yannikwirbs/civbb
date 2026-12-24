@@ -134,7 +134,8 @@ impl Importer<'_> {
         let normal_tex = slot("_BumpMap", ColorSpace::Linear);
         let shade_tex = slot("_ShadeTexture", ColorSpace::Srgb);
         let emissive_tex = slot("_EmissionMap", ColorSpace::Srgb);
-        let outline_width_tex = slot("_OutlineWidthTexture", ColorSpace::Linear);
+        // UniVRM reads and writes every texture of 0.x but the normal map as sRGB (`VRMMToonTextureImporter`, v0.131.5).
+        let mut outline_width_tex = slot("_OutlineWidthTexture", ColorSpace::Srgb);
         let matcap_tex = self.mtoon_slot(&t["_SphereAdd"], ColorSpace::Srgb);
         let outline_width = match num(&f["_OutlineWidthMode"], 0.0) as i32 {
             // MToon 0.x world outline width is in centimetres.
@@ -146,6 +147,9 @@ impl Importer<'_> {
             }
             _ => 0.0,
         };
+        if outline_width != 0.0 {
+            outline_width_tex = outline_width_tex.map(|s| self.width_from_red(s));
+        }
         let alpha = match num(&f["_BlendMode"], 0.0) as i32 {
             1 => AlphaMode::Mask {
                 cutoff: num(&f["_Cutoff"], 0.5),
@@ -155,9 +159,15 @@ impl Importer<'_> {
         };
         let color = |key: &str, default: [f32; 4]| srgb(arr(&v[key], default));
         let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
+        // `[HDR]` in the shader since the first version with a rim (MToon 2.0): saved linear, like the emission. UniVRM's
+        // migration to 1.0 converts the rim from sRGB all the same.
+        let hdr = |key: &str| rgb(arr(&v[key], [0.0, 0.0, 0.0, 1.0]));
+        let name = self.materials[i].name.clone();
+        let has = |k: &str| index(&t[k]).is_some();
+        self.mtoon0_losses(&name, |k, d| num(&f[k], d), has, hdr("_RimColor"));
         let [shade_shift, shade_toony] = mtoon0_shade(num(&f["_ShadeShift"], 0.0), num(&f["_ShadeToony"], 0.9));
         Material {
-            name: self.materials[i].name.clone(),
+            name,
             model: MaterialModel::Toon(Toon {
                 base_color: color("_Color", [1.0; 4]),
                 base_color_tex,
@@ -171,16 +181,12 @@ impl Importer<'_> {
                     scale: num(&f["_BumpScale"], 1.0),
                 }),
                 emission: Some(Emission {
-                    // `[HDR]` in the shader: saved linear.
-                    color: rgb(arr(&v["_EmissionColor"], [0.0, 0.0, 0.0, 1.0])),
+                    color: hdr("_EmissionColor"),
                     tex: emissive_tex,
                     main_strength: 0.0,
                 }),
                 matcaps: matcap_tex.map(|tex| matcap(tex, 1.0)).into_iter().collect(),
-                rim: Some(rim(
-                    rgb(color("_RimColor", [0.0, 0.0, 0.0, 1.0])),
-                    num(&f["_RimFresnelPower"], 1.0),
-                )),
+                rim: Some(rim(hdr("_RimColor"), num(&f["_RimFresnelPower"], 1.0))),
                 rim_shade: None,
                 shade: None,
                 color_adjust: None,

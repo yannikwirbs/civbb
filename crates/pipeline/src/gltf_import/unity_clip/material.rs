@@ -5,14 +5,16 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use civbb_anim::curve::eval;
 use civbb_anim::material::{get, set};
 use civbb_format::animator::{Clip, Curve, Key, MeshProperty, Target};
-use civbb_format::material::{Material, MaterialField};
+use civbb_format::material::{Material, MaterialField, MaterialModel};
 use civbb_format::math::Vec3;
 use civbb_format::mesh::{Mesh, MeshIndex};
 
 use super::super::material::{mtoon0_saved, mtoon0_shade};
 use super::super::unity_material::{Family, curve_field};
+use super::Scope;
 
 /// The target of a Unity material curve (`_Color.r`, `_Metallic`) on `mesh`: the field the first of its submesh
 /// materials whose family reads the name maps it to. Colours are sRGB-encoded, as Unity animates them.
@@ -59,15 +61,15 @@ pub(in crate::gltf_import) struct Bake {
     mesh: MeshIndex,
     field: MaterialField,
     component: u8,
-    /// The constant Unity holds a component at that no curve animates; `None` for an animated emission component,
-    /// whose default is the material's bound emission.
+    /// The constant Unity holds a component at that no curve animates; `None` for an animated component of a field that
+    /// may be `[HDR]`, whose default is the material's bound colour.
     value: Option<f32>,
 }
 
 /// Rewrites the clips' texture offset curves from Unity's V-up offset to the stored one and their shade shift and toony
-/// curves from MToon 0.x's to the model's, and lists the components of
-/// animated fields that no clip animates, at the value Unity holds them at, and the animated ones of emission. Until
-/// then component 3 of [`MaterialField::BaseColorTransform`] curves holds Unity's V offset.
+/// curves from MToon 0.x's to the model's, and lists the components of animated fields that no clip animates, at the value
+/// Unity holds them at, and the animated ones of emission and rim. Until then component 3 of
+/// [`MaterialField::BaseColorTransform`] curves holds Unity's V offset.
 pub(super) fn finish(
     clips: &mut [Clip],
     meshes: &[Mesh],
@@ -97,7 +99,7 @@ pub(super) fn finish(
             _ => [0.0; 2],
         };
         for clip in clips.iter_mut() {
-            shade(clip, mesh, default, dropped);
+            shade(clip, mesh, default);
         }
     }
     let mut bakes = Vec::new();
@@ -111,7 +113,7 @@ pub(super) fn finish(
         }
         for component in 0..field.components() {
             let value = match a[component as usize] {
-                true if field == MaterialField::Emission => None,
+                true if matches!(field, MaterialField::Emission | MaterialField::RimColor) => None,
                 true => continue,
                 // A stored offset with Unity's V scale and V offset both 0 is 1.
                 false if field == MaterialField::BaseColorTransform && component == 3 => Some(1.0),
@@ -129,10 +131,10 @@ pub(super) fn finish(
 }
 
 /// Writes `bakes` into the materials of their meshes' submeshes that have the field; a material another mesh also
-/// uses is copied first. `bound_emission` is per material, `None` or missing where binding changes nothing.
+/// uses is copied first. `bound_hdr` is per material, empty or missing where binding changes nothing.
 pub(in crate::gltf_import) fn bake(
     bakes: &[Bake],
-    bound_emission: &[Option<Vec3>],
+    bound_hdr: &[Vec<(MaterialField, Vec3)>],
     meshes: &mut [Mesh],
     materials: &mut Vec<Material>,
 ) {
@@ -150,9 +152,12 @@ pub(in crate::gltf_import) fn bake(
                 Some(&n) => n,
                 None => {
                     let mut m = materials[old as usize].clone();
-                    let bound = bound_emission.get(old as usize).copied().flatten();
+                    let bound = |x: &Bake| {
+                        let colour = bound_hdr.get(old as usize)?.iter().find(|b| b.0 == x.field)?.1;
+                        Some(colour[x.component as usize])
+                    };
                     for x in &mine {
-                        if let Some(value) = x.value.or_else(|| Some(bound?[x.component as usize])) {
+                        if let Some(value) = x.value.or_else(|| bound(x)) {
                             put(&mut m, x, value);
                         }
                     }
@@ -273,8 +278,9 @@ fn offset(
 const SHADE: [MaterialField; 2] = [MaterialField::ShadeShift, MaterialField::ShadeToony];
 
 /// Rewrites the clip's shade shift and toony curves on `mesh` from MToon 0.x's values to the model's, which each depend on
-/// both; one the clip lacks holds its default (0.x's values). Exact at the keys, and between them unless both change.
-fn shade(clip: &mut Clip, mesh: MeshIndex, default: [f32; 2], dropped: &mut BTreeMap<&'static str, usize>) {
+/// both; one the clip lacks holds its default (0.x's values). Exact at the keys of either, and between them unless both
+/// change.
+fn shade(clip: &mut Clip, mesh: MeshIndex, default: [f32; 2]) {
     let find = |f| (clip.curves.iter()).position(|x| material(&x.target) == Some((mesh, f, 0)));
     let at = SHADE.map(find);
     let keys = at.map(|i| i.map(|i| clip.curves[i].keys.clone()));
@@ -291,13 +297,10 @@ fn shade(clip: &mut Clip, mesh: MeshIndex, default: [f32; 2], dropped: &mut BTre
         [None, None] => return,
         [Some(s), None] => (s.clone(), held(&s, default[1])),
         [None, Some(t)] => (held(&t, default[0]), t),
-        [Some(s), Some(t)] if s.len() == t.len() && s.iter().zip(&t).all(|(a, b)| a.time == b.time) => (s, t),
-        [Some(s), Some(_)] => {
-            *dropped
-                .entry("shade shift and toony keyed at different times")
-                .or_default() += 1;
-            (s.clone(), held(&s, default[1]))
-        }
+        [Some(s), Some(t)] => match aligned(&s, &t) {
+            Some(both) => both,
+            None => return,
+        },
     };
     for (field, (f, at)) in SHADE.into_iter().zip(at).enumerate() {
         let key = |(s, t): (&Key, &Key)| {
@@ -333,6 +336,134 @@ fn shade(clip: &mut Clip, mesh: MeshIndex, default: [f32; 2], dropped: &mut BTre
             }),
         }
     }
+}
+
+/// Both curves with a key wherever either has one and their values unchanged; `None` for keys out of order, which
+/// validation refuses.
+fn aligned(a: &[Key], b: &[Key]) -> Option<(Vec<Key>, Vec<Key>)> {
+    let ascending = |keys: &[Key]| keys.windows(2).all(|w| w[0].time < w[1].time);
+    if !(ascending(a) && ascending(b)) {
+        return None;
+    }
+    let still = |keys: &[Key]| {
+        let flat = |w: &[Key]| w[0].value == w[1].value && w[0].out_tangent == 0.0 && w[1].in_tangent == 0.0;
+        keys.windows(2).all(|w| steps(&w[0], &w[1]) || flat(w))
+    };
+    let (a, b) = if still(a) && still(b) {
+        (a.to_vec(), b.to_vec())
+    } else {
+        (late_steps(a), late_steps(b))
+    };
+    let mut times: Vec<f32> = a.iter().chain(&b).map(|k| k.time).collect();
+    times.sort_by(f32::total_cmp);
+    times.dedup();
+    Some((cut(&a, &times), cut(&b, &times)))
+}
+
+/// Whether the curve holds the first key's value until the second (as [`eval`] does).
+fn steps(a: &Key, b: &Key) -> bool {
+    let dt = b.time - a.time;
+    !((a.out_tangent * dt).is_finite() && (b.in_tangent * dt).is_finite())
+}
+
+/// The same curve, each step held by a flat stretch and taken in the last instant before the next key: the other curve
+/// can then move in the meantime.
+fn late_steps(keys: &[Key]) -> Vec<Key> {
+    let mut out: Vec<Key> = Vec::with_capacity(keys.len());
+    for (i, k) in keys.iter().enumerate() {
+        let time = k.time.next_down();
+        if i > 0 && steps(&keys[i - 1], k) && time > keys[i - 1].time {
+            let last = out.last_mut().expect("the key before");
+            last.out_tangent = 0.0;
+            let value = last.value;
+            out.push(Key {
+                time,
+                value,
+                in_tangent: 0.0,
+                out_tangent: f32::INFINITY,
+            });
+        }
+        out.push(*k);
+    }
+    out
+}
+
+/// The same curve with a key at each of `times` (ascending, its own among them): part of a cubic is a cubic.
+fn cut(keys: &[Key], times: &[f32]) -> Vec<Key> {
+    let flat = |time, value| Key {
+        time,
+        value,
+        in_tangent: 0.0,
+        out_tangent: 0.0,
+    };
+    let key = |&t: &f32| {
+        let (before, after) = keys.split_at(keys.partition_point(|k| k.time < t));
+        match (before.last(), after.first()) {
+            (a, Some(k)) if k.time == t => Key {
+                // Before its first key and after its last a curve is flat, whatever their tangents say.
+                in_tangent: if a.is_none() && t > times[0] { 0.0 } else { k.in_tangent },
+                out_tangent: if after.len() == 1 && t < times[times.len() - 1] {
+                    0.0
+                } else {
+                    k.out_tangent
+                },
+                ..*k
+            },
+            (Some(a), Some(b)) if steps(a, b) => Key {
+                in_tangent: f32::INFINITY,
+                out_tangent: f32::INFINITY,
+                ..flat(t, a.value)
+            },
+            (Some(a), Some(b)) => {
+                let dt = b.time - a.time;
+                let s = (t - a.time) / dt;
+                let slope = 6.0 * s * (1.0 - s) * (b.value - a.value) / dt
+                    + (1.0 - s) * (1.0 - 3.0 * s) * a.out_tangent
+                    + s * (3.0 * s - 2.0) * b.in_tangent;
+                Key {
+                    time: t,
+                    value: eval(&[*a, *b], t),
+                    in_tangent: slope,
+                    out_tangent: slope,
+                }
+            }
+            (Some(k), None) | (None, Some(k)) => flat(t, k.value),
+            (None, None) => flat(t, 0.0),
+        }
+    };
+    times.iter().map(key).collect()
+}
+
+/// A loss per MToon material whose `_MainTex_ST` a clip animates: 0.x moves every texture but the matcap by it, the model
+/// only the base texture.
+pub(super) fn moved_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
+    let moved: BTreeSet<MeshIndex> = (clips.iter().flat_map(|c| &c.curves))
+        .filter_map(|c| material(&c.target))
+        .filter(|m| m.1 == MaterialField::BaseColorTransform)
+        .map(|m| m.0)
+        .collect();
+    let drawn = moved.iter().flat_map(|&m| &s.meshes[m as usize].submeshes);
+    let materials: BTreeSet<u32> = drawn.map(|s| s.material).collect();
+    let loss = |i: u32| {
+        let m = &s.materials[i as usize];
+        let MaterialModel::Toon(t) = &m.model else { return None };
+        let others = [
+            ("_ShadeTexture", t.shade_tex.is_some()),
+            ("_BumpMap", t.normal.is_some()),
+            ("_EmissionMap", t.emission.is_some_and(|e| e.tex.is_some())),
+            ("_OutlineWidthTexture", t.outline.is_some_and(|o| o.width_tex.is_some())),
+        ];
+        let still: Vec<&str> = others.into_iter().filter(|o| o.1).map(|o| o.0).collect();
+        let mtoon = s.families.get(i as usize) == Some(&Some(Family::MToon));
+        (mtoon && !still.is_empty()).then(|| {
+            let still = still.join(", ");
+            format!(
+                "material `{}`: the animated _MainTex_ST moves _MainTex only, not {still}",
+                m.name
+            )
+        })
+    };
+    materials.into_iter().filter_map(loss).collect()
 }
 
 fn sum(a: &Key, b: &Key) -> Key {

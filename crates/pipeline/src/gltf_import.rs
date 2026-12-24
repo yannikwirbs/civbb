@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use civbb_core::math::qnormalize;
 use civbb_format::hierarchy::{Hierarchy, Node, NodeIndex};
-use civbb_format::material::{Material, Texture};
+use civbb_format::material::{Material, MaterialField, Texture};
 use civbb_format::math::{Quat, Transform, Vec3, is_unit};
 use civbb_format::mesh::Mesh;
 use civbb_format::{Avatar, BlobId, Caps, Document, Role};
@@ -106,10 +106,11 @@ pub fn import(
         meshes: Vec::new(),
         materials: Vec::new(),
         families: Vec::new(),
-        bound_emission: Vec::new(),
+        bound_hdr: Vec::new(),
         default_material: None,
         textures: Vec::new(),
         texture_map: HashMap::new(),
+        red_widths: HashMap::new(),
         blobs: BTreeMap::new(),
         warnings: Vec::new(),
         vertices_left: limits.caps.vertices,
@@ -141,7 +142,8 @@ pub fn import(
         ));
     }
     im.native_nodes_and_materials()?;
-    im.tangents()?;
+    let others = [source.as_ref().map(|s| &s.clips), native.as_ref().map(|n| &n.clips)];
+    im.tangents(others.into_iter().flatten().chain([&clips]).flatten())?;
     im.node_scales();
     let mut avatar = Document {
         name: vrm.as_ref().and_then(|v| v.name.clone()).unwrap_or(name),
@@ -351,12 +353,13 @@ pub(crate) struct Importer<'a> {
     materials: Vec<Material>,
     /// Each material's Unity shader family (`X_toon_material`); missing or `None` for the others.
     families: Vec<Option<unity_material::Family>>,
-    /// Each material's emission once a curve binds it, where that differs from the unbound one (an `[HDR]` colour,
-    /// ADR 0173); missing or `None` for the others.
-    bound_emission: Vec<Option<Vec3>>,
+    /// Each material's `[HDR]` colours as they are once a curve binds them (ADR 0173); missing or empty for the others.
+    bound_hdr: Vec<Vec<(MaterialField, Vec3)>>,
     default_material: Option<u32>,
     textures: Vec<Texture>,
     texture_map: HashMap<(usize, bool), Option<u32>>,
+    /// By image: the texture whose G channel is that image's R channel (`width_from_red`).
+    red_widths: HashMap<BlobId, u32>,
     blobs: BTreeMap<BlobId, Vec<u8>>,
     warnings: Vec<String>,
     vertices_left: usize,
