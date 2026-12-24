@@ -74,6 +74,14 @@
       {"A.x": 5.6, "A.qx": 0.1759372, "A.qy": 0.335972, "A.qz": -0.06403591, "A.qw": 0.9230755, "A.sx": 4.1, "A.sy": 1.5},
       {"A.x": 5.65, "A.qx": 0.203116685, "A.qy": 0.3339347, "A.qz": -0.07392843, "A.qw": 0.917478, "A.sx": 4.15, "A.sy": 1.5}
     ],
+    "additive_layer_weight": [
+      {"A.x": 3.08, "A.qx": 0.0188483261, "A.qy": 0.3419511, "A.qz": -0.006860224, "A.qw": 0.93950367, "~Left Arm Down-Up": -0.379999757, "~RootT.x": 0.208919808, "~RootT.y": 0.909999967, "~RootT.z": 0.08386195, "~RootQ.x": 3.20476765E-08, "~RootQ.y": 0.5098332, "~RootQ.z": -1.89927647E-08, "~RootQ.w": 0.8602733},
+      {"A.x": 3.16, "A.qx": 0.0391792767, "A.qy": 0.341722518, "A.qz": -0.0142600788, "A.qw": 0.9388756, "~Left Arm Down-Up": -0.36, "~RootT.x": 0.2178396, "~RootT.y": 0.919999957, "~RootT.z": 0.06772391, "~RootQ.x": 0, "~RootQ.y": 0.5197704, "~RootQ.z": 0, "~RootQ.w": 0.854306},
+      {"A.x": 3.24, "A.qx": 0.061142683, "A.qy": 0.341295153, "A.qz": -0.0222541, "A.qw": 0.937701464, "~Left Arm Down-Up": -0.3399999, "~RootT.x": 0.226759419, "~RootT.y": 0.929999948, "~RootT.z": 0.0515858233, "~RootQ.x": 0, "~RootQ.y": 0.52980876, "~RootQ.z": 0, "~RootQ.w": 0.8481171},
+      {"A.x": 3.32000017, "A.qx": 0.08490253, "A.qy": 0.340621024, "A.qz": -0.0309019685, "A.qw": 0.9358493, "~Left Arm Down-Up": -0.320000052, "~RootT.x": 0.235679239, "~RootT.y": 0.940000057, "~RootT.z": 0.0354477838, "~RootQ.x": 0, "~RootQ.y": 0.5399447, "~RootQ.z": 0, "~RootQ.w": 0.8417005},
+      {"A.x": 3.4, "A.qx": 0.110636473, "A.qy": 0.339641124, "A.qz": -0.04026835, "A.qw": 0.933157, "~Left Arm Down-Up": -0.2999995, "~RootT.x": 0.244599029, "~RootT.y": 0.950000048, "~RootT.z": 0.0193096884, "~RootQ.x": 3.110803E-08, "~RootQ.y": 0.550174356, "~RootQ.z": -2.049559E-08, "~RootQ.w": 0.835049868},
+      {"A.x": 3.48, "A.qx": 0.138534412, "A.qy": 0.338282734, "A.qz": -0.05042236, "A.qw": 0.929424942, "~Left Arm Down-Up": -0.28, "~RootT.x": 0.253518879, "~RootT.y": 0.960000038, "~RootT.z": 0.003171649, "~RootQ.x": 0, "~RootQ.y": 0.5604934, "~RootQ.z": 0, "~RootQ.w": 0.828158855}
+    ],
     "additive_other_controller": [
       {"A.x": 0.1, "B.x": 1, "C.x": 0},
       {"A.x": 0.1, "B.x": 1, "C.x": 0},
@@ -94,6 +102,12 @@
       {"B.x": 0.5, "A.x": 0.175000012, "D.x": 0.3, "C.x": 1},
       {"B.x": 0.5, "A.x": 0.1875, "D.x": 0.4, "C.x": 1},
       {"B.x": 0.5, "A.x": 0.19375, "D.x": 0.5, "C.x": 1}
+    ],
+    "additive_reference_pose": [
+      {"A.x": 2.19999981, "A.qx": -0.22157903, "A.qy": 0.332375556, "A.qz": 0.08064811, "A.qw": 0.9131951, "B.x": 3.19999981, "B.qx": 0.0470711328, "B.qy": 0.341590554, "B.qz": -0.0171324778, "B.qw": 0.938513041, "~Left Arm Down-Up": -0.600000143, "~RootT.x": 0.06798008, "~RootT.y": 0.799999952, "~RootT.z": 0.22872746, "~RootQ.x": 3.42315332E-08, "~RootQ.y": 0.394500464, "~RootQ.z": -1.4696286E-08, "~RootQ.w": 0.9188958},
+      {"A.x": 2.4, "A.qx": -0.172119036, "A.qy": 0.336233675, "A.qz": 0.06264616, "A.qw": 0.923795164, "B.x": 3.4, "B.qx": 0.0975042656, "B.qy": 0.340173751, "B.qz": -0.0354886241, "B.qw": 0.9346204, "~Left Arm Down-Up": -0.5499999, "~RootT.x": 0.100985058, "~RootT.y": 0.825, "~RootT.z": 0.1965456, "~RootQ.x": 0, "~RootQ.y": 0.420916945, "~RootQ.z": 0, "~RootQ.w": 0.907099247},
+      {"A.x": 2.6, "A.qx": -0.118613392, "A.qy": 0.3392843, "A.qz": 0.04317171, "A.qw": 0.93217665, "B.x": 3.6, "B.qx": 0.151185766, "B.qy": 0.3375643, "B.qz": -0.0550270751, "B.qw": 0.927451, "~Left Arm Down-Up": -0.500000238, "~RootT.x": 0.133990064, "~RootT.y": 0.849999964, "~RootT.z": 0.1643637, "~RootQ.x": 0, "~RootQ.y": 0.447356939, "~RootQ.z": 0, "~RootQ.w": 0.894355536},
+      {"A.x": 2.80000019, "A.qx": -0.0611508, "A.qy": 0.341294974, "A.qz": 0.0222570542, "A.qw": 0.9377009, "B.x": 3.80000019, "B.qx": 0.207849056, "B.qy": 0.333548456, "B.qz": -0.07565081, "B.qw": 0.9164176, "~Left Arm Down-Up": -0.4499999, "~RootT.x": 0.166995, "~RootT.y": 0.875, "~RootT.z": 0.132181868, "~RootQ.x": 0, "~RootQ.y": 0.4737443, "~RootQ.z": 0, "~RootQ.w": 0.880662441}
     ],
     "additive_without_hold": [
       {"A.x": 0.1, "B.x": 1, "C.x": 0},
@@ -325,6 +339,56 @@
       {"L": "On", "Body:1:_Metallic": 0.9},
       {"L": "Idle", "Body:1:_Metallic": 0}
     ],
+    "material_slot_additive": [
+      {"Mat.slot": 2},
+      {"Mat.slot": 2},
+      {"Mat.slot": 3},
+      {"Mat.slot": 3}
+    ],
+    "material_slot_fade": [
+      {"Mat.slot": 1, "T": "p"},
+      {"Mat.slot": 1, "T": "p"},
+      {"Mat.slot": 1, "T": "p"},
+      {"Mat.slot": 1, "T": "p"},
+      {"Mat.slot": 3, "T": "p"},
+      {"Mat.slot": 3, "T": "p"},
+      {"Mat.slot": 3, "T": "q"},
+      {"Mat.slot": 3, "T": "q"},
+      {"Mat.slot": 3, "T": "q"},
+      {"Mat.slot": 3, "T": "q"},
+      {"Mat.slot": 3, "T": "q"},
+      {"Mat.slot": 3, "T": "q"},
+      {"Mat.slot": 1, "T": "q"},
+      {"Mat.slot": 1, "T": "q"},
+      {"Mat.slot": 1, "T": "p"},
+      {"Mat.slot": 1, "T": "p"}
+    ],
+    "material_slot_motionless": [
+      {"Mat.slot": 3, "T": "p"},
+      {"Mat.slot": 3, "T": "p"},
+      {"Mat.slot": 3, "T": "p"},
+      {"Mat.slot": 3, "T": "p"},
+      {"Mat.slot": 0, "T": "p"},
+      {"Mat.slot": 0, "T": "p"},
+      {"Mat.slot": 1, "T": "q"},
+      {"Mat.slot": 1, "T": "q"},
+      {"Mat.slot": 1, "T": "q"},
+      {"Mat.slot": 1, "T": "q"},
+      {"Mat.slot": 0, "T": "q"},
+      {"Mat.slot": 0, "T": "q"},
+      {"Mat.slot": 3, "T": "q"},
+      {"Mat.slot": 3, "T": "q"},
+      {"Mat.slot": 3, "T": "p"},
+      {"Mat.slot": 3, "T": "p"}
+    ],
+    "material_slot_tree": [
+      {"Mat.slot": 2},
+      {"Mat.slot": 2}
+    ],
+    "material_slot_weight": [
+      {"Mat.slot": 0},
+      {"Mat.slot": 0}
+    ],
     "material_write_defaults": [
       {"WdOn": "Idle", "WdOff": "Idle", "A:0:_Metallic": 0.2, "B:0:_Metallic": 0.4},
       {"WdOn": "On", "WdOff": "On", "A:0:_Metallic": 0.9, "B:0:_Metallic": 0.8},
@@ -555,6 +619,10 @@
     ],
     "switch_threshold": [
       {"A.active": 0, "B.active": 1, "C.active": 1}
+    ],
+    "tree_above_full_weight": [
+      {"A.x": 11.75, "B.active": 0, "C.x": 1},
+      {"A.x": 11.75, "B.active": 0, "C.x": 1}
     ],
     "tree_time_scales": [
       {"back.x": 0.85, "back_twice.x": 0.7, "back_once.x": 0.85, "back_offset.x": 0.6, "back_state_offset.x": 0.549999952, "back_back.x": 0.4, "state_back.x": 0.6, "back_time.x": 0.8, "still.x": 0.0015, "slow.x": 0.00075, "offset_once.x": 0.15, "offset_below.x": 0.9, "offset_above.x": 0.399999976, "nested_both.x": 0.75, "nested_outer.x": 0.25, "nested_twice.x": 0.75, "mix_back_a.x": 0.1, "mix_back_b.x": 0.4, "mix_still_a.x": 0.00148514856, "mix_still_b.x": 0.00148514856},

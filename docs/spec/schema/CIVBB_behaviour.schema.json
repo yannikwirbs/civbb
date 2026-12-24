@@ -467,6 +467,11 @@
           "description": "Name.",
           "type": "string"
         },
+        "reference_time": {
+          "description": "The time in seconds of the frame whose difference an additive layer adds (ADR 0205).",
+          "format": "float",
+          "type": "number"
+        },
         "root": {
           "anyOf": [
             {

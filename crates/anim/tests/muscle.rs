@@ -486,6 +486,7 @@ fn muscle_clip(curves: &[(CurveTarget, f32)]) -> Clip {
         length: 1.0,
         looping: false,
         root: None,
+        reference_time: 0.0,
         curves: curves
             .iter()
             .map(|(p, v)| Curve {

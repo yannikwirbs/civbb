@@ -67,7 +67,7 @@ namespace Civbb.Exporter
             readonly HashSet<string> muscles = Muscles();
             int states, subMachines, machineTransitions, machineEntries, machineExits, machineBehaviours, mutedTransitions,
                 lostTransitions, syncedLayers, typeClashes, emptyMotions, mirroredClips, offsetClips, curves, objectCurves,
-                slotCurves, componentCurves, bakedSegments, jumps, emptyLayers, sdkClips, behaviours;
+                slotCurves, componentCurves, bakedSegments, jumps, emptyLayers, sdkClips, behaviours, otherReferences;
             int emptyClip = -1;
             readonly List<string> groupNames;
             /// Index of each group's first layer in the flattened layer list.
@@ -104,6 +104,7 @@ namespace Civbb.Exporter
                 skip("object reference curve", objectCurves);
                 skip("Mirror setting of a clip", mirroredClips);
                 skip("Cycle Offset setting of a clip", offsetClips);
+                skip("additive reference pose from another clip", otherReferences);
                 foreach (var s in behaviourWriter.Skipped)
                 {
                     skip(s.Key, s.Value);
@@ -429,8 +430,13 @@ namespace Civbb.Exporter
                     $"\"original_orientation\":{Bool(settings.keepOriginalOrientation)},\"original_position_y\":{Bool(settings.keepOriginalPositionY)}," +
                     $"\"original_position_xz\":{Bool(settings.keepOriginalPositionXZ)},\"loop_pose\":{Bool(settings.loopBlend)}," +
                     $"\"orientation_offset\":{Num(-settings.orientationOffsetY)},\"level\":{Num(settings.level)}}}";
+                // The frame an additive layer measures from, where it is not the first (ADR 0205).
+                bool own = settings.additiveReferencePoseClip == null || settings.additiveReferencePoseClip == clip;
+                otherReferences += settings.hasAdditiveReferencePose && !own ? 1 : 0;
+                var reference = settings.hasAdditiveReferencePose && own && settings.additiveReferencePoseTime > 0
+                    ? $",\"reference_time\":{Num(settings.additiveReferencePoseTime)}" : "";
                 clipIndex[clip] = clips.Count;
-                clips.Add($"{{\"name\":{Str(clip.name)},\"length\":{Num(clip.length)},\"looping\":{Bool(settings.loopTime)}{root},\"curves\":[{string.Join(",", list)}]}}");
+                clips.Add($"{{\"name\":{Str(clip.name)},\"length\":{Num(clip.length)},\"looping\":{Bool(settings.loopTime)}{root}{reference},\"curves\":[{string.Join(",", list)}]}}");
                 return clips.Count - 1;
             }
 

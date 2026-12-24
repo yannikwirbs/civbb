@@ -1,0 +1,18 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): of a blend tree the heaviest clip's material shows.",
+  "nodes": [{"name": "Mat", "materials": [{"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}]}],
+  "params": [{"name": "a", "kind": "float", "default": 0.3}, {"name": "b", "kind": "float", "default": 0.4}, {"name": "c", "kind": "float", "default": 0.3}],
+  "clips": {
+    "One": {"length": 1, "looping": false, "curves": [["Mat.slot", [[0, 1]]]]},
+    "Two": {"length": 1, "looping": false, "curves": [["Mat.slot", [[0, 2]]]]},
+    "Three": {"length": 1, "looping": false, "curves": [["Mat.slot", [[0, 3]]]]}
+  },
+  "layers": [
+    {"name": "u", "states": [{"name": "s", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "One"}, "param": "a"}, {"motion": {"clip": "Two"}, "param": "b"}, {"motion": {"clip": "Three"}, "param": "c"}]}}, "wd": true}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"Mat.slot": 2}},
+    {"expect": {"Mat.slot": 2}}
+  ]
+}

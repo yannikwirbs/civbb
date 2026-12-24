@@ -156,6 +156,7 @@ fn avatar(motion: Motion) -> Document {
         length,
         looping: true,
         root: None,
+        reference_time: 0.0,
         curves,
     };
     let node = |name: &str, parent| Node {

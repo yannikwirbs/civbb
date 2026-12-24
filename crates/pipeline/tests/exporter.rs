@@ -118,6 +118,7 @@ fn what_is_left_out_is_listed() {
         "Cycle Offset setting of a clip (1)",
         "Mirror setting of a clip (1)",
         "PositionConstraint (disabled) (1)",
+        "additive reference pose from another clip (1)",
         "blendshape frames before the last (1)",
         "constraint source outside the avatar (1)",
         "entry transition inside a sub-state machine (1)",
@@ -131,6 +132,27 @@ fn what_is_left_out_is_listed() {
         "transition without a target or parameter (1)",
     ];
     assert_eq!(lost, expected);
+}
+
+/// The frame an additive layer measures from (ADR 0205); most clips say nothing, which is the first.
+#[test]
+fn a_clip_keeps_the_time_of_its_reference_pose() {
+    let (Imported { avatar, .. }, _) = exported();
+    let times: Vec<_> = avatar
+        .clips
+        .iter()
+        .map(|c| (c.name.as_str(), c.reference_time))
+        .collect();
+    assert_eq!(
+        times,
+        [
+            ("Body", 0.0),
+            ("Nothing", 0.0),
+            ("Show", 0.0),
+            ("Body", 0.25),
+            ("From another", 0.0)
+        ]
+    );
 }
 
 /// A submesh left out moves those after it up; the clip that swaps a material of theirs still finds it.

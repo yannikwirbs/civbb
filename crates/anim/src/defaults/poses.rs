@@ -448,6 +448,7 @@ impl Poser {
             length,
             looping,
             root: None,
+            reference_time: 0.0,
             curves,
         }
     }

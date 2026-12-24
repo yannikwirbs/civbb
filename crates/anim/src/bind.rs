@@ -192,6 +192,7 @@ impl<'a> Binder<'a> {
         let mut out = BoundClip {
             length: clip.length,
             looping: clip.looping,
+            reference: clip.reference_time.clamp(0.0, clip.length),
             ..BoundClip::default()
         };
         let mut rotations: Vec<(NodeIndex, NodeRotation)> = Vec::new();

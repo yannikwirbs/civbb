@@ -364,6 +364,7 @@ fn toggle_clip(name: String, node: NodeIndex, on: bool) -> Clip {
         length: 1.0 / 60.0,
         looping: false,
         root: None,
+        reference_time: 0.0,
         curves: vec![Curve {
             target: Target::Node {
                 node,

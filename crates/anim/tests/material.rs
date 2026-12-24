@@ -93,6 +93,7 @@ fn avatar(curves: Vec<Curve>) -> Document {
             length: 1.0,
             looping: false,
             root: None,
+            reference_time: 0.0,
             curves,
         }],
         ..Document::default()

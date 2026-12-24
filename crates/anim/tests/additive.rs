@@ -13,6 +13,7 @@ fn play(doc: &mut Document, clips: [Vec<(CurveTarget, f32)>; 2], weight: f32, ta
             length: 1.0,
             looping: false,
             root: None,
+            reference_time: 0.0,
             curves: (curves.into_iter())
                 .map(|(target, value)| Curve {
                     target,
@@ -91,7 +92,8 @@ fn muscles_in_an_additive_group_leave_the_body_where_it_is() {
     assert_eq!(y, 0.7);
 }
 
-/// A slot holds a material's index, which must not be added: Unity replaces the material (recorded, #265).
+/// A slot holds a material's index, which must not be added: Unity replaces the material, and shows the renderer's own up
+/// to half the weight (recorded, ADR 0205).
 #[test]
 fn a_material_in_an_additive_group_replaces_the_one_below() {
     let mut doc = civbb_corpus::generate(&civbb_corpus::lean());
@@ -101,7 +103,7 @@ fn a_material_in_an_additive_group_replaces_the_one_below() {
         mesh: 0,
         property: MeshProperty::MaterialSlot { submesh: 0 },
     };
-    for (weight, material) in [(1.0, 1.0), (0.4, 2.0)] {
+    for (weight, material) in [(1.0, 1.0), (0.4, 0.0)] {
         let clips = [vec![(slot.clone(), 2.0)], vec![(slot.clone(), 1.0)]];
         assert_eq!(play(&mut doc, clips, weight, Target::MaterialSlot(0, 0)), material);
     }

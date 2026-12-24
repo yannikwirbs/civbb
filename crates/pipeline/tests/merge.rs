@@ -139,6 +139,7 @@ fn avatar() -> Document {
             length: 1.0,
             looping: false,
             root: None,
+            reference_time: 0.0,
             curves: vec![
                 curve(Target::Node {
                     node: 2,

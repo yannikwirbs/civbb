@@ -16,7 +16,7 @@ use crate::action::{
 use crate::bind::{Bound, Slot, Target, bind, on};
 use crate::constraint::{Constraints, Scratch};
 use crate::machine::{Ctx, LayerRun, interrupts};
-use crate::mix::{Memory, Mixer, Under, stack, stack_additive};
+use crate::mix::{Memory, Mixer, Under, stack};
 use crate::muscle::{self, COUNT, MUSCLES};
 
 /// An avatar's animator with its clips bound to slots and its masks resolved. Shared by every instance.
@@ -32,6 +32,8 @@ pub struct Controller {
     pub(crate) masks: Vec<Option<Vec<bool>>>,
     /// Per slot, 0 or the quaternion component plus 1 (1 marks a rotation's first slot).
     pub(crate) rot: Vec<u8>,
+    /// Per slot, whether it holds a material, of which the heaviest source's shows instead of a blend (ADR 0205).
+    pub(crate) material: Vec<bool>,
     /// Per slot, where a mirrored motion writes its value and with which sign: the counterpart's slot for muscles
     /// that have one (ADR 0060), else itself.
     pub(crate) mirror: Vec<(Slot, f32)>,
@@ -113,6 +115,7 @@ impl Controller {
             })
             .collect();
         let targets = &bound.bindings.targets;
+        let material = targets.iter().map(|t| matches!(t, Target::MaterialSlot(..))).collect();
         let slot_of: HashMap<Target, Slot> = (targets.iter().enumerate()).map(|(s, t)| (*t, s as Slot)).collect();
         let mirror = (targets.iter().enumerate())
             .map(|(s, t)| match *t {
@@ -200,6 +203,7 @@ impl Controller {
             bound,
             masks,
             rot,
+            material,
             mirror,
             first_in_group,
             order,
@@ -497,8 +501,15 @@ impl Instance {
             let w = self.group_weights[gi].clamp(0.0, 1.0);
             let g = &self.groups[gi];
             if w > 0.0 {
-                let stack = if c.additive(gi) { stack_additive } else { stack };
-                stack(c, w, &g.pose, &g.written, &mut self.pose, &mut self.written);
+                stack(
+                    c,
+                    c.additive(gi),
+                    w,
+                    &g.pose,
+                    &g.written,
+                    &mut self.pose,
+                    &mut self.written,
+                );
             }
             // A clip's entry is its controller's own: Unity writes it every frame, at rest when no layer does.
             for (s, by) in &c.entries {

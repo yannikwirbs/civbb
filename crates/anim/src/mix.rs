@@ -44,8 +44,11 @@ impl Memory {
 
 /// Scratch buffers for evaluating one layer at a time.
 pub(crate) struct Mixer {
-    /// Weighted sum of (value - default) per slot; additive layers: of (value - first-frame value).
+    /// Weighted sum of (value - default) per slot; additive layers: of (value - reference pose's value). For a
+    /// material the heaviest source's value.
     acc: Vec<f32>,
+    /// Weight of the sources that animate the slot; of a material the heaviest one's.
+    weight: Vec<f32>,
     /// Weight of Write Defaults off sources that animate the slot; the rest of their weight holds the input.
     held: Vec<f32>,
     /// Layer values (override) or deltas (additive) of the written slots.
@@ -55,6 +58,8 @@ pub(crate) struct Mixer {
     sample: Vec<f32>,
     base: Vec<f32>,
     leaves: Vec<Leaf>,
+    /// Weight of the sources that pass the layers below through.
+    passing: f32,
 }
 
 /// What a source does to slots it does not animate (recorded, ADR 0185).
@@ -85,6 +90,7 @@ impl Mixer {
     pub(crate) fn new(slots: usize) -> Self {
         Self {
             acc: vec![0.0; slots],
+            weight: vec![0.0; slots],
             held: vec![0.0; slots],
             val: vec![0.0; slots],
             mark: vec![false; slots],
@@ -92,6 +98,7 @@ impl Mixer {
             sample: vec![0.0; slots],
             base: vec![0.0; slots],
             leaves: Vec::new(),
+            passing: 0.0,
         }
     }
 
@@ -109,6 +116,7 @@ impl Mixer {
     ) -> bool {
         for &s in &self.written {
             self.acc[s as usize] = 0.0;
+            self.weight[s as usize] = 0.0;
             self.held[s as usize] = 0.0;
             self.mark[s as usize] = false;
         }
@@ -160,16 +168,19 @@ impl Mixer {
                     let From::Snapshot(snap) = from else { unreachable!() };
                     off += hold;
                     for &(s, v) in snap {
-                        self.add(s, ws * (v - reference(c, defaults, s as usize, additive)));
+                        self.give(c, s, ws, v, reference(c, defaults, s as usize, additive));
                         self.held[s as usize] += hold;
                     }
                 }
                 Src::State(_) if fill == Fill::Frozen => {
                     let m = memory.expect("a layer with such a state has a memory");
                     for &s in &m.slots {
-                        self.add(
+                        self.give(
+                            c,
                             s,
-                            ws * (m.val[s as usize] - reference(c, defaults, s as usize, additive)),
+                            ws,
+                            m.val[s as usize],
+                            reference(c, defaults, s as usize, additive),
                         );
                     }
                 }
@@ -188,6 +199,7 @@ impl Mixer {
                 }
             }
         }
+        self.passing = passing;
         let passing = if additive { 0.0 } else { passing };
         // A source with muscles writes the whole human pose.
         let muscle = |s: &Slot| matches!(c.bound.bindings.targets[*s as usize], Target::Muscle(_));
@@ -228,6 +240,13 @@ impl Mixer {
                 off = holding;
             }
             let keep = off - self.held[s];
+            if c.material[s] {
+                self.val[s] = if self.weight[s] >= keep { self.acc[s] } else { hold(s) };
+                continue;
+            }
+            // The default fills up what is missing to a weight of 1, but takes nothing off above it, as the clips of a
+            // direct tree add up (recorded, ADR 0205).
+            let above = (self.weight[s] + keep + passing - 1.0).max(0.0);
             if n == 4 {
                 let d = quat(defaults, s);
                 let kept = align(std::array::from_fn(|k| hold(s + k)), d);
@@ -236,7 +255,7 @@ impl Mixer {
                     if additive {
                         IDENTITY[k] + self.acc[s + k]
                     } else {
-                        d[k] + self.acc[s + k] + keep * (kept[k] - d[k]) + passing * (below[k] - d[k])
+                        d[k] + self.acc[s + k] + keep * (kept[k] - d[k]) + passing * (below[k] - d[k]) + above * d[k]
                     }
                 });
                 self.val[s..s + 4].copy_from_slice(&qnormalize(q));
@@ -245,7 +264,7 @@ impl Mixer {
                 self.val[s] = if additive {
                     self.acc[s]
                 } else {
-                    d + self.acc[s] + keep * (hold(s) - d) + passing * (under.pose[s] - d)
+                    d + self.acc[s] + keep * (hold(s) - d) + passing * (under.pose[s] - d) + above * d
                 };
             }
         }
@@ -263,13 +282,13 @@ impl Mixer {
         }
     }
 
-    /// Adds one clip at weight `w`: its values relative to the default, or to its first frame (additive).
+    /// Adds one clip at weight `w`: its values relative to the default, or to its reference pose (additive).
     /// `hold` is its weight if its state has Write Defaults off.
     fn leaf(&mut self, c: &Controller, defaults: &[f32], leaf: Leaf, w: f32, hold: f32, additive: bool) {
         let clip = &c.bound.clips[leaf.clip as usize];
         clip.sample(leaf.time, &mut self.sample);
         if additive {
-            clip.sample(0.0, &mut self.base);
+            clip.sample(clip.reference, &mut self.base);
         }
         let mut i = 0;
         while i < clip.slots.len() {
@@ -286,8 +305,17 @@ impl Mixer {
                 for k in 0..4 {
                     self.add(s + k as Slot, w * (d[k] - reference[k]));
                 }
+                self.weight[su] += w;
                 self.held[su] += hold;
                 i += 4;
+            } else if additive && c.bound.bindings.targets[su] == Target::Body(0) {
+                // How far the body moves along its own axes in the reference pose (recorded, ADR 0205).
+                let by = std::array::from_fn(|k| self.sample[su + k] - self.base[su + k]);
+                let by = rotate(conj(quat(&self.base, su + 3)), by);
+                for (k, v) in by.into_iter().enumerate() {
+                    self.add(s + k as Slot, w * v);
+                }
+                i += 3;
             } else {
                 // A mirrored muscle goes to its counterpart, signed (ADR 0060); other slots stay.
                 let (to, sign) = if leaf.mirror { c.mirror[su] } else { (s, 1.0) };
@@ -296,7 +324,7 @@ impl Mixer {
                 } else {
                     defaults[to as usize]
                 };
-                self.add(to, w * (sign * self.sample[su] - reference));
+                self.give(c, to, w, sign * self.sample[su], reference);
                 self.held[to as usize] += hold;
                 i += 1;
             }
@@ -304,15 +332,33 @@ impl Mixer {
     }
 
     fn add(&mut self, s: Slot, v: f32) {
-        let su = s as usize;
-        if !self.mark[su] {
-            self.mark[su] = true;
-            self.written.push(s);
-        }
-        self.acc[su] += v;
+        self.write(s);
+        self.acc[s as usize] += v;
     }
 
-    /// Blends the evaluated layer over `pose` at `weight`, within its mask; marks written slots.
+    /// Adds a source's `value` for a slot, relative to `reference`, at weight `w`; of materials the first of the
+    /// heaviest counts alone.
+    fn give(&mut self, c: &Controller, s: Slot, w: f32, value: f32, reference: f32) {
+        let su = s as usize;
+        if !c.material[su] {
+            self.add(s, w * (value - reference));
+            self.weight[su] += w;
+            return;
+        }
+        self.write(s);
+        if w > self.weight[su] {
+            (self.weight[su], self.acc[su]) = (w, value);
+        }
+    }
+
+    fn write(&mut self, s: Slot) {
+        if !self.mark[s as usize] {
+            self.mark[s as usize] = true;
+            self.written.push(s);
+        }
+    }
+
+    /// Puts the evaluated layer on `pose` at `weight`, within its mask; marks written slots.
     pub(crate) fn apply(&self, c: &Controller, li: usize, weight: f32, pose: &mut [f32], written: &mut [bool]) {
         let additive = c.animator.layers[li].blending == LayerBlending::Additive;
         let mask = c.masks[li].as_deref();
@@ -322,50 +368,22 @@ impl Mixer {
             if c.rot[su] > 1 || mask.is_some_and(|m| !m[su]) {
                 continue;
             }
-            let rot = c.rot[su] == 1;
-            let n = if rot { 4 } else { 1 };
-            written[su..su + n].fill(true);
-            if weight == 1.0 && !additive {
-                pose[su..su + n].copy_from_slice(&self.val[su..su + n]);
-                continue;
-            }
-            if rot {
-                let cur = quat(pose, su);
-                let q = if additive {
-                    let d = qnormalize(lerp(IDENTITY, quat(&self.val, su), weight));
-                    mul(cur, d)
-                } else {
-                    lerp(cur, align(quat(&self.val, su), cur), weight)
-                };
-                pose[su..su + 4].copy_from_slice(&qnormalize(q));
-            } else if additive {
-                pose[su] += weight * self.val[su];
+            // A motionless Write Defaults on state takes its share off the layer's say over materials.
+            let weight = if c.material[su] {
+                weight * (1.0 - self.passing)
             } else {
-                pose[su] += weight * (self.val[su] - pose[su]);
-            }
+                weight
+            };
+            put(c, additive, su, weight, &self.val, pose, written);
         }
     }
 }
 
-/// Stacks a group's written slots over the groups below at `weight`; entries stay their group's own.
-pub(crate) fn stack(c: &Controller, weight: f32, from: &[f32], by: &[bool], pose: &mut [f32], written: &mut [bool]) {
-    for s in (0..from.len()).filter(|&s| by[s] && c.rot[s] <= 1) {
-        let n = if c.rot[s] == 1 { 4 } else { 1 };
-        written[s..s + n].fill(true);
-        if weight == 1.0 {
-            pose[s..s + n].copy_from_slice(&from[s..s + n]);
-        } else if n == 4 {
-            let cur = quat(pose, s);
-            pose[s..s + 4].copy_from_slice(&qnormalize(lerp(cur, align(quat(from, s), cur), weight)));
-        } else {
-            pose[s] += weight * (from[s] - pose[s]);
-        }
-    }
-}
-
-/// As [`stack`], for an additive group: adds its values as they are, relative to no reference pose (recorded, ADR 0197).
-pub(crate) fn stack_additive(
+/// Stacks a group's written slots over the groups below at `weight`; entries stay their group's own. An additive group
+/// adds its values as they are, relative to no reference pose (recorded, ADR 0197).
+pub(crate) fn stack(
     c: &Controller,
+    additive: bool,
     weight: f32,
     from: &[f32],
     by: &[bool],
@@ -373,8 +391,24 @@ pub(crate) fn stack_additive(
     written: &mut [bool],
 ) {
     for s in (0..from.len()).filter(|&s| by[s] && c.rot[s] <= 1) {
-        let n = if c.rot[s] == 1 { 4 } else { 1 };
-        written[s..s + n].fill(true);
+        put(c, additive, s, weight, from, pose, written);
+    }
+}
+
+/// Puts slot `s` of `from`, a rotation with all four of its slots, over `pose` at `weight`, or adds it.
+fn put(c: &Controller, additive: bool, s: usize, weight: f32, from: &[f32], pose: &mut [f32], written: &mut [bool]) {
+    let n = if c.rot[s] == 1 { 4 } else { 1 };
+    written[s..s + n].fill(true);
+    if c.material[s] {
+        // Up to half its weight Unity shows neither material but the renderer's own, and the group counts as not writing
+        // it (recorded, ADR 0205).
+        written[s] = weight > 0.5;
+        pose[s] = if written[s] {
+            from[s]
+        } else {
+            c.bound.bindings.defaults[s]
+        };
+    } else if additive {
         match c.bound.bindings.targets[s] {
             _ if n == 4 => {
                 let [x, y, z, w] = align(quat(from, s), IDENTITY);
@@ -390,14 +424,15 @@ pub(crate) fn stack_additive(
                 }
             }
             Target::Body(_) => {}
-            // A material replaces the one below.
-            Target::MaterialSlot(..) => {
-                if weight > 0.5 {
-                    pose[s] = from[s];
-                }
-            }
             _ => pose[s] += weight * from[s],
         }
+    } else if weight == 1.0 {
+        pose[s..s + n].copy_from_slice(&from[s..s + n]);
+    } else if n == 4 {
+        let cur = quat(pose, s);
+        pose[s..s + 4].copy_from_slice(&qnormalize(lerp(cur, align(quat(from, s), cur), weight)));
+    } else {
+        pose[s] += weight * (from[s] - pose[s]);
     }
 }
 

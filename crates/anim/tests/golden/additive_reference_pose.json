@@ -1,0 +1,22 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): an additive layer adds the difference from the reference pose in the clip's settings, a time in seconds, else from its first frame; how far the body moves is measured along its axes in that pose and goes along those of the body below.",
+  "nodes": [{"name": "A"}, {"name": "B"}],
+  "params": [],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.4]]], ["A.x", [[0, 3]]], ["B.x", [[0, 3]]], ["A.qx", [[0, 0]]], ["A.qy", [[0, 0.34202]]], ["A.qz", [[0, 0]]], ["A.qw", [[0, 0.939693]]], ["B.qx", [[0, 0]]], ["B.qy", [[0, 0.34202]]], ["B.qz", [[0, 0]]], ["B.qw", [[0, 0.939693]]], ["~RootT.x", [[0, 0.2]]], ["~RootT.y", [[0, 0.9]]], ["~RootT.z", [[0, 0.1]]], ["~RootQ.x", [[0, 0]]], ["~RootQ.y", [[0, 0.5]]], ["~RootQ.z", [[0, 0]]], ["~RootQ.w", [[0, 0.866025]]]]},
+    "Up": {"length": 2, "looping": false, "curves": [["A.x", [[0, 5], [1, 7], [2, 6]]], ["A.qx", [[0.0, 0.173648], [2.0, 0.996195]]], ["A.qy", [[0.0, 0], [2.0, 0]]], ["A.qz", [[0.0, 0], [2.0, 0]]], ["A.qw", [[0.0, 0.984808], [2.0, 0.087156]]], ["~Left Arm Down-Up", [[0, 0.5], [2, 1.5]]], ["~RootT.x", [[0, 0.1], [2, 1]]], ["~RootT.y", [[0, 0.9], [2, 1.4]]], ["~RootT.z", [[0, 0.2], [2, 0]]], ["~RootQ.x", [[0, 0], [2, 0]]], ["~RootQ.y", [[0, 0.099833], [2, 0.644218]]], ["~RootQ.z", [[0, 0], [2, 0]]], ["~RootQ.w", [[0, 0.995004], [2, 0.764842]]]], "reference": 0.5},
+    "Up2": {"length": 2, "looping": false, "curves": [["B.x", [[0, 5], [1, 7], [2, 6]]], ["B.qx", [[0.0, 0.173648], [2.0, 0.996195]]], ["B.qy", [[0.0, 0], [2.0, 0]]], ["B.qz", [[0.0, 0], [2.0, 0]]], ["B.qw", [[0.0, 0.984808], [2.0, 0.087156]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "additive": true},
+    {"name": "v", "states": [{"name": "s", "motion": {"clip": "Up2"}, "wd": true}], "additive": true}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 2.2, "A.qx": -0.22158, "A.qy": 0.33238, "A.qz": 0.08065, "A.qw": 0.9132, "B.x": 3.2, "B.qx": 0.04707, "B.qy": 0.34159, "B.qz": -0.01713, "B.qw": 0.93851, "~Left Arm Down-Up": -0.6, "~RootT.x": 0.06798, "~RootT.y": 0.8, "~RootT.z": 0.22873, "~RootQ.x": 0, "~RootQ.y": 0.3945, "~RootQ.z": 0, "~RootQ.w": 0.9189}},
+    {"expect": {"A.x": 2.4, "A.qx": -0.17212, "A.qy": 0.33623, "A.qz": 0.06265, "A.qw": 0.9238, "B.x": 3.4, "B.qx": 0.0975, "B.qy": 0.34017, "B.qz": -0.03549, "B.qw": 0.93462, "~Left Arm Down-Up": -0.55, "~RootT.x": 0.10099, "~RootT.y": 0.825, "~RootT.z": 0.19655, "~RootQ.x": 0, "~RootQ.y": 0.42092, "~RootQ.z": 0, "~RootQ.w": 0.9071}},
+    {"expect": {"A.x": 2.6, "A.qx": -0.11861, "A.qy": 0.33928, "A.qz": 0.04317, "A.qw": 0.93218, "B.x": 3.6, "B.qx": 0.15119, "B.qy": 0.33756, "B.qz": -0.05503, "B.qw": 0.92745, "~Left Arm Down-Up": -0.5, "~RootT.x": 0.13399, "~RootT.y": 0.85, "~RootT.z": 0.16436, "~RootQ.x": 0, "~RootQ.y": 0.44736, "~RootQ.z": 0, "~RootQ.w": 0.89436}},
+    {"expect": {"A.x": 2.8, "A.qx": -0.06115, "A.qy": 0.34129, "A.qz": 0.02226, "A.qw": 0.9377, "B.x": 3.8, "B.qx": 0.20785, "B.qy": 0.33355, "B.qz": -0.07565, "B.qw": 0.91642, "~Left Arm Down-Up": -0.45, "~RootT.x": 0.167, "~RootT.y": 0.875, "~RootT.z": 0.13218, "~RootQ.x": 0, "~RootQ.y": 0.47374, "~RootQ.z": 0, "~RootQ.w": 0.88066}}
+  ]
+}

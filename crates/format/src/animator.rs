@@ -453,8 +453,15 @@ pub struct Clip {
     /// How the body pose curves (`HumanoidProperty::Body`) reach the pose; `None` takes them as keyed (ADR 0063).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<RootSettings>,
+    /// The time in seconds of the frame whose difference an additive layer adds (ADR 0205).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reference_time: f32,
     /// Animated properties.
     pub curves: Vec<Curve>,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// A humanoid clip's root-motion settings (ADR 0063). Avatars run with root motion

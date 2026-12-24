@@ -134,6 +134,7 @@ pub fn collapse(a: &mut Document) -> usize {
                     length: 0.0,
                     looping: false,
                     root: None,
+                    reference_time: 0.0,
                     curves: Vec::new(),
                 });
                 (a.clips.len() - 1) as ClipIndex
