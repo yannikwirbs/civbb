@@ -156,6 +156,11 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Runtime packages (ADR 0087, #113): `Package::decode_verified` refuses a `Header::format_version` other than
   `FORMAT_VERSION` (`PackageError::FormatVersion`); after a bump, rebuild packages in corpus/local with `civbb build`.
 
+- Decoding (ADR 0188, #250): `cbor::from_slice(bytes, max_len, max_memory)` is our own reader (ciborium only writes) and charges every
+  allocation before it is made. `ReadLimits`: root 128 MiB, `max_decoded_bytes` 256 MiB; real avatars need at most 20 MiB (Yumeka).
+  It reads only what `to_vec` writes: no indefinite lengths, tags, texts over 1 MiB, or enums with data that are not internally
+  tagged. `crates/client/tests/decode.rs` fills every kind of list and measures the heap; its ignored `local` test
+  (`CIVBB_PACKAGES=<dir>`) prints what real packages need.
 - Audio (ADR 0162, format v37): `Document::audio` = clips + sources, `Action::Audio(AudioAction)`; `CIVBB_audio` and
   `X_audio` read by `gltf_import/audio.rs`. `encode_clips` (`src/audio.rs`) runs between `collapse` and `compress`: WAV
   (`hound`) → 48 kHz (own windowed sinc) → Opus (`ropus`, 64 kbit/s per channel) in the `OpusClip` container. It returns
