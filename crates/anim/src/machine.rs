@@ -2,7 +2,6 @@
 
 use civbb_format::animator::{
     Condition, ConditionMode, InterruptionSource, State, StateIndex, StateMachine, Transition, TransitionDest,
-    Unwritten,
 };
 use civbb_format::state::{Entry, EntryKind};
 
@@ -65,6 +64,11 @@ pub struct LayerRun {
     pub leaving: StateIndex,
     /// Cross-fade in progress.
     pub active: Option<Active>,
+    /// What the layer blended from in the update a transition ended: Unity still evaluates it then (ADR 0185).
+    pub(crate) past: Option<From>,
+    /// A cross-fade ended in this update: the next transition waits for the next one, and an exit time reached in
+    /// this one is missed (recorded, ADR 0185).
+    settled: bool,
 }
 
 /// The states a fired transition exits, in order, and then enters.
@@ -159,6 +163,12 @@ impl Ctx<'_> {
     }
 }
 
+/// Whether some transition of `sm` can interrupt a cross-fade.
+pub(crate) fn interrupts(sm: &StateMachine) -> bool {
+    let mut all = sm.states.iter().flat_map(|s| &s.transitions);
+    !sm.any_state_transitions.is_empty() || all.any(|t| t.interruption != InterruptionSource::None)
+}
+
 fn holds(c: &Condition, params: &[f32]) -> bool {
     let v = params[c.param as usize];
     match c.mode {
@@ -209,27 +219,16 @@ impl LayerRun {
             current: s,
             leaving: s,
             active: None,
+            past: None,
+            settled: false,
         }
     }
 
-    /// How much of the motions playing now belongs to states with Write Defaults off, 0 to 1.
-    pub(crate) fn holding(&self, states: &[State]) -> f32 {
-        let progress = self.active.map_or(0.0, |a| a.progress.clamp(0.0, 1.0));
-        let (mut off, mut all) = (0.0, 0.0);
-        for (s, w) in [
-            (Some(self.current), 1.0 - progress),
-            (self.active.map(|a| a.to.state), progress),
-        ] {
-            if let Some(s) = s.map(|s| &states[s as usize])
-                && s.motion.is_some()
-            {
-                all += w;
-                if s.unwritten == Unwritten::Hold {
-                    off += w;
-                }
-            }
-        }
-        if all > 0.0 { off / all } else { 0.0 }
+    /// Whether a transition could interrupt the running cross-fade.
+    pub(crate) fn interruptible(&self, ctx: &Ctx) -> bool {
+        self.active.as_ref().is_some_and(|a| {
+            !ctx.sm.any_state_transitions.is_empty() || ctx.transition(a.which).interruption != InterruptionSource::None
+        })
     }
 
     /// The state the layer is in or heading to.
@@ -240,6 +239,8 @@ impl LayerRun {
     /// Advances time and the cross-fade; a finished cross-fade makes its destination current and exits the state it
     /// came from, which is returned (recorded in Unity, ADR 0162).
     pub fn advance(&mut self, ctx: &Ctx, params: &[f32], dt: f32) -> Option<StateIndex> {
+        self.past = None;
+        self.settled = false;
         if let From::State(p) = &mut self.from {
             ctx.advance(p, params, dt);
         }
@@ -250,7 +251,8 @@ impl LayerRun {
             return None;
         }
         let to = a.to;
-        self.from = From::State(to);
+        self.settled = true;
+        self.past = Some(std::mem::replace(&mut self.from, From::State(to)));
         self.current = to.state;
         self.active = None;
         Some(std::mem::replace(&mut self.leaving, to.state))
@@ -259,6 +261,9 @@ impl LayerRun {
     /// The transition to take this frame, if any. Any-state transitions come first; during a cross-fade the
     /// interruption source adds the source's and/or destination's transitions.
     pub fn select(&self, ctx: &Ctx, params: &[f32]) -> Option<TransitionRef> {
+        if self.settled {
+            return None;
+        }
         let any = (0..ctx.sm.any_state_transitions.len() as u32).map(|i| (TransitionRef::Any(i), Clock::From));
         let of = |s: StateIndex, clock| {
             (0..ctx.state(s).transitions.len() as u32).map(move |i| (TransitionRef::State(s, i), clock))
@@ -374,7 +379,7 @@ impl LayerRun {
                 which: t,
             });
         } else {
-            self.from = From::State(to);
+            self.past = Some(std::mem::replace(&mut self.from, From::State(to)));
             self.current = dest;
             exited[1] = Some(std::mem::replace(&mut self.leaving, dest));
         }

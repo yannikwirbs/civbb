@@ -1,0 +1,24 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): in the first layer a Write Defaults on state without a motion leaves the other state of a fade alone, until the update after the fade.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "go2", "kind": "bool", "default": 0}, {"name": "go3", "kind": "bool", "default": 0}],
+  "clips": {
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 15]]]]}
+  },
+  "layers": [
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0.25}]}, {"name": "q", "motion": null, "wd": true, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.25}]}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 6, "T": "p"}},
+    {"expect": {"A.x": 7, "T": "p"}},
+    {"expect": {"A.x": 8, "T": "p"}},
+    {"set": {"go": 1}, "expect": {"A.x": 9, "T": "p"}},
+    {"set": {"go2": 1}, "expect": {"A.x": 10, "T": "p"}},
+    {"expect": {"A.x": 11, "T": "p"}},
+    {"set": {"go": 0}, "expect": {"A.x": 12, "T": "q"}},
+    {"set": {"go3": 1}, "expect": {"A.x": 5, "T": "q"}},
+    {"expect": {"A.x": 6, "T": "q"}},
+    {"expect": {"A.x": 7, "T": "q"}}
+  ]
+}

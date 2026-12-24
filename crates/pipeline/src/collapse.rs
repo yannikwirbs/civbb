@@ -18,6 +18,8 @@ struct Toggle {
     param: EntryIndex,
     off: ClipIndex,
     on: ClipIndex,
+    /// Its states have Write Defaults off.
+    holds: bool,
 }
 
 /// Collapses toggle layers of a validated avatar's animator in place; returns how many layers went.
@@ -79,12 +81,15 @@ pub fn collapse(a: &mut Document) -> usize {
         })
         .collect();
 
-    // Each toggle must write slots no other layer writes (so summing them equals layering them), on a bool no clip
+    // Each toggle must write slots no other layer writes (so summing them equals layering them) and no muscles (which
+    // layers write as one pose, ADR 0185), on a bool no clip
     // animates (clips may set fractions the blend tree would blend), in a layer no behaviour reweights.
     let mut groups: Vec<(u32, Vec<Toggle>)> = Vec::new();
     for t in (0..n).filter_map(|li| toggle(an, &a.state.entries, &a.clips, li)) {
         if !layer_slots[t.layer].iter().all(|&s| writers[s as usize] == 1)
             || animated_params.contains(&t.param)
+            || (layer_slots[t.layer].iter())
+                .any(|&s| matches!(bound.bindings.targets[s as usize], Target::Muscle(_) | Target::Body(_)))
             || weighted.contains(&(t.layer as u32))
         {
             continue;
@@ -94,24 +99,19 @@ pub fn collapse(a: &mut Document) -> usize {
             // The collapsed layer takes the first toggle's place: a later toggle joins only if no layer between
             // them drives its parameter.
             Some((_, ts)) => {
-                if !(ts[0].layer..t.layer).any(|l| driven[l].contains(&t.param)) {
+                if ts[0].holds == t.holds && !(ts[0].layer..t.layer).any(|l| driven[l].contains(&t.param)) {
                     ts.push(t);
                 }
             }
             None => groups.push((g, vec![t])),
         }
     }
-    // An additive layer adds to what Write Defaults off motions below it hold, which the collapsed layer would not
-    // (ADR 0184).
-    groups.retain(|(group, ts)| {
-        let additive = |l: &Layer| l.group == *group && l.blending == LayerBlending::Additive;
-        ts.len() > 1 && !(any_wd_off(an) && an.layers.iter().any(additive))
-    });
+    // Toggles that hold need a second layer for it, see below.
+    groups.retain(|(_, ts)| ts.len() > 1 + usize::from(ts[0].holds));
     if groups.is_empty() {
         return 0;
     }
 
-    let wd_off = any_wd_off(an);
     let an = a.animator.as_mut().expect("checked above");
     let mut name = format!("{COMPILER_PARAMETER_PREFIX}One");
     while a.state.find(&name).is_some() {
@@ -121,15 +121,37 @@ pub fn collapse(a: &mut Document) -> usize {
     a.state.entries.push(Entry::new(name, EntryKind::Float, 1.0));
     let mut replace: HashMap<usize, Layer> = HashMap::new();
     let mut removed = HashSet::new();
+    let (mut holds, mut empty) = (HashMap::new(), None);
     for (group, ts) in &groups {
         removed.extend(ts.iter().map(|t| t.layer));
         replace.insert(ts[0].layer, layer(*group, ts, one));
+        // Playing Write Defaults off motions, the toggles held every slot of their controller nobody writes (ADR 0185):
+        // a layer playing an empty clip goes on doing it.
+        if ts[0].holds {
+            let clip = *empty.get_or_insert_with(|| {
+                a.clips.push(Clip {
+                    name: format!("{COMPILER_PARAMETER_PREFIX}Hold"),
+                    length: 0.0,
+                    looping: false,
+                    root: None,
+                    curves: Vec::new(),
+                });
+                (a.clips.len() - 1) as ClipIndex
+            });
+            let hold = State {
+                unwritten: Unwritten::Hold,
+                ..state("Hold", Some(Motion::Clip { clip }), Vec::new())
+            };
+            holds.insert(ts[0].layer, single("Hold", *group, hold));
+        }
     }
     let old = std::mem::take(&mut an.layers);
+    let old_len = old.len();
     let mut map = vec![0u32; old.len()];
     for (i, l) in old.into_iter().enumerate() {
         map[i] = an.layers.len() as u32;
         if let Some(l) = replace.remove(&i) {
+            an.layers.extend(holds.remove(&i));
             an.layers.push(l);
         } else if !removed.contains(&i) {
             an.layers.push(l);
@@ -145,18 +167,7 @@ pub fn collapse(a: &mut Document) -> usize {
             *layer = map[*layer as usize];
         }
     }
-    // One Write Defaults off state makes frames start from the last pose (ADR 0010); keep that if only toggles had
-    // one, with a state nothing enters.
-    if wd_off && !any_wd_off(an) {
-        let l = &mut an.layers[map[groups[0].1[0].layer] as usize];
-        l.state_machine.states.push(State {
-            unwritten: Unwritten::Hold,
-            mirror: false,
-            mirror_param: None,
-            ..state("Hold", None, Vec::new())
-        });
-    }
-    removed.len() - groups.len()
+    old_len - an.layers.len()
 }
 
 /// The toggle a layer is, if it is one: an override layer at weight 1 without a mask, two states each playing a
@@ -203,7 +214,12 @@ fn toggle(an: &Animator, entries: &[Entry], clips: &[Clip], li: usize) -> Option
         (ConditionMode::IfNot, ConditionMode::If) => (c1, c0),
         _ => return None,
     };
+    let holds = sm.states[0].unwritten == Unwritten::Hold;
+    if holds != (sm.states[1].unwritten == Unwritten::Hold) {
+        return None;
+    }
     Some(Toggle {
+        holds,
         layer: li,
         param: p0,
         off,
@@ -256,14 +272,19 @@ fn layer(group: u32, ts: &[Toggle], one: EntryIndex) -> Layer {
             child(Motion::BlendTree(Box::new(tree)), 0.0, Some(one))
         })
         .collect();
+    single("Toggles", group, state("Toggles", direct(toggles), Vec::new()))
+}
+
+/// An override layer with one state.
+fn single(name: &str, group: u32, state: State) -> Layer {
     Layer {
-        name: "Toggles".into(),
+        name: name.into(),
         group,
         weight: 1.0,
         blending: LayerBlending::Override,
         mask: None,
         state_machine: StateMachine {
-            states: vec![state("Toggles", direct(toggles), Vec::new())],
+            states: vec![state],
             default_state: 0,
             entry_transitions: Vec::new(),
             any_state_transitions: Vec::new(),
@@ -286,13 +307,6 @@ fn state(name: &str, motion: Option<Motion>, transitions: Vec<Transition>) -> St
         transitions,
         actions: Vec::new(),
     }
-}
-
-fn any_wd_off(an: &Animator) -> bool {
-    an.layers
-        .iter()
-        .flat_map(|l| &l.state_machine.states)
-        .any(|s| s.unwritten == Unwritten::Hold)
 }
 
 /// Appends every clip a motion plays.

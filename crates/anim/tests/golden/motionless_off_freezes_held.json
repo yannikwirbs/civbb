@@ -1,0 +1,29 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): after a Write Defaults off motion it freezes every slot, also those only the layer below writes.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "go3", "kind": "bool", "default": 0}],
+  "clips": {
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 15]]]]},
+    "R": {"length": 1, "looping": false, "curves": [["A.x", [[0, 1], [1, 2]]]]},
+    "E": {"length": 1, "looping": false, "curves": []}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "R"}, "wd": true}]},
+    {"name": "T", "states": [{"name": "w", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "x", "if": ["go"], "duration": 0}]}, {"name": "x", "motion": {"clip": "E"}, "wd": false, "transitions": [{"to": "y", "if": ["go3"], "duration": 0}]}, {"name": "y", "motion": null, "wd": false}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 6, "T": "w"}},
+    {"expect": {"A.x": 7, "T": "w"}},
+    {"expect": {"A.x": 8, "T": "w"}},
+    {"set": {"go": 1}, "expect": {"A.x": 1.4, "T": "x"}},
+    {"expect": {"A.x": 1.5, "T": "x"}},
+    {"expect": {"A.x": 1.6, "T": "x"}},
+    {"expect": {"A.x": 1.7, "T": "x"}},
+    {"set": {"go3": 1}, "expect": {"A.x": 1.7, "T": "y"}},
+    {"expect": {"A.x": 1.7, "T": "y"}},
+    {"expect": {"A.x": 1.7, "T": "y"}},
+    {"expect": {"A.x": 1.7, "T": "y"}},
+    {"expect": {"A.x": 1.7, "T": "y"}}
+  ]
+}

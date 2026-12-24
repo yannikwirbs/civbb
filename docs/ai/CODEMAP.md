@@ -24,7 +24,7 @@ Internal deps: civbb-core, civbb-format
 - `src/lib.rs`: Animation runtime: curve binding, clip sampling, Mecanim state machines, blend trees, muscles and constraints (design
 - `src/machine.rs`: Mecanim layer state machines: entry, any-state and exit transitions, exit time, interruption, triggers (ADR 0008).
 - `src/material.rs`: Animated material fields (ADRs 0025, 0099): a [`MaterialField`] of a material read and written in the units the
-- `src/mix.rs`: Layer pose mixing: weighted sources, Write Defaults fill, override and additive layers, masks (ADR 0008-0010).
+- `src/mix.rs`: Layer pose mixing: weighted sources, Write Defaults fill, override and additive layers, masks (ADRs 0008 to 0010, 0185).
 - `src/motion.rs`: What a state plays: its motion's clips with weights and sample times, its length and whether it loops.
 - `src/mouth.rs`: Lip sync on an avatar's [`Face`](civbb_format::face::Face) (design doc §7, ADR 0172): fades the blendshapes from one
 - `src/muscle.rs`: Humanoid muscles: Unity's muscle table, and muscle values to human bones' local rotations (ADR 0014).
@@ -588,6 +588,7 @@ Internal deps: none
 - `docs/adr/0182-who-falls-off-the-world-comes-back.md`: 0182: Who falls off the world comes back to a free place
 - `docs/adr/0183-speeds-durations-and-directions-as-recorded.md`: 0183: Speeds, offsets, normalised durations and directional trees as recorded in Unity
 - `docs/adr/0184-what-additive-layers-add-to.md`: 0184: What an additive layer adds to when no layer below writes the slot
+- `docs/adr/0185-write-defaults-as-unity-evaluates-them.md`: 0185: Write Defaults as Unity evaluates them: controllers on their own, layers that hold, freeze and pass through
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

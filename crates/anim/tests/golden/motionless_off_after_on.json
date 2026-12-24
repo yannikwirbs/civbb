@@ -1,0 +1,28 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): after a Write Defaults on state without a motion there is nothing to freeze.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "go3", "kind": "bool", "default": 0}],
+  "clips": {
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 15]]]]},
+    "R": {"length": 1, "looping": false, "curves": [["A.x", [[0, 1], [1, 2]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "R"}, "wd": true}]},
+    {"name": "T", "states": [{"name": "w", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "x", "if": ["go"], "duration": 0.15}]}, {"name": "x", "motion": null, "wd": true, "transitions": [{"to": "y", "if": ["go3"], "duration": 0.15}]}, {"name": "y", "motion": null, "wd": false}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 6, "T": "w"}},
+    {"expect": {"A.x": 7, "T": "w"}},
+    {"expect": {"A.x": 8, "T": "w"}},
+    {"set": {"go": 1}, "expect": {"A.x": 9, "T": "w"}},
+    {"expect": {"A.x": 4.33333, "T": "w"}},
+    {"expect": {"A.x": 1.6, "T": "x"}},
+    {"expect": {"A.x": 1.7, "T": "x"}},
+    {"set": {"go3": 1}, "expect": {"A.x": 1.8, "T": "x"}},
+    {"expect": {"A.x": 1.9, "T": "x"}},
+    {"expect": {"A.x": 2, "T": "y"}},
+    {"expect": {"A.x": 2, "T": "y"}},
+    {"expect": {"A.x": 2, "T": "y"}}
+  ]
+}

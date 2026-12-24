@@ -155,9 +155,9 @@ pub struct State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Unwritten {
-    /// They keep the value last written.
+    /// They keep the value last written while the state plays. A state without a motion freezes what its layer wrote last.
     Hold,
-    /// They return to their rest values. A state without a motion writes nothing (ADR 0065).
+    /// They return to their rest values. A state without a motion writes nothing (ADR 0185).
     Rest,
 }
 

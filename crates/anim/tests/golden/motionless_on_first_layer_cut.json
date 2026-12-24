@@ -1,0 +1,24 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): after a transition without a fade the state left still shows for one update, at its advanced time.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "go2", "kind": "bool", "default": 0}, {"name": "go3", "kind": "bool", "default": 0}],
+  "clips": {
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 15]]]]}
+  },
+  "layers": [
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0}]}, {"name": "q", "motion": null, "wd": true, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0}]}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 6, "T": "p"}},
+    {"expect": {"A.x": 7, "T": "p"}},
+    {"expect": {"A.x": 8, "T": "p"}},
+    {"set": {"go": 1}, "expect": {"A.x": 9, "T": "q"}},
+    {"set": {"go2": 1}, "expect": {"A.x": 0, "T": "q"}},
+    {"expect": {"A.x": 0, "T": "q"}},
+    {"set": {"go": 0}, "expect": {"A.x": 5, "T": "p"}},
+    {"set": {"go3": 1}, "expect": {"A.x": 6, "T": "p"}},
+    {"expect": {"A.x": 7, "T": "p"}},
+    {"expect": {"A.x": 8, "T": "p"}}
+  ]
+}

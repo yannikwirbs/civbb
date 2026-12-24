@@ -256,8 +256,9 @@ What exists, by area. Read the section for the area you touch; update it when th
     `compress_cached`) keys each encoded texture by source hash, format, colour space, cap, the source text of
     `texture.rs` and `core/src/mips.rs` and `texture::ENCODING_DEPENDENCIES` (checked against Cargo.lock);
     packages are byte-identical with or without it. `tools/parity.sh` uses `corpus/local/texture-cache`.
-  - `collapse` (ADR 0028): plain bool toggle layers (two constant clips, zero-duration transitions) become one
-    layer per group: a `Start` state, then a Write Defaults on direct tree of 1D trees weighted by `civbb/One`.
+  - `collapse` (ADRs 0028, 0185): plain bool toggle layers (two constant clips, zero-duration transitions) become one
+    layer per group: a Write Defaults on direct tree of 1D trees weighted by `civbb/One`, after a `Hold` layer (empty clip) when
+    the toggles had it off.
     Bloated 48 layers to 1, animator update 2.34 to 2.08 µs. Direct and 1D blend weights no longer allocate.
 
 ## Parity
@@ -682,7 +683,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   when the cross-fade out of it ends; an interrupted fade's destination exits at once, its source when the new fade ends.
 - `civbb-anim`: curve binding, clip sampling, state machines, blend trees, Write Defaults, built-ins, behaviours,
   humanoid muscles and constraints (ADRs 0007 to 0011, 0014, 0018, 0019). Muscles default to 0 (Unity's default
-  human pose) and Write Defaults off never holds them; exit times below 1 recur every cycle (ADR 0056), the start time does not reach one and a transition fired at its exit time starts with the overshoot elapsed; the first update advances like any other; a Write Defaults on state without a motion writes nothing (ADR 0065, recorded); instances start entries at `Entry::default` (`Controller::start`; the expression default for lowered Unity content,
+  human pose) and Write Defaults off never holds them; exit times below 1 recur every cycle (ADR 0056), the start time does not reach one and a transition fired at its exit time starts with the overshoot elapsed; the first update advances like any other; no transition starts in the update a fade ends (ADR 0185); instances start entries at `Entry::default` (`Controller::start`; the expression default for lowered Unity content,
   #85) and Write Defaults restores a curve-written entry to `Entry::rest` (the animator default, ADR 0095) and platform
   values standing on the ground (`action::at_rest`, `Instance::set_platform`, ADR 0055). Material slots swap per island
   (`Target::MaterialSlot`, `Island::submesh_materials`, a per-submesh override in `MeshData::draws`; ADR 0059).
@@ -698,8 +699,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`rebake` ADR 0046, contact shapes ADR 0047, PhysBone `version` ADR 0049, `Toon::light` ADR 0050).
 - Speeds, cycle offsets, normalised durations and simple directional trees follow Unity with their edge cases (ADR 0183): a negative
   speed or time scale samples backwards while time runs on, a negative speed parameter runs time backwards. Additive layers add
-  to the default or to what lower layers of their group hold (ADR 0184; `Instance::held`). Known wrong: which slots nobody
-  writes keep their value, and what motionless states do (#263).
+  to the default or to what lower layers of their group hold (ADR 0184).
+- Write Defaults (ADR 0185, recorded, #263): each group evaluates alone (`GroupPose`) and is then stacked (`mix::stack`). `mix::Fill` is
+  what a source gives slots it does not animate: default, held, passed through, frozen. Values are held only while a Write
+  Defaults off motion plays, in its group, by its weight; such a motion in an upper group overwrites unmasked slots of lower ones.
+  `Memory` is a layer's last output, for freezing states and interrupted fades. Entries are written every frame by the groups
+  that animate them (`Controller::entries`). Known differences are listed in the ADR.
 - What validation bounds in a stranger's avatar (#245, ADR 0179): unit rotations (the importer normalises others), offsets up to
   1e5, scales up to 1e4, settings up to 1e6, and a cap on every list that costs time per frame (`Caps`, table in
   `docs/spec/README.md`; checks in `validate/dynamics.rs`, `validate/animator.rs`). Clips can still move bones to any number, so IK,
