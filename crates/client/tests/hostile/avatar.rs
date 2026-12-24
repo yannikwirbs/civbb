@@ -144,6 +144,7 @@ fn tree(n: usize) -> Document {
     animator.groups.push(LayerGroup {
         name: "tree".into(),
         weight: 1.0,
+        blending: LayerBlending::Override,
     });
     let children = (0..n).map(|i| {
         let angle = i as f32;

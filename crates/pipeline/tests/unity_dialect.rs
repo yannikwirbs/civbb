@@ -65,6 +65,29 @@ fn unity_dialect_versions_are_checked() {
     }
 }
 
+/// VRChat adds its Additive playable layer to those below, which the dialect does not say (ADR 0197). Other groups, and
+/// one without layers, write no blending, so that a package without an additive controller stays as it was.
+#[test]
+fn the_group_named_additive_adds() {
+    let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+    let groups = &mut doc["extensions"]["X_animator"]["animator"]["groups"];
+    groups[1]["name"] = json!("Additive");
+    groups
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": "Additive", "weight": 1.0}));
+    let imported = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files).unwrap();
+    let groups = serde_json::to_value(imported.avatar.animator.unwrap().groups).unwrap();
+    assert_eq!(
+        groups,
+        json!([
+            {"name": "Base", "weight": 1.0},
+            {"name": "Additive", "weight": 0.75, "blending": "additive"},
+            {"name": "Additive", "weight": 1.0},
+        ])
+    );
+}
+
 /// Dialect 1's parameters lower to state entries (ADR 0088, #115): the animator's first, in order, then expression
 /// parameters it lacks; an expression parameter's default starts the entry, the animator's stays its `rest`; the
 /// animator's type holds and picks the range; unknown names in the menu and receivers reference nothing.

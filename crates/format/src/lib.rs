@@ -442,6 +442,7 @@ pub(crate) mod testutil {
             groups: vec![LayerGroup {
                 name: "FX".into(),
                 weight: 1.0,
+                blending: LayerBlending::Override,
             }],
             layers: vec![Layer {
                 name: "Toggle".into(),

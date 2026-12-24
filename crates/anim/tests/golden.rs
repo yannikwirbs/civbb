@@ -1,9 +1,10 @@
 //! Golden-file conformance: runs every `tests/golden/*.json` case frame by frame and compares the pose.
 //!
 //! A case is a small controller (nodes, parameters, clips, layers) plus frames: parameter changes, then expected
-//! values (`"<node>.x|y|z|active"`, a material's property as its shader receives it in Unity's units
+//! values (`"<node>.x|y|z|qx|qy|qz|qw|sx|sy|sz|active"`, a material's property as its shader receives it in Unity's units
 //! `"<node>:<material>:<property>"`, `null` when the material lacks it) and current states (`"<layer>": "<state>"`).
-//! `"@<entry>"` is an animated float entry and `"~<muscle>"` a muscle, as curve targets and as keys.
+//! `"@<entry>"` is an animated float entry and `"~<muscle>"` a muscle or a body pose component, as curve targets
+//! and as keys.
 //! Material curves target `"<node>:<property>"` by Unity name and are lowered as the importer does (ADR 0099). Every
 //! expectation is Unity's:
 //! `tools/unity-truth/Assets/Editor/Goldens.cs` plays the cases and records `tests/unity/goldens.json` (#54), which
@@ -45,14 +46,36 @@ struct Case {
     params: Vec<ParamSpec>,
     clips: BTreeMap<String, ClipSpec>,
     layers: Vec<LayerSpec>,
+    /// The controllers' inputs of the layer mixer; those not listed override at weight 1.
+    #[serde(default)]
+    groups: Vec<GroupSpec>,
     dt: f32,
     frames: Vec<Frame>,
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct GroupSpec {
+    weight: f32,
+    additive: bool,
+}
+
+impl Default for GroupSpec {
+    fn default() -> Self {
+        Self {
+            weight: 1.0,
+            additive: false,
+        }
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NodeSpec {
     name: String,
+    /// Where it rests.
+    #[serde(default)]
+    position: [f32; 3],
     #[serde(default = "yes")]
     active: bool,
     /// A renderer's materials, each its saved Unity properties: `_Color` (RGBA, gamma) alone is Unity's
@@ -181,6 +204,14 @@ fn one() -> f32 {
     1.0
 }
 
+fn blending(additive: bool) -> LayerBlending {
+    if additive {
+        LayerBlending::Additive
+    } else {
+        LayerBlending::Override
+    }
+}
+
 impl Case {
     fn param(&self, name: &str) -> u32 {
         self.params
@@ -264,7 +295,10 @@ impl Case {
         nodes.extend(self.nodes.iter().map(|n| Node {
             name: n.name.clone(),
             parent: Some(0),
-            rest: Transform::IDENTITY,
+            rest: Transform {
+                translation: n.position,
+                ..Transform::IDENTITY
+            },
             active: n.active,
         }));
         let human = (self.clips.values().flat_map(|c| &c.curves)).any(|(t, _)| t.starts_with('~'));
@@ -282,7 +316,10 @@ impl Case {
                         |(target, keys)| match (target.strip_prefix('@'), target.strip_prefix('~')) {
                             (Some(p), _) => curve_keys(CurveTarget::Entry { entry: self.param(p) }, keys),
                             (_, Some(m)) => {
-                                let property = muscle::property(muscle::find(m).unwrap());
+                                let property = match body(m) {
+                                    Some(component) => HumanoidProperty::Body { component },
+                                    None => muscle::property(muscle::find(m).unwrap()),
+                                };
                                 curve_keys(CurveTarget::Humanoid { property }, keys)
                             }
                             _ => curve(&self.nodes, target, keys),
@@ -333,11 +370,7 @@ impl Case {
                     name: l.name.clone(),
                     group: l.group,
                     weight: l.weight,
-                    blending: if l.additive {
-                        LayerBlending::Additive
-                    } else {
-                        LayerBlending::Override
-                    },
+                    blending: blending(l.additive),
                     mask: l.mask.as_deref().map(|names| self.mask(names)),
                     state_machine: StateMachine {
                         states,
@@ -390,9 +423,13 @@ impl Case {
             },
             animator: Some(Animator {
                 groups: (0..=self.layers.iter().map(|l| l.group).max().unwrap_or(0))
-                    .map(|g| LayerGroup {
-                        name: format!("G{g}"),
-                        weight: 1.0,
+                    .map(|g| {
+                        let spec = self.groups.get(g as usize);
+                        LayerGroup {
+                            name: format!("G{g}"),
+                            weight: spec.map_or(1.0, |s| s.weight),
+                            blending: blending(spec.is_some_and(|s| s.additive)),
+                        }
                     })
                     .collect(),
                 layers,
@@ -451,14 +488,27 @@ impl Case {
     }
 }
 
-/// A humanoid whose bones, new nodes under the root, all have a muscle frame: enough to bind muscles.
+/// The body pose component `RootT.x|y|z` or `RootQ.x|y|z|w`.
+fn body(name: &str) -> Option<u8> {
+    let (curve, c) = name.split_once('.')?;
+    let first = match curve {
+        "RootT" => 0,
+        "RootQ" => 3,
+        _ => return None,
+    };
+    Some(first + "xyzw".find(c)? as u8)
+}
+
+/// A humanoid whose bones, new nodes under the hips, all have a muscle frame: enough to bind muscles. Its centre of
+/// mass rests at the origin, which makes the rest pose's body pose Unity's default one.
 fn humanoid(nodes: &mut Vec<Node>) -> Humanoid {
     let mut human = Humanoid {
         bones: Vec::new(),
-        human_scale: 0.0,
-        center_of_mass: None,
+        human_scale: 1.0,
+        center_of_mass: Some([0.0; 3]),
         muscle_frames: Vec::new(),
     };
+    let hips = nodes.len() as u32;
     for bone in HumanBone::ALL {
         human.bones.push(BoneNode {
             bone,
@@ -475,8 +525,17 @@ fn humanoid(nodes: &mut Vec<Node>) -> Humanoid {
         });
         nodes.push(Node {
             name: format!("{bone:?}"),
-            parent: Some(0),
-            rest: Transform::IDENTITY,
+            parent: Some(if bone == HumanBone::Hips { 0 } else { hips }),
+            rest: Transform {
+                translation: match bone {
+                    HumanBone::LeftUpperArm => [-0.2, 0.5, 0.0],
+                    HumanBone::RightUpperArm => [0.2, 0.5, 0.0],
+                    HumanBone::LeftUpperLeg => [-0.1, 0.0, 0.0],
+                    HumanBone::RightUpperLeg => [0.1, 0.0, 0.0],
+                    _ => [0.0; 3],
+                },
+                ..Transform::IDENTITY
+            },
             active: true,
         });
     }
@@ -634,7 +693,11 @@ fn curve(nodes: &[NodeSpec], target: &str, keys: &[(f32, f32)]) -> Curve {
                 "y" => NodeProperty::Translation { component: 1 },
                 "z" => NodeProperty::Translation { component: 2 },
                 "active" => NodeProperty::Active,
-                _ => panic!("unknown property {prop}"),
+                _ => match (&prop[..1], "xyzw".find(&prop[1..])) {
+                    ("q", Some(k)) => NodeProperty::Rotation { component: k as u8 },
+                    ("s", Some(k)) => NodeProperty::Scale { component: k as u8 },
+                    _ => panic!("unknown property {prop}"),
+                },
             };
             CurveTarget::Node {
                 node: node_index(nodes, name),
@@ -667,8 +730,9 @@ fn value(c: &Controller, a: &Document, i: &Instance, key: &str) -> f32 {
         return i.params[c.param(p).unwrap() as usize];
     }
     if let Some(m) = key.strip_prefix('~') {
-        let m = Target::Muscle(muscle::find(m).unwrap());
-        return i.pose()[c.bound.bindings.targets.iter().position(|t| *t == m).unwrap()];
+        let m = body(m).map_or_else(|| Target::Muscle(muscle::find(m).unwrap()), Target::Body);
+        let slot = c.bound.bindings.targets.iter().position(|t| *t == m);
+        return slot.map_or(f32::from(u8::from(m == Target::Body(6))), |s| i.pose()[s]);
     }
     let (path, prop) = key.rsplit_once('.').unwrap_or_else(|| panic!("bad key {key}"));
     let node = a
@@ -682,12 +746,21 @@ fn value(c: &Controller, a: &Document, i: &Instance, key: &str) -> f32 {
         "y" => Target::Position(node, 1),
         "z" => Target::Position(node, 2),
         "active" => Target::Active(node),
-        _ => panic!("unknown property {prop}"),
+        _ => match (&prop[..1], "xyzw".find(&prop[1..])) {
+            ("q", Some(k)) => Target::Rotation(node, k as u8),
+            ("s", Some(k)) => Target::Scale(node, k as u8),
+            _ => panic!("unknown property {prop}"),
+        },
     };
     match c.bound.bindings.targets.iter().position(|t| *t == target) {
+        // As `Instance::write_nodes` reads it.
+        Some(s) if prop == "active" => f32::from(u8::from(i.pose()[s] >= 0.5)),
         Some(s) => i.pose()[s],
         None => match target {
             Target::Active(n) => f32::from(u8::from(a.hierarchy.nodes[n as usize].active)),
+            Target::Position(n, k) => a.hierarchy.nodes[n as usize].rest.translation[k as usize],
+            Target::Rotation(n, k) => a.hierarchy.nodes[n as usize].rest.rotation[k as usize],
+            Target::Scale(n, k) => a.hierarchy.nodes[n as usize].rest.scale[k as usize],
             _ => 0.0,
         },
     }

@@ -1,0 +1,25 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #265): an additive input adds to the inputs below it only; the ones above replace what they write.",
+  "nodes": [{"name": "A", "position": [2, 0, 0]}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["A.x", [[0, 3]]]]},
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 6]]]]},
+    "N": {"length": 1, "looping": false, "curves": [["C.x", [[0, 1], [1, 2]]]]},
+    "O": {"length": 1, "looping": false, "curves": [["C.x", [[0, 7]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "M"}, "wd": true}], "group": 1},
+    {"name": "n", "states": [{"name": "s", "motion": {"clip": "N"}, "wd": true}], "group": 1},
+    {"name": "m", "states": [{"name": "s", "motion": {"clip": "N"}, "wd": true}], "group": 2},
+    {"name": "t", "states": [{"name": "s", "motion": {"clip": "O"}, "wd": true}], "group": 3}
+  ],
+  "groups": [{}, {"additive": true}, {"additive": true}, {}],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 8.1, "C.x": 7}},
+    {"expect": {"A.x": 8.2, "C.x": 7}},
+    {"expect": {"A.x": 8.3, "C.x": 7}}
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #265): an additive input switches a node on with any value but 0 at any weight, and never off.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["A.active", [[0, 0]]], ["B.active", [[0, 1]]], ["C.active", [[0, 0]]]]},
+    "Up": {"length": 1, "looping": false, "curves": [["A.active", [[0, 1]]], ["B.active", [[0, 0]]], ["C.active", [[0, 0]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "group": 1}
+  ],
+  "groups": [{}, {"additive": true, "weight": 0.1}],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.active": 1, "B.active": 1, "C.active": 0}},
+    {"expect": {"A.active": 1, "B.active": 1, "C.active": 0}}
+  ]
+}

@@ -199,6 +199,7 @@ fn avatar(motion: Motion) -> Document {
             groups: vec![LayerGroup {
                 name: "g".into(),
                 weight: 1.0,
+                blending: LayerBlending::Override,
             }],
             layers: vec![Layer {
                 name: "L".into(),

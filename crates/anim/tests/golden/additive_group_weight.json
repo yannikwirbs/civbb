@@ -1,0 +1,20 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #265): the weight of an additive input scales its values; a rotation's is normalize(w * xyz, w).",
+  "nodes": [{"name": "A", "position": [2, 0, 0]}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["A.x", [[0, 3]]], ["A.qx", [[0, 0]]], ["A.qy", [[0, 0.3420201433256687]]], ["A.qz", [[0, 0]]], ["A.qw", [[0, 0.9396926207859084]]], ["A.sx", [[0, 3]]], ["A.sy", [[0, 1]]], ["A.sz", [[0, 1]]]]},
+    "Up": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 6]]], ["A.qx", [[0, 0.25881904510252074], [1, 0.7071067811865476]]], ["A.qy", [[0, 0], [1, 0]]], ["A.qz", [[0, 0], [1, 0]]], ["A.qw", [[0, 0.9659258262890683], [1, 0.7071067811865476]]], ["A.sx", [[0, 2], [1, 3]]], ["A.sy", [[0, 1]]], ["A.sz", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "group": 1}
+  ],
+  "groups": [{}, {"additive": true, "weight": 0.5}],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 5.55, "A.qx": 0.14983, "A.qy": 0.33764, "A.qz": -0.05453, "A.qw": 0.92767, "A.sx": 4.05, "A.sy": 1.5}},
+    {"expect": {"A.x": 5.6, "A.qx": 0.17594, "A.qy": 0.33597, "A.qz": -0.06404, "A.qw": 0.92308, "A.sx": 4.1, "A.sy": 1.5}},
+    {"expect": {"A.x": 5.65, "A.qx": 0.20312, "A.qy": 0.33393, "A.qz": -0.07393, "A.qw": 0.91748, "A.sx": 4.15, "A.sy": 1.5}}
+  ]
+}

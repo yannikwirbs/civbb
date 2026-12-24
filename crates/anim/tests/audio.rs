@@ -103,6 +103,7 @@ fn controller(entries: Vec<Entry>, states: Vec<State>) -> Controller {
             groups: vec![LayerGroup {
                 name: "FX".into(),
                 weight: 1.0,
+                blending: LayerBlending::Override,
             }],
             layers: vec![Layer {
                 name: String::new(),

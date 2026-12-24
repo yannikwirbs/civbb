@@ -16,7 +16,7 @@ use crate::action::{
 use crate::bind::{Bound, Slot, Target, bind};
 use crate::constraint::{Constraints, Scratch};
 use crate::machine::{Ctx, LayerRun, interrupts};
-use crate::mix::{Memory, Mixer, Under, stack};
+use crate::mix::{Memory, Mixer, Under, stack, stack_additive};
 use crate::muscle::{self, COUNT, MUSCLES};
 
 /// An avatar's animator with its clips bound to slots and its masks resolved. Shared by every instance.
@@ -55,6 +55,8 @@ pub struct Controller {
     /// Per override layer with a clip that has muscles, the slots of the human pose its mask passes: Unity writes them
     /// all while such a clip plays, those without a curve at their default (recorded, ADR 0194). Empty for others.
     pub(crate) poses: Vec<Vec<Slot>>,
+    /// The defaults of additive groups where they differ, see [`Controller::rest`].
+    added: Option<Vec<f32>>,
     /// Slots of animated entries, and for each the groups with a clip that writes it.
     entries: Vec<(usize, Vec<bool>)>,
     /// Per entry, the value an instance starts at, in the entry's type: `Entry::default` (for lowered Unity content
@@ -180,6 +182,16 @@ impl Controller {
                 (s, groups)
             })
             .collect();
+        let additive = animator.groups.iter().any(|g| g.blending == LayerBlending::Additive);
+        let added = (additive && bound.body.is_some()).then(|| {
+            let slots = bound.bindings.targets.iter().zip(&bound.bindings.defaults);
+            slots
+                .map(|(t, &d)| match t {
+                    Target::Body(i) => f32::from(u8::from(*i == 6)),
+                    _ => d,
+                })
+                .collect()
+        });
         let state = avatar.state.clone();
         let start = state.entries.iter().map(|e| coerce(e.kind, e.default)).collect();
         Some(Self {
@@ -198,9 +210,23 @@ impl Controller {
             audio_count,
             human,
             poses,
+            added,
             entries,
             start,
         })
+    }
+
+    /// What the layers of a group start from: the slots' defaults, but no body pose in an additive group, which would
+    /// lift the avatar by the rest pose's height (ADR 0197).
+    pub(crate) fn rest(&self, group: usize) -> &[f32] {
+        match &self.added {
+            Some(rest) if self.additive(group) => rest,
+            _ => &self.bound.bindings.defaults,
+        }
+    }
+
+    fn additive(&self, group: usize) -> bool {
+        self.animator.groups[group].blending == LayerBlending::Additive
     }
 
     /// The entry called `name`.
@@ -282,17 +308,17 @@ impl Instance {
             runs: vec![None; a.layers.len()],
             pose: c.bound.bindings.defaults.clone(),
             written: vec![false; n],
-            groups: (a.groups.iter())
-                .map(|_| GroupPose {
-                    pose: c.bound.bindings.defaults.clone(),
-                    last: c.bound.bindings.defaults.clone(),
+            groups: (0..a.groups.len())
+                .map(|g| GroupPose {
+                    pose: c.rest(g).to_vec(),
+                    last: c.rest(g).to_vec(),
                     written: vec![false; n],
                     entries: c.entries.iter().map(|(s, _)| c.bound.bindings.defaults[*s]).collect(),
                     held: false,
                 })
                 .collect(),
-            memory: (c.remembers.iter())
-                .map(|&f| f.then(|| Memory::new(&c.bound.bindings.defaults)))
+            memory: (c.remembers.iter().zip(&a.layers))
+                .map(|(&f, l)| f.then(|| Memory::new(c.rest(l.group as usize))))
                 .collect(),
             mixer: Mixer::new(n),
         };
@@ -389,9 +415,9 @@ impl Instance {
         self.audio.clear();
         self.blend_weights(dt);
         let defaults = &c.bound.bindings.defaults;
-        for g in &mut self.groups {
+        for (gi, g) in self.groups.iter_mut().enumerate() {
             std::mem::swap(&mut g.pose, &mut g.last);
-            g.pose.copy_from_slice(defaults);
+            g.pose.copy_from_slice(c.rest(gi));
             g.written.fill(false);
             g.held = false;
             for ((s, _), &v) in c.entries.iter().zip(&g.entries) {
@@ -471,6 +497,7 @@ impl Instance {
             let w = self.group_weights[gi].clamp(0.0, 1.0);
             let g = &self.groups[gi];
             if w > 0.0 {
+                let stack = if c.additive(gi) { stack_additive } else { stack };
                 stack(c, w, &g.pose, &g.written, &mut self.pose, &mut self.written);
             }
             // A clip's entry is its controller's own: Unity writes it every frame, at rest when no layer does.

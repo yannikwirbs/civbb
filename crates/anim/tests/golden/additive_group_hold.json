@@ -1,0 +1,29 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #265): a Write Defaults off motion in an additive input holds as anywhere, so it also adds the rest value (2) of a slot nobody animated; Write Defaults on does not.",
+  "nodes": [{"name": "A", "position": [2, 0, 0]}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["A.x", [[0, 3]]]]},
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 6]]]]},
+    "E": {"length": 1, "looping": false, "curves": []}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "E"}, "wd": false, "transitions": [{"to": "q", "if": ["go"], "duration": 0.25}]}, {"name": "q", "motion": {"clip": "M"}, "wd": false, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.25}]}], "group": 1}
+  ],
+  "groups": [{}, {"additive": true}],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 5}},
+    {"expect": {"A.x": 5}},
+    {"expect": {"A.x": 5}},
+    {"set": {"go": 1}, "expect": {"A.x": 5}},
+    {"expect": {"A.x": 6.24}},
+    {"expect": {"A.x": 7.808}},
+    {"expect": {"A.x": 8.3}},
+    {"set": {"go": 0}, "expect": {"A.x": 8.4}},
+    {"expect": {"A.x": 8.46}},
+    {"expect": {"A.x": 8.488}},
+    {"expect": {"A.x": 8.488}}
+  ]
+}

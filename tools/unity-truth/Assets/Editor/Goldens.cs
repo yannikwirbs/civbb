@@ -4,8 +4,9 @@
 //! keys (`<node>:<material>:<property>`) read what the material's shader receives, in curve units: the renderer's
 //! property block (which the animator writes) when it has the property, else the material's own value. `@<parameter>` is
 //! a parameter as a clip animates it, read from the controller of group 0 (`@<parameter>@<group>`: of another), and
-//! `~<muscle>` a humanoid muscle of the test skeleton of `Muscles.cs`, `~RootT.x|y|z` the body position. In a mask,
-//! `~<part>` is a part of the human body; a mask that names none passes them all.
+//! `~<muscle>` a humanoid muscle of the test skeleton of `Muscles.cs`, `~RootT.x|y|z` and `~RootQ.x|y|z|w` the body pose. In a mask,
+//! `~<part>` is a part of the human body; a mask that names none passes them all. `<node>.qx|qy|qz|qw` is a node's
+//! rotation, `<node>.sx|sy|sz` its scale, and `groups` optionally lists each controller's input of the layer mixer (`additive`, `weight`).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -64,6 +65,8 @@ public static class Goldens
             var go = new GameObject((string)n["name"]);
             go.transform.SetParent(root.transform, false);
             go.SetActive(!(Get(n, "active") is bool b) || b);
+            var at = L(Get(n, "position")).Select(N).ToArray();
+            if (at.Length == 3) go.transform.localPosition = new Vector3(at[0], at[1], at[2]);
             nodes[go.name] = go;
             var specs = L(Get(n, "materials"));
             if (specs.Count > 0)
@@ -125,6 +128,10 @@ public static class Goldens
                     clip.SetCurve(path, typeof(MeshRenderer), "material." + prop, new AnimationCurve(frames));
                 else if (prop == "active")
                     clip.SetCurve(path, typeof(GameObject), "m_IsActive", new AnimationCurve(frames));
+                else if (prop[0] == 'q')
+                    clip.SetCurve(path, typeof(Transform), "m_LocalRotation." + prop[1], new AnimationCurve(frames));
+                else if (prop[0] == 's')
+                    clip.SetCurve(path, typeof(Transform), "m_LocalScale." + prop[1], new AnimationCurve(frames));
                 else
                     clip.SetCurve(path, typeof(Transform), "m_LocalPosition." + prop, new AnimationCurve(frames));
             }
@@ -256,7 +263,11 @@ public static class Goldens
         var output = AnimationPlayableOutput.Create(graph, "o", animator);
         var mixer = AnimationLayerMixerPlayable.Create(graph, groups);
         for (int i = 0; i < groups; i++)
-            mixer.ConnectInput(i, playables[i], 0, 1f);
+        {
+            var spec = i < L(Get(c, "groups")).Count ? D(L(c["groups"])[i]) : D(null);
+            mixer.ConnectInput(i, playables[i], 0, Get(spec, "weight") == null ? 1f : N(spec["weight"]));
+            mixer.SetLayerAdditive((uint)i, Get(spec, "additive") is bool a && a);
+        }
         output.SetSourcePlayable(mixer);
         float dt = N(c["dt"]);
         var s = new StringBuilder("[");
@@ -291,7 +302,8 @@ public static class Goldens
                     using (var handler = new HumanPoseHandler(avatar, root.transform))
                         handler.GetHumanPose(ref pose);
                     int muscle = Array.IndexOf(HumanTrait.MuscleName, key.Substring(1));
-                    float read = muscle < 0 ? pose.bodyPosition["xyz".IndexOf(key[key.Length - 1])] : pose.muscles[muscle];
+                    float read = muscle >= 0 ? pose.muscles[muscle] : key.StartsWith("~RootQ.") ? pose.bodyRotation["xyzw".IndexOf(key[key.Length - 1])]
+                        : pose.bodyPosition["xyz".IndexOf(key[key.Length - 1])];
                     parts.Add(Str(key) + ": " + read.ToString("R", CultureInfo.InvariantCulture));
                     continue;
                 }
@@ -311,7 +323,9 @@ public static class Goldens
                 int dot = key.LastIndexOf('.');
                 var go = nodes[key.Substring(0, dot)];
                 var prop = key.Substring(dot + 1);
-                float value = prop == "active" ? (go.activeSelf ? 1f : 0f) : go.transform.localPosition["xyz".IndexOf(prop)];
+                float value = prop == "active" ? (go.activeSelf ? 1f : 0f)
+                    : prop[0] == 'q' ? go.transform.localRotation["xyzw".IndexOf(prop[1])]
+                    : prop[0] == 's' ? go.transform.localScale["xyz".IndexOf(prop[1])] : go.transform.localPosition["xyz".IndexOf(prop)];
                 parts.Add(Str(key) + ": " + value.ToString("R", CultureInfo.InvariantCulture));
             }
             s.Append(f++ == 0 ? "\n      {" : ",\n      {").Append(string.Join(", ", parts)).Append('}');

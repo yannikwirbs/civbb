@@ -12,6 +12,68 @@
       {"B.x": 1, "A.x": 0.221673518, "C.x": 1, "L": "On"},
       {"B.x": 1, "A.x": 0.3216735, "C.x": 1, "L": "On"}
     ],
+    "additive_group_active": [
+      {"A.active": 1, "B.active": 1, "C.active": 0},
+      {"A.active": 1, "B.active": 1, "C.active": 0}
+    ],
+    "additive_group_adds": [
+      {"A.x": 8.1, "A.qx": 0.2888396, "A.qy": 0.325462252, "A.qz": -0.105129018, "A.qw": 0.894200146, "A.sx": 5.1, "A.sy": 2},
+      {"A.x": 8.2, "A.qx": 0.3347144, "A.qy": 0.319587529, "A.qz": -0.121826082, "A.qw": 0.8780595, "A.sx": 5.2, "A.sy": 2},
+      {"A.x": 8.3, "A.qx": 0.380444825, "A.qy": 0.312735826, "A.qz": -0.13847059, "A.qw": 0.8592346, "A.sx": 5.3, "A.sy": 2}
+    ],
+    "additive_group_between": [
+      {"A.x": 8.1, "C.x": 7},
+      {"A.x": 8.2, "C.x": 7},
+      {"A.x": 8.3, "C.x": 7}
+    ],
+    "additive_group_fade": [
+      {"A.x": 8.1, "C.x": 0},
+      {"A.x": 8.2, "C.x": 0},
+      {"A.x": 8.3, "C.x": 0},
+      {"A.x": 8.4, "C.x": 0},
+      {"A.x": 7.10000038, "C.x": 0.4},
+      {"A.x": 5.72, "C.x": 0.8},
+      {"A.x": 3, "C.x": 1},
+      {"A.x": 3, "C.x": 1},
+      {"A.x": 6.24, "C.x": 0.6},
+      {"A.x": 7.56, "C.x": 0.199999988},
+      {"A.x": 8.3, "C.x": 0}
+    ],
+    "additive_group_hold": [
+      {"A.x": 5},
+      {"A.x": 5},
+      {"A.x": 5},
+      {"A.x": 5},
+      {"A.x": 6.24},
+      {"A.x": 7.80799961},
+      {"A.x": 8.3},
+      {"A.x": 8.4},
+      {"A.x": 8.46},
+      {"A.x": 8.488},
+      {"A.x": 8.488}
+    ],
+    "additive_group_layers": [
+      {"~Left Arm Down-Up": -0.400000125, "~Head Nod Down-Up": -0.159999743, "~Jaw Close": 0.6000005, "A.x": 7.2},
+      {"~Left Arm Down-Up": -0.400000125, "~Head Nod Down-Up": -0.119999856, "~Jaw Close": 0.6000005, "A.x": 7.4},
+      {"~Left Arm Down-Up": -0.400000125, "~Head Nod Down-Up": -0.0799999461, "~Jaw Close": 0.6000005, "A.x": 7.6},
+      {"~Left Arm Down-Up": -0.400000125, "~Head Nod Down-Up": -0.039999824, "~Jaw Close": 0.6000005, "A.x": 7.8}
+    ],
+    "additive_group_mask": [
+      {"~Left Arm Down-Up": 0.199999943, "~Head Nod Down-Up": -0.2999997, "A.x": 2, "C.x": 1.1},
+      {"~Left Arm Down-Up": 0.299999982, "~Head Nod Down-Up": -0.2999997, "A.x": 2, "C.x": 1.2},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": -0.2999997, "A.x": 2, "C.x": 1.3}
+    ],
+    "additive_group_muscles": [
+      {"~Left Arm Down-Up": -0.100000039, "~Head Nod Down-Up": -0.2999998, "~Jaw Close": 0.6000005, "~RootT.x": 0.225000009, "~RootT.y": 0.974999964, "~RootT.z": 0.0566987172, "~RootQ.x": 0, "~RootQ.y": 0.5282144, "~RootQ.z": 0, "~RootQ.w": 0.8491111},
+      {"~Left Arm Down-Up": -0.05, "~Head Nod Down-Up": -0.299999624, "~Jaw Close": 0.6000005, "~RootT.x": 0.24999997, "~RootT.y": 1, "~RootT.z": 0.0133974552, "~RootQ.x": 0, "~RootQ.y": 0.55713433, "~RootQ.z": 0, "~RootQ.w": 0.8304224},
+      {"~Left Arm Down-Up": -8.481475E-16, "~Head Nod Down-Up": -0.2999998, "~Jaw Close": 0.6000005, "~RootT.x": 0.275000066, "~RootT.y": 1.025, "~RootT.z": -0.0299037956, "~RootQ.x": 0, "~RootQ.y": 0.586657941, "~RootQ.z": 0, "~RootQ.w": 0.8098349},
+      {"~Left Arm Down-Up": 0.0499999821, "~Head Nod Down-Up": -0.2999998, "~Jaw Close": 0.6000005, "~RootT.x": 0.299999982, "~RootT.y": 1.05, "~RootT.z": -0.07320507, "~RootQ.x": 0, "~RootQ.y": 0.616657257, "~RootQ.z": 0, "~RootQ.w": 0.787231743}
+    ],
+    "additive_group_weight": [
+      {"A.x": 5.55, "A.qx": 0.149825677, "A.qy": 0.337644845, "A.qz": -0.0545320921, "A.qw": 0.927671552, "A.sx": 4.05, "A.sy": 1.5},
+      {"A.x": 5.6, "A.qx": 0.1759372, "A.qy": 0.335972, "A.qz": -0.06403591, "A.qw": 0.9230755, "A.sx": 4.1, "A.sy": 1.5},
+      {"A.x": 5.65, "A.qx": 0.203116685, "A.qy": 0.3339347, "A.qz": -0.07392843, "A.qw": 0.917478, "A.sx": 4.15, "A.sy": 1.5}
+    ],
     "additive_other_controller": [
       {"A.x": 0.1, "B.x": 1, "C.x": 0},
       {"A.x": 0.1, "B.x": 1, "C.x": 0},

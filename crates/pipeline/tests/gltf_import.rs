@@ -356,6 +356,7 @@ fn source_extensions_map_nodes_and_clips() {
         groups: vec![LayerGroup {
             name: "FX".into(),
             weight: 1.0,
+            blending: LayerBlending::Override,
         }],
         layers: vec![Layer {
             name: "L".into(),

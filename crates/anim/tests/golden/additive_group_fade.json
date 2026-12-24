@@ -1,0 +1,29 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #265): a fade in an additive input goes by the rest value (2), as in any controller, and the slot adds nothing once no state animates it.",
+  "nodes": [{"name": "A", "position": [2, 0, 0]}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["A.x", [[0, 3]]]]},
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 6]]]]},
+    "O": {"length": 1, "looping": false, "curves": [["C.x", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0.25}]}, {"name": "q", "motion": {"clip": "O"}, "wd": true, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.25}]}], "group": 1}
+  ],
+  "groups": [{}, {"additive": true}],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 8.1, "C.x": 0}},
+    {"expect": {"A.x": 8.2, "C.x": 0}},
+    {"expect": {"A.x": 8.3, "C.x": 0}},
+    {"set": {"go": 1}, "expect": {"A.x": 8.4, "C.x": 0}},
+    {"expect": {"A.x": 7.1, "C.x": 0.4}},
+    {"expect": {"A.x": 5.72, "C.x": 0.8}},
+    {"expect": {"A.x": 3, "C.x": 1}},
+    {"set": {"go": 0}, "expect": {"A.x": 3, "C.x": 1}},
+    {"expect": {"A.x": 6.24, "C.x": 0.6}},
+    {"expect": {"A.x": 7.56, "C.x": 0.2}},
+    {"expect": {"A.x": 8.3, "C.x": 0}}
+  ]
+}

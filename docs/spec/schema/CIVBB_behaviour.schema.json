@@ -1056,7 +1056,7 @@
       "type": "object"
     },
     "LayerBlending": {
-      "description": "Layer blending modes.",
+      "description": "Blending modes of layers and layer groups.",
       "enum": [
         "override",
         "additive"
@@ -1067,6 +1067,10 @@
       "additionalProperties": false,
       "description": "A group of layers with a shared weight.",
       "properties": {
+        "blending": {
+          "$ref": "#/$defs/LayerBlending",
+          "description": "How the group combines with the groups before it; absent means `override` (ADR 0197)."
+        },
         "name": {
           "description": "Name, e.g. `FX`.",
           "type": "string"
