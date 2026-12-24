@@ -287,21 +287,24 @@ fn floats_blend_and_other_parameters_step() {
     });
     let mut int = Entry::new("i", EntryKind::Int, 0.0);
     int.range = Some(Range::Int { min: 0, max: 255 });
+    // An outfit number that a blend tree reads: no outfit between two is ever shown.
+    let mut whole = Entry::new("w", EntryKind::Float, 0.0);
+    whole.range = int.range;
     let mut toggle = Entry::new("b", EntryKind::Bool, 0.0);
-    for e in [&mut float, &mut int, &mut toggle] {
+    for e in [&mut float, &mut int, &mut whole, &mut toggle] {
         e.sync = SyncMode::Owner;
     }
-    let entries = [float, int, toggle];
-    let (a, b) = ([0u8, 10, 0], [254u8, 20, 1]);
+    let entries = [float, int, whole, toggle];
+    let (a, b) = ([0u8, 10, 1, 0], [254u8, 20, 3, 1]);
     let at = |t: f32| {
-        let mut got = [0.0; 3];
+        let mut got = [0.0; 4];
         blend(&entries, &a, &b, t, |i, v| got[i as usize] = v);
         got
     };
     let half = at(0.5);
     assert!((half[0] - 0.5).abs() < 0.01, "{half:?}");
-    assert_eq!(half[1..], [10.0, 0.0]);
-    assert_eq!(at(1.0)[1..], [20.0, 1.0]);
+    assert_eq!(half[1..], [10.0, 1.0, 0.0]);
+    assert_eq!(at(1.0)[1..], [20.0, 3.0, 1.0]);
     // Not extrapolated.
     assert_eq!(at(2.0), at(1.0));
 }

@@ -46,27 +46,29 @@ impl Importer<'_> {
                     },
                 };
                 let s = ch.sampler();
-                let times = floats(&s.input(), &self.buffers, keys_left).map_err(err)?;
                 if s.input().dimensions().multiplicity() != 1 {
                     return Err(err("input is not scalar".into()));
                 }
+                let times = floats(&s.input(), &self.buffers, keys_left).map_err(err)?;
                 if !times.iter().all(|t| t.is_finite()) || !times.windows(2).all(|w| w[0] < w[1]) {
                     return Err(err("key times not finite and strictly increasing".into()));
                 }
                 let cubic = s.interpolation() == Interpolation::CubicSpline;
                 let stride = targets.len() * if cubic { 3 } else { 1 };
-                let max = times.len().saturating_mul(stride);
-                let values = floats(&s.output(), &self.buffers, max).map_err(err)?;
-                if values.len() != max {
-                    return Err(err("output count does not match input".into()));
-                }
-                let used = times.len() * targets.len();
+                // Checked before the output is read: without a buffer view it takes no bytes in the file.
+                let used = times.len().saturating_mul(targets.len());
                 keys_left = keys_left
                     .checked_sub(used)
                     .ok_or_else(|| err("key cap exceeded".into()))?;
                 curves_left = curves_left
                     .checked_sub(targets.len())
                     .ok_or_else(|| err("curve cap exceeded".into()))?;
+                let output = s.output();
+                let count = output.count().checked_mul(output.dimensions().multiplicity());
+                if count != times.len().checked_mul(stride) {
+                    return Err(err("output count does not match input".into()));
+                }
+                let values = floats(&output, &self.buffers, output.count()).map_err(err)?;
                 for (c, target) in targets.into_iter().enumerate() {
                     let keys = keys(&times, &values, c, stride, s.interpolation());
                     clip.curves.push(Curve { target, keys });

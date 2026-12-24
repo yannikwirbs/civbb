@@ -59,9 +59,10 @@ impl Importer<'_> {
         let dynamics = if v1 {
             doc.extension_value("VRMC_springBone")
                 .map(|s| self.springs_v1(s))
+                .transpose()?
                 .unwrap_or_default()
         } else {
-            self.springs_v0(&root["secondaryAnimation"])
+            self.springs_v0(&root["secondaryAnimation"])?
         };
         self.mtoon(root, v1);
         let exprs = if v1 {

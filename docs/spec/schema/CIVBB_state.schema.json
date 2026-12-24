@@ -30,7 +30,7 @@
               "type": "null"
             }
           ],
-          "description": "The values an int or float takes, which decide its sync encoding (ADR 0098); `None`: unbounded."
+          "description": "The values an int or float takes, which decide its sync encoding (ADR 0098); a float may take whole numbers only\n(ADR 0193). `None`: unbounded."
         },
         "rest": {
           "description": "Value a state with `unwritten: Rest` restores where an animation curve writes this entry, when it is not\n`default` (lowered Unity content: the animator parameter's default, while `default` is the expression\nparameter's).",

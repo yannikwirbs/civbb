@@ -1,5 +1,7 @@
 //! VRM spring bones (0.x `secondaryAnimation`, 1.0 `VRMC_springBone`) to chains and colliders (ADR 0006).
 
+use std::collections::BTreeSet;
+
 use civbb_core::math::{conj, dot};
 use civbb_format::dynamics::{
     Chain, Collider, Dynamics, Graded, ImmobileType, Integration, Limit, MultiChild, Shape, Version,
@@ -11,8 +13,16 @@ use serde_json::Value;
 use super::{arr, from_to, index, num, rotate, xyz};
 use crate::gltf_import::Importer;
 
+/// An error when there are more than `cap` of `what`. Lists that refer to each other multiply, so the caps validation
+/// applies are applied here as the lists grow.
+fn within(n: usize, cap: usize, what: &str) -> Result<(), String> {
+    (n <= cap)
+        .then_some(())
+        .ok_or_else(|| format!("VRM: {what} exceed cap {cap}"))
+}
+
 impl Importer<'_> {
-    pub(super) fn springs_v0(&mut self, sa: &Value) -> Dynamics {
+    pub(super) fn springs_v0(&mut self, sa: &Value) -> Result<Dynamics, String> {
         let mut d = Dynamics::default();
         let mut groups = Vec::new();
         for g in sa["colliderGroups"].as_array().into_iter().flatten() {
@@ -22,6 +32,7 @@ impl Importer<'_> {
                     ids.push(d.colliders.len() as u32);
                     d.colliders
                         .push(sphere(node, xyz(&c["offset"], [0.0; 3]), num(&c["radius"], 0.0)));
+                    within(d.colliders.len(), self.caps.colliders, "colliders")?;
                 }
             } else {
                 self.warnings
@@ -30,6 +41,7 @@ impl Importer<'_> {
             groups.push(ids);
         }
         let children = self.children();
+        let mut named = 0;
         for bg in sa["boneGroups"].as_array().into_iter().flatten() {
             let colliders = collider_list(&bg["colliderGroups"], &groups);
             let gravity_dir = xyz(&bg["gravityDir"], [0.0, -1.0, 0.0]);
@@ -39,6 +51,9 @@ impl Importer<'_> {
                         .push("VRM spring bone without a valid node skipped".into());
                     continue;
                 };
+                named += colliders.len();
+                within(d.chains.len() + 1, self.caps.chains, "spring chains")?;
+                within(named, self.caps.chain_colliders, "colliders of spring chains")?;
                 // UniVRM 0.x gives each leaf a 7 cm virtual tail continuing the bone; use the first leaf's direction.
                 let mut leaf = root;
                 while let Some(&c) = children[leaf as usize].first() {
@@ -66,10 +81,10 @@ impl Importer<'_> {
                 ));
             }
         }
-        d
+        Ok(d)
     }
 
-    pub(super) fn springs_v1(&mut self, sb: &Value) -> Dynamics {
+    pub(super) fn springs_v1(&mut self, sb: &Value) -> Result<Dynamics, String> {
         let mut d = Dynamics::default();
         let mut collider_ids = Vec::new();
         for c in sb["colliders"].as_array().into_iter().flatten() {
@@ -92,6 +107,7 @@ impl Importer<'_> {
             };
             collider_ids.push(Some(d.colliders.len() as u32));
             d.colliders.push(collider);
+            within(d.colliders.len(), self.caps.colliders, "colliders")?;
         }
         let groups: Vec<Vec<u32>> = sb["colliderGroups"]
             .as_array()
@@ -105,6 +121,7 @@ impl Importer<'_> {
             .collect();
         let children = self.children();
         let cap = self.caps.graded_points;
+        let (mut named, mut ignored) = (0, 0);
         for s in sb["springs"].as_array().into_iter().flatten() {
             let joints: Vec<(NodeIndex, &Value)> = s["joints"]
                 .as_array()
@@ -116,12 +133,22 @@ impl Importer<'_> {
                 self.warnings.push("VRM spring without valid joints skipped".into());
                 continue;
             };
+            within(d.chains.len() + 1, self.caps.chains, "spring chains")?;
+            let colliders = collider_list(&s["colliderGroups"], &groups);
+            named += colliders.len();
+            within(named, self.caps.chain_colliders, "colliders of spring chains")?;
             // Only the listed path is simulated: branches off it are ignored, and the last joint is the tail.
             let mut ignore = Vec::new();
             for (i, (node, _)) in joints.iter().enumerate() {
                 let next = joints.get(i + 1).map(|j| j.0);
                 ignore.extend(children[*node as usize].iter().filter(|&&c| Some(c) != next));
+                within(
+                    ignored + ignore.len(),
+                    self.caps.chain_ignored,
+                    "nodes ignored by spring chains",
+                )?;
             }
+            ignored += ignore.len();
             // Parameters on a joint drive the segment to the next joint, so the tail's are unused.
             let segs = &joints[..joints.len().saturating_sub(1).max(1)];
             let per =
@@ -140,10 +167,10 @@ impl Importer<'_> {
                     gravity: graded(&gravity, cap),
                     radius: graded(&per("hitRadius", 0.0), cap),
                 },
-                collider_list(&s["colliderGroups"], &groups),
+                colliders,
             ));
         }
-        d
+        Ok(d)
     }
 }
 
@@ -210,11 +237,10 @@ fn graded(values: &[f32], cap: usize) -> Graded {
 }
 
 fn collider_list(groups: &Value, resolved: &[Vec<u32>]) -> Vec<u32> {
-    let mut out: Vec<u32> = groups
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|g| resolved.get(index(g)?))
+    // Each group once, however often it is named.
+    let groups: BTreeSet<usize> = groups.as_array().into_iter().flatten().filter_map(index).collect();
+    let mut out: Vec<u32> = (groups.into_iter())
+        .filter_map(|g| resolved.get(g))
         .flatten()
         .copied()
         .collect();

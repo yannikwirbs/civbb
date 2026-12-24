@@ -12,7 +12,8 @@ plugins, tools). Schema: [`schema/CIVBB_state.schema.json`](schema/CIVBB_state.s
 - `kind`: `bool`, `int`, `float` or `trigger` (a bool that a transition testing it resets).
 - `default`: the value an instance starts at; bools and triggers use 0 or 1.
 - `range` (optional, int and float only): `{"type": "int", min, max}` or `{"type": "float", min, max, bits}` with
-  `bits` 2 to 16. It decides the sync encoding (ADR 0098); absent means unbounded (32 bits when synced).
+  `bits` 2 to 16. It decides the sync encoding (ADR 0098); absent means unbounded (32 bits when synced). A `float` may
+  have an `int` range: it holds whole numbers, which others see change in one step (ADR 0193).
 - `rest` (optional): the value a state with `unwritten: rest` restores where a curve writes this entry, when it
   differs from `default`.
 - `sync`: who sends it over the network (`none` or `owner`); `saved`: persisted per user across sessions;
@@ -20,7 +21,8 @@ plugins, tools). Schema: [`schema/CIVBB_state.schema.json`](schema/CIVBB_state.s
 
 ## Rules
 
-- Names are unique and at most 1,024 bytes; `default` and `rest` are finite; a range fits its kind.
+- Names are unique and at most 1,024 bytes; `default` and `rest` are finite; a range fits its kind (`float` ranges only on
+  floats).
 - A trigger is never synced.
 - The synced entries' bits (bool 1, ranged int ceil(log2(span + 1)), ranged float its `bits`, unranged 32) total at
   most 1,024.

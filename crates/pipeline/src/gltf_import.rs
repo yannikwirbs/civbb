@@ -4,6 +4,7 @@
 //! Input is untrusted. Every count is checked against [`Caps`] before allocating, the total input against
 //! [`Limits::bytes`], and the result passes [`civbb_format::validate`]. Coordinates and UVs keep glTF conventions.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -339,7 +340,8 @@ pub(crate) struct Importer<'a> {
     caps: Caps,
     /// Bytes still allowed from external files and data URIs.
     budget: usize,
-    buffers: Vec<Vec<u8>>,
+    /// Those without a URI borrow the GLB's binary chunk, however many they are.
+    buffers: Vec<Cow<'a, [u8]>>,
     /// glTF node index to format node index; `None` for nodes outside the scene.
     map: Vec<Option<NodeIndex>>,
     nodes: Vec<Node>,
@@ -363,7 +365,7 @@ pub(crate) struct Importer<'a> {
     shapes_left: usize,
 }
 
-impl Importer<'_> {
+impl<'a> Importer<'a> {
     fn take_budget(&mut self, n: usize, what: &str) -> Result<(), String> {
         self.budget = self
             .budget
@@ -390,11 +392,11 @@ impl Importer<'_> {
         Ok(bytes)
     }
 
-    fn buffers(&mut self, blob: Option<&[u8]>) -> Result<(), String> {
+    fn buffers(&mut self, blob: Option<&'a [u8]>) -> Result<(), String> {
         for b in self.doc.buffers() {
             let data = match b.source() {
-                gltf::buffer::Source::Bin => blob.ok_or("GLB binary chunk missing")?.to_vec(),
-                gltf::buffer::Source::Uri(uri) => self.load_uri(uri)?,
+                gltf::buffer::Source::Bin => Cow::Borrowed(blob.ok_or("GLB binary chunk missing")?),
+                gltf::buffer::Source::Uri(uri) => Cow::Owned(self.load_uri(uri)?),
             };
             if data.len() < b.length() {
                 return Err(format!("buffer {}: shorter than byteLength", b.index()));
@@ -445,6 +447,11 @@ impl Importer<'_> {
             });
         }
         self.map = vec![None; n];
+        // The names siblings have in the file, by their glTF parent: a made-up name is none of them.
+        let own: HashSet<(Option<usize>, &str)> = (0..n)
+            .filter(|&i| reachable[i])
+            .filter_map(|i| Some((parent[i], all[i].name()?)))
+            .collect();
         let mut taken: HashSet<(Option<NodeIndex>, String)> = HashSet::new();
         for i in (0..n).filter(|&i| reachable[i]) {
             let mut chain = Vec::new();
@@ -455,6 +462,7 @@ impl Importer<'_> {
             }
             for c in chain.into_iter().rev() {
                 let node = &all[c];
+                let source = parent[c];
                 let parent = match parent[c] {
                     Some(p) => self.map[p],
                     None => synthetic_root.then_some(0),
@@ -462,7 +470,9 @@ impl Importer<'_> {
                 let base = node.name().map_or_else(|| format!("node{c}"), str::to_owned);
                 let mut name = base.clone();
                 let mut k = 0;
-                while !taken.insert((parent, name.clone())) {
+                while (k > 0 || node.name().is_none()) && own.contains(&(source, name.as_str()))
+                    || !taken.insert((parent, name.clone()))
+                {
                     k += 1;
                     name = format!("{base} ({k})");
                 }
