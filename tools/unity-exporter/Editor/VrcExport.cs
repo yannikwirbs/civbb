@@ -50,7 +50,15 @@ namespace Civbb.Exporter
         public string Dropped() => skipped.Count == 0 ? null
             : $"{{{string.Join(",", skipped.Select(s => $"{Json.Str(s.Key)}:{s.Value}"))}}}";
 
-        public void Skip(string what) => skipped[what] = skipped.TryGetValue(what, out int n) ? n + 1 : 1;
+        public void Skip(string what) => Skip(what, 1);
+
+        public void Skip(string what, int count)
+        {
+            if (count > 0)
+            {
+                skipped[what] = skipped.TryGetValue(what, out int n) ? n + count : count;
+            }
+        }
 
         IEnumerable<Component> Components(string type) => root.GetComponentsInChildren<Component>(true)
             .Where(c => c != null && c.GetType().FullName == type && node(c.transform) >= 0);

@@ -63,8 +63,9 @@
     "Until": [0, 0, 0],
     "Follows": [0, 0, 0],
     "Rests": [0, 0, 0],
-    "FollowsLater": [0, 0, 0]
+    "FollowsLater": [0, 0, 0],
+    "Slots": [0, 0, 0]
   },
-  "drawn": ["On", "Until", "Follows", "Rests", "FollowsLater"],
-  "drawn_with_show": ["On", "Later", "Follows", "Rests", "FollowsLater"]
+  "drawn": ["On", "Until", "Follows", "Rests", "FollowsLater", "Slots"],
+  "drawn_with_show": ["On", "Later", "Follows", "Rests", "FollowsLater", "Slots"]
 }

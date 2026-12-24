@@ -29,6 +29,9 @@ namespace Civbb.Exporter
 
         void Skip(string what) => skipped[what] = skipped.TryGetValue(what, out int n) ? n + 1 : 1;
 
+        /// What was left out, by kind.
+        public IReadOnlyDictionary<string, int> Skipped => skipped;
+
         public string Report() => skipped.Count == 0 ? "none skipped"
             : "skipped " + string.Join(", ", skipped.Select(s => $"{s.Key} {s.Value}"));
 

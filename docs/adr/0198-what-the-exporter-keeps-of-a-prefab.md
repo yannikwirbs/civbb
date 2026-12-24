@@ -34,8 +34,16 @@ it as a point in the root's space. We have no recording (ADR 0155).
    constraints that no exported clip switches on; the disabled ones are listed as not exported. A Unity constraint that a clip
    switches on starts inactive, and its `m_Enabled` curves drive its activity. The VRChat components have no such curve in the
    format: those a clip switches on work from the start, as before, which is listed as "disabled start of ...".
-7. `tools/unity-truth` has the exporter as a package and records an export of a generated avatar with what Unity shows of it
+7. What the exporter leaves out and Unity would show is counted in `civbb_dropped`, so the compile report names it: transitions,
+   entry transitions, exits and behaviours of sub-state machines, transitions without a target or parameter, synced layers,
+   parameters with two types, object curves, a clip's Mirror and Cycle Offset, skipped state behaviours, constraint sources
+   outside the avatar, blendshape frames before the last, submeshes and textures. Muted transitions are not: Unity ignores them.
+   Material slot curves name the exported submesh, which moves up when one before it is left out.
+8. `tools/unity-truth` has the exporter as a package and records an export of a generated avatar with what Unity shows of it
    (`ExporterCase.cs`, `crates/pipeline/tests/exporter.rs`).
+
+Not here: playing sub-state machines by their own rules. That is a feature with an issue of its own; until then their losses are
+listed.
 
 Not chosen: baking the scale into the bones and meshes. Clips, chains, contacts and constraints would all need it too.
 

@@ -19,13 +19,14 @@ namespace Civbb.Exporter
             o != null && AssetDatabase.GetAssetPath(o).StartsWith("Packages/com.vrchat.", StringComparison.Ordinal);
 
         /// The extension JSON (null without layers), a report fragment and the components clips switch on, by path and type.
-        /// A null path leaves its group empty.
+        /// A null path leaves its group empty. `skip` counts what is left out.
         /// `masks`: the descriptor's mask per group (VRChat masks each playable layer's whole output with it).
         /// `materialFor`: the glTF index of a material, written if new (material-slot curves key on it).
+        /// `submeshFor`: the glTF primitive of a renderer's submesh, -1 for one left out.
         /// `audio`: the avatar's sources and clips, for play audio behaviours.
         public static (string json, string report, HashSet<(string, Type)> switchedOn) Write(Transform root, IList<(string group, string path)> layers,
-            IReadOnlyDictionary<string, AvatarMask> masks = null, Func<Material, int> materialFor = null,
-            AudioExport audio = null)
+            Action<string, int> skip, IReadOnlyDictionary<string, AvatarMask> masks, Func<Material, int> materialFor,
+            Func<Transform, int, int> submeshFor, AudioExport audio)
         {
             if (layers.All(l => l.path == null))
             {
@@ -34,7 +35,8 @@ namespace Civbb.Exporter
             var controllers = layers.Select(l => l.path == null ? null
                 : AssetDatabase.LoadAssetAtPath<AnimatorController>(l.path)
                 ?? throw new ArgumentException($"no animator controller at {l.path}")).ToList();
-            var w = new Writer(layers.Select(l => l.group).ToList(), controllers, materialFor, audio);
+            var w = new Writer(layers.Select(l => l.group).ToList(), controllers, materialFor,
+                (path, n) => submeshFor(path == "" ? root : root.Find(path), n), audio);
             // Parameters first: a clip in one controller may drive another's parameter.
             controllers.Where(c => c != null).ToList().ForEach(w.Parameters);
             for (int g = 0; g < controllers.Count; g++)
@@ -51,6 +53,7 @@ namespace Civbb.Exporter
             var json = $"{{\"animator\":{{\"parameters\":[{string.Join(",", w.parameters)}]," +
                 $"\"groups\":[{string.Join(",", groups)}],\"layers\":[{string.Join(",", w.layers)}]}}," +
                 $"\"clips\":[{string.Join(",", w.clips)}]}}";
+            w.Lost(skip);
             return (json, w.Report(), w.switchedOn);
         }
 
@@ -62,18 +65,21 @@ namespace Civbb.Exporter
                 new Dictionary<string, (int, AnimatorControllerParameterType)>();
             readonly Dictionary<AnimationClip, int> clipIndex = new Dictionary<AnimationClip, int>();
             readonly HashSet<string> muscles = Muscles();
-            int states, subMachines, machineTransitions, droppedTransitions, syncedLayers, typeClashes, emptyMotions,
-                curves, objectCurves, slotCurves, componentCurves, bakedSegments, jumps, emptyLayers, sdkClips, behaviours;
+            int states, subMachines, machineTransitions, machineEntries, machineExits, machineBehaviours, mutedTransitions,
+                lostTransitions, syncedLayers, typeClashes, emptyMotions, mirroredClips, offsetClips, curves, objectCurves,
+                slotCurves, componentCurves, bakedSegments, jumps, emptyLayers, sdkClips, behaviours;
             int emptyClip = -1;
             readonly List<string> groupNames;
             /// Index of each group's first layer in the flattened layer list.
             readonly List<int> firstLayer = new List<int>();
             readonly BehaviourExport behaviourWriter;
             readonly Func<Material, int> materialFor;
+            readonly Func<string, int, int> submeshFor;
 
             public Writer(List<string> groups, List<AnimatorController> controllers, Func<Material, int> materialFor,
-                AudioExport audio)
+                Func<string, int, int> submeshFor, AudioExport audio)
             {
+                this.submeshFor = submeshFor;
                 behaviourWriter = new BehaviourExport(audio);
                 groupNames = groups;
                 this.materialFor = materialFor;
@@ -85,12 +91,31 @@ namespace Civbb.Exporter
                 }
             }
 
+            /// Counts what Unity plays and the export does not have. Muted transitions are not among it: Unity ignores them too.
+            public void Lost(Action<string, int> skip)
+            {
+                skip("transition of a sub-state machine", machineTransitions);
+                skip("entry transition inside a sub-state machine", machineEntries);
+                skip("exit from a sub-state machine (leaves the layer)", machineExits);
+                skip("behaviour of a state machine", machineBehaviours);
+                skip("transition without a target or parameter", lostTransitions);
+                skip("synced animator layer", syncedLayers);
+                skip("parameter with two types", typeClashes);
+                skip("object reference curve", objectCurves);
+                skip("Mirror setting of a clip", mirroredClips);
+                skip("Cycle Offset setting of a clip", offsetClips);
+                foreach (var s in behaviourWriter.Skipped)
+                {
+                    skip(s.Key, s.Value);
+                }
+            }
+
             public string Report() =>
                 $"animator {layers.Count} layers, {parameters.Count} parameters, {states} states, {clips.Count} clips " +
                 $"({sdkClips} SDK clips referenced), {behaviours} behaviours ({behaviourWriter.Report()}), " +
                 $"{curves} curves ({componentCurves} other component, {slotCurves} material-slot curves, {objectCurves} object curves skipped, " +
                 $"{bakedSegments} weighted segments baked, {jumps} jumps split), {subMachines} sub-state machines, " +
-                $"{machineTransitions} state machine transitions skipped, {droppedTransitions} transitions dropped, " +
+                $"{machineTransitions} state machine transitions skipped, {mutedTransitions} muted and {lostTransitions} other transitions dropped, " +
                 $"{syncedLayers} synced layers, {typeClashes} parameter type clashes, {emptyMotions} empty motions, " +
                 $"{emptyLayers} layers without states";
 
@@ -183,6 +208,12 @@ namespace Civbb.Exporter
                     {
                         machineTransitions += m.GetStateMachineTransitions(sub.stateMachine).Length;
                     }
+                    machineBehaviours += m.behaviours.Length;
+                    if (m != root)
+                    {
+                        machineEntries += Live(m.entryTransitions).Count;
+                        machineExits += m.states.Sum(s => Live(s.state.transitions).Count(t => t.isExit));
+                    }
                 }
                 if (body.Count == 0)
                 {
@@ -231,15 +262,18 @@ namespace Civbb.Exporter
             string Param(bool active, string name) =>
                 active && paramIndex.TryGetValue(name, out var p) ? p.index.ToString() : "null";
 
-            /// Unmuted transitions (only the solo ones when any is solo), as format `Transition`s.
-            string Transitions(AnimatorTransitionBase[] list, Dictionary<AnimatorState, int> index)
+            /// Unmuted transitions, only the solo ones when any is solo.
+            static List<AnimatorTransitionBase> Live(AnimatorTransitionBase[] list)
             {
                 var live = list.Where(t => !t.mute).ToList();
-                if (live.Any(t => t.solo))
-                {
-                    live = live.Where(t => t.solo).ToList();
-                }
-                droppedTransitions += list.Length - live.Count;
+                return live.Any(t => t.solo) ? live.Where(t => t.solo).ToList() : live;
+            }
+
+            /// The `Live` ones as format `Transition`s.
+            string Transitions(AnimatorTransitionBase[] list, Dictionary<AnimatorState, int> index)
+            {
+                var live = Live(list);
+                mutedTransitions += list.Length - live.Count;
                 var out_ = new List<string>();
                 foreach (var t in live)
                 {
@@ -255,7 +289,7 @@ namespace Civbb.Exporter
                     }
                     else
                     {
-                        droppedTransitions++;
+                        lostTransitions++;
                         continue;
                     }
                     var conds = new List<string>();
@@ -271,7 +305,7 @@ namespace Civbb.Exporter
                     }
                     if (!ok)
                     {
-                        droppedTransitions++;
+                        lostTransitions++;
                         continue;
                     }
                     var s = t as AnimatorStateTransition;
@@ -387,6 +421,8 @@ namespace Civbb.Exporter
                     slotCurves++;
                 }
                 var settings = AnimationUtility.GetAnimationClipSettings(clip);
+                mirroredClips += settings.mirror && clip.humanMotion ? 1 : 0;
+                offsetClips += settings.cycleOffset != 0 ? 1 : 0;
                 // A humanoid clip's root-motion settings (ADR 0063); the offset turns about our Y, mirrored.
                 var root = !clip.humanMotion ? "" : $",\"root\":{{\"bake_orientation\":{Bool(settings.loopBlendOrientation)}," +
                     $"\"bake_position_y\":{Bool(settings.loopBlendPositionY)},\"bake_position_xz\":{Bool(settings.loopBlendPositionXZ)}," +
@@ -398,14 +434,15 @@ namespace Civbb.Exporter
                 return clips.Count - 1;
             }
 
-            /// The format `Property` of a renderer's material-slot curve (`m_Materials.Array.data[n]`), or null.
+            /// The format `Property` of a renderer's material-slot curve (`m_Materials.Array.data[n]`), or null; also for a
+            /// submesh left out.
             string MaterialSlot(EditorCurveBinding b)
             {
                 const string prefix = "m_Materials.Array.data[";
                 var name = b.propertyName;
                 return materialFor != null && typeof(Renderer).IsAssignableFrom(b.type) && name.StartsWith(prefix) &&
                     name.EndsWith("]") && int.TryParse(name.Substring(prefix.Length, name.Length - prefix.Length - 1), out int n) &&
-                    n < 256 ? $"{{\"MaterialSlot\":{n}}}" : null;
+                    (n = submeshFor(b.path, n)) >= 0 && n < 256 ? $"{{\"MaterialSlot\":{n}}}" : null;
             }
 
             /// The format `Property` of a binding, and whether its values negate under the X mirror (ADR 0039).

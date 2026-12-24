@@ -93,7 +93,7 @@ fn renderers_start_and_switch_as_in_unity() {
 /// What VRChat's build leaves out is not in the export, and what is off in Unity does nothing (ADR 0198).
 #[test]
 fn editor_only_objects_and_disabled_constraints_are_left_out() {
-    let (Imported { avatar, warnings, .. }, _) = exported();
+    let (Imported { avatar, .. }, _) = exported();
     let node = |name: &str| avatar.hierarchy.nodes.iter().position(|n| n.name == name);
     assert_eq!((node("Notes"), node("Arrow")), (None, None));
     let constraints: Vec<_> = (avatar.constraints.iter())
@@ -105,6 +105,47 @@ fn editor_only_objects_and_disabled_constraints_are_left_out() {
         field: ConstraintField::Active,
     };
     assert!((avatar.clips.iter().flat_map(|c| &c.curves)).any(|c| c.target == switch));
-    let lost: Vec<_> = warnings.iter().filter(|w| w.starts_with("not exported")).collect();
-    assert_eq!(lost, ["not exported: PositionConstraint (disabled) (1)"]);
+}
+
+/// The compile report repeats these: nothing that Unity shows is missing without a word.
+#[test]
+fn what_is_left_out_is_listed() {
+    let (Imported { warnings, .. }, _) = exported();
+    let lost: Vec<_> = (warnings.iter())
+        .filter_map(|w| w.strip_prefix("not exported: "))
+        .collect();
+    let expected = [
+        "Cycle Offset setting of a clip (1)",
+        "Mirror setting of a clip (1)",
+        "PositionConstraint (disabled) (1)",
+        "blendshape frames before the last (1)",
+        "constraint source outside the avatar (1)",
+        "entry transition inside a sub-state machine (1)",
+        "exit from a sub-state machine (leaves the layer) (1)",
+        "material beyond the mesh's submeshes (1)",
+        "object reference curve (2)",
+        "parameter with two types (1)",
+        "submesh without triangles or a material (1)",
+        "synced animator layer (1)",
+        "transition of a sub-state machine (1)",
+        "transition without a target or parameter (1)",
+    ];
+    assert_eq!(lost, expected);
+}
+
+/// A submesh left out moves those after it up; the clip that swaps a material of theirs still finds it.
+#[test]
+fn material_swaps_find_their_submesh_after_one_left_out() {
+    let (Imported { avatar, .. }, _) = exported();
+    let material = |name: &str| avatar.materials.iter().position(|m| m.name == name).expect("exported") as u32;
+    let slots = avatar.meshes.iter().position(|m| m.name == "Slots").expect("exported");
+    let mesh = &avatar.meshes[slots];
+    let own: Vec<_> = mesh.submeshes.iter().map(|s| s.material).collect();
+    assert_eq!(own, [material("First"), material("Second")]);
+    let mut island = shown(&avatar);
+    island.set_param(avatar.state.find("Show").expect("the parameter"), 1.0);
+    step(&mut island);
+    let mut now = Vec::new();
+    island.submesh_materials(&avatar, slots as u32, &mut now);
+    assert_eq!(now, [material("First"), material("Swapped")]);
 }
