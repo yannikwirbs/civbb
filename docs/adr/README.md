@@ -84,6 +84,7 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0203: 0173's second consequence.
 - 0204: design doc §12's PASETO and, until community nodes, §12b's choice of a node; settles 0157's point 4 (how the hub reaches a
   node); 0190 does not hold for joins with a token.
+- 0205: 0197's table (switches, material slots) and 0063's point 4 (additive body poses).
 - 0206: 0160's merge steps, shared docs and agent type; adds to 0093 (time limit, step times, no second gate on one tree) and 0164.
 - 0207: 0206's "one hanging test held a sprint up for two hours": the PC slept.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).

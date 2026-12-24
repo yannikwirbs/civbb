@@ -751,9 +751,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   pose at rest (ADR 0194, #264; `Controller::poses`, filled in `Mixer::layer`). Additive layers add only their clips' muscles. Not
   modelled: a motionless Write Defaults off state zeroes all muscles in Unity; it needs VRChat's default FX mask first (#270).
 - Additive layer groups (ADR 0197, #265): `LayerGroup::blending`, set by the importer for a group named `Additive` that has layers. It
-  evaluates like any group, then `mix::stack_additive` adds its values as they are (no reference pose). Its body pose starts from zero
+  evaluates like any group, then `mix::stack` adds its values as they are (no reference pose). Its body pose starts from zero
   (`Controller::rest`). `Goldens.cs` cases take `groups` (`additive`, `weight`), node `position`, and rotation, scale and `~RootQ` keys.
-  What additive layers inside a controller still do otherwise than Unity: #272.
+  Switches (node, renderer, constraint) go through `civbb_anim::on` (|value| > 0.001). Additive layers measure from
+  `Clip::reference_time`. Material slots are replaced, never blended (`Mixer::give`, `mix::put`). The exporter lets the body pose past
+  the mask of a controller's only layer, except in Gesture and FX. Golden keys: `.enabled`, `.slot`, and `reference` on a clip.
+  Remaining differences from Unity: ADR 0205, #283.
 - What validation bounds in a stranger's avatar (#245, ADR 0179): unit rotations (the importer normalises others), offsets up to
   1e5, scales up to 1e4, settings up to 1e6, and a cap on every list that costs time per frame (`Caps`, table in
   `docs/spec/README.md`; checks in `validate/dynamics.rs`, `validate/animator.rs`). Clips can still move bones to any number, so IK,
