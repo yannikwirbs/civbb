@@ -10,7 +10,7 @@ use civbb_anim::mouth;
 use civbb_anim::{Constraints, Controller, Instance, Slot, Target};
 use civbb_audio::clip::Clip;
 use civbb_audio::lips::Mouth;
-use civbb_core::math::{Pose, evenly_scaled, transform_point, world_matrices_into, world_poses_into};
+use civbb_core::math::{Pose, evenly_scaled, length, sub, transform_point, world_matrices_into, world_poses_into};
 use civbb_core::{Counters, System};
 use civbb_dynamics::contact::{Participant, Receiver};
 use civbb_dynamics::{ContactRig, ContactState, State};
@@ -331,6 +331,13 @@ impl Island {
     pub fn head(&self) -> Option<Vec3> {
         let (head, _) = self.model.head.as_ref()?;
         self.world.get(*head as usize).map(|p| p.pos)
+    }
+
+    /// Tells the sounds where `listener` is after the last step, `dt` seconds after the last time (ADR 0195).
+    pub(crate) fn listen(&mut self, listener: Vec3, dt: f32) {
+        let sources = &self.model.audio;
+        let distances = (sources.iter()).map(|s| length(sub(self.world[s.node as usize].pos, listener)));
+        self.sounds.listen(sources, distances, dt);
     }
 
     /// The sounds playing after the last step, and where each is.

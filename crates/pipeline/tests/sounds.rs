@@ -398,6 +398,78 @@ fn frames_that_come_late_neither_cut_nor_repeat_a_sound() {
     assert_eq!(scene.band.held(), 0);
 }
 
+/// The mean pitch of `samples` in hertz, by where they cross zero upwards.
+fn pitch(samples: &[f32]) -> f32 {
+    let crossings: Vec<f32> = (samples.windows(2).enumerate())
+        .filter(|(_, w)| w[0] < 0.0 && w[1] >= 0.0)
+        .map(|(i, w)| i as f32 + w[0] / (w[0] - w[1]))
+        .collect();
+    let [first, .., last] = crossings[..] else {
+        return 0.0;
+    };
+    (crossings.len() - 1) as f32 / (last - first) * RATE as f32
+}
+
+#[test]
+fn a_passing_source_glides_down_in_pitch() {
+    // 15 m/s past the listener, 2 m ahead of it, nearest after 1 s.
+    let pass = |doppler: f32| {
+        let package = packaged(&format!("sounds_passing_{doppler}"), &[tone(300.0, 0.1, 0.5)], |a| {
+            a.audio.sources.push(AudioSource { doppler, ..source(0) });
+        });
+        let mut scene = Scene::new();
+        scene.show(&package, [-15.0, 1.5, -2.0]);
+        let mut heard = Vec::new();
+        for frame in 0..200 {
+            scene.runtime.island_mut(0).origin.pos[0] = 0.15 * (frame as f32 - 100.0);
+            heard.extend(scene.hear(1));
+        }
+        heard
+    };
+    let (heard, plain) = (pass(2.0), pass(0.0));
+    let shift = 2.0 * 15.0 / 343.0;
+    let at = |heard: &[f32], seconds: f32| pitch(&heard[(seconds * RATE as f32) as usize..][..4800]) / 300.0;
+    let (before, after) = (at(&heard, 0.6), at(&heard, 1.7));
+    eprintln!("{before:.3} before, {after:.3} after, for {shift:.3}");
+    assert!((before - 1.0 - shift).abs() < 0.006, "{before}");
+    assert!((after - 1.0 + shift).abs() < 0.006, "{after}");
+    assert!((at(&plain, 0.6) - at(&plain, 1.7)).abs() < 0.003);
+    // It falls all the way, without a step: each 30 ms a little.
+    let glide: Vec<f32> = (30..59).map(|i| at(&heard, i as f32 * 0.03)).collect();
+    let steepest = glide.windows(2).map(|w| w[0] - w[1]).fold(f32::MIN, f32::max);
+    assert!(glide.windows(2).all(|w| w[1] < w[0] + 0.004), "{glide:?}");
+    assert!(steepest < 0.05, "{glide:?}");
+    // Nor a click that the same way without the effect has not.
+    let [bend, steady] = [&heard, &plain].map(|h| sharpest(&h[4800..]));
+    assert!(bend < 1.5 * steady, "{bend} against {steady}");
+}
+
+#[test]
+fn a_sound_that_goes_away_is_heard_to_its_end() {
+    let package = packaged("sounds_leaving", &[tone(300.0, 0.1, 2.0)], |a| {
+        a.audio.sources.push(AudioSource {
+            doppler: 5.0,
+            looping: false,
+            ..source(0)
+        });
+    });
+    // Twice 20 m away in 1 s, back at once in between: at five times the effect its last is 0.58 s late, less what the smoothing
+    // takes.
+    let mut scene = Scene::new();
+    scene.show(&package, [0.0, 1.5, -0.5]);
+    let mut heard = Vec::new();
+    for frame in 0..350 {
+        // In the end it stays near, to be loud enough.
+        let way = if frame < 200 { 0.2 * (frame % 100) as f32 } else { 2.0 };
+        scene.runtime.island_mut(0).origin.pos[2] = -0.5 - way;
+        heard.extend(scene.hear(1));
+    }
+    let last = heard.iter().rposition(|s| s.abs() > 0.002).expect("sound") as f32 / RATE as f32;
+    eprintln!("ends after {last:.3} s");
+    assert!((2.5..2.6).contains(&last), "{last}");
+    assert_eq!(scene.band.held(), 0);
+}
+
 /// Every local package that sounds (gitignored, third-party avatars): `CIVBB_PACKAGE=<file> CIVBB_KEY=<file.pub>`. Reports
 /// each source as if its toggles were on, and what is heard of the avatar as it starts. Plays nothing aloud.
 #[test]

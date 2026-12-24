@@ -77,7 +77,7 @@ impl Clip {
 pub struct Sound {
     /// Starts over at the clip's end, without a gap.
     pub looping: bool,
-    /// Playback speed, within [`SPEEDS`].
+    /// Playback speed, within [`SPEEDS`]; the next packet decoded glides to it.
     pub speed: f32,
     /// 0 to [`crate::mixer::MAX_GAIN`], on top of the clip's own loudness, which is at most a voice's.
     pub gain: f32,
@@ -115,6 +115,8 @@ pub struct Player {
     resamplers: Vec<Resampler>,
     /// What the source had no room for.
     waiting: Vec<f32>,
+    /// The speed at the end of what was queued.
+    speed: f64,
     sound: Sound,
     source: Source,
 }
@@ -146,6 +148,7 @@ impl Player {
             ended: false,
             resamplers: (0..clip.channels).map(|_| Resampler::new(speed(sound))).collect(),
             waiting: Vec::new(),
+            speed: speed(sound),
             sound,
             source,
             clip,
@@ -154,11 +157,6 @@ impl Player {
 
     /// Changes how it sounds from now on.
     pub fn set(&mut self, sound: Sound) {
-        if sound.speed != self.sound.speed {
-            for r in &mut self.resamplers {
-                r.retune(speed(sound));
-            }
-        }
         // Until then a clip that starts in its middle waits at gain 0, to be faded in.
         if self.started {
             self.source.set_gain(sound.gain);
@@ -243,11 +241,14 @@ impl Player {
             chunk.samples.resize((frames + FLUSH) * channels, 0.0);
         }
         // Each channel in turn, into its place in the frames both make.
-        let speed = speed(self.sound);
+        let (from, to) = (self.speed, speed(self.sound));
+        let glide = (to - from) / (chunk.samples.len() / channels).max(1) as f64;
+        self.speed = to;
         for (c, resampler) in self.resamplers.iter_mut().enumerate() {
+            resampler.retune(to);
             let mut at = c;
-            for frame in chunk.samples.chunks_exact(channels) {
-                resampler.push(frame[c], speed, |s| {
+            for (i, frame) in chunk.samples.chunks_exact(channels).enumerate() {
+                resampler.push(frame[c], from + glide * (i + 1) as f64, |s| {
                     if at >= self.waiting.len() {
                         self.waiting.resize(at - c + channels, 0.0);
                     }

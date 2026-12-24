@@ -9,6 +9,9 @@ const TAPS: usize = 32;
 const CENTRE: usize = TAPS / 2 - 1;
 /// Fractions of a sample the filter is tabled for; between two it is interpolated.
 const PHASES: usize = 128;
+/// How far a filter may be off, as a share of its cutoff, before another is worth its making. At 48 kHz that is within the
+/// 4 kHz above what Opus carries.
+const CLOSE: f64 = 0.02;
 
 /// Resamples one channel.
 pub struct Resampler {
@@ -16,6 +19,8 @@ pub struct Resampler {
     window: [f32; TAPS],
     /// Where the next output lies past the window's centre, in input samples.
     ahead: f64,
+    /// What `table` lets through, as a share of the input's band.
+    cutoff: f64,
     table: Box<[[f32; TAPS]]>,
 }
 
@@ -25,13 +30,17 @@ impl Resampler {
         Resampler {
             window: [0.0; TAPS],
             ahead: 0.0,
-            table: table(step),
+            cutoff: cutoff(step),
+            table: table(cutoff(step)),
         }
     }
 
-    /// Goes on with the filter [`Resampler::new`] makes for `step`.
+    /// Goes on with the filter [`Resampler::new`] makes for `step`, or one so close that nobody hears it.
     pub fn retune(&mut self, step: f64) {
-        self.table = table(step);
+        let cutoff = cutoff(step);
+        if (cutoff / self.cutoff - 1.0).abs() > CLOSE {
+            (self.cutoff, self.table) = (cutoff, table(cutoff));
+        }
     }
 
     /// Takes the next input sample and gives the outputs it completes, `step` input samples apart.
@@ -50,9 +59,13 @@ impl Resampler {
     }
 }
 
-/// The filter for `step`, per fraction of a sample.
-fn table(step: f64) -> Box<[[f32; TAPS]]> {
-    let cutoff = (1.0 / step).min(1.0);
+/// What the output of `step` input samples per output sample can hold of the input's band.
+fn cutoff(step: f64) -> f64 {
+    (1.0 / step).min(1.0)
+}
+
+/// The filter for `cutoff`, per fraction of a sample.
+fn table(cutoff: f64) -> Box<[[f32; TAPS]]> {
     let tap = |phase: usize, k: usize| {
         let x = k as f64 - CENTRE as f64 - phase as f64 / PHASES as f64;
         let sinc = if x == 0.0 {
