@@ -2,6 +2,8 @@
 //! platform values and synced parameters; two networked runtimes each show the other's avatar where it walks,
 //! a player without a known avatar shows the placeholder, and leaving despawns the island.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use civbb_client::frame::Runtime;
@@ -164,6 +166,18 @@ fn node(rt: &tokio::runtime::Runtime) -> Node {
 
 /// A walking networked runtime that shows remote players with `known` and the placeholder for the rest.
 fn online(node: &Node, package: &Handle, known: &[&Handle]) -> Runtime {
+    let mut library = Library::new(
+        Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new()),
+        None,
+    );
+    for p in known {
+        library.add(p);
+    }
+    online_with(node, package, library)
+}
+
+/// The same, finding their avatars in `library`.
+fn online_with(node: &Node, package: &Handle, library: Library) -> Runtime {
     let mut runtime = walking(package);
     let link = Link::connect(Connect {
         addr: node.addr,
@@ -172,13 +186,6 @@ fn online(node: &Node, package: &Handle, known: &[&Handle]) -> Runtime {
     })
     .expect("network thread");
     runtime.add_network(link);
-    let mut library = Library::new(
-        Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new()),
-        None,
-    );
-    for p in known {
-        library.add(p);
-    }
     runtime.add_remotes(library);
     let net = runtime.world.resource::<Network>();
     net.set_avatar(package.content.expect("a named package"));
@@ -249,4 +256,37 @@ fn two_networked_players_see_each_other_walk_and_leave() {
         a.step(DT);
         std::thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// A decoder that panics on someone's avatar (as in #64, #67 and #153) costs that avatar, not the client: its player is
+/// shown with the placeholder.
+#[test]
+fn a_panic_while_loading_someones_avatar_ends_only_that_load() {
+    let load = || package::spawn(|| panic!("the decoder cannot take this texture"));
+    assert!(bevy_tasks::block_on(load()).is_err());
+
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = node(&rt);
+    let package = lean();
+    let tried = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&tried);
+    let loader = move |_| {
+        seen.store(true, Ordering::Relaxed);
+        Some(load())
+    };
+    let placeholder = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let mut a = online_with(&node, &package, Library::new(placeholder, Some(Box::new(loader))));
+    let mut b = online(&node, &package, &[]);
+    let start = Instant::now();
+    // The load is asked for with the first pose and has long ended half a second later.
+    let mut left = 100;
+    while left > 0 {
+        assert!(start.elapsed() < WAIT, "{:?}", remotes(&mut a));
+        std::thread::sleep(Duration::from_millis(5));
+        a.step(DT);
+        b.step(DT);
+        left -= i32::from(tried.load(Ordering::Relaxed));
+    }
+    let shown: Vec<_> = remotes(&mut a).iter().map(|(r, _)| r.avatar).collect();
+    assert_eq!(shown, [None], "the placeholder");
 }

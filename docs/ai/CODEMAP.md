@@ -97,6 +97,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/face.rs`: Face and eye tracking (design doc §7, ADR 0132): the runtime's face weights (XR_FB_face_tracking2 or
 - `src/frame.rs`: One simulation frame's avatar work: every island as its own parallel job, then the cross-avatar contact pass
 - `src/gamepad.rs`: Gamepad input for the desktop player (design doc §18, ADR 0115): gilrs buttons and sticks onto the player's
+- `src/gpu/draw.rs`: Draws a snapshot with what is on the GPU: culls its meshes, packs the changed materials, records skinning, the mirror,
 - `src/gpu.rs`: The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
 - `src/hearing.rs`: What the player wants to hear (design doc §13, ADR 0172): the volume of everything, each other player's volume and mute,
@@ -573,6 +574,7 @@ Internal deps: none
 - `docs/adr/0176-a-guard-after-lost-voice-frames.md`: 0176: After a loss a voice gets no louder than it was: a guard between decoder and normaliser
 - `docs/adr/0177-the-users-own-eyes-in-the-pose.md`: 0177: The user's own eyes in the pose
 - `docs/adr/0178-what-one-hostile-client-can-do-to-the-others.md`: 0178: Joins have a rate, who does not read is disconnected, and who has no place hears nobody
+- `docs/adr/0180-what-does-not-fit-is-left-out.md`: 0180: An avatar that does not fit in video memory is left out
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

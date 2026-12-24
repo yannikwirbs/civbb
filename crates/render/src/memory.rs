@@ -1,6 +1,8 @@
 //! GPU buffers (each with its device address) and images allocated with `gpu-allocator`, plus one-shot submits and
 //! uploads.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use ash::vk;
 use gpu_allocator::vulkan::{Allocation, AllocationCreateDesc, AllocationScheme};
 
@@ -40,7 +42,48 @@ pub struct Image {
     allocation: Allocation,
 }
 
+/// The bytes in live buffers and images, and how many there may be.
+pub(crate) struct Budget {
+    used: AtomicU64,
+    limit: AtomicU64,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Budget {
+            used: AtomicU64::new(0),
+            limit: AtomicU64::new(u64::MAX),
+        }
+    }
+}
+
 impl Context {
+    /// Bytes in the buffers and images that exist.
+    pub fn memory(&self) -> u64 {
+        self.budget.used.load(Ordering::Relaxed)
+    }
+
+    /// Lets buffers and images take `bytes` in all: one past that fails as it does on a full card (ADR 0180).
+    pub fn limit_memory(&self, bytes: u64) {
+        self.budget.limit.store(bytes, Ordering::Relaxed);
+    }
+
+    fn allocate(&self, desc: &AllocationCreateDesc) -> Result<Allocation> {
+        let (size, limit) = (desc.requirements.size, self.budget.limit.load(Ordering::Relaxed));
+        if self.memory().saturating_add(size) > limit {
+            return Err(Error::Memory(format!("{size} bytes more than the limit of {limit}")));
+        }
+        let allocation = (self.allocator.lock().expect("allocator lock").allocate(desc))
+            .map_err(|e| Error::Memory(e.to_string()))?;
+        self.budget.used.fetch_add(allocation.size(), Ordering::Relaxed);
+        Ok(allocation)
+    }
+
+    fn free(&self, allocation: Allocation) {
+        self.budget.used.fetch_sub(allocation.size(), Ordering::Relaxed);
+        let _ = self.allocator.lock().expect("allocator lock").free(allocation);
+    }
+
     /// Creates an image in device memory and a view of `aspect` over all its mips and layers: 2D for one layer, a
     /// 2D array for more.
     pub fn create_image(&self, name: &str, info: &vk::ImageCreateInfo, aspect: vk::ImageAspectFlags) -> Result<Image> {
@@ -55,11 +98,11 @@ impl Context {
                 linear: false,
                 allocation_scheme: AllocationScheme::GpuAllocatorManaged,
             };
-            let allocation = match self.allocator.lock().expect("allocator lock").allocate(&desc) {
+            let allocation = match self.allocate(&desc) {
                 Ok(a) => a,
                 Err(e) => {
                     d.destroy_image(handle, None);
-                    return Err(Error::Memory(e.to_string()));
+                    return Err(e);
                 }
             };
             let view = d
@@ -91,7 +134,7 @@ impl Context {
                 }),
                 Err(e) => {
                     d.destroy_image(handle, None);
-                    let _ = self.allocator.lock().expect("allocator lock").free(allocation);
+                    self.free(allocation);
                     Err(e.into())
                 }
             }
@@ -109,7 +152,7 @@ impl Context {
             self.device().destroy_image_view(image.view, None);
             self.device().destroy_image(image.handle, None);
         }
-        let _ = self.allocator.lock().expect("allocator lock").free(image.allocation);
+        self.free(image.allocation);
     }
 
     /// Creates a buffer of `size` bytes (at least 4) with `usage` plus device addressing, in `location`.
@@ -135,17 +178,16 @@ impl Context {
                 linear: true,
                 allocation_scheme: AllocationScheme::GpuAllocatorManaged,
             };
-            let allocation = self.allocator.lock().expect("allocator lock").allocate(&desc);
-            let allocation = match allocation {
+            let allocation = match self.allocate(&desc) {
                 Ok(a) => a,
                 Err(e) => {
                     d.destroy_buffer(handle, None);
-                    return Err(Error::Memory(e.to_string()));
+                    return Err(e);
                 }
             };
             if let Err(e) = d.bind_buffer_memory(handle, allocation.memory(), allocation.offset()) {
                 d.destroy_buffer(handle, None);
-                let _ = self.allocator.lock().expect("allocator lock").free(allocation);
+                self.free(allocation);
                 return Err(e.into());
             }
             let address = d.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(handle));
@@ -166,7 +208,7 @@ impl Context {
     pub unsafe fn destroy_buffer(&self, buffer: Buffer) {
         // SAFETY: per the contract.
         unsafe { self.device().destroy_buffer(buffer.handle, None) };
-        let _ = self.allocator.lock().expect("allocator lock").free(buffer.allocation);
+        self.free(buffer.allocation);
     }
 
     /// Records commands into a fresh command buffer, submits it and waits for it to finish.
@@ -191,15 +233,15 @@ impl Context {
                 d.end_command_buffer(cmd)?;
                 let fence = d.create_fence(&vk::FenceCreateInfo::default(), None)?;
                 let cmds = [vk::CommandBufferSubmitInfo::default().command_buffer(cmd)];
-                let submitted = d
-                    .queue_submit2(
-                        self.queue(),
-                        &[vk::SubmitInfo2::default().command_buffer_infos(&cmds)],
-                        fence,
-                    )
-                    .and_then(|()| d.wait_for_fences(&[fence], true, u64::MAX));
+                let submitted = d.queue_submit2(
+                    self.queue(),
+                    &[vk::SubmitInfo2::default().command_buffer_infos(&cmds)],
+                    fence,
+                );
+                // A wait that fails leaves the work running, so whatever the reason nobody may go on after it.
+                let waited = submitted.map(|()| d.wait_for_fences(&[fence], true, u64::MAX).map_err(Error::Vk));
                 d.destroy_fence(fence, None);
-                Ok(submitted?)
+                waited?
             })();
             d.destroy_command_pool(pool, None);
             result

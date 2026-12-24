@@ -1,23 +1,25 @@
 //! The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
-//! instance per island, keyed by the island, freed when they leave (ADRs 0104, 0163).
+//! instance per island, keyed by the island, freed when they leave (ADRs 0104, 0163); an island that does not fit is
+//! left out (ADR 0180).
+
+mod draw;
 
 use std::collections::HashMap;
 
-use civbb_core::math::{length, mat4_mul, sub};
 use civbb_format::material::ColorSpace;
-use civbb_render::material::{MATERIAL_WORDS, NONE, pack};
-use civbb_render::overlay::{NO_TEXTURE, Vertex, lens, pixels};
-use civbb_render::skin::{Job, SkinnedMesh, Skinning};
+use civbb_render::material::{MATERIAL_WORDS, NONE};
+use civbb_render::skin::{SkinnedMesh, Skinning};
 use civbb_render::{
-    Access, Batches, Buffer, Capacity, Context, Draw, External, Forward, FrameStatus, Graph, ImageId, MaterialId,
-    MeshData, Mirror, Output, Overlay, Pass, Renderer, Result, Scene, Use, View, batch, vk,
+    Buffer, Capacity, Context, Error, Forward, MaterialId, MeshData, Mirror, Output, Overlay, Renderer, Result, Scene,
+    vk,
 };
-use civbb_ui::draw::Texture;
 
-use crate::cull::{Frustum, MeshBounds};
-use crate::extract::{Camera, Seen, Snapshot};
+use crate::cull::MeshBounds;
+use crate::extract::{IslandSnapshot, Snapshot};
 use crate::package::Package;
 use crate::view::Texels;
+
+pub(crate) use draw::{NEAR, Scratch, draw, draw_views};
 
 /// One package on the GPU: its meshes, textures and shared materials, uploaded once.
 struct Upload {
@@ -30,6 +32,22 @@ struct Upload {
     bindless: Vec<u32>,
     /// The last snapshot that showed it.
     seen: u64,
+}
+
+impl Upload {
+    /// # Safety
+    ///
+    /// No frame in flight or to come uses it.
+    unsafe fn free(self, ctx: &Context, scene: &mut Scene) {
+        // SAFETY: per the contract.
+        unsafe {
+            self.meshes.into_iter().for_each(|m| scene.remove_mesh(m));
+            self.materials.into_iter().for_each(|m| scene.remove_material(m));
+            for slot in self.bindless.into_iter().filter(|&s| s != NONE) {
+                scene.remove_texture(ctx, slot);
+            }
+        }
+    }
 }
 
 /// One island on the GPU.
@@ -49,11 +67,21 @@ struct Instance {
     seen: u64,
 }
 
+impl Instance {
+    /// # Safety
+    ///
+    /// No frame in flight or to come uses it.
+    unsafe fn free(self, ctx: &Context, scene: &mut Scene) {
+        // SAFETY: per the contract.
+        unsafe {
+            self.meshes.into_iter().for_each(|m| m.destroy(ctx, scene));
+            self.own.into_iter().for_each(|m| scene.remove_material(m));
+        }
+    }
+}
+
 /// Overlay vertices a frame can draw (ADR 0117).
 const MAX_OVERLAY: u32 = 1 << 16;
-
-/// The near plane's distance in metres, for the desktop camera and a headset's eyes.
-pub(crate) const NEAR: f32 = 0.05;
 
 /// A scene and what is in it.
 struct Built {
@@ -68,8 +96,21 @@ struct Built {
     uploads: HashMap<u64, Upload>,
     /// By island key: those of the last snapshot.
     instances: HashMap<u64, Instance>,
+    /// What did not fit, each with the last snapshot that had it. While they do it is not tried again (ADR 0180).
+    refused: HashMap<Refused, u64>,
+    /// The scene has room made for something refused.
+    slack: bool,
     /// What left, each with the number of frames submitted by then: any of those may still use it (ADR 0163).
     retired: Vec<(u64, Retired)>,
+}
+
+/// Something there was no memory for (ADR 0180).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Refused {
+    /// By id: none of its islands is tried.
+    Package(u64),
+    /// By key: an instance of a package that others are shown with.
+    Island(u64),
 }
 
 /// Something no later frame uses, to be freed once the frames in flight are done.
@@ -82,6 +123,13 @@ enum Retired {
 }
 
 impl Built {
+    /// Whether island `i` was refused.
+    fn refuses(&self, i: &IslandSnapshot) -> bool {
+        [Refused::Package(i.package.id), Refused::Island(i.key)]
+            .iter()
+            .any(|r| self.refused.contains_key(r))
+    }
+
     /// Retires the instances and uploads that snapshot `seen` lacks; `submitted` frames may still use them.
     fn retire(&mut self, seen: u64, submitted: u64) {
         let instances = self.instances.extract_if(|_, i| i.seen != seen);
@@ -101,20 +149,44 @@ impl Built {
             // SAFETY: per the contract no frame in flight uses it, and `retire` took it from what is drawn.
             unsafe {
                 match r {
-                    Retired::Instance(i) => {
-                        i.meshes.into_iter().for_each(|m| m.destroy(ctx, scene));
-                        i.own.into_iter().for_each(|m| scene.remove_material(m));
-                    }
-                    Retired::Upload(u) => {
-                        u.meshes.into_iter().for_each(|m| scene.remove_mesh(m));
-                        u.materials.into_iter().for_each(|m| scene.remove_material(m));
-                        for slot in u.bindless.into_iter().filter(|&s| s != NONE) {
-                            scene.remove_texture(ctx, slot);
-                        }
-                    }
+                    Retired::Instance(i) => i.free(ctx, scene),
+                    Retired::Upload(u) => u.free(ctx, scene),
                     Retired::Buffers(b) => b.into_iter().for_each(|b| ctx.destroy_buffer(b)),
                     Retired::Mirror(m) => m.destroy(ctx),
                 }
+            }
+        }
+    }
+
+    /// Makes room for `draws` draws a frame; `submitted` frames may still use the old buffers.
+    fn reserve_draws(&mut self, ctx: &Context, draws: u32, submitted: u64) -> Result<()> {
+        let old = self.forward.reserve(ctx, draws)?;
+        if !old.is_empty() {
+            self.retired.push((submitted, Retired::Buffers(old)));
+        }
+        Ok(())
+    }
+
+    /// Gives island `key` its instance of `p`, uploading the package if it is new, and room for `draws` draws in all.
+    /// Leaves nothing of either when it fails.
+    fn join(&mut self, renderer: &Renderer, key: u64, p: &Package, draws: u32, seen: u64) -> Result<()> {
+        let ctx = renderer.context();
+        self.reserve_draws(ctx, draws, renderer.submitted())?;
+        let fresh = !self.uploads.contains_key(&p.id);
+        if fresh {
+            self.uploads.insert(p.id, upload(ctx, &mut self.scene, p, seen)?);
+        }
+        match new_instance(ctx, &mut self.scene, &self.uploads[&p.id], p, seen) {
+            Ok(i) => {
+                self.instances.insert(key, i);
+                Ok(())
+            }
+            Err(e) => {
+                if fresh && let Some(u) = self.uploads.remove(&p.id) {
+                    // SAFETY: no frame has used it.
+                    unsafe { u.free(ctx, &mut self.scene) };
+                }
+                Err(e)
             }
         }
     }
@@ -123,11 +195,11 @@ impl Built {
     ///
     /// The GPU is idle.
     unsafe fn destroy(mut self, ctx: &Context) {
-        self.retire(u64::MAX, 0);
-        (self.retired).extend(self.mirror.take().map(|m| (0, Retired::Mirror(m))));
+        self.retire(u64::MAX, u64::MAX);
+        (self.retired).extend(self.mirror.take().map(|m| (u64::MAX, Retired::Mirror(m))));
         // SAFETY: per the contract.
         unsafe {
-            self.free(ctx, 0);
+            self.free(ctx, u64::MAX);
             self.forward.destroy(ctx);
             self.overlay.destroy(ctx);
             self.scene.destroy(ctx);
@@ -182,16 +254,21 @@ impl Gpu {
 
     /// Uploads the packages and gives instances to the islands that are new in `snapshot`, and frees those it lacks
     /// once no frame in flight uses them. The scene grows when it cannot hold what is new; the first snapshot sizes
-    /// it exactly.
+    /// it exactly. An island there is no memory or no texture slot for gets no instance, and is not tried again
+    /// while the snapshots have it (ADR 0180).
     fn sync(&mut self, renderer: &Renderer, snapshot: &Snapshot) -> Result<()> {
         self.synced += 1;
         let seen = self.synced;
         let ctx = renderer.context();
-        let (extra, draws) = need(snapshot, self.built.as_ref());
+        let extra = need(snapshot, self.built.as_ref());
         let b = match &mut self.built {
             Some(b) => b,
             None => {
-                let scene = Scene::new(ctx, extra)?;
+                // What does not fit at once is tried island by island below.
+                let scene = match Scene::new(ctx, extra) {
+                    Err(Error::Memory(_)) => Scene::new(ctx, Capacity::default())?,
+                    scene => scene?,
+                };
                 let color = renderer.color_format()?;
                 let output = Output {
                     samples: self.samples,
@@ -199,27 +276,35 @@ impl Gpu {
                     ..Output::single(color)
                 };
                 self.built.insert(Built {
-                    forward: Forward::new(ctx, &scene, output, draws)?,
+                    forward: Forward::new(ctx, &scene, output, 1)?,
                     overlay: Overlay::new(ctx, &scene, color, self.views, MAX_OVERLAY)?,
                     mirror: None,
                     atlas: None,
                     scene,
                     uploads: HashMap::new(),
                     instances: HashMap::new(),
+                    refused: HashMap::new(),
+                    slack: false,
                     retired: Vec::new(),
                 })
             }
         };
         let mut joined = false;
         for i in &snapshot.islands {
-            match b.instances.get_mut(&i.key) {
-                Some(instance) => instance.seen = seen,
-                None => joined = true,
+            for r in [Refused::Package(i.package.id), Refused::Island(i.key)] {
+                if let Some(last) = b.refused.get_mut(&r) {
+                    *last = seen;
+                }
+            }
+            joined |= !b.refuses(i) && !b.instances.contains_key(&i.key);
+            if let Some(instance) = b.instances.get_mut(&i.key) {
+                instance.seen = seen;
             }
             if let Some(upload) = b.uploads.get_mut(&i.package.id) {
                 upload.seen = seen;
             }
         }
+        b.refused.retain(|_, last| *last == seen);
         b.retire(seen, renderer.submitted());
         // Made for the target's size; the first frame of a window has none yet.
         let size = snapshot.mirror.and(renderer.extent());
@@ -237,38 +322,63 @@ impl Gpu {
             // SAFETY: the renderer knows those frames to be finished.
             unsafe { b.free(ctx, renderer.finished()?) };
         }
-        b.scene.reserve(ctx, extra)?;
-        let outgrown = b.forward.reserve(ctx, draws)?;
+        // A mirror may show everything once more.
+        let times = if snapshot.mirror.is_some() { 2 } else { 1 };
+        let shown = (snapshot.islands.iter()).filter(|i| b.instances.contains_key(&i.key));
+        let mut draws = shown.map(|i| times * draws_of(&i.package)).sum::<u32>();
+        b.reserve_draws(ctx, draws, renderer.submitted())?;
+        // At once for all who join, so that the buffers grow once; if they don't fit, each takes what it needs.
+        let _ = fits(b.scene.reserve(ctx, extra))?;
         for i in &snapshot.islands {
-            if b.instances.contains_key(&i.key) {
+            let p = &*i.package;
+            if b.instances.contains_key(&i.key) || b.refuses(i) {
                 continue;
             }
-            let p = &*i.package;
-            if !b.uploads.contains_key(&p.id) {
-                let u = upload(ctx, &mut b.scene, p, seen)?;
-                b.uploads.insert(p.id, u);
+            let with = draws + times * draws_of(p);
+            match b.join(renderer, i.key, p, with, seen) {
+                Ok(()) => draws = with,
+                Err(Error::Memory(e)) => {
+                    eprintln!("civbb-client: {} is not shown: GPU memory: {e}", p.avatar.name);
+                    let r = match b.uploads.contains_key(&p.id) {
+                        true => Refused::Island(i.key),
+                        false => Refused::Package(p.id),
+                    };
+                    b.refused.insert(r, seen);
+                    b.slack = true;
+                }
+                Err(e) => return Err(e),
             }
-            let instance = new_instance(ctx, &mut b.scene, &b.uploads[&p.id], p, seen)?;
-            b.instances.insert(i.key, instance);
         }
-        for old in [outgrown, b.scene.take_outgrown()] {
-            if !old.is_empty() {
-                b.retired.push((renderer.submitted(), Retired::Buffers(old)));
-            }
+        // The room made for what was refused goes to the others, in a later frame if the smaller buffers don't fit beside
+        // the old ones now.
+        b.slack = b.slack && !fits(b.scene.trim(ctx))?;
+        let old = b.scene.take_outgrown();
+        if !old.is_empty() {
+            b.retired.push((renderer.submitted(), Retired::Buffers(old)));
         }
         Ok(())
     }
 }
 
-/// What `snapshot` adds to `built` (everything without one), and the draws it may make (at least 1).
-fn need(snapshot: &Snapshot, built: Option<&Built>) -> (Capacity, u32) {
+/// Whether there was memory for what gave `r`; other errors are passed on.
+fn fits(r: Result<()>) -> Result<bool> {
+    match r {
+        Err(Error::Memory(_)) => Ok(false),
+        r => r.map(|()| true),
+    }
+}
+
+/// The draws an island of `p` may make in a view: each submesh may add an outline draw (ADR 0034).
+fn draws_of(p: &Package) -> u32 {
+    2 * p.avatar.meshes.iter().map(|m| m.submeshes.len() as u32).sum::<u32>()
+}
+
+/// What `snapshot` adds to `built` (everything without one), without what was refused.
+fn need(snapshot: &Snapshot, built: Option<&Built>) -> Capacity {
     let mut new: HashMap<u64, (&Package, u32)> = HashMap::new();
-    let mut draws = 0;
     for i in &snapshot.islands {
         let p = &*i.package;
-        // Each submesh may add an outline draw (ADR 0034).
-        draws += 2 * p.avatar.meshes.iter().map(|m| m.submeshes.len() as u32).sum::<u32>();
-        if built.is_none_or(|b| !b.instances.contains_key(&i.key)) {
+        if built.is_none_or(|b| !b.instances.contains_key(&i.key) && !b.refuses(i)) {
             new.entry(p.id).or_insert((p, 0)).1 += 1;
         }
     }
@@ -285,17 +395,34 @@ fn need(snapshot: &Snapshot, built: Option<&Built>) -> (Capacity, u32) {
             sum.materials += p.avatar.materials.len() as u32;
         }
     }
-    // A mirror may show everything once more.
-    let times = if snapshot.mirror.is_some() { 2 } else { 1 };
-    (sum, (draws * times).max(1))
+    sum
 }
 
-/// Uploads `p`'s textures, materials and meshes for snapshot `seen`.
+/// Uploads `p`'s textures, materials and meshes for snapshot `seen`; leaves nothing of them when it fails.
 fn upload(ctx: &Context, scene: &mut Scene, p: &Package, seen: u64) -> Result<Upload> {
     let avatar = &p.avatar;
-    let mut bindless = Vec::with_capacity(p.textures.len());
+    let mut u = Upload {
+        meshes: Vec::new(),
+        bounds: avatar.meshes.iter().map(MeshBounds::new).collect(),
+        materials: Vec::new(),
+        bindless: Vec::with_capacity(p.textures.len()),
+        seen,
+    };
+    match fill(ctx, scene, p, &mut u) {
+        Ok(()) => Ok(u),
+        Err(e) => {
+            // SAFETY: no frame has used it.
+            unsafe { u.free(ctx, scene) };
+            Err(e)
+        }
+    }
+}
+
+/// Uploads `p`'s textures, materials and meshes into `u`, up to the first that fails.
+fn fill(ctx: &Context, scene: &mut Scene, p: &Package, u: &mut Upload) -> Result<()> {
+    let avatar = &p.avatar;
     for (t, decoded) in avatar.textures.iter().zip(&p.textures) {
-        bindless.push(match decoded {
+        u.bindless.push(match decoded {
             Some(image) => {
                 let srgb = t.color_space == ColorSpace::Srgb;
                 match &image.texels {
@@ -306,246 +433,48 @@ fn upload(ctx: &Context, scene: &mut Scene, p: &Package, seen: u64) -> Result<Up
             None => NONE,
         });
     }
-    let materials = (avatar.materials.iter())
-        .map(|m| scene.add_material(ctx, m, &bindless))
-        .collect::<Result<Vec<_>>>()?;
-    let meshes = (avatar.meshes.iter())
-        .map(|m| scene.add_mesh(ctx, m))
-        .collect::<Result<Vec<_>>>()?;
-    Ok(Upload {
-        meshes,
-        bounds: avatar.meshes.iter().map(MeshBounds::new).collect(),
-        materials,
-        bindless,
-        seen,
-    })
+    for m in &avatar.materials {
+        u.materials.push(scene.add_material(ctx, m, &u.bindless)?);
+    }
+    for m in &avatar.meshes {
+        u.meshes.push(scene.add_mesh(ctx, m)?);
+    }
+    Ok(())
 }
 
-/// A new instance of `p`, uploaded as `u`, for snapshot `seen`.
+/// A new instance of `p`, uploaded as `u`, for snapshot `seen`; leaves nothing of it when it fails.
 fn new_instance(ctx: &Context, scene: &mut Scene, u: &Upload, p: &Package, seen: u64) -> Result<Instance> {
-    let mut own = Vec::new();
-    let mut maps = vec![None; p.avatar.meshes.len()];
-    for (mesh, indices) in p.model.animated_materials() {
-        let mut map = u.materials.clone();
-        for &m in indices {
-            let id = scene.add_material(ctx, &p.avatar.materials[m as usize], &u.bindless)?;
-            map[m as usize] = id;
-            own.push(id);
-        }
-        maps[mesh as usize] = Some(map);
-    }
-    let meshes = (u.meshes.iter())
-        .map(|m| SkinnedMesh::new(ctx, scene, m))
-        .collect::<Result<Vec<_>>>()?;
-    Ok(Instance {
+    let mut i = Instance {
         package: p.id,
-        meshes,
-        own,
-        maps,
+        meshes: Vec::new(),
+        own: Vec::new(),
+        maps: vec![None; p.avatar.meshes.len()],
         packed: Vec::new(),
         seen,
-    })
-}
-
-/// Per-frame scratch reused across frames.
-#[derive(Default)]
-pub(crate) struct Scratch {
-    draws: Vec<Draw>,
-    batches: Batches,
-    updates: Vec<(u32, [u32; MATERIAL_WORDS])>,
-    overlay: Vec<Vertex>,
-    frusta: Vec<Frustum>,
-    /// The same for the mirror's views.
-    mirror_draws: Vec<Draw>,
-    mirror_batches: Batches,
-    mirror_frusta: Vec<Frustum>,
-}
-
-/// Skins and draws the islands of `snapshot`, each with its own instance in `gpu`, from the snapshot's camera;
-/// returns the draws and skinned meshes, or `None` if the frame was skipped.
-pub(crate) fn draw(
-    renderer: &mut Renderer,
-    gpu: &mut Gpu,
-    snapshot: &Snapshot,
-    s: &mut Scratch,
-) -> Result<Option<(usize, usize)>> {
-    let Camera { eye, target, fov_y, .. } = snapshot.camera;
-    let extent = renderer.extent().unwrap_or_default();
-    let aspect = extent.width.max(1) as f32 / extent.height.max(1) as f32;
-    let view = View::look_at(eye, target, fov_y, aspect, NEAR);
-    draw_views(renderer, gpu, snapshot, s, &[view], None, None)
-}
-
-/// As [`draw`] from `views`, one per layer of the target by multiview (the eyes of a headset), into `into` or the
-/// renderer's own target, keeping the depth in `depth` (a headset's depth swapchain image, ADR 0134). A mesh is drawn when any view sees it; the overlay on its VR panel in every view (ADR 0130),
-/// in window pixels only with one view, and the comfort vignette (ADR 0131) and the microphone's state (ADR 0170) in
-/// front of every eye, and who talks in the world (ADR 0172). What the views see in the snapshot's mirror is drawn first
-/// (ADR 0174); meshes are skinned once for both.
-pub(crate) fn draw_views(
-    renderer: &mut Renderer,
-    gpu: &mut Gpu,
-    snapshot: &Snapshot,
-    s: &mut Scratch,
-    views: &[View],
-    into: Option<External>,
-    depth: Option<External>,
-) -> Result<Option<(usize, usize)>> {
-    gpu.sync(renderer, snapshot)?;
-    let clear = snapshot.camera.clear;
-    s.draws.clear();
-    s.updates.clear();
-    s.frusta.clear();
-    s.frusta.extend(views.iter().map(|v| Frustum::new(&v.view_proj)));
-    s.mirror_draws.clear();
-    let reflection = snapshot.mirror.and_then(|m| m.reflect(views));
-    s.mirror_frusta.clear();
-    (s.mirror_frusta).extend(reflection.iter().flat_map(|r| &r.crops).map(Frustum::new));
-    let middle = |views: &[View]| -> [f32; 3] {
-        std::array::from_fn(|k| views.iter().map(|v| v.eye[k]).sum::<f32>() / views.len() as f32)
     };
-    let eye = middle(views);
-    let behind = reflection.as_ref().map_or(eye, |r| middle(&r.views));
-    let b = gpu.built.as_mut().expect("synced above");
-    // An island's records are rewritten only when they change; the first frame writes them all.
-    for island in &snapshot.islands {
-        let instance = b.instances.get_mut(&island.key).expect("synced above");
-        let bindless = &b.uploads[&instance.package].bindless;
-        instance.packed.resize(island.materials.len(), [0; MATERIAL_WORDS]);
-        for ((m, last), id) in island.materials.iter().zip(&mut instance.packed).zip(&instance.own) {
-            let record = pack(m, bindless);
-            if record != *last {
-                *last = record;
-                s.updates.push((id.index, record));
+    let made = (|| -> Result<()> {
+        for (mesh, indices) in p.model.animated_materials() {
+            let mut map = u.materials.clone();
+            for &m in indices {
+                let id = scene.add_material(ctx, &p.avatar.materials[m as usize], &u.bindless)?;
+                map[m as usize] = id;
+                i.own.push(id);
             }
+            i.maps[mesh as usize] = Some(map);
+        }
+        for m in &u.meshes {
+            i.meshes.push(SkinnedMesh::new(ctx, scene, m)?);
+        }
+        Ok(())
+    })();
+    match made {
+        Ok(()) => Ok(i),
+        Err(e) => {
+            // SAFETY: no frame has used it.
+            unsafe { i.free(ctx, scene) };
+            Err(e)
         }
     }
-    overlay(renderer.context(), b, snapshot, &mut s.overlay)?;
-    let camera = &snapshot.camera;
-    let panel = (snapshot.overlay.panel)
-        .map(|p| p.matrix(&camera.stage.unwrap_or_else(|| crate::xr::stage(camera))))
-        .map(|m| views.iter().map(|v| mat4_mul(&v.view_proj, &m)).collect::<Vec<_>>());
-    let b = &*b;
-    let mut jobs = Vec::new();
-    for island in &snapshot.islands {
-        let instance = &b.instances[&island.key];
-        let u = &b.uploads[&instance.package];
-        let o = island.origin;
-        let distance = length(sub(o, eye));
-        for (m, joints) in island.joints.iter().enumerate() {
-            let Some(joints) = joints else { continue };
-            // A mesh wholly outside the view is neither skinned nor drawn (ADR 0077).
-            let bounds = u.bounds[m].world_box(joints, &island.weights[m]);
-            let sees = |frusta: &[Frustum]| bounds.is_some_and(|(lo, hi)| frusta.iter().any(|f| f.sees(lo, hi)));
-            let direct = island.seen != Seen::InMirror && sees(&s.frusta);
-            let mirrored = island.seen != Seen::Directly && sees(&s.mirror_frusta);
-            if !direct && !mirrored {
-                continue;
-            }
-            let materials = instance.maps[m].as_deref().unwrap_or(&u.materials);
-            let (mesh, own, slots) = (&u.meshes[m], &instance.meshes[m], &island.slots[m]);
-            if direct {
-                mesh.draws(own, materials, slots, distance, &mut s.draws);
-            }
-            if mirrored {
-                mesh.draws(own, materials, slots, length(sub(o, behind)), &mut s.mirror_draws);
-            }
-            jobs.push(Job {
-                mesh: &instance.meshes[m],
-                joints,
-                weights: &island.weights[m],
-            });
-        }
-    }
-    batch(&mut s.draws, &mut s.batches);
-    batch(&mut s.mirror_draws, &mut s.mirror_batches);
-    let (draws, skinned) = (s.draws.len() + s.mirror_draws.len(), jobs.len());
-    let (batches, updates, overlay, skinning) = (&s.batches, &s.updates, &s.overlay, &gpu.skinning);
-    let mirror = b.mirror.as_ref().zip(reflection.as_ref());
-    let mirror = mirror.map(|(m, r)| (m, r, &s.mirror_batches));
-    let build = graph_of(|graph, target| {
-        let skinned = graph.import_buffer(b.scene.skinned().handle, &[Access::VertexRead]);
-        graph.add(
-            Pass::new("skin")
-                .buffer(skinned, Access::ComputeWrite)
-                // SAFETY: the graph records this outside a rendering scope on the renderer's device.
-                .record(|d, cmd| unsafe { skinning.record(d, cmd, &b.scene, &jobs) }),
-        );
-        let extent = graph.extent(target);
-        let depth = depth.map(|d| graph.import_depth(d.image, d.view, extent, d.layers, Use::Undefined, d.last));
-        // A window whose size just changed shows its mirror again in the next frame.
-        let mirror = mirror.filter(|(m, ..)| m.target() == extent);
-        b.forward.add(
-            graph, &b.scene, target, depth, skinned, views, batches, updates, clear, mirror,
-        );
-        // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131), the plane
-        // ahead of the head (ADR 0170) and the world (ADR 0172).
-        let mut matrices = match panel {
-            Some(m) => m,
-            None if views.len() == 1 => vec![pixels(extent.width, extent.height)],
-            None => vec![[0.0; 16]; views.len()],
-        };
-        matrices.extend(views.iter().map(|v| lens(v.tangents)));
-        let ahead = crate::microphone::ahead(views, camera.stage.map_or(1.0, |s| s.scale));
-        matrices.extend(views.iter().map(|v| mat4_mul(&v.view_proj, &ahead)));
-        matrices.extend(views.iter().map(|v| v.view_proj));
-        b.overlay.add(graph, &b.scene, target, &matrices, overlay);
-    });
-    let status = match into {
-        Some(t) => renderer.frame_into(t, build)?,
-        None => renderer.frame(build)?,
-    };
-    if status == FrameStatus::Skipped {
-        // The updates were not recorded: the next frame writes every record again.
-        let b = gpu.built.as_mut().expect("synced above");
-        b.instances.values_mut().for_each(|i| i.packed.clear());
-    }
-    Ok((status == FrameStatus::Presented).then_some((draws, skinned)))
-}
-
-/// `build` as what [`Renderer::frame`] takes, so a closure's parameter types are inferred before it is passed on.
-fn graph_of<'a, F: FnOnce(&mut Graph<'a>, ImageId)>(build: F) -> F {
-    build
-}
-
-/// Uploads the snapshot's glyph atlas when its version changed and writes its overlay's vertices into `out`, with
-/// bindless slots for the atlas and the icons' package textures.
-fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vertex>) -> Result<()> {
-    let o = &snapshot.overlay;
-    if let Some(atlas) = (o.atlas.as_ref()).filter(|a| b.atlas.is_none_or(|(_, version)| version != a.version)) {
-        let slot = b.atlas.map(|(slot, _)| slot);
-        if slot.is_some() {
-            // Rare (new glyphs): the frames in flight may still sample the old atlas.
-            // SAFETY: this thread is the only one using the device (ADR 0103 point 5).
-            unsafe { ctx.device().device_wait_idle()? };
-        }
-        // SAFETY: a new slot, or the GPU is idle after the wait above.
-        let slot = unsafe { (b.scene).put_flat_texture(ctx, slot, atlas.width, atlas.height, &atlas.rgba)? };
-        b.atlas = Some((slot, atlas.version));
-    }
-    let icons = (o.icons)
-        .and_then(|key| b.instances.get(&key))
-        .map(|i| &b.uploads[&i.package].bindless);
-    let atlas = b.atlas.map_or(NO_TEXTURE, |(slot, _)| slot);
-    out.clear();
-    crate::talking::draw(&o.talkers, out);
-    crate::comfort::vignette(o.vignette, out);
-    out.extend(o.list.vertices.iter().map(|v| Vertex {
-        pos: v.pos,
-        uv: v.uv,
-        color: v.color,
-        texture: match v.texture {
-            Texture::None => NO_TEXTURE,
-            Texture::Atlas => atlas,
-            Texture::Icon(i) => icons.and_then(|t| t.get(i as usize)).copied().unwrap_or(NO_TEXTURE),
-        },
-        space: 0,
-        depth: 0.0,
-    }));
-    if let Some(ray) = &o.ray {
-        ray.draw(out);
-    }
-    crate::microphone::draw(o.microphone, out);
-    Ok(())
 }
 
 #[cfg(test)]
@@ -555,8 +484,11 @@ mod tests {
     use civbb_format::BlobId;
     use civbb_format::animator::{MeshProperty, Target};
     use civbb_format::material::{ImageFormat, MaterialField, MaterialModel, Texture as Slot, TextureSlot};
+    use civbb_render::View;
+    use civbb_render::texture::MAX_TEXTURES;
 
     use super::*;
+    use crate::extract::Camera;
     use crate::frame::Runtime;
     use crate::package::Handle;
     use crate::view::TextureImage;
@@ -678,7 +610,7 @@ mod tests {
             assert_eq!((b.instances.len(), b.uploads.len()), (live.len(), shown.len()));
             // A frame in which someone joins has waited for what left; the last of twelve is two frames after it.
             if join > 0 || frame % 12 == 11 {
-                assert_eq!(b.scene.used(), need(snapshot, None).0, "frame {frame}");
+                assert_eq!(b.scene.used(), need(snapshot, None), "frame {frame}");
                 assert_eq!(b.scene.texture_count(), shown.len(), "frame {frame}");
             }
             match frame {
@@ -720,7 +652,7 @@ mod tests {
             assert!(image == renderer.read_last().unwrap(), "differs from a fresh scene's");
             end(&renderer, fresh);
             let b = gpu.built.as_ref().unwrap();
-            assert_eq!(b.scene.used(), need(snapshot, None).0);
+            assert_eq!(b.scene.used(), need(snapshot, None));
             (b.scene.capacity(), b.scene.used(), counts.0)
         };
         runtime.spawn_package(&package(3), 0, true, at(-0.7));
@@ -822,6 +754,108 @@ mod tests {
             let middle = changed.iter().map(|p| p[k]).sum::<f32>() / changed.len() as f32;
             let want = 32.0 * (1.0 + clip);
             assert!((middle - want).abs() < 1.0, "axis {k}: {middle}, not {want}");
+        }
+        end(&renderer, gpu);
+    }
+
+    /// A package there is no memory for, wherever in its upload that shows, is left out and everything made for it is freed
+    /// (ADR 0180): the others are drawn as before, and it is tried again only once nobody wears it. Allocations fail at a
+    /// simulated limit. Skips without a device.
+    #[test]
+    fn an_avatar_that_does_not_fit_is_left_out() {
+        let Some(mut renderer) = renderer() else { return };
+        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut scratch = Scratch::default();
+        let mut runtime = runtime();
+        let mut frame = |runtime: &mut Runtime, gpu: &mut Gpu, limit: u64| {
+            runtime.step(0.0);
+            let snapshot = runtime.world.resource::<Snapshot>();
+            renderer.context().limit_memory(limit);
+            let counts = draw(&mut renderer, gpu, snapshot, &mut scratch).unwrap().unwrap();
+            renderer.context().limit_memory(u64::MAX);
+            let b = gpu.built.as_ref().unwrap();
+            let image = renderer.read_last().unwrap();
+            (image, counts, renderer.context().memory(), b.scene.used())
+        };
+        runtime.spawn_package(&package(3), 0, true, at(-0.7));
+        let mut avatar = generate(&bloated());
+        avatar.textures = vec![package(0).avatar.textures[0].clone(); 3];
+        let image = |side: u32| TextureImage {
+            width: side,
+            height: side,
+            texels: Texels::Rgba8(vec![200; (side * side * 4) as usize]),
+        };
+        let big = Package::new(avatar, [256, 1024, 256].map(|s| Some(image(s))).into());
+        let mut shown = Vec::new();
+        // Every limit up to the one that lets it in, for its upload and then for another instance of that.
+        for (id, x, step) in [(1, 0.7, 1 << 20), (2, 0.0, 1 << 16)] {
+            for _ in 0..4 {
+                frame(&mut runtime, &mut gpu, u64::MAX);
+            }
+            let alone = frame(&mut runtime, &mut gpu, u64::MAX);
+            let (mut refused, mut limit) = (0, alone.2);
+            loop {
+                let island = runtime.spawn_package(&big, id, false, at(x));
+                let first = frame(&mut runtime, &mut gpu, limit);
+                if first.1 != alone.1 {
+                    shown = first.0;
+                    break;
+                }
+                refused += 1;
+                assert!(first.0 == alone.0, "the others changed at {limit}");
+                // Its room is back once the frames in flight are done, and that there is memory now changes nothing for it.
+                for _ in 0..3 {
+                    frame(&mut runtime, &mut gpu, u64::MAX);
+                }
+                let after = frame(&mut runtime, &mut gpu, u64::MAX);
+                assert!(
+                    (&after.0, after.1, after.3) == (&alone.0, alone.1, alone.3),
+                    "at {limit}"
+                );
+                // Only the draw list keeps its few kilobytes.
+                let left = after.2 - alone.2;
+                assert!(left < 1 << 14, "{left} bytes are left of a refusal at {limit}");
+                assert!(runtime.despawn(island));
+                frame(&mut runtime, &mut gpu, u64::MAX);
+                limit += step;
+            }
+            assert!(refused > 10, "{refused} limits");
+        }
+        let mut fresh = Gpu::new(&renderer, 1, 1).unwrap();
+        let snapshot = runtime.world.resource::<Snapshot>();
+        draw(&mut renderer, &mut fresh, snapshot, &mut scratch).unwrap();
+        assert!(shown == renderer.read_last().unwrap(), "differs from a fresh scene's");
+        end(&renderer, fresh);
+        end(&renderer, gpu);
+    }
+
+    /// The same for the first avatar of all, and for one with more textures than there are slots: the last is kept for the
+    /// UI. Skips without a device.
+    #[test]
+    fn an_avatar_with_too_many_textures_is_left_out() {
+        let Some(mut renderer) = renderer() else { return };
+        let mut gpu = Gpu::new(&renderer, 1, 1).unwrap();
+        let mut scratch = Scratch::default();
+        let mut runtime = runtime();
+        let one = package(1);
+        let mut avatar = generate(&lean());
+        avatar.textures = vec![one.avatar.textures[0].clone(); MAX_TEXTURES as usize];
+        let texel = || {
+            Some(TextureImage {
+                width: 1,
+                height: 1,
+                texels: Texels::Rgba8(vec![255; 4]),
+            })
+        };
+        let many = Package::new(avatar, (0..MAX_TEXTURES).map(|_| texel()).collect());
+        runtime.spawn_package(&many, 0, true, at(0.7));
+        for islands in 0..2 {
+            runtime.step(0.0);
+            let snapshot = runtime.world.resource::<Snapshot>();
+            draw(&mut renderer, &mut gpu, snapshot, &mut scratch).unwrap();
+            let b = gpu.built.as_ref().unwrap();
+            assert_eq!((b.instances.len(), b.scene.texture_count()), (islands, islands));
+            runtime.spawn_package(&one, 1, false, at(-0.7));
         }
         end(&renderer, gpu);
     }

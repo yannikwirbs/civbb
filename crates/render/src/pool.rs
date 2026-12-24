@@ -63,6 +63,15 @@ impl Ranges {
         self.used -= n;
     }
 
+    /// Drops the free elements at the end; whether there were any.
+    fn trim(&mut self) -> bool {
+        let last = self.free.pop_if(|&mut (first, len)| first + len == self.capacity);
+        if let Some((first, _)) = last {
+            self.capacity = first;
+        }
+        last.is_some()
+    }
+
     /// Adds free elements at the end, up to `capacity` in total.
     fn grow(&mut self, capacity: u32) {
         let (old, n) = (self.capacity, capacity - self.capacity);
@@ -135,17 +144,44 @@ impl Pool {
         self.ranges.free(first, n);
     }
 
-    /// Moves to buffers of `need` elements (`None` past `u32`), at least twice the old ones.
+    /// Moves to buffers of `need` elements (`None` past `u32`), or twice the old ones if that is more and fits.
     fn grow(&mut self, ctx: &Context, need: Option<u32>, outgrown: &mut Vec<Buffer>) -> Result<()> {
-        let capacity = need
-            .ok_or_else(|| self.too_large())?
-            .max(self.capacity().saturating_mul(2));
+        let need = need.ok_or_else(|| self.too_large())?;
+        let twice = self.capacity().saturating_mul(2);
+        let mut capacity = need.max(twice);
+        let mut moved = self.move_to(ctx, capacity, outgrown);
+        if need < capacity && matches!(moved, Err(Error::Memory(_))) {
+            capacity = need;
+            moved = self.move_to(ctx, capacity, outgrown);
+        }
+        moved?;
+        self.ranges.grow(capacity);
+        Ok(())
+    }
+
+    /// Moves to buffers that end with the last element taken; the old ones go to `outgrown`.
+    pub(crate) fn trim(&mut self, ctx: &Context, outgrown: &mut Vec<Buffer>) -> Result<()> {
+        let old = self.capacity();
+        if self.ranges.trim()
+            && let Err(e) = self.move_to(ctx, self.capacity(), outgrown)
+        {
+            self.ranges.grow(old);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Replaces the buffers by ones of `capacity` elements holding what fits of the old contents.
+    fn move_to(&mut self, ctx: &Context, capacity: u32, outgrown: &mut Vec<Buffer>) -> Result<()> {
         let new = create(ctx, capacity, &self.kinds)?;
-        if self.kept {
-            copy(ctx, &self.buffers, &new)?;
+        if self.kept
+            && let Err(e) = copy(ctx, &self.buffers, &new)
+        {
+            // SAFETY: `one_shot` waited for the copy, or never submitted it.
+            new.into_iter().for_each(|b| unsafe { ctx.destroy_buffer(b) });
+            return Err(e);
         }
         outgrown.extend(std::mem::replace(&mut self.buffers, new));
-        self.ranges.grow(capacity);
         Ok(())
     }
 
@@ -164,23 +200,25 @@ impl Pool {
     }
 }
 
-/// A buffer of `capacity` elements per kind. Those created before an error leak to the allocator; the device is
-/// unusable by then anyway.
+/// A buffer of `capacity` elements per kind.
 fn create(ctx: &Context, capacity: u32, kinds: &[Kind]) -> Result<Vec<Buffer>> {
     let copied = vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST;
-    (kinds.iter())
-        .map(|&(name, stride, usage)| {
-            ctx.create_buffer(
-                name,
-                u64::from(capacity) * stride,
-                usage | copied,
-                MemoryLocation::GpuOnly,
-            )
-        })
-        .collect()
+    let mut buffers = Vec::with_capacity(kinds.len());
+    for &(name, stride, usage) in kinds {
+        let size = u64::from(capacity) * stride;
+        match ctx.create_buffer(name, size, usage | copied, MemoryLocation::GpuOnly) {
+            Ok(b) => buffers.push(b),
+            Err(e) => {
+                // SAFETY: nothing used them yet.
+                buffers.into_iter().for_each(|b| unsafe { ctx.destroy_buffer(b) });
+                return Err(e);
+            }
+        }
+    }
+    Ok(buffers)
 }
 
-/// Copies each of `old` to the start of its `new`, after every write submitted so far, and waits for it.
+/// Copies as much of each of `old` as its `new` holds, after every write submitted so far, and waits for it.
 fn copy(ctx: &Context, old: &[Buffer], new: &[Buffer]) -> Result<()> {
     use vk::AccessFlags2 as A;
     use vk::PipelineStageFlags2 as S;
@@ -196,8 +234,8 @@ fn copy(ctx: &Context, old: &[Buffer], new: &[Buffer]) -> Result<()> {
         };
         barrier(S::ALL_COMMANDS, A::MEMORY_WRITE, S::COPY, A::TRANSFER_READ);
         for (old, new) in old.iter().zip(new) {
-            let region = [vk::BufferCopy::default().size(old.size)];
-            // SAFETY: both buffers are alive and the new one is at least as large.
+            let region = [vk::BufferCopy::default().size(old.size.min(new.size))];
+            // SAFETY: both buffers are alive and at least that large.
             unsafe { d.cmd_copy_buffer(cmd, old.handle, new.handle, &region) };
         }
         barrier(
@@ -226,6 +264,21 @@ mod tests {
         assert_eq!((r.alloc(1), r.used, r.free.len()), (None, 10, 0));
         r.grow(12);
         assert_eq!((r.alloc(2), r.used), (Some(10), 12));
+    }
+
+    #[test]
+    fn trimming_ends_after_the_last_element_taken() {
+        let mut r = ranges(10);
+        for _ in 0..3 {
+            r.alloc(3);
+        }
+        r.free(0, 3);
+        r.free(6, 3);
+        assert!(r.trim());
+        assert_eq!((r.capacity, r.used, &r.free[..]), (6, 3, &[(0, 3)][..]));
+        assert!(!r.trim(), "a hole before what is taken stays");
+        r.grow(8);
+        assert_eq!((r.alloc(3), r.alloc(2), r.used), (Some(0), Some(6), 8));
     }
 
     #[test]
