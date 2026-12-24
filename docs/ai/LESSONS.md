@@ -138,3 +138,6 @@ Add a line to the matching file whenever something costs more than one attempt.
 - Test programs are in `target/debug/build/<crate>/<hash>/out/`, not `target/debug/deps` (#258).
 - Coordinating a sprint: a `cd` into a worktree can move the whole session there. Integrate in that worktree (cherry-pick, gate), then
   `git -C <main> merge --ff-only` and `git -C <main> push`. While a client from `target/release` runs, `parity.sh` cannot rebuild it.
+- Look into a worktree's `scratch/` before clearing it: sprint slots are reused, and it may hold an earlier worker's files (#237).
+- `cargo test --test a --test b` stops after the first test program that fails: `--no-fail-fast` when checking that new tests fail on old
+  code (#254).
