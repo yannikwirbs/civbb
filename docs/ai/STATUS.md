@@ -14,13 +14,11 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 **First for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
 is the guide (ADR 0181). Nothing should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-Code, in this order: #263 (Write Defaults: values are held only while a Write Defaults off motion plays, and motionless states
-reset; common toggle set-ups are wrong today, and the recordings are done), #253 (node scale: Megumi's hair is 15 mm off), #251
-(MToon 0.x, normal maps without tangents), then #224 (microphone processing; needs an ADR on libraries and their licences), #258
-(a test of the assembled client), #203 (reconnect), #250. Parity will move with #263 and #253: look at each difference. For #263
-read ADRs 0010, 0065 and 0184 first; its data is in `scratch/write-defaults/` (only on this PC), its rule 6 (across playable
-layers) needs a decision. As a sprint: #263 with #251 or #255 and #224; #253 alone, as it touches core, client, render and pipeline, and #254 after it. #205
-needs `corpus/local`, #200 needs #212: neither for a sprint worker. #212 is three issues (its last comment).
+Code, in this order: #253 (node scale: Megumi's hair is 15 mm off; touches core, client, render and pipeline), #251 (MToon 0.x, normal
+maps without tangents), then #224 (microphone processing; needs an ADR on libraries and their licences), #258 (a test of the
+assembled client), #203 (reconnect), #250; #264 and #265 are what #263 left. Parity will move with #253: look at each
+difference. As a sprint: #251 or #255 with #224; #253 alone, and #254 after it. #205 needs `corpus/local`, #200 needs #212: neither
+for a sprint worker. #212 is three issues (its last comment).
 
 A question for the owner is open in #97 (see Blockers).
 
@@ -46,7 +44,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s60-252` (917 of 928 views equal to s59-245, the rest within 0.00001).
+  Last full run: `corpus/local/unity-ref/scores/s61-263` (rest views equal to s60-252; no red state left on HAOLAN and Tessakuchan).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -98,11 +96,12 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-23 (58): third sprint, seven issues closed: #93 (ADR 0173), #236 (ADR 0171), #240 (ADR 0175), #225 (ADR 0172), #206 (ADR
-  0174), #235 (ADR 0177), #231 (ADR 0176). Filed #239 to #243. Parity unchanged, the mirror costs 0.35 ms of GPU, no
-  timeout in 11 load runs with everyone talking (#227). Next: #224.
 - 2026-12-24 (59): fourth sprint, eight issues closed: #244 (ADR 0178), #245 (ADR 0179), #246 (ADR 0180), #247, #248 (ADR 0182), #249,
   #257 (ADR 0181), #259. The full review checked and filed (#244 to #261), #262. Parity unchanged. Load test as before (80 players 10.5 MB/s, 0.38 cores; all talking 17.2 MB/s, 1.42 cores, nobody dropped). Next: #202, #252.
 - 2026-12-24 (60): #252 closed: negative speeds, cycle offsets, normalised durations, directional trees (ADR 0183) and additive layers
   (ADR 0184) as recorded in Unity, ten golden cases. Two of the review's expected values were wrong: Unity does grow additive
   layers over held slots and plays nothing between opposite directions. Filed #263. Parity unchanged. Next: #263.
+- 2026-12-24 (61): #263 closed: Write Defaults as Unity evaluates them (ADR 0185), 19 golden cases out of 2,100 recordings. Each layer
+  group evaluates alone, values are held only while a Write Defaults off motion plays, motionless states freeze or pass through.
+  Parity: rest unchanged, Cokoro seated 0.52 to 0.11, Tessakuchan prone 0.42 to 0.07, HAOLAN without red states. The animator costs 2
+  to 8 µs more per avatar. Filed #264, #265. Next: #202, #253.
