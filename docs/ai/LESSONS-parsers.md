@@ -51,3 +51,7 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
   base small: meshes of 24 vertices took ASan runs from 7 to 29 a second. cargo-fuzz with ASan does run on this PC (#245).
 - `bevy_mikktspace` (like the C original) recurses around a vertex and is quadratic in fans, degenerate triangles and welding: a
   large fan overflows the stack. Filter and cap the triangles before the call, as `tangents.rs` does (#251).
+- serde reads internally tagged enums into a private tree, out of a custom deserializer's sight, and allocates up to 1 MiB for the
+  length each open list or map states: 64 nested maps of a few bytes took 64 MiB (#250).
+- To test a memory limit, measure the peak without one, then decode with 1/2 and 4/5 of it. At 1/2 alone a missing charge for the
+  block that moves went unseen (#250).
