@@ -12,7 +12,7 @@ use bevy_tasks::Task;
 use civbb_anim::eyes::Gaze;
 use civbb_anim::ik::Goal;
 use civbb_core::math::Pose as Origin;
-use civbb_format::state::{Entry, EntryIndex, EntryKind, Platform as Value, SyncMode};
+use civbb_format::state::{Entry, EntryIndex, EntryKind, Platform as Value, Range, SyncMode};
 use civbb_protocol::pose::{self, ANGULAR_STEP, GAZE_STEP, Platform, Pose, VELOCITY_STEP, rotation};
 use civbb_protocol::{AvatarId, PlayerId};
 
@@ -284,12 +284,12 @@ pub fn unpack(entries: &[Entry], bytes: &[u8], mut set: impl FnMut(EntryIndex, f
 }
 
 /// [`unpack`] between the parameters `a` and `b` at `t` of a [`super::buffer::Playback`] (ADR 0148): floats blend,
-/// bools, ints and triggers step at `b`'s time; parameters are not extrapolated.
+/// bools, ints, triggers and floats of whole numbers (ADR 0193) step at `b`'s time; parameters are not extrapolated.
 pub fn blend(entries: &[Entry], a: &[u8], b: &[u8], t: f32, mut set: impl FnMut(EntryIndex, f32)) {
     let t = t.clamp(0.0, 1.0);
     for ((i, e, x), (.., y)) in codes(entries, a).zip(codes(entries, b)) {
-        let v = match e.kind {
-            EntryKind::Float => e.decode(x) + (e.decode(y) - e.decode(x)) * t,
+        let v = match (e.kind, e.range) {
+            (EntryKind::Float, None | Some(Range::Float { .. })) => e.decode(x) + (e.decode(y) - e.decode(x)) * t,
             _ => e.decode(if t < 1.0 { x } else { y }),
         };
         set(i, v);

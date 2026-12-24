@@ -44,7 +44,8 @@ pub struct Entry {
     pub kind: EntryKind,
     /// Value an instance starts at; bools and triggers use 0 or 1.
     pub default: f32,
-    /// The values an int or float takes, which decide its sync encoding (ADR 0098); `None`: unbounded.
+    /// The values an int or float takes, which decide its sync encoding (ADR 0098); a float may take whole numbers only
+    /// (ADR 0193). `None`: unbounded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<Range>,
     /// Value a state with `unwritten: Rest` restores where an animation curve writes this entry, when it is not
@@ -151,7 +152,10 @@ impl Range {
     /// Why this range cannot belong to an entry of type `kind`, if it cannot.
     pub fn check(self, kind: EntryKind) -> Result<(), &'static str> {
         match self {
-            Range::Int { min, max } if kind == EntryKind::Int => (min <= max).then_some(()).ok_or("range min > max"),
+            // A float of whole numbers (ADR 0193).
+            Range::Int { min, max } if matches!(kind, EntryKind::Int | EntryKind::Float) => {
+                (min <= max).then_some(()).ok_or("range min > max")
+            }
             Range::Float { min, max, bits } if kind == EntryKind::Float => {
                 let ordered = min.is_finite() && max.is_finite() && min < max;
                 ordered
@@ -485,7 +489,17 @@ mod tests {
         check(float(0.0, 1.0, 17)).unwrap_err();
         check(ranged(EntryKind::Int, Some(Range::Int { min: 1, max: 0 }))).unwrap_err();
         check(ranged(EntryKind::Bool, Some(Range::Int { min: 0, max: 1 }))).unwrap_err();
-        check(ranged(EntryKind::Float, Some(Range::Int { min: 0, max: 1 }))).unwrap_err();
+        check(ranged(EntryKind::Float, Some(Range::Int { min: 0, max: 1 }))).unwrap();
+        check(ranged(EntryKind::Float, Some(Range::Int { min: 1, max: 0 }))).unwrap_err();
+        check(ranged(
+            EntryKind::Int,
+            Some(Range::Float {
+                min: 0.0,
+                max: 1.0,
+                bits: 8,
+            }),
+        ))
+        .unwrap_err();
         check(ranged(EntryKind::Trigger, None)).unwrap_err();
 
         // A native document over the 1,024-bit budget: unranged values cost 32 bits each.

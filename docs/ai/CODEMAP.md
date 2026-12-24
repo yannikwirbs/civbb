@@ -314,6 +314,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `tests/scale.rs`: Mirrored and unevenly scaled nodes (#253, ADR 0189): vertices, normals, winding and handedness as Unity has them
 - `tests/schema.rs`: The `CIVBB_*` JSON Schemas (ADR 0086 point 2): `docs/spec/schema/*.schema.json` equal what the format types
 - `tests/sounds.rs`: Avatars' sounds from a source document to the mixer (#226, ADR 0169), stepped by hand and heard by nobody: a compiled and
+- `tests/source_memory.rs`: Importing a small hostile source file takes memory in proportion to its size, not to what its parts multiply to
 - `tests/tangents.rs`: Tangents the importer makes for normal-mapped triangles without them (ADR 0186): their direction and handedness,
 - `tests/texture.rs`: Texture atlasing and KTX2 compression (ADR 0029): every vertex samples the same texel through the atlas as
 - `tests/unity_dialect.rs`: Unity dialect 1 (ADR 0085): the exporter's `X_*` extensions as format v25 wrote them, frozen in
@@ -611,6 +612,7 @@ Internal deps: none
 - `docs/adr/0190-a-lost-connection-is-made-again.md`: 0190: A lost connection is made again by the client
 - `docs/adr/0191-the-encoder-expects-loss.md`: 0191: The voice encoder always expects 5 % of its packets to be lost
 - `docs/adr/0192-chains-move-where-they-are-drawn.md`: 0192: PhysBone chains move where they are drawn, below mirrored and uneven scales too
+- `docs/adr/0193-an-expressions-type-decides-what-is-sent.md`: 0193: An expression parameter's type decides what is sent, also where the animator's is another
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

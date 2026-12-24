@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use civbb_anim::action::coerce;
 use civbb_anim::material::to_linear;
 use civbb_format::Document;
 use civbb_format::animator::{Action, EntryOp, MeshProperty, NodeProperty, Target};
@@ -108,6 +109,56 @@ fn unity_parameters_lower_to_state_entries() {
         None
     );
     assert_eq!(a.contacts.receivers[0].parameter, None);
+}
+
+/// The expression's type decides what is sent, whatever type the animator gives the parameter (ADR 0193): others decode
+/// the value that the wearer has, for the bits VRChat charges.
+#[test]
+fn a_parameter_of_two_types_syncs_what_its_expression_holds() {
+    let entry = |kind: &str, expression: &str| {
+        let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+        let ext = &mut doc["extensions"];
+        (ext["X_animator"]["animator"]["parameters"].as_array_mut().unwrap())
+            .push(json!({"name": "Mixed", "kind": kind, "default": 0.0}));
+        (ext["X_expressions"]["parameters"].as_array_mut().unwrap())
+            .push(json!({"name": "Mixed", "kind": expression, "default": 0.0, "saved": true, "synced": true}));
+        let a = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files);
+        let state = a.unwrap().avatar.state;
+        let i = state.find("Mixed").unwrap();
+        state.entries[i as usize].clone()
+    };
+    for (kind, expression, bits, values) in [
+        ("Float", "Int", 8, &[0.0, 1.0, 3.0, 200.0, 255.0][..]),
+        ("Float", "Bool", 1, &[0.0, 1.0]),
+        ("Int", "Float", 2, &[-1.0, 0.0, 0.4, 0.6, 1.0]),
+        ("Int", "Bool", 1, &[0.0, 1.0]),
+        ("Bool", "Int", 1, &[0.0, 1.0, 3.0]),
+        ("Bool", "Float", 1, &[-1.0, 0.0, 0.5]),
+    ] {
+        let e = entry(kind, expression);
+        assert_eq!(e.sync_bits(), bits, "{expression} on {kind}");
+        for &v in values {
+            // As the wearer's animator holds it.
+            let own = coerce(e.kind, v);
+            assert_eq!(e.decode(e.encode(own)), own, "{expression} {v} on {kind}");
+        }
+    }
+}
+
+/// A driver's operation on a parameter that does not exist is an error, not a panic.
+#[test]
+fn a_driver_of_a_missing_parameter_is_refused() {
+    for op in [
+        json!({"Set": {"param": 1000, "value": 1.0}}),
+        json!({"Copy": {"src": 0, "dst": 1000, "remap": null}}),
+    ] {
+        let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+        let ops = &mut doc["extensions"]["X_animator"]["animator"]["layers"][0]["state_machine"]["states"][1]["behaviours"]
+            [0]["ParameterDriver"]["ops"];
+        ops.as_array_mut().unwrap().push(op);
+        let error = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files).unwrap_err();
+        assert!(error.to_string().contains("1000"), "{error}");
+    }
 }
 
 /// VRChat's built-ins lower to platform values (ADR 0096): renamed into `platform/`, keeping the animator's type,

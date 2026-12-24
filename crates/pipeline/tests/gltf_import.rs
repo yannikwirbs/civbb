@@ -66,6 +66,32 @@ fn what_the_exporter_left_out_is_a_warning() {
     assert_eq!(with(json!({"civbb_dropped": 1})).expect("imports"), [""; 0]);
 }
 
+/// Unity allows siblings with one name, and a curve's path means the first of them. A renamed one takes no name that a
+/// sibling has of its own, whichever comes first: that sibling's curves would move the wrong node.
+#[test]
+fn a_renamed_sibling_does_not_take_a_real_siblings_name() {
+    let names = |siblings: Value| {
+        let mut nodes =
+            vec![json!({"name": "Root", "children": (1..=siblings.as_array().unwrap().len()).collect::<Vec<_>>()})];
+        nodes.extend(siblings.as_array().unwrap().iter().cloned());
+        // Outside the scene, so its name is free.
+        nodes.push(json!({"name": "Cube (2)"}));
+        let doc = json!({"scenes": [{"nodes": [0]}], "nodes": nodes});
+        let a = import(&gltf(doc, &[]), &Limits::default(), no_files).unwrap().avatar;
+        a.hierarchy.nodes[1..]
+            .iter()
+            .map(|n| n.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let named = |n: &str| json!({"name": n});
+    let (cube, one) = (named("Cube"), named("Cube (1)"));
+    assert_eq!(names(json!([cube, cube, one])), ["Cube", "Cube (2)", "Cube (1)"]);
+    assert_eq!(names(json!([one, cube, cube])), ["Cube (1)", "Cube", "Cube (2)"]);
+    assert_eq!(names(json!([one, one, cube])), ["Cube (1)", "Cube (1) (1)", "Cube"]);
+    // Nodes without a name get one, which may be a sibling's too.
+    assert_eq!(names(json!([{}, named("node1")])), ["node1 (1)", "node1"]);
+}
+
 #[test]
 fn hostile_source_extensions_are_rejected() {
     let reject = |expected: &str, ext: Value| {

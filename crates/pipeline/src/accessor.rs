@@ -2,10 +2,12 @@
 //!
 //! The `gltf` crate's own reader uses unchecked arithmetic on untrusted counts, so it is not used.
 
+use std::borrow::Cow;
+
 use gltf::accessor::{Accessor, DataType, Dimensions};
 
 /// Reads `acc` as floats, `count * components` long, applying glTF normalisation for integer types.
-pub fn floats(acc: &Accessor, buffers: &[Vec<u8>], max_count: usize) -> Result<Vec<f32>, String> {
+pub fn floats(acc: &Accessor, buffers: &[Cow<[u8]>], max_count: usize) -> Result<Vec<f32>, String> {
     read(acc, buffers, max_count, |b, ty, normalized| {
         let raw = match ty {
             DataType::I8 => b[0] as i8 as f32,
@@ -26,7 +28,7 @@ pub fn floats(acc: &Accessor, buffers: &[Vec<u8>], max_count: usize) -> Result<V
 }
 
 /// Reads `acc` as unsigned integers; only unsigned component types are accepted.
-pub fn uints(acc: &Accessor, buffers: &[Vec<u8>], max_count: usize) -> Result<Vec<u32>, String> {
+pub fn uints(acc: &Accessor, buffers: &[Cow<[u8]>], max_count: usize) -> Result<Vec<u32>, String> {
     if !matches!(acc.data_type(), DataType::U8 | DataType::U16 | DataType::U32) {
         return Err(format!("accessor {}: expected an unsigned integer type", acc.index()));
     }
@@ -34,7 +36,11 @@ pub fn uints(acc: &Accessor, buffers: &[Vec<u8>], max_count: usize) -> Result<Ve
 }
 
 /// Reads `acc` as fixed-size float arrays, requiring exactly `N` components per element.
-pub fn arrays<const N: usize>(acc: &Accessor, buffers: &[Vec<u8>], max_count: usize) -> Result<Vec<[f32; N]>, String> {
+pub fn arrays<const N: usize>(
+    acc: &Accessor,
+    buffers: &[Cow<[u8]>],
+    max_count: usize,
+) -> Result<Vec<[f32; N]>, String> {
     if acc.dimensions().multiplicity() != N {
         return Err(format!("accessor {}: expected {N} components", acc.index()));
     }
@@ -50,7 +56,7 @@ fn uint(b: &[u8]) -> u32 {
     }
 }
 
-fn view_bytes<'b>(view: &gltf::buffer::View, buffers: &'b [Vec<u8>]) -> Result<&'b [u8], String> {
+fn view_bytes<'b>(view: &gltf::buffer::View, buffers: &'b [Cow<[u8]>]) -> Result<&'b [u8], String> {
     let buffer = buffers
         .get(view.buffer().index())
         .ok_or_else(|| format!("bufferView {}: buffer missing", view.index()))?;
@@ -85,7 +91,7 @@ fn elements<T>(
 
 fn read<T: Copy + Default>(
     acc: &Accessor,
-    buffers: &[Vec<u8>],
+    buffers: &[Cow<[u8]>],
     max_count: usize,
     conv: impl Fn(&[u8], DataType, bool) -> T,
 ) -> Result<Vec<T>, String> {

@@ -76,21 +76,24 @@ enum XControlKind {
 
 /// The entries: the animator's parameters in their order (indices into them stay valid), then the expression
 /// parameters the animator lacks (they sync but drive nothing). An expression parameter gives its entry `sync`,
-/// `saved`, `external` and the start value (VRChat loads it, #85); the animator's type holds, and its default stays
-/// the Write Defaults value of curves on the parameter (`rest`).
+/// `saved`, `external`, the range and the start value (VRChat loads it, #85); the animator's type holds, and its default
+/// stays the Write Defaults value of curves on the parameter (`rest`).
 pub(super) fn lower(animator: Vec<XParameter>, expressions: Option<&XExpressions>) -> StateTable {
     let expressions = expressions.map_or(&[][..], |e| &e.parameters[..]);
     let find = |name: &str| expressions.iter().find(|e| e.name == name);
-    // VRChat's expression types lower exactly (ADR 0098): Int to 0..255, Float to -1..1 in 8 bits.
+    // VRChat's expression types lower exactly (ADR 0098): Int to 0..255, Float to -1..1 in 8 bits. Where the animator's
+    // type is another, the entry still holds the expression's values, converted (ADR 0193).
     let lowered = |e: &XExpressionParameter, kind| Entry {
-        range: match kind {
-            EntryKind::Int => Some(Range::Int { min: 0, max: 255 }),
-            EntryKind::Float => Some(Range::Float {
+        range: match (kind, e.kind) {
+            (EntryKind::Bool | EntryKind::Trigger, _) => None,
+            (_, XNetworkKind::Bool) => Some(Range::Int { min: 0, max: 1 }),
+            (_, XNetworkKind::Int) => Some(Range::Int { min: 0, max: 255 }),
+            (EntryKind::Int, XNetworkKind::Float) => Some(Range::Int { min: -1, max: 1 }),
+            (EntryKind::Float, XNetworkKind::Float) => Some(Range::Float {
                 min: -1.0,
                 max: 1.0,
                 bits: 8,
             }),
-            EntryKind::Bool | EntryKind::Trigger => None,
         },
         sync: if e.synced { SyncMode::Owner } else { SyncMode::None },
         saved: e.saved,
@@ -197,9 +200,10 @@ pub(super) fn lower_states(animator: &mut Value) -> Result<(), String> {
 }
 
 /// Removes parameter driver operations that write a platform value, returning how many: VRChat sets its built-ins
-/// every frame over whatever a driver wrote.
+/// every frame over whatever a driver wrote. An operation on an entry that does not exist stays, for validation to name.
 pub(super) fn drop_platform_writes(animator: &mut Animator, state: &StateTable) -> usize {
-    let platform = |e: EntryIndex| state.entries[e as usize].name.starts_with(PLATFORM_NAMESPACE);
+    let platform =
+        |e: EntryIndex| (state.entries.get(e as usize)).is_some_and(|e| e.name.starts_with(PLATFORM_NAMESPACE));
     let mut dropped = 0;
     let states = animator.layers.iter_mut().flat_map(|l| &mut l.state_machine.states);
     for b in states.flat_map(|s| &mut s.actions) {
