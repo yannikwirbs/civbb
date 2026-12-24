@@ -449,7 +449,17 @@ pub(crate) fn player_system(
     let viewpoint = (player.island.and_then(|e| islands.get(e).ok()))
         .and_then(|(_, shows)| shows.0.avatar.avatar().map(|a| a.viewpoint))
         .unwrap_or([0.0; 3]);
+    let before = (player.eye_height, player.scale);
     player.rescale(input.resize, viewpoint[1]);
+    if player.scale > before.1 {
+        // Growing only where there is room; in a seat, where the player gets off.
+        let at = player.station.map_or(player.pos, |s| s.exit);
+        match world.grown(at, player.posture.height(), before.1, player.scale) {
+            Some(pos) if player.station.is_none() => player.pos = pos,
+            Some(_) => {}
+            None => (player.eye_height, player.scale) = before,
+        }
+    }
     if input.interact
         && player.station.is_none()
         && let Some(s) = station::nearest(stations, player.pos, REACH * player.scale)
@@ -463,6 +473,10 @@ pub(crate) fn player_system(
         input.pose = false;
     }
     player.flying = rules.flight && (player.flying != input.fly);
+    // A seat ends both, and neither starts in one.
+    if player.station.is_some() {
+        (player.floor_pose, player.flying) = (None, false);
+    }
     player.step(&input, dt.0, &world);
     (input.jump, input.look, input.crouch, input.prone) = (false, [0.0; 2], false, false);
     (input.resize, input.interact, input.pose, input.fly) = (None, false, false, false);

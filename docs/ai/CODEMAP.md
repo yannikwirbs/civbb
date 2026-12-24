@@ -121,7 +121,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/sounds/sources.rs`: What an avatar's audio sources are doing (design doc §13, ADR 0169): started, changed and stopped by the animator's audio
 - `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
-- `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167): on rings around the world's origin, facing the middle, on free
+- `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167), and where one who fell off the world comes back (ADR 0182): on
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
 - `src/texture.rs`: Texture blobs decoded for the renderer with bounded sizes: PNG and JPEG to RGBA8, Basis Universal KTX2 to BC7.
@@ -580,6 +580,7 @@ Internal deps: none
 - `docs/adr/0178-what-one-hostile-client-can-do-to-the-others.md`: 0178: Joins have a rate, who does not read is disconnected, and who has no place hears nobody
 - `docs/adr/0179-ranges-and-caps-of-a-strangers-avatar.md`: 0179: Ranges for an avatar's numbers and caps for its lists
 - `docs/adr/0180-what-does-not-fit-is-left-out.md`: 0180: An avatar that does not fit in video memory is left out
+- `docs/adr/0182-who-falls-off-the-world-comes-back.md`: 0182: Who falls off the world comes back to a free place
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

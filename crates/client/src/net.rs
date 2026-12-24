@@ -104,6 +104,14 @@ impl Network {
         self.link.set_avatar(avatar);
     }
 
+    /// Applies every event waiting. Each frame does; while none runs somebody else must, or the queue fills up and the
+    /// network thread waits for room, with everyone's voices.
+    pub fn receive(&mut self) {
+        while let Some(event) = self.link.poll() {
+            self.apply(event);
+        }
+    }
+
     fn apply(&mut self, event: Event) {
         match event {
             Event::Joined { you } => {
@@ -186,9 +194,7 @@ pub(crate) fn network_system(
     (player, input, face): (Res<Player>, Res<Input>, Option<Res<FaceTracking>>),
     islands: Query<(&Island, &Shows)>,
 ) {
-    while let Some(event) = net.link.poll() {
-        net.apply(event);
-    }
+    net.receive();
     if !net.placed || !matches!(net.status, Status::Joined(_)) {
         return;
     }

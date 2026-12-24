@@ -129,6 +129,20 @@ impl WorldMesh {
         (pos, touch)
     }
 
+    /// Where a body `height` high at `pos` stands after growing from `from` to `to` times its size: pushed off the walls it
+    /// then touches; `None` where there is no room for it, as under a low ceiling.
+    pub fn grown(&self, pos: Vec3, height: f32, from: f32, to: f32) -> Option<Vec3> {
+        let (grown, _) = self.slide(pos, [0.0; 3], pos[1], height, to);
+        // Twice what the radius grew is enough for a corner, and too little to end up on the other side of anything.
+        let near = length(sub(grown, pos)) <= 2.0 * RADIUS * (to - from);
+        (near && self.fits(grown, height, to)).then_some(grown)
+    }
+
+    /// The height of the lowest triangle, or of the origin if that is lower.
+    pub fn lowest(&self) -> f32 {
+        self.triangles.iter().flatten().fold(0.0, |y, corner| y.min(corner[1]))
+    }
+
     /// Whether a capsule `height` high standing at `pos`, `size` times its height and [`RADIUS`], overlaps no
     /// triangle by more than the ground skin: where a body may stand up to that height.
     pub fn fits(&self, pos: Vec3, height: f32, size: f32) -> bool {

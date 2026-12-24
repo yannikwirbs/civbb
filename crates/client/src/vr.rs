@@ -81,8 +81,9 @@ pub struct Vr {
     /// The estimated standing eye height: the first tracked head height, rising after higher ones over [`RISE`]
     /// seconds, never falling.
     estimate: Option<f32>,
-    /// The seated lift added to `play`, in the user's metres; `None` while not seated or before the head is tracked.
-    lift: Option<f32>,
+    /// The seated lift added to `play`, in the user's metres, and the `height` it was measured with; `None` while not
+    /// seated or before the head is tracked.
+    lift: Option<(f32, Option<f32>)>,
 }
 
 impl Vr {
@@ -160,9 +161,19 @@ pub fn curled(fingers: &Fingers) -> [bool; 5] {
     [fingers.thumb, index, grip, grip, grip]
 }
 
-/// The yaw of a device in tracking space: 0 when its forward (OpenXR's -Z) is the avatar's, positive to the left.
+/// The yaw a device in tracking space points in: 0 when its forward (OpenXR's -Z) is the avatar's, positive to the left.
 fn heading(rot: Quat) -> f32 {
     let [x, _, z] = rotate(rot, [0.0, 0.0, -1.0]);
+    if x.hypot(z) < 1e-6 { 0.0 } else { x.atan2(z) }
+}
+
+/// The yaw a head in tracking space faces, as [`heading`], but steady where it looks straight up or down, and past that,
+/// where its look points behind it: the steeper the look, the more the head's own up axis says where ahead is.
+fn facing(rot: Quat) -> f32 {
+    let (look, up) = (rotate(rot, [0.0, 0.0, -1.0]), rotate(rot, [0.0, 1.0, 0.0]));
+    let steep = look[1].abs();
+    let level = 1.0 - steep + steep * up[1];
+    let [x, z] = [0, 2].map(|i| look[i] * level - up[i] * look[1] * steep);
     if x.hypot(z) < 1e-6 { 0.0 } else { x.atan2(z) }
 }
 
@@ -222,14 +233,13 @@ pub(crate) fn vr_system(
     trackers.height = vr.height.or(vr.estimate);
     let ratio = shows.map_or(1.0, |s| trackers.ratio(&s.0.avatar));
     let eyes = shows.and_then(|s| s.0.avatar.avatar().map(|a| a.viewpoint[1]));
-    // Seated: every device rises by the head's distance below standing height when the mode began.
-    match (vr.seated, vr.lift, poses.head.zip(eyes)) {
-        (true, None, Some((head, eyes))) => {
-            let lift = eyes / ratio - head.position.y;
-            (vr.play.pos[1], vr.lift) = (vr.play.pos[1] + lift, Some(lift));
-        }
-        (false, Some(lift), _) => (vr.play.pos[1], vr.lift) = (vr.play.pos[1] - lift, None),
-        _ => {}
+    // Seated: every device rises by the head's distance below standing height when the mode began or the height was set.
+    if let Some((lift, _)) = vr.lift.filter(|&(_, height)| !vr.seated || height != vr.height) {
+        (vr.play.pos[1], vr.lift) = (vr.play.pos[1] - lift, None);
+    }
+    if let (true, None, Some((head, eyes))) = (vr.seated, vr.lift, poses.head.zip(eyes)) {
+        let lift = eyes / ratio - head.position.y;
+        (vr.play.pos[1], vr.lift) = (vr.play.pos[1] + lift, Some((lift, vr.height)));
     }
     (player.view, player.vr) = (View::First, Some(calibration.as_ref().map_or(3.0, tracking_type)));
     input.interact |= poses.interact;
@@ -237,7 +247,7 @@ pub(crate) fn vr_system(
     let free = player.station.is_none() && player.floor_pose.is_none() && !input.interact && !input.pose;
     if let Some(head) = poses.head.filter(|_| free) {
         // The body turns after the head past FOLLOW; the play space turns back, so the room stays where it was.
-        let yaw = heading(from_play_space(&vr.play, &head).rot);
+        let yaw = facing(from_play_space(&vr.play, &head).rot);
         let follow = yaw - yaw.clamp(-FOLLOW, FOLLOW);
         let back = about_y(-follow);
         (vr.play.pos, vr.play.rot) = (rotate(back, vr.play.pos), mul(back, vr.play.rot));
@@ -256,12 +266,12 @@ pub(crate) fn vr_system(
         _ => None,
     };
     // The left stick moves along the steering direction: as the body's forward and right.
-    let steer = match vr.steer {
-        Steer::Head => poses.head,
-        Steer::Hand => poses.aims[0],
+    let (steer, ahead): (_, fn(Quat) -> f32) = match vr.steer {
+        Steer::Head => (poses.head, facing),
+        Steer::Hand => (poses.aims[0], heading),
     };
     let steering = steer.map(|p| from_play_space(&vr.play, &p).rot);
-    let (s, c) = steering.map_or(0.0, heading).sin_cos();
+    let (s, c) = steering.map_or(0.0, ahead).sin_cos();
     // The view's pitch is the steering direction's, which flight follows as the desktop's does (#199).
     input.look[1] += steering.map_or(0.0, pitch) - player.pitch;
     // One-handed, the one stick moves forward and back and turns sideways, and a full push runs.

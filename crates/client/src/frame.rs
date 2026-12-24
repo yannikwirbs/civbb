@@ -26,6 +26,7 @@ use crate::net::{Link, Network, network_system, place_system};
 use crate::package::Handle;
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::sounds::{AvatarSounds, sounds_system};
+use crate::spawn::return_system;
 use crate::touch::touch_system;
 use crate::tracking::{Scripted, Trackers, scripted_system, trackers_system};
 use crate::voice::{self, Voice, mouth_system, voice_system};
@@ -203,8 +204,9 @@ impl Runtime {
     }
 
     /// Adds the desktop player (ADR 0106): the [`Input`], [`Player`] and [`Comfort`] resources, a [`WorldMesh`] (a
-    /// flat ground unless one is there already, ADR 0110) and, in `PosesIn`, the system that moves the player's island
-    /// through it and places the [`Camera`], then the comfort vignette's (ADR 0131).
+    /// flat ground unless one is there already, ADR 0110) and, in `PosesIn`, the systems that bring the player back from
+    /// below it (ADR 0182), move the player's island through it and place the [`Camera`], then the comfort vignette's (ADR
+    /// 0131).
     pub fn add_player(&mut self) {
         self.world.init_resource::<Camera>();
         self.world.init_resource::<Input>();
@@ -214,8 +216,8 @@ impl Runtime {
         if !self.world.contains_resource::<WorldMesh>() {
             self.world.insert_resource(WorldMesh::plane());
         }
-        self.schedule
-            .add_systems((player_system, comfort_system).chain().in_set(Step::PosesIn));
+        let systems = (return_system.before(vr_system), player_system, comfort_system).chain();
+        self.schedule.add_systems(systems.in_set(Step::PosesIn));
     }
 
     /// Adds the expression menu (ADR 0117, after [`Self::add_player`]): the [`ExpressionMenu`] and [`Overlay`]
