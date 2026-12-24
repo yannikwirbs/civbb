@@ -90,6 +90,8 @@ pub struct ReadLimits {
     pub max_total_bytes: u64,
     /// Largest accepted root object (decoded with these bounds by [`Package::document`]).
     pub max_root_bytes: usize,
+    /// Most memory that decoding the manifest or the root object may take (ADR 0188).
+    pub max_decoded_bytes: usize,
 }
 
 impl Default for ReadLimits {
@@ -99,7 +101,8 @@ impl Default for ReadLimits {
             max_blobs: 4096,
             max_blob_bytes: 256 << 20,
             max_total_bytes: 1 << 30,
-            max_root_bytes: 256 << 20,
+            max_root_bytes: 128 << 20,
+            max_decoded_bytes: 256 << 20,
         }
     }
 }
@@ -168,7 +171,7 @@ impl Package {
         let root = self
             .blob(self.header.root)
             .ok_or(PackageError::MissingRoot(self.header.root))?;
-        Ok(cbor::from_slice(root, limits.max_root_bytes)?)
+        Ok(cbor::from_slice(root, limits.max_root_bytes, limits.max_decoded_bytes)?)
     }
 
     /// The manifest this package would be written with.
@@ -246,7 +249,7 @@ impl Package {
         key.verify(&signed_message(manifest_bytes), &signature)
             .map_err(|_| PackageError::BadSignature)?;
 
-        let manifest: Manifest = cbor::from_slice(manifest_bytes, limits.max_manifest_bytes)?;
+        let manifest: Manifest = cbor::from_slice(manifest_bytes, limits.max_manifest_bytes, limits.max_decoded_bytes)?;
         if manifest.header.format_version != crate::FORMAT_VERSION {
             return Err(PackageError::FormatVersion {
                 found: manifest.header.format_version,
