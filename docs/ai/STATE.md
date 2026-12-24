@@ -179,7 +179,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Entry::range` (`Range::Int {min, max}`, `Range::Float {min, max, bits 2..=16}`), `Entry::sync_bits` (bool 1,
   trigger 0 and never synced, ranged int ceil(log2(span + 1)), ranged float `bits`, unranged 32), `encode`/`decode`
   (floats on `2^bits - 2` steps, midpoint exact); one budget `Caps::synced_bits` 1,024. Lowered expression
-  parameters get Int 0..255 / Float -1..1 8 bits, VRM weights Float 0..1 8 bits: corpus totals unchanged. Platform values (ADR 0096): `state::Platform`, entries named `platform/...`
+  parameters get their range by the expression's type (ADR 0193): Int 0..255, Float -1..1 in 8 bits (Int -1..1 on an int), Bool 0..1 on a
+  float or int; a float with `Range::Int` holds whole numbers and steps on remote avatars. VRM weights Float 0..1 8 bits. Platform values (ADR 0096): `state::Platform`, entries named `platform/...`
   (VRChat's names via `vrchat_name`, renamed by the importer, raised back by the corpus writer and the parity
   hand-off), never synced/saved/external and written by no content (validated; the importer drops driver writes).
 - Curve targets (ADRs 0089, 0099, #119, #120, format v31): `animator::Target` is `Node {node, property}`
@@ -216,7 +217,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   first person) with `vrm/{springs,mtoon,expressions,meta}.rs`. vrm keeps its own `qmul`/`rotate`/`from_to` (core's
   round differently); the rest of its math is `civbb_core::math`. Validation (`civbb_format::validate`) checks one
   avatar part per method, animator checks in `validate/animator.rs`; PhysBone collider radius and height must be
-  finite.
+  finite. Buffers without a URI borrow the GLB chunk; animation outputs and VRM springs check the caps before they take memory
+  (`tests/source_memory.rs`). A renamed sibling never takes a name another sibling has in the file (#255).
 - Tangents (ADR 0186): `gltf_import/tangents.rs`, last in the import: MikkTSpace (`bevy_mikktspace`) for submeshes with a normal
   map, only for vertices without a tangent, splitting vertices. MToon 0.x shift and toony are stored as 1.0's
   (`material::mtoon0_shade`), curves included; its main tiling applies to every texture but the matcap.
@@ -315,7 +317,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - A tangent of `[0, 0, 0, 1]` means none: the normal map is left out there, and where the tangent lies along the normal (ADR 0186).
   Test helpers of `render/tests/draw.rs`: `tests/common/mod.rs`.
 - Node scale (#253, ADR 0189): drawing uses `Island::matrix`/`place` (`math::world_matrices`, filled only while `evenly_scaled` is
-  false), everything that moves bones uses `Pose`; `Island::world` positions come from the matrices then. The importer's `scale.rs`
+  false), IK, constraints and contacts use `Pose`, chains see the drawn places (ADR 0192); `Island::world` positions come from the matrices then. The importer's `scale.rs`
   winds triangles, flips tangent handedness and corrects rigid normals for the rest pose, by the mesh node's determinant or the
   skin's `skeleton` (Unity's root bone). Format meshes are therefore wound as drawn, not as glTF has them: generated documents
   with mirrored nodes go through `to_source_glb` and `import`. `civbb_corpus::scales::add` has such parts. `Scales.cs`
@@ -714,6 +716,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   cross-avatar grid broadphase (`contact::step`/`step_with`, ADR 0017): sphere, capsule and box shapes, face proximity, the
   component's node apart from the root transform, Proximity from a sender's second frame (ADR 0047). Format v13
   (`rebake` ADR 0046, contact shapes ADR 0047, PhysBone `version` ADR 0049, `Toon::light` ADR 0050).
+- Chains below mirrored, uneven and zero scales (#254, ADR 0192): `dynamics/src/world.rs` gives nodes at or below such a scale a `Shape`
+  (3x3, what the pose's rotation leaves out); `Place::{vector, point, local}` go through it, all other nodes take the old path bit for
+  bit. `State::write` turns such bones in their parent's space. A bone whose rest was under 1 µm (`GONE`) restarts at rest. Contacts
+  keep their last centre as an `Option`: off or new means no speed. Their offsets still use `Pose` (#268).
 - Speeds, cycle offsets, normalised durations and simple directional trees follow Unity with their edge cases (ADR 0183): a negative
   speed or time scale samples backwards while time runs on, a negative speed parameter runs time backwards. Additive layers add
   to the default or to what lower layers of their group hold (ADR 0184).
@@ -722,6 +728,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   Defaults off motion plays, in its group, by its weight; such a motion in an upper group overwrites unmasked slots of lower ones.
   `Memory` is a layer's last output, for freezing states and interrupted fades. Entries are written every frame by the groups
   that animate them (`Controller::entries`). Known differences are listed in the ADR.
+- A layer that plays a clip with muscles writes the whole human pose its mask passes, muscles without a curve at 0 and the body
+  pose at rest (ADR 0194, #264; `Controller::poses`, filled in `Mixer::layer`). Additive layers add only their clips' muscles. Not
+  modelled: a motionless Write Defaults off state zeroes all muscles in Unity; it needs VRChat's default FX mask first (#270).
 - What validation bounds in a stranger's avatar (#245, ADR 0179): unit rotations (the importer normalises others), offsets up to
   1e5, scales up to 1e4, settings up to 1e6, and a cap on every list that costs time per frame (`Caps`, table in
   `docs/spec/README.md`; checks in `validate/dynamics.rs`, `validate/animator.rs`). Clips can still move bones to any number, so IK,
