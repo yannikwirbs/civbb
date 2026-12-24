@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 1
+# CIVBB network protocol, version 2
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -110,9 +110,10 @@ The node accepts 55 frames a second per player, 25 at once.
 
 ## Session
 
-1. Client: `Hello` with its version. The tag and version bytes of `Hello` never change between versions.
-2. Node: `Welcome` with the same version if it lies between the node's oldest and newest (the current and the
-   previous version), else `Refused(Version)` and the connection closes.
+1. Client: `Hello` with its version. The ALPN and the whole frames of `Hello` and `Refused(Version)` are the same in every
+   version, so that two builds of any versions can tell each other apart.
+2. Node: `Welcome` with the same version if it lies between the node's oldest and newest (for now both are the current
+   version), else `Refused(Version)` and the connection closes.
 3. Client: `Ping` (any time after the `Welcome`; the client pings once before joining, so its clock is synced, then
    once a second). Node: `Pong`.
 4. Client: `Join`. Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each

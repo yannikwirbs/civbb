@@ -1,12 +1,12 @@
-//! Pins the wire bytes of every message (a change is a deliberate test update and a version question) and checks
-//! that decoding hostile bytes fails cleanly and that whatever decodes re-encodes to the same bytes.
+//! Pins the wire bytes of every message and, with [`WIRE`], the version they belong to (a change needs a new one, ADR 0181),
+//! and checks that decoding hostile bytes fails cleanly and that whatever decodes re-encodes to the same bytes.
 
 use civbb_protocol::frame::{self, MAX_FRAME};
 use civbb_protocol::message::{MAX_ACKS, MAX_BUILD, MAX_VOICE};
-use civbb_protocol::pose::{Eyes, MAX_PARAMS, Pose, Update};
+use civbb_protocol::pose::{self, Eyes, Goal, MAX_PARAMS, Platform, Point, Pose, Update};
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, Error, InstanceId, Message, PlayerId, Refusal, ServerControl,
-    ServerDatagram, negotiate,
+    ServerDatagram, VERSION, negotiate,
 };
 
 fn hex(s: &str) -> Vec<u8> {
@@ -150,6 +150,43 @@ fn eyes(seq: u16) -> Update {
     u
 }
 
+/// A full update with every field present and every byte its own value.
+fn whole(seq: u16) -> Update {
+    let point = |i: i16| Point([i, -i, i * 100]);
+    let fingers = |from: i8| Some(std::array::from_fn(|i| from + i as i8));
+    let pose = Pose {
+        root: [1, -2, 0x0102_0304],
+        heading: 0x1234,
+        goals: std::array::from_fn(|i| {
+            Some(Goal {
+                pos: point(i as i16 + 1),
+                rot: 0x0a0b_0c00 + i as u32,
+            })
+        }),
+        bends: std::array::from_fn(|i| Some(point(i as i16 + 11))),
+        look: -3,
+        fingers: [fingers(20), fingers(-100)],
+        eyes: Some(Eyes {
+            look: [4, -5],
+            closed: 6,
+        }),
+        platform: Platform {
+            gestures: [1, 2],
+            gesture_weights: [3, 4],
+            velocity: [5, -6, 7],
+            angular_y: -8,
+            upright: 9,
+            eye_height: 1600,
+            tracking: 10,
+            viseme: 11,
+            voice: 12,
+            flags: Platform::GROUNDED | Platform::SCALE_MODIFIED,
+        },
+        params: vec![0xc1, 0xc2],
+    };
+    Update::new(seq, &pose, None)
+}
+
 fn client_datagrams() -> Vec<(ClientDatagram, &'static str)> {
     vec![
         (
@@ -165,6 +202,13 @@ fn client_datagrams() -> Vec<(ClientDatagram, &'static str)> {
                 update: eyes(5).into(),
             },
             "01 0d0c0b0a 0500 01 808002 0020 0af6ff",
+        ),
+        (
+            ClientDatagram::Pose {
+                time: 0x0a0b_0c0d,
+                update: whole(5).into(),
+            },
+            WHOLE,
         ),
         (
             ClientDatagram::Ack {
@@ -220,6 +264,96 @@ fn golden_bytes_round_trip() {
     check(server_controls());
     check(client_datagrams());
     check(server_datagrams());
+}
+
+/// The bytes of [`whole`] in a client's pose.
+const WHOLE: &str = "01 0d0c0b0a 0500 00 ffff1f ff3f 01000000feffffff04030201 3412 0100ffff6400000c0b0a 0200feffc800010c0b0a \
+    0300fdff2c01020c0b0a 0400fcff9001030c0b0a 0500fbfff401040c0b0a 0600faff5802050c0b0a 0700f9ffbc02060c0b0a \
+    0b00f5ff4c040c00f4ffb0040d00f3ff14050e00f2ff7805 1415161718191a1b1c1d1e1f2021222324252627 \
+    9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf 04fb06 fdff 010203040500faff0700f8ff0940060a0b0c41 02c1c2";
+
+/// Every version's wire, as [`wire`] sums it up. **A line that has been pushed is never edited:** other people run that
+/// version. When this test fails, raise `VERSION` in `src/lib.rs` and add a line.
+const WIRE: &[(u16, u64)] = &[(2, 0xa7eb_3ac9_e713_b213)];
+
+/// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
+/// that exist, the bounds, and what the pose's numbers mean.
+fn wire() -> u64 {
+    fn messages<M: Message>(cases: Vec<(M, &str)>) -> Vec<u8> {
+        cases.iter().flat_map(|(m, _)| frame::encode(m)).collect()
+    }
+    // A message without a golden case still shows here.
+    fn tags<M: Message>(before: &[u8]) -> Vec<u8> {
+        let known = |tag: &u8| {
+            let read = M::decode(&[before, &[*tag]].concat());
+            !matches!(read, Err(Error::UnknownTag { .. }))
+        };
+        (0..=u8::MAX).filter(known).chain([0]).collect()
+    }
+    let steps = [
+        pose::POSITION_STEP,
+        pose::ROOT_STEP,
+        pose::VELOCITY_STEP,
+        pose::ANGULAR_STEP,
+        pose::GAZE_STEP,
+    ];
+    let bounds = [MAX_FRAME, MAX_BUILD, MAX_ACKS, MAX_VOICE, MAX_PARAMS, pose::FINGERS];
+    let turned = pose::rotation::encode([0.5, -0.5, 0.5, 0.5]);
+    let all = [
+        civbb_protocol::ALPN.to_vec(),
+        messages(client_controls()),
+        messages(server_controls()),
+        messages(client_datagrams()),
+        messages(server_datagrams()),
+        tags::<ClientControl>(&[]),
+        tags::<ServerControl>(&[]),
+        tags::<ServerControl>(&[5]),
+        tags::<ClientDatagram>(&[]),
+        tags::<ServerDatagram>(&[]),
+        steps.iter().flat_map(|s| s.to_le_bytes()).collect(),
+        bounds.iter().flat_map(|&b| (b as u64).to_le_bytes()).collect(),
+        pose::ALL.to_le_bytes().to_vec(),
+        turned.to_le_bytes().to_vec(),
+    ];
+    all.iter().flatten().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+#[test]
+fn another_wire_is_another_version() {
+    assert!(WIRE.is_sorted_by_key(|&(version, _)| version));
+    let now = wire();
+    assert_eq!(
+        WIRE.last(),
+        Some(&(VERSION, now)),
+        "the wire is not the one version {VERSION} was given: raise VERSION and add its line, hash {now:#018x} (ADR 0181)"
+    );
+}
+
+/// The first exchange of any two versions there will ever be: never change these bytes (`ClientControl::Hello`).
+#[test]
+fn the_hello_and_its_refusal_are_frozen() {
+    assert_eq!(civbb_protocol::ALPN, b"civbb");
+    let hello = ClientControl::Hello {
+        version: 0x0102,
+        build: "dev".into(),
+    };
+    assert_eq!(frame::encode(&hello), hex("07 01 0201 03 646576"));
+    let refused = ServerControl::Refused {
+        reason: Refusal::Version {
+            oldest: 0x0102,
+            newest: 0x0304,
+        },
+    };
+    assert_eq!(frame::encode(&refused), hex("06 05 01 0201 0403"));
+}
+
+#[test]
+fn who_is_too_old_is_told_to_update() {
+    let told = |oldest, newest| Refusal::Version { oldest, newest }.to_string();
+    assert!(told(VERSION + 1, VERSION + 2).starts_with("please update CIVBB"));
+    assert!(told(1, VERSION - 1).contains("its host has to update"));
 }
 
 #[test]
@@ -360,13 +494,14 @@ fn frames_wait_for_their_bytes_and_refuse_long_lengths() {
 
 #[test]
 fn versions_outside_the_range_are_refused() {
-    assert_eq!(negotiate(civbb_protocol::VERSION), Ok(civbb_protocol::VERSION));
+    assert_eq!(negotiate(VERSION), Ok(VERSION));
     let refusal = Refusal::Version {
         oldest: civbb_protocol::OLDEST,
-        newest: civbb_protocol::VERSION,
+        newest: VERSION,
     };
     assert_eq!(negotiate(0), Err(refusal));
-    assert_eq!(negotiate(civbb_protocol::VERSION + 1), Err(refusal));
+    assert_eq!(negotiate(VERSION - 1), Err(refusal));
+    assert_eq!(negotiate(VERSION + 1), Err(refusal));
 }
 
 /// Truncates and flips bits of every golden message thousands of times (LESSONS-parsers.md: finds panics in

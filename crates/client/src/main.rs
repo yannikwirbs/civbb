@@ -1,6 +1,7 @@
 //! `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
 //! viewer (`view`), both run on a package for its report (`measure`), and FLIP parity of two packages (`parity`).
 
+use std::io::Read;
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -18,8 +19,9 @@ use civbb_client::tracking::Scripted;
 use civbb_client::voice::Talk;
 use civbb_client::vr::Steer;
 use civbb_client::{parity, view};
+use civbb_format::ReadLimits;
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
-use civbb_protocol::InstanceId;
+use civbb_protocol::{AvatarId, InstanceId};
 use civbb_render::Surface;
 
 /// The offscreen target `measure` draws to: the viewer window's default size.
@@ -85,8 +87,9 @@ at that address, trusting only the certificate `civbb-node serve --cert` wrote, 
 Hz; the title shows the connection, and a refusal or disconnect is printed while the player keeps running (ADR 0140).
 Once joined, the player is moved to a free place on a ring around the origin, facing the middle (ADR 0167).
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
-others in --cache, a directory of packages named <content id in hex>.civpkg, signed by a key in --key; the viewer copies its
-own packages there. Players whose avatar is not found show the lean corpus avatar (ADR 0141). The nearest
+others in --cache, a directory of packages of any name, signed by a key in --key; the viewer copies its
+own packages there, as <content id in hex>.civpkg, unless they are there already (ADR 0181). Players whose avatar is not
+found show the lean corpus avatar (ADR 0141). The nearest
 others are heard on the default output. --voice opens the default microphone: push sends it while T is held, open
 always, and T mutes and unmutes it; without --voice it stays closed (ADR 0161). In the headset X on Touch, either
 trackpad's press on Index and the upper part of the right trackpad's click on Vive controllers do as T does. An icon low
@@ -204,16 +207,31 @@ fn parse(args: &[String]) -> Option<(Config, Option<(String, String)>)> {
     }
 }
 
+/// The package with content id `id` in `dir`, whatever its file is called: packages are handed on by hand and keep the
+/// names people gave them (ADR 0181).
+fn find_package(dir: &Path, id: AvatarId) -> Option<PathBuf> {
+    let named = dir.join(format!("{}.civpkg", hex(id)));
+    if named.is_file() {
+        return Some(named);
+    }
+    let head = 16 + ReadLimits::default().max_manifest_bytes as u64;
+    let is_it = |path: &PathBuf| {
+        let mut bytes = Vec::new();
+        path.extension().is_some_and(|e| e == "civpkg")
+            && (std::fs::File::open(path).and_then(|f| f.take(head).read_to_end(&mut bytes))).is_ok()
+            && civbb_format::Package::peek_id(&bytes).is_ok_and(|found| found.0 == id.0)
+    };
+    (std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())).find(is_it)
+}
+
 /// Loads the package at `path` for the viewer: built-in locomotion and proxy substitutes added (ADR 0108; parity and
 /// `measure` show packages as built), meshes at LOD `lod`; copied into `cache` under its content id (ADR 0141).
 fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Result<Handle, String> {
     let (id, mut avatar, textures, clips) = read_named(path, key)?;
-    if let Some(dir) = cache {
+    if let Some(dir) = cache.filter(|dir| find_package(dir, id).is_none()) {
         let cached = dir.join(format!("{}.civpkg", hex(id)));
-        if !cached.exists() {
-            (std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(path, &cached)))
-                .map_err(|e| format!("{}: {e}", cached.display()))?;
-        }
+        (std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(path, &cached)))
+            .map_err(|e| format!("{}: {e}", cached.display()))?;
     }
     civbb_anim::defaults::apply(&mut avatar);
     if lod > 0 {
@@ -345,10 +363,8 @@ fn run_view(args: &[String]) -> ExitCode {
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
     let find = (cache.clone()).zip(key.clone()).map(|(dir, key)| {
         Box::new(move |id| {
-            let path = dir.join(format!("{}.civpkg", hex(id)));
             let key = key.clone();
-            path.is_file()
-                .then(|| package::spawn(move || load_avatar(&path, Path::new(&key), 0, None)))
+            find_package(&dir, id).map(|path| package::spawn(move || load_avatar(&path, Path::new(&key), 0, None)))
         }) as Loader
     });
     let loads = match (packages.is_empty(), key, corpus) {

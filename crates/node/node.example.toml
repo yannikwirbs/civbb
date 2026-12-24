@@ -4,7 +4,10 @@
 listen = "0.0.0.0:7777"
 # What clients are told to connect to, when that differs from `listen` (default: `listen`).
 # public_address = "node.example.org:7777"
-# Where to write the self-signed development certificate (default: nowhere).
+# The file with the self-signed certificate and its private key, made at the first start; keep it to yourself (default:
+# node.pem in %LOCALAPPDATA%\CIVBB, on other systems in ~/.local/share/civbb).
+# identity = "node.pem"
+# Where to write the certificate alone, for clients to trust (default: nowhere).
 # cert = "node.der"
 # Instances opened at start (default: none with a config file).
 instances = [1]

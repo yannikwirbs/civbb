@@ -35,9 +35,13 @@ if ! echo "$runs" | grep -q ' ci '; then
   runs="$runs
 $older"
 fi
-gh run list --repo $repo --workflow fuzz.yml --event schedule --limit 10 --json databaseId,createdAt,headSha,conclusion \
-  --jq '.[] | select(.conclusion == "failure" and (.createdAt | fromdate) > now - 3 * 86400)
-    | "ci: nightly fuzz of \(.createdAt[:10]) failed on \(.headSha[:7]) (gh run view \(.databaseId) --log-failed)"'
+for nightly in fuzz deny release; do
+  gh run list --repo $repo --workflow $nightly.yml --event schedule --limit 10 \
+    --json databaseId,createdAt,headSha,conclusion \
+    --jq '.[] | select(.conclusion == "failure" and (.createdAt | fromdate) > now - 3 * 86400)
+      | "ci: nightly '$nightly' of \(.createdAt[:10]) failed on \(.headSha[:7]) (gh run view \(.databaseId) --log-failed)"' \
+    2> /dev/null
+done
 while read -r id name status conclusion of; do
   [ -n "$id" ] || continue
   sha=${of:-$ran}

@@ -21,7 +21,9 @@ pub struct Settings {
     pub listen: SocketAddr,
     /// What clients are told to connect to, if not `listen`.
     pub public_address: Option<String>,
-    /// Where to write the development certificate.
+    /// The file with the node's certificate and private key, made at the first start.
+    pub identity: Option<PathBuf>,
+    /// Where to write the certificate alone.
     pub cert: Option<PathBuf>,
     /// Instances opened at start.
     pub instances: Vec<u64>,
@@ -57,11 +59,24 @@ pub struct Admin {
     pub token_file: PathBuf,
 }
 
+/// Where the node keeps its certificate unless told otherwise: with the user's own data, not in the folder it was started
+/// from, which people zip, share or commit. `None`, a new certificate every time, for a user without such a place.
+fn identity() -> Option<PathBuf> {
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let dir = if cfg!(windows) {
+        var("LOCALAPPDATA")?.join("CIVBB")
+    } else {
+        var("HOME")?.join(".local/share/civbb")
+    };
+    Some(dir.join("node.pem"))
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             listen: Config::default().listen,
             public_address: None,
+            identity: identity(),
             cert: None,
             instances: Vec::new(),
             flight: false,
@@ -97,6 +112,7 @@ impl Settings {
             instances: self.instances.iter().map(|&i| InstanceId(i)).collect(),
             max_players: self.limits.players_per_instance,
             flight: self.flight,
+            identity: self.identity.clone(),
             limits: Limits {
                 instances: self.limits.instances,
                 players: self.limits.players,
@@ -131,6 +147,7 @@ pub fn serve(args: &[String]) -> Result<Settings, String> {
             "--listen" => s.listen = it.parse(flag)?,
             "--instance" => instances.push(it.parse(flag)?),
             "--max-players" => s.limits.players_per_instance = it.parse(flag)?,
+            "--identity" => s.identity = Some(it.parse(flag)?),
             "--cert" => s.cert = Some(it.parse(flag)?),
             "--flight" => s.flight = true,
             other => return Err(format!("unknown argument {other}")),

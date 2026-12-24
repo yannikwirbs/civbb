@@ -1,0 +1,21 @@
+# Every night, what only a release needs and no push builds: the zip for people without build tools (`cargo xtask pack`, ADR
+# 0181), which also fails when a dependency has no licence text, and the `profile` feature. The zip is thrown away.
+name: release
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/release.yml", "tools/xtask/**"]
+  schedule:
+    - cron: "7 4 * * *"
+  workflow_dispatch:
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask pack
+      - run: cargo build --release -p civbb-client -p civbb-node --features civbb-client/profile

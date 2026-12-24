@@ -1,0 +1,50 @@
+CIVBB: meeting friends                                       version @COMMIT@
+
+CIVBB is a place to meet in VR or on a normal screen, with your own avatar. This is an early test version: two or more
+people meet in a small test world, see each other move and talk. One of you is the host. Everybody needs the same zip.
+
+You need Windows 10 or 11 (64 bit) and a graphics card with an up-to-date driver (Vulkan 1.3). Use headphones: there is
+no echo cancellation yet. Nothing gets installed.
+
+
+JOINING A FRIEND
+
+1. Right-click the zip, "Extract All". Don't start anything from inside the zip.
+2. If your friend sent you the folder "shared" separately, put it into the CIVBB folder, over the one that is there.
+3. Double-click join.cmd. If Windows says it protected your PC: "More info", "Run anyway" (we are too small to be known).
+4. Type the address your friend told you, and the number of your avatar. Enter takes what you chose last time.
+
+Walk: W A S D, jump: Space, look: drag with the mouse. Hold T to talk. Tab opens the menu: volume, microphone, mirror.
+In VR: start your headset's software first and answer y to "In the headset?". The window's title says whether you are
+connected. Close the window to leave.
+
+
+HOSTING
+
+1. Extract the zip to a folder that stays. Put everybody's avatars (.civpkg) and the public keys they are signed with
+   (.pub) into the folder "shared". Whoever has none gets a plain figure.
+2. Double-click host.cmd. When Windows' firewall asks about civbb-node, tick both private and public networks and allow
+   it. A second window opens, "CIVBB node": it is the meeting place and has to stay open. Then you join it yourself.
+3. In your router, forward UDP port 7777 to this PC (often called "port forwarding" or "port sharing").
+4. Now zip the whole CIVBB folder and send it to your friends, with your public address (your router shows it; a site
+   such as "what is my IP" does too). It has to be an IPv4 address like 203.0.113.7.
+
+You do step 4 once: next time host.cmd is enough, unless your address or somebody's avatar changed. For a new version,
+move your "shared" folder into the new CIVBB folder and send that. What makes your node yours is a secret file outside this
+folder, %LOCALAPPDATA%\CIVBB\node.pem: never send that one to anybody. The same goes for a key file without .pub.
+
+
+WHEN IT DOES NOT WORK (the black window of join.cmd says why)
+
+"please update CIVBB"          Your zip is older than the host's: ask for the new one.
+"its host has to update"       The host's zip is older than yours.
+"no join within 10 s"          Wrong address, or the port isn't open. Host: is the CIVBB node window open, is UDP 7777
+"timed out"                    forwarded to this PC, did you allow civbb-node in the firewall ("Allow an app through
+                               Windows Firewall")? Some internet providers give no public IPv4 address: ask yours.
+"invalid peer certificate"     The file node.der in "shared" is not from this host: get the host's "shared" folder.
+A friend is a plain figure     That avatar or its .pub key is not in your "shared", or it was built for another version.
+"no OpenXR runtime"            Start SteamVR or your headset's software, and make it the active OpenXR runtime there.
+
+
+CIVBB is open source: @SOURCE@
+Client: MIT or Apache-2.0. Node: AGPL-3.0. Its source and all licences: folder "licences".

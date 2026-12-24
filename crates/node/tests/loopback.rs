@@ -237,6 +237,30 @@ async fn receivers_hear_senders_at_rates_by_distance() {
     }
 }
 
+/// A certificate handed out by hand stays right over restarts (ADR 0181), and a damaged file is not replaced in silence.
+#[tokio::test]
+async fn the_certificate_is_kept_in_its_file() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("identity");
+    let _ = std::fs::remove_dir_all(&dir);
+    let start = |file: &str| {
+        Node::start(Config {
+            listen: "127.0.0.1:0".parse().expect("address"),
+            instances: vec![InstanceId(1)],
+            identity: Some(dir.join(file)),
+            ..Config::default()
+        })
+    };
+    let first = start("node.pem").expect("starts").certificate.clone();
+    let again = start("node.pem").expect("starts");
+    assert_eq!(first, again.certificate);
+    Client::join(&again).await;
+    assert_ne!(first, start("other.pem").expect("starts").certificate);
+
+    std::fs::write(dir.join("node.pem"), "").expect("written");
+    let error = start("node.pem").err().expect("no certificate in it").to_string();
+    assert!(error.contains("node.pem"), "{error}");
+}
+
 #[tokio::test]
 async fn refusals() {
     let node = node(1);

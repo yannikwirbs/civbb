@@ -222,7 +222,7 @@ fn the_command_line_manages_a_running_node() {
     let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr());
     let admin: SocketAddr = port.expect("a free port");
     let config = format!(
-        "listen = \"127.0.0.1:0\"\n[limits]\ninstances = 1\n[admin]\nlisten = \"{admin}\"\ntoken_file = \"node.token\"\n"
+        "listen = \"127.0.0.1:0\"\nidentity = \"node.pem\"\n[limits]\ninstances = 1\n[admin]\nlisten = \"{admin}\"\ntoken_file = \"node.token\"\n"
     );
     std::fs::write(dir.join("node.toml"), config).expect("config");
     let command = |args: &[&str]| {
