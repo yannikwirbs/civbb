@@ -1,4 +1,5 @@
 #!/bin/sh
 # The gate before every push (CLAUDE.md): fmt, clippy, the full workspace test suite (never only changed crates),
-# arch rules, code map and shaders. Enable once per clone: git config core.hooksPath .githooks
-exec cargo xtask ci
+# arch rules, code map and shaders. Skipped only when it has passed on exactly the pushed tree (ADR 0206).
+# Enable once per clone: git config core.hooksPath .githooks
+exec cargo xtask pre-push

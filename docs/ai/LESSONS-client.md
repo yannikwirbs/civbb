@@ -1,0 +1,35 @@
+# Lessons: the client: input, menu, VR session and headset checks
+
+Read before working in `civbb-client` or `civbb-xr`.
+
+- OpenXR on this PC: SteamVR is the active runtime, no headset. With `CIVBB_OPENXR_LOADER` set to SteamVR's
+  `bin/win64/openxr_loader.dll`, instance creation starts SteamVR and then either reports no headset after ~10 s or
+  blocks ~65 s and fails with ERROR_RUNTIME_FAILURE: give such runs a timeout over 90 s. Without the variable the
+  loader is not found and nothing starts (the gate's case).
+- `openxr`'s `locate_views` (and space locations) fill an invalid orientation with the all-zero quaternion and an
+  invalid position with zeros: check the state flags before using a pose (`Frames::views` returns `None` without
+  ORIENTATION_VALID); a zero quaternion handed to `xrEndFrame` is XR_ERROR_POSE_INVALID.
+- A bevy system with more than 7 parameters fails clippy's `too_many_arguments` under `-D warnings`: group related
+  ones into a tuple parameter (`(world, rules): (Res<WorldMesh>, Res<WorldRules>)`) instead of an `allow`. A tuple of four `Option<Res..>`s trips `type_complexity`: spread them over the tuples, three at most.
+- Tracking-space devices from the headset have the half turn of ADR 0124 in their rotation: a device rotation of
+  identity is an OpenXR head facing +Z, backwards. Build test head poses in the play space (orientation identity =
+  looking ahead, -Z), not from rest bone rotations, or heading-based logic (the VR body follow) turns the body.
+- `Input::forward`/`right` are rewritten by the viewer each frame and sources (`Pad::apply`, `vr_system`) add onto
+  them, clamped: a runtime test that steps many frames without resetting them accumulates the stick to full
+  deflection on both axes.
+- `vr_system` runs before `trackers_system` in `PosesIn`: values it derives from the calibration (`Player::vr`,
+  `Input::height`, the stage ratio's use in room scale) see a calibration made this frame only on the next frame.
+  Assert them after a second step.
+- `render_thread::Message::Frame` carries a `Box<Snapshot>`: clippy's `large_enum_variant` (over 200 bytes) fires as
+  soon as `Snapshot` grows by a few fields. Snapshots are boxed once and recycled (`Viewer::free`, `Handed`), so
+  boxing costs no allocation per frame; keep new snapshot fields inside them, not in the message.
+- Headset checks: on a Quest through SteamVR (ALVR or Link) the left Touch menu button opens SteamVR's dashboard and
+  never reaches the app; the right one is the Quest's system button. Never bind an app action to either (ADR 0143).
+  The `lean` avatar has capsule hands without fingers: use a built Unity export (e.g. Taro) to see hands and finger
+  tracking. A running `civbb-client.exe` locks `target/release/civbb-client.exe`: a release rebuild then ends in
+  "Access is denied (os error 5)" while `tail` still exits 0; close the viewer first.
+- A menu list that changes while it is open shifts the controls under the pointer: fix it when it opens, and put controls that
+  come and go last (#225).
+- `menu_system` already has `ResMut<Input>` through `voice::Controls` (`controls.input`): a second one compiles, but bevy panics at
+  the first frame (B0002). A node forwards voices only to clients that have sent a pose: a test listener sends one first.
+- Freeing 100 MB takes tens of milliseconds on Windows: drop packages off the frame thread (`package::free`, #249).
