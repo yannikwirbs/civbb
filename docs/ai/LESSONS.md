@@ -55,7 +55,7 @@ Add a line to the matching file whenever something costs more than one attempt.
   (`local_only` of drivers and of contact receivers): build right after and revert the hits the compiler names.
 - `fuzz/` is its own workspace and the gate never builds it: a format API change that passes `cargo xtask ci` can still break the fuzz CI job. Run `cargo check --manifest-path fuzz/Cargo.toml --bins` after renaming or moving format types. A new dependency of `civbb-audio` or `civbb-client` also changes `fuzz/Cargo.lock`: run `cargo metadata --manifest-path fuzz/Cargo.toml` and commit it.
 - Git Bash's `/tmp` is not a path Windows Python can open (`FileNotFoundError`): put scratch files under
-  `target/scratch/`. Git Bash has no `pgrep`; wait on a background job's own output (its log lines) instead.
+  `scratch/` in the repo (ignored by git), never under `target/`: that is a link to `G:`, so every write there asks the owner. Git Bash has no `pgrep`; wait on a background job's own output (its log lines) instead.
 - Running a downloaded third-party executable (Tracy's `tracy-capture.exe` from its GitHub release, #136) is
   denied by the auto-mode permission classifier. Hand checks that need such tools to the owner (`needs-user`, steps in
   the issue) instead of retrying.
@@ -106,7 +106,7 @@ Add a line to the matching file whenever something costs more than one attempt.
   tracking. A running `civbb-client.exe` locks `target/release/civbb-client.exe`: a release rebuild then ends in
   "Access is denied (os error 5)" while `tail` still exits 0; close the viewer first.
 - Cargo never removes old build output: `target/debug` reached 148 GB in two months. When the disk gets tight, check that
-  no build runs and delete `target/debug` only (`target/scratch` and loose files in `target` are earlier sessions' notes).
+  no build runs and delete `target/debug` only (`scratch` and loose files in `target` are earlier sessions' notes).
 - Slow builds with an idle CPU: look at each disk, not `PhysicalDisk(_Total)`, which averages it away
   (`Get-Counter '\PhysicalDisk(*)\% Idle Time'`). The repository's drive is a SATA SSD that parallel builds saturate at
   about 100 MB/s (2026-12-23: the same gate took 73 s alone, 330 and 578 s beside other builds).
@@ -125,3 +125,9 @@ Add a line to the matching file whenever something costs more than one attempt.
   release there broke `ci` and `fuzz` on Ubuntu (#259). Compile such a pair in a scratch crate, and look at `tools/ci.sh` after the push.
 - A `foo/tests.rs` module fails the gate's `unwrap()` rule, which looks for `#[cfg(test)]` in the same file: move code out of a file
   that is too long, not its tests (#246).
+- `menu_system` already has `ResMut<Input>` through `voice::Controls` (`controls.input`): a second one compiles, but bevy panics at
+  the first frame (B0002). A node forwards voices only to clients that have sent a pose: a test listener sends one first.
+- Freeing 100 MB takes tens of milliseconds on Windows: drop packages off the frame thread (`package::free`, #249).
+- Testing `.cmd` scripts from Git Bash: the Bash tool sets `NoDefaultCurrentDirectoryInExePath`, so `cmd //c x.cmd` isn't found: `unset`
+  it first. `chcp` swallows redirected stdin and leaves later `set /p` empty: `chcp 65001 >nul <nul`. Feed answers from a file; a
+  pipe loses all but the first. Windows' `tar.exe` crashed on file names with Japanese characters; `Compress-Archive` works (#257).
