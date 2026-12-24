@@ -137,6 +137,17 @@ pub fn run(cfg: Config) -> Result<Summary, String> {
 /// then `cfg.frames` measured ones (ADR 0032). Returns the summary and the device's name; fails with
 /// [`civbb_render::Error::NoDevice`] or [`civbb_render::Error::Load`] where there is no device.
 pub fn run_headless(cfg: Config, width: u32, height: u32) -> civbb_render::Result<(Summary, String)> {
+    run_watched(cfg, width, height, |_| true)
+}
+
+/// [`run_headless`], but `watch` gets the runtime after every frame, to look at it and to act in place of a player, and ends
+/// the run by returning `false`.
+pub fn run_watched(
+    cfg: Config,
+    width: u32,
+    height: u32,
+    mut watch: impl FnMut(&mut Runtime) -> bool,
+) -> civbb_render::Result<(Summary, String)> {
     let frames = cfg.frames.unwrap_or(0);
     let mut viewer = Viewer::new(cfg);
     let result = Renderer::headless(cfg!(debug_assertions), width, height).and_then(|r| {
@@ -144,6 +155,9 @@ pub fn run_headless(cfg: Config, width: u32, height: u32) -> civbb_render::Resul
         // An offscreen target never skips a frame; stop if it does rather than loop.
         while viewer.timing.frames < frames && viewer.timing.skipped == 0 && viewer.error.is_none() {
             viewer.frame()?;
+            if !watch(&mut viewer.runtime) {
+                break;
+            }
         }
         Ok(())
     });

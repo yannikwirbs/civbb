@@ -1,7 +1,8 @@
 //! Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 //! and shared by every island showing it (design doc §5 "Streaming / IO", ADR 0104).
 
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -13,6 +14,7 @@ use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, Verifying
 use civbb_protocol::AvatarId;
 
 use crate::island::Model;
+use crate::net::remote::{Loader, hex};
 use crate::view::{TextureImage, decode_textures};
 
 /// A loaded package, shared by every island that shows it; it lives as long as its last handle.
@@ -179,4 +181,47 @@ pub fn read_named(
     let textures = decode_textures(&avatar, |id| pkg.blob(id));
     let clips = clips(&avatar, &pkg);
     Ok((AvatarId(pkg.id().0), avatar, textures, clips))
+}
+
+/// The package with content id `id` in `dir`, whatever its file is called: packages are handed on by hand and keep the
+/// names people gave them (ADR 0181).
+fn find_package(dir: &Path, id: AvatarId) -> Option<PathBuf> {
+    let named = dir.join(format!("{}.civpkg", hex(id)));
+    if named.is_file() {
+        return Some(named);
+    }
+    let head = 16 + ReadLimits::default().max_manifest_bytes as u64;
+    let is_it = |path: &PathBuf| {
+        let mut bytes = Vec::new();
+        path.extension().is_some_and(|e| e == "civpkg")
+            && (std::fs::File::open(path).and_then(|f| f.take(head).read_to_end(&mut bytes))).is_ok()
+            && civbb_format::Package::peek_id(&bytes).is_ok_and(|found| found.0 == id.0)
+    };
+    (std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())).find(is_it)
+}
+
+/// Loads the package at `path`, signed by a key in the file `key`, for the viewer: built-in locomotion and proxy substitutes added (ADR 0108; parity and
+/// `measure` show packages as built), meshes at LOD `lod`; copied into `cache` under its content id (ADR 0141).
+pub fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Result<Handle, String> {
+    let (id, mut avatar, textures, clips) = read_named(path, key)?;
+    if let Some(dir) = cache.filter(|dir| find_package(dir, id).is_none()) {
+        let cached = dir.join(format!("{}.civpkg", hex(id)));
+        (std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(path, &cached)))
+            .map_err(|e| format!("{}: {e}", cached.display()))?;
+    }
+    civbb_anim::defaults::apply(&mut avatar);
+    if lod > 0 {
+        avatar.meshes = avatar.meshes.iter().map(|m| m.level(lod)).collect();
+        let triangles: usize = avatar.meshes.iter().map(|m| m.indices.len() / 3).sum();
+        println!("{}: LOD {lod}, {triangles} triangles", avatar.name);
+    }
+    Ok(Package::sounding(avatar, textures, clips, Some(id)))
+}
+
+/// Finds other players' avatars among the packages in `dir` signed by a key in the file `key`, as [`load_avatar`] loads them.
+pub fn finder(dir: PathBuf, key: PathBuf) -> Loader {
+    Box::new(move |id| {
+        let key = key.clone();
+        find_package(&dir, id).map(|path| spawn(move || load_avatar(&path, &key, 0, None)))
+    })
 }

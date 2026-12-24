@@ -1,7 +1,6 @@
 //! `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
 //! viewer (`view`), both run on a package for its report (`measure`), and FLIP parity of two packages (`parity`).
 
-use std::io::Read;
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -12,16 +11,14 @@ use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
 use civbb_client::mirror::{Faced, Mirror};
 use civbb_client::net::Connect;
-use civbb_client::net::remote::{Loader, hex};
-use civbb_client::package::{self, Handle, Package, read as load_package, read_named};
+use civbb_client::package::{self, Package, load_avatar, read as load_package};
 use civbb_client::station::Station;
 use civbb_client::tracking::Scripted;
 use civbb_client::voice::Talk;
 use civbb_client::vr::Steer;
 use civbb_client::{parity, view};
-use civbb_format::ReadLimits;
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
-use civbb_protocol::{AvatarId, InstanceId};
+use civbb_protocol::InstanceId;
 use civbb_render::Surface;
 
 /// The offscreen target `measure` draws to: the viewer window's default size.
@@ -207,41 +204,6 @@ fn parse(args: &[String]) -> Option<(Config, Option<(String, String)>)> {
     }
 }
 
-/// The package with content id `id` in `dir`, whatever its file is called: packages are handed on by hand and keep the
-/// names people gave them (ADR 0181).
-fn find_package(dir: &Path, id: AvatarId) -> Option<PathBuf> {
-    let named = dir.join(format!("{}.civpkg", hex(id)));
-    if named.is_file() {
-        return Some(named);
-    }
-    let head = 16 + ReadLimits::default().max_manifest_bytes as u64;
-    let is_it = |path: &PathBuf| {
-        let mut bytes = Vec::new();
-        path.extension().is_some_and(|e| e == "civpkg")
-            && (std::fs::File::open(path).and_then(|f| f.take(head).read_to_end(&mut bytes))).is_ok()
-            && civbb_format::Package::peek_id(&bytes).is_ok_and(|found| found.0 == id.0)
-    };
-    (std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())).find(is_it)
-}
-
-/// Loads the package at `path` for the viewer: built-in locomotion and proxy substitutes added (ADR 0108; parity and
-/// `measure` show packages as built), meshes at LOD `lod`; copied into `cache` under its content id (ADR 0141).
-fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Result<Handle, String> {
-    let (id, mut avatar, textures, clips) = read_named(path, key)?;
-    if let Some(dir) = cache.filter(|dir| find_package(dir, id).is_none()) {
-        let cached = dir.join(format!("{}.civpkg", hex(id)));
-        (std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(path, &cached)))
-            .map_err(|e| format!("{}: {e}", cached.display()))?;
-    }
-    civbb_anim::defaults::apply(&mut avatar);
-    if lod > 0 {
-        avatar.meshes = avatar.meshes.iter().map(|m| m.level(lod)).collect();
-        let triangles: usize = avatar.meshes.iter().map(|m| m.indices.len() / 3).sum();
-        println!("{}: LOD {lod}, {triangles} triangles", avatar.name);
-    }
-    Ok(Package::sounding(avatar, textures, clips, Some(id)))
-}
-
 fn run_view(args: &[String]) -> ExitCode {
     let (mut packages, mut key, mut corpus, mut copies, mut frames, mut lod) = (Vec::new(), None, None, 1, None, 0);
     let mut warmup = 60;
@@ -361,12 +323,9 @@ fn run_view(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
-    let find = (cache.clone()).zip(key.clone()).map(|(dir, key)| {
-        Box::new(move |id| {
-            let key = key.clone();
-            find_package(&dir, id).map(|path| package::spawn(move || load_avatar(&path, Path::new(&key), 0, None)))
-        }) as Loader
-    });
+    let find = (cache.clone())
+        .zip(key.clone())
+        .map(|(dir, key)| package::finder(dir, key.into()));
     let loads = match (packages.is_empty(), key, corpus) {
         (false, Some(key), None) => (packages.into_iter())
             .map(|p| {
