@@ -64,4 +64,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0185: 0010's rules 1 and 2 (groups evaluate apart; what holds, freezes and passes through), 0065's point 2, 0184's rule for holding
   layers and its limit on collapsing, 0028's point 4 on Write Defaults.
 - 0186: 0027 point 2 (meshes with and without tangents merge).
+- 0187 adds to 0161 (what the microphone goes through) and leaves 0158's normaliser to the listener.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).

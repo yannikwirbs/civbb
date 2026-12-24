@@ -740,12 +740,19 @@ What exists, by area. Read the section for the area you touch; update it when th
   Loopback check (audible): `cargo test -p civbb-audio --test device -- --ignored --nocapture` (440 Hz back, 32 ms).
 - Voice (ADR 0161): `opus` (ropus 0.12.18; any bytes decode to one frame within ±1, a panic ends that voice only),
   `capture` (microphone to 20 ms mono frames), `resample`, `playout` (jitter buffer), `speaker` (packets to mixer source,
-  `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input). Missing: processing #224.
+  `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input).
   Guard (ADR 0176): `level::Guard` in `Speaker`, between decoder and `lips`: while the codec is unsettled (5 s after a
   concealed, refused or skipped packet, at a voice's start, after each frame too loud) a frame gets at most 3 dB over the
   voice's recent loudest 5 ms. Not in `Decoder`, so clips are untouched. Tests: `audio/tests/guard.rs`.
   The client's network thread runs at `THREAD_PRIORITY_HIGHEST` on
   Windows (ADR 0166), so voice frames are not late when every core is busy.
+- Microphone processing (ADR 0187): `audio/src/process.rs`: `Processor::{set, played, process, restart}`, `Parts { echo, noise,
+  gain }` (`sonora` AEC3 and AGC2, `nnnoiseless`), on the voice thread before Opus and lips, also while nothing is sent; 19 ms
+  and about 0.2 ms of CPU per 20 ms. The reference is `Control::played` (a 0.5 s ring that `Mixer::render` fills after the
+  limiter); `Control::device` and `Captured::device` count opened devices, a change restarts the echo canceller.
+  `Voice::process(Parts)`: all on through `on_microphone`, none through `Voice::start`, so tests with tones are untouched.
+  Toggles in `menu/voice.rs` under Microphone. Tests: `audio/tests/process.rs` (generated voice in `tests/made`),
+  `client/tests/voice_controls.rs`. Clocks over 50 ppm apart let echo through now and then. Never heard by a person.
 - Voice controls (ADR 0172): `audio/src/lips.rs`: `Lips::read(frame) -> Mouth { viseme, level }`, about 25 µs per 20 ms, on the
   voice thread; `Speaker::mouth`, `set_gain`. `Control::set_volume` (0 to 1, before the limiter). `device::{outputs, inputs}`,
   `Output::choose`, `Microphone::choose`. Client: `hearing.rs` (`Hearing`: volume, earmuffs, per player `other`/`other_mut`,

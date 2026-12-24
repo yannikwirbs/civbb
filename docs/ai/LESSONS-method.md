@@ -129,3 +129,7 @@ run that takes minutes.
   it `keep_alive_interval`, and put a timeout around its reads, or it then waits for ever (#244).
 - Don't edit files while the gate runs in the background: its result then belongs to no tree, and it has to run again (#252). A run
   that takes an hour with little CPU time in its processes was a sleeping PC, not a hang.
+- RNNoise passes a generated voice if formants glide, pitch moves and there are pauses (`crates/audio/tests/made`); steady tones it
+  removes, so tests with tones need the processing off (#224).
+- One NaN stays in AEC3's filters for ever, and digital silence makes `nnnoiseless` 0.5.2 seven times slower (denormals); `Processor`
+  handles both. Opening another output leaves a hole of 26 to 131 ms, too close to jitter to detect by time: count opened devices (#224).
