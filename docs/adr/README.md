@@ -61,4 +61,6 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0182 adds to 0167 (the same places for whoever falls off the world) and uses 0146's teleports.
 - 0183: 0008's "normalised durations ignore state speed", 0009's simple directional rule and its offsets and lengths of nested trees.
 - 0184 adds to 0010 (what an additive layer adds to) and narrows 0028 (no collapse beside additive layers with Write Defaults off).
+- 0185: 0010's rules 1 and 2 (groups evaluate apart; what holds, freezes and passes through), 0065's point 2, 0184's rule for holding
+  layers and its limit on collapsing, 0028's point 4 on Write Defaults.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).

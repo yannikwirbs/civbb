@@ -1,23 +1,45 @@
-//! Layer pose mixing: weighted sources, Write Defaults fill, override and additive layers, masks (ADR 0008-0010).
+//! Layer pose mixing: weighted sources, Write Defaults fill, override and additive layers, masks (ADRs 0008 to 0010, 0185).
 
-use civbb_format::animator::{LayerBlending, State};
+use civbb_format::animator::{LayerBlending, State, Unwritten};
 use civbb_format::math::Quat;
 
 use crate::bind::Slot;
-use crate::controller::{Controller, writes_defaults};
+use crate::controller::Controller;
 use crate::machine::{From, LayerRun, Playing};
 use crate::motion::{self, Leaf, Phase};
 use civbb_core::math::{conj, mul, qnormalize};
 
 const IDENTITY: Quat = [0.0, 0.0, 0.0, 1.0];
 
-/// An override layer that plays a Write Defaults off motion.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Held {
-    pub(crate) layer: usize,
-    pub(crate) weight: f32,
-    /// How much of what it plays has Write Defaults off; below 1 during a cross-fade with a state that has it on.
-    pub(crate) share: f32,
+/// What a layer finds in its group: the pose of the layers below it and the group's last one.
+pub(crate) struct Under<'a> {
+    pub(crate) pose: &'a [f32],
+    /// Slots the layers below wrote; the others of `pose` are at their defaults.
+    pub(crate) written: &'a [bool],
+    pub(crate) last: &'a [f32],
+    /// A layer below wrote every slot that can be held.
+    pub(crate) held: bool,
+}
+
+/// What a layer wrote last: a state with Write Defaults off and no motion plays it, and an interrupted cross-fade goes
+/// on from it.
+pub(crate) struct Memory {
+    val: Vec<f32>,
+    slots: Vec<Slot>,
+}
+
+impl Memory {
+    pub(crate) fn new(defaults: &[f32]) -> Self {
+        Self {
+            val: defaults.to_vec(),
+            slots: Vec::with_capacity(defaults.len()),
+        }
+    }
+
+    /// The layer's last values, for an interruption snapshot.
+    pub(crate) fn snapshot(&self) -> Vec<(Slot, f32)> {
+        self.slots.iter().map(|&s| (s, self.val[s as usize])).collect()
+    }
 }
 
 /// Scratch buffers for evaluating one layer at a time.
@@ -35,6 +57,30 @@ pub(crate) struct Mixer {
     leaves: Vec<Leaf>,
 }
 
+/// What a source does to slots it does not animate (recorded, ADR 0185).
+#[derive(Clone, Copy, PartialEq)]
+enum Fill {
+    /// Write Defaults on: the default.
+    Rest,
+    /// Write Defaults off: what the layers below wrote, else the group's last value.
+    Hold,
+    /// Write Defaults on, no motion: what the layers below give.
+    Below,
+    /// Write Defaults off, no motion: what the layer wrote last.
+    Frozen,
+}
+
+impl Fill {
+    fn of(s: &State) -> Self {
+        match (s.unwritten, s.motion.is_some()) {
+            (Unwritten::Rest, true) => Fill::Rest,
+            (Unwritten::Hold, true) => Fill::Hold,
+            (Unwritten::Rest, false) => Fill::Below,
+            (Unwritten::Hold, false) => Fill::Frozen,
+        }
+    }
+}
+
 impl Mixer {
     pub(crate) fn new(slots: usize) -> Self {
         Self {
@@ -42,17 +88,25 @@ impl Mixer {
             held: vec![0.0; slots],
             val: vec![0.0; slots],
             mark: vec![false; slots],
-            written: Vec::new(),
+            written: Vec::with_capacity(slots),
             sample: vec![0.0; slots],
             base: vec![0.0; slots],
             leaves: Vec::new(),
         }
     }
 
-    /// Evaluates layer `li` over the incoming pose `inp` into `val`, for every slot a source with weight above 0
-    /// animates. A source not animating a written slot contributes the default (Write Defaults on) or the
-    /// incoming value (off); weight short of 1 goes to the default.
-    pub(crate) fn layer(&mut self, c: &Controller, li: usize, run: &LayerRun, params: &[f32], inp: &[f32]) {
+    /// Evaluates layer `li` over `under` into `val`, for every slot a source with weight above 0 animates and, when a
+    /// Write Defaults off motion plays, every other slot too; returns whether it holds those. What a source gives the
+    /// slots it does not animate is its [`Fill`]; clip weight short of 1 goes to the default.
+    pub(crate) fn layer(
+        &mut self,
+        c: &Controller,
+        li: usize,
+        run: &LayerRun,
+        params: &[f32],
+        under: &Under,
+        memory: Option<&Memory>,
+    ) -> bool {
         for &s in &self.written {
             self.acc[s as usize] = 0.0;
             self.held[s as usize] = 0.0;
@@ -63,44 +117,60 @@ impl Mixer {
         let defaults = &c.bound.bindings.defaults;
         let states = &c.animator.layers[li].state_machine.states;
         let progress = run.active.map_or(0.0, |a| a.progress.clamp(0.0, 1.0));
-        // Total weight of Write Defaults off sources.
-        let mut off = 0.0;
-        let mut sources: [Option<(f32, Src)>; 2] = [None, None];
-        sources[0] = Some((
-            1.0 - progress,
-            match &run.from {
-                From::State(p) => Src::State(*p),
-                From::Snapshot(_) => Src::Snapshot,
-            },
-        ));
-        if let Some(a) = &run.active {
-            sources[1] = Some((progress, Src::State(a.to)));
+        let source = |f: &'_ From| match f {
+            From::State(p) => (Src::State(*p), Fill::of(&states[p.state as usize])),
+            // A snapshot keeps the Write Defaults of the state it was taken in.
+            From::Snapshot(_) => (Src::Snapshot, Fill::of(&states[run.current as usize])),
+        };
+        let mut from = &run.from;
+        let to = run
+            .active
+            .map(|a| (Src::State(a.to), Fill::of(&states[a.to.state as usize])));
+        let mut sources = [Some((1.0 - progress, source(from))), to.map(|t| (progress, t))];
+        // The first layer of a group has nothing below: a motionless Write Defaults on state leaves the other source
+        // alone, whatever its weight, also in the update in which the transition ends.
+        if c.first_in_group[li] {
+            let below = |s: &Option<(f32, (Src, Fill))>| matches!(s, Some((_, (Src::State(_), Fill::Below))));
+            match (below(&sources[0]), &sources[1], &run.past) {
+                (true, Some((_, t)), _) => sources = [None, Some((1.0, *t))],
+                (true, None, Some(past)) => {
+                    from = past;
+                    sources[0] = Some((1.0, source(past)));
+                }
+                (false, ..) if below(&sources[1]) => sources = [Some((1.0, source(from))), None],
+                _ => {}
+            }
         }
-        for (ws, src) in sources.into_iter().flatten() {
+        // Weight of the sources that hold and of those that pass the layers below through; `off` counts the clips' own
+        // weights, which the slots they animate feed back.
+        let (mut off, mut holding, mut passing, mut rest) = (0.0, 0.0, 0.0, 0.0);
+        for (ws, (src, fill)) in sources.into_iter().flatten() {
             if ws <= 0.0 {
                 continue;
             }
-            let wd = match src {
-                // A snapshot keeps the Write Defaults of the state it was taken in.
-                Src::Snapshot => writes_defaults(&states[run.current as usize]),
-                Src::State(p) => writes_defaults(&states[p.state as usize]),
-            };
-            let hold = if wd || additive { 0.0 } else { ws };
+            let hold = if fill == Fill::Hold && !additive { ws } else { 0.0 };
+            holding += hold;
+            match fill {
+                Fill::Rest => rest += ws,
+                Fill::Below => passing += ws,
+                Fill::Hold | Fill::Frozen => {}
+            }
             match src {
                 Src::Snapshot => {
-                    let From::Snapshot(snap) = &run.from else {
-                        unreachable!()
-                    };
+                    let From::Snapshot(snap) = from else { unreachable!() };
                     off += hold;
                     for &(s, v) in snap {
-                        let su = s as usize;
-                        let reference = match (additive, c.rot[su]) {
-                            (false, _) => defaults[su],
-                            (true, 0) => 0.0,
-                            (true, k) => IDENTITY[k as usize - 1],
-                        };
-                        self.add(s, ws * (v - reference));
-                        self.held[su] += hold;
+                        self.add(s, ws * (v - reference(c, defaults, s as usize, additive)));
+                        self.held[s as usize] += hold;
+                    }
+                }
+                Src::State(_) if fill == Fill::Frozen => {
+                    let m = memory.expect("a layer with such a state has a memory");
+                    for &s in &m.slots {
+                        self.add(
+                            s,
+                            ws * (m.val[s as usize] - reference(c, defaults, s as usize, additive)),
+                        );
                     }
                 }
                 Src::State(p) => {
@@ -118,31 +188,71 @@ impl Mixer {
                 }
             }
         }
-        self.written.sort_unstable();
-        let mut i = 0;
-        while i < self.written.len() {
+        let passing = if additive { 0.0 } else { passing };
+        // Holding what a layer below holds already changes nothing, unless a state with Write Defaults on or a frozen
+        // one mixes in, or the layer has to remember it.
+        let animated = self.written.len();
+        let mixed = rest > 0.0 || holding + passing < 1.0;
+        if holding > 0.0 && (!under.held || mixed || c.freezes[li]) {
+            for s in 0..defaults.len() {
+                if !self.mark[s] && !c.human[s] {
+                    self.written.push(s as Slot);
+                }
+            }
+        }
+        // What holding gives slot `s`.
+        let hold = |s: usize| match () {
+            () if c.human[s] => defaults[s],
+            () if under.written[s] => under.pose[s],
+            () => under.last[s],
+        };
+        for i in 0..self.written.len() {
             let s = self.written[i] as usize;
+            if c.rot[s] > 1 {
+                continue;
+            }
+            let n = if c.rot[s] == 1 { 4 } else { 1 };
+            if i >= animated {
+                // Nothing animates it: exact when it is only held.
+                if holding == 1.0 {
+                    (s..s + n).for_each(|k| self.val[k] = hold(k));
+                    continue;
+                }
+                off = holding;
+            }
             let keep = off - self.held[s];
-            if c.rot[s] == 1 {
+            if n == 4 {
                 let d = quat(defaults, s);
-                let input = align(quat(inp, s), d);
+                let kept = align(std::array::from_fn(|k| hold(s + k)), d);
+                let below = align(quat(under.pose, s), d);
                 let q: [f32; 4] = std::array::from_fn(|k| {
                     if additive {
                         IDENTITY[k] + self.acc[s + k]
                     } else {
-                        d[k] + self.acc[s + k] + keep * (input[k] - d[k])
+                        d[k] + self.acc[s + k] + keep * (kept[k] - d[k]) + passing * (below[k] - d[k])
                     }
                 });
                 self.val[s..s + 4].copy_from_slice(&qnormalize(q));
-                i += 4;
             } else {
+                let d = defaults[s];
                 self.val[s] = if additive {
                     self.acc[s]
                 } else {
-                    defaults[s] + self.acc[s] + keep * (inp[s] - defaults[s])
+                    d + self.acc[s] + keep * (hold(s) - d) + passing * (under.pose[s] - d)
                 };
-                i += 1;
             }
+        }
+        self.written[animated..]
+            .iter()
+            .for_each(|&s| self.mark[s as usize] = true);
+        holding > 0.0
+    }
+
+    /// Keeps the evaluated layer for the states that freeze it.
+    pub(crate) fn remember(&self, m: &mut Memory) {
+        m.slots.clone_from(&self.written);
+        for &s in &self.written {
+            m.val[s as usize] = self.val[s as usize];
         }
     }
 
@@ -196,60 +306,23 @@ impl Mixer {
         self.acc[su] += v;
     }
 
-    /// The layer's values, for an interruption snapshot.
-    pub(crate) fn snapshot(&self) -> Vec<(Slot, f32)> {
-        self.written.iter().map(|&s| (s, self.val[s as usize])).collect()
-    }
-
-    /// Gives the evaluated additive layer's slots that no lower layer wrote what Unity adds to: the default, or the last
-    /// frame's value as far as the lower layers of its controller in `held` keep it, each within its mask: the lowest
-    /// by its weight, then those in a cross-fade by their share (recorded, ADR 0184).
-    pub(crate) fn start(&self, c: &Controller, li: usize, held: &[Held], pose: &mut [f32], written: &[bool]) {
-        let defaults = &c.bound.bindings.defaults;
-        let group = |l: usize| c.animator.layers[l].group;
-        let allows = |l: usize, s: usize| c.masks[l].as_deref().is_none_or(|m| m[s]);
-        let mut i = 0;
-        while i < self.written.len() {
-            let s = self.written[i] as usize;
-            let n = if c.rot[s] == 1 { 4 } else { 1 };
-            i += n;
-            if written[s] || !allows(li, s) {
-                continue;
-            }
-            let mut kept: Option<f32> = None;
-            for h in (held.iter()).filter(|h| group(h.layer) == group(li) && allows(h.layer, s)) {
-                let below = kept.unwrap_or(0.0);
-                kept = if h.share < 1.0 {
-                    Some(below + h.weight * (h.share - below))
-                } else {
-                    kept.or(Some(h.weight))
-                };
-            }
-            let lost = 1.0 - kept.unwrap_or(0.0);
-            if n == 4 {
-                let last = quat(pose, s);
-                let q = qnormalize(lerp(last, align(quat(defaults, s), last), lost));
-                pose[s..s + 4].copy_from_slice(&q);
-            } else {
-                pose[s] += lost * (defaults[s] - pose[s]);
-            }
-        }
-    }
-
     /// Blends the evaluated layer over `pose` at `weight`, within its mask; marks written slots.
     pub(crate) fn apply(&self, c: &Controller, li: usize, weight: f32, pose: &mut [f32], written: &mut [bool]) {
         let additive = c.animator.layers[li].blending == LayerBlending::Additive;
         let mask = c.masks[li].as_deref();
-        let mut i = 0;
-        while i < self.written.len() {
-            let su = self.written[i] as usize;
-            let rot = c.rot[su] == 1;
-            let n = if rot { 4 } else { 1 };
-            i += n;
-            if mask.is_some_and(|m| !m[su]) {
+        for &s in &self.written {
+            let su = s as usize;
+            // A rotation goes with its first slot; masks list nodes, so its slots pass together.
+            if c.rot[su] > 1 || mask.is_some_and(|m| !m[su]) {
                 continue;
             }
+            let rot = c.rot[su] == 1;
+            let n = if rot { 4 } else { 1 };
             written[su..su + n].fill(true);
+            if weight == 1.0 && !additive {
+                pose[su..su + n].copy_from_slice(&self.val[su..su + n]);
+                continue;
+            }
             if rot {
                 let cur = quat(pose, su);
                 let q = if additive {
@@ -265,6 +338,31 @@ impl Mixer {
                 pose[su] += weight * (self.val[su] - pose[su]);
             }
         }
+    }
+}
+
+/// Stacks a group's written slots over the groups below at `weight`; entries stay their group's own.
+pub(crate) fn stack(c: &Controller, weight: f32, from: &[f32], by: &[bool], pose: &mut [f32], written: &mut [bool]) {
+    for s in (0..from.len()).filter(|&s| by[s] && c.rot[s] <= 1) {
+        let n = if c.rot[s] == 1 { 4 } else { 1 };
+        written[s..s + n].fill(true);
+        if weight == 1.0 {
+            pose[s..s + n].copy_from_slice(&from[s..s + n]);
+        } else if n == 4 {
+            let cur = quat(pose, s);
+            pose[s..s + 4].copy_from_slice(&qnormalize(lerp(cur, align(quat(from, s), cur), weight)));
+        } else {
+            pose[s] += weight * (from[s] - pose[s]);
+        }
+    }
+}
+
+/// What the weighted sums of a slot are relative to.
+fn reference(c: &Controller, defaults: &[f32], s: usize, additive: bool) -> f32 {
+    match (additive, c.rot[s]) {
+        (false, _) => defaults[s],
+        (true, 0) => 0.0,
+        (true, k) => IDENTITY[k as usize - 1],
     }
 }
 

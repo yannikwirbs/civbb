@@ -13,8 +13,9 @@ Root-level. The document's behaviour: a layered state machine (ADR 0085 point 4)
   - A state plays an optional `motion` (`{"type": "clip", "clip": n}` or a blend tree: `simple_1d`,
     `simple_directional_2d`, `freeform_directional_2d`, `freeform_cartesian_2d` or `direct`, children nesting further
     motions), has `transitions`, optional speed, cycle offset, time and mirror parameters, `actions` run on entry and
-    an `unwritten` rule: `hold` keeps what the state does not write at its last value, `rest` returns it to its rest
-    value (a state without a motion writes nothing, ADR 0065).
+    an `unwritten` rule: while a state with `hold` plays, what nothing in its group writes keeps its last value; `rest`
+    returns it to its rest value. A state without a motion freezes what its layer wrote last (`hold`) or writes nothing
+    (`rest`). Each group is evaluated on its own and then laid over the groups before it (ADR 0185).
   - A transition goes to `{"type": "state", "state": n}` in the same layer or `{"type": "exit"}` (leave through the
     exit, then run the entry transitions again), when all its `conditions` hold (an entry compared by `mode` with a
     `threshold`) and its exit time, if any, has passed; it blends over `duration` and may be interrupted per

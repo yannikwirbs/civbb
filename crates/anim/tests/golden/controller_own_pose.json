@@ -1,0 +1,28 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): a controller above blends partly weighted layers and holds slots over its own pose, not over the controller below.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "go2", "kind": "bool", "default": 0}, {"name": "go3", "kind": "bool", "default": 0}],
+  "clips": {
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 15]]]]},
+    "R": {"length": 1, "looping": false, "curves": [["A.x", [[0, 1], [1, 2]]]]},
+    "O": {"length": 1, "looping": false, "curves": [["B.x", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "R"}, "wd": true}]},
+    {"name": "m", "states": [{"name": "s", "motion": null, "wd": true}], "group": 1},
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0.25}]}, {"name": "q", "motion": {"clip": "O"}, "wd": false, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.25}]}], "weight": 0.5, "group": 1}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 3, "B.x": 0, "T": "p"}},
+    {"expect": {"A.x": 3.5, "B.x": 0, "T": "p"}},
+    {"expect": {"A.x": 4, "B.x": 0, "T": "p"}},
+    {"set": {"go": 1}, "expect": {"A.x": 4.5, "B.x": 0, "T": "p"}},
+    {"set": {"go2": 1}, "expect": {"A.x": 3.9, "B.x": 0.2, "T": "p"}},
+    {"expect": {"A.x": 2.66, "B.x": 0.4, "T": "p"}},
+    {"set": {"go": 0}, "expect": {"A.x": 1.33, "B.x": 0.5, "T": "q"}},
+    {"set": {"go3": 1}, "expect": {"A.x": 0.665, "B.x": 0.5, "T": "q"}},
+    {"expect": {"A.x": 1.3995, "B.x": 0.3, "T": "q"}},
+    {"expect": {"A.x": 2.93995, "B.x": 0.1, "T": "q"}}
+  ]
+}

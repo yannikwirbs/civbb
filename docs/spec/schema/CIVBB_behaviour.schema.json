@@ -2015,12 +2015,12 @@
       "oneOf": [
         {
           "const": "hold",
-          "description": "They keep the value last written.",
+          "description": "They keep the value last written while the state plays. A state without a motion freezes what its layer wrote last.",
           "type": "string"
         },
         {
           "const": "rest",
-          "description": "They return to their rest values. A state without a motion writes nothing (ADR 0065).",
+          "description": "They return to their rest values. A state without a motion writes nothing (ADR 0185).",
           "type": "string"
         }
       ]

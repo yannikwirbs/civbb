@@ -2,7 +2,9 @@
 //! with the AnimatorController API, steps it frame by frame as `golden.rs` does (parameters set, then one update of
 //! `dt`) and records every expected value and current state, so the cases' expectations come from Unity. Material
 //! keys (`<node>:<material>:<property>`) read what the material's shader receives, in curve units: the renderer's
-//! property block (which the animator writes) when it has the property, else the material's own value.
+//! property block (which the animator writes) when it has the property, else the material's own value. `@<parameter>` is
+//! a parameter as a clip animates it, read from the controller of group 0 (`@<parameter>@<group>`: of another), and
+//! `~<muscle>` a humanoid muscle of the test skeleton of `Muscles.cs`.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -73,6 +75,9 @@ public static class Goldens
                 go.AddComponent<MeshRenderer>().sharedMaterials = specs.Select(o => MaterialOf(D(o))).ToArray();
             }
         }
+        Avatar avatar = null;
+        if (c["clips"] is Dictionary<string, object> all && all.Values.Any(k => L(D(k)["curves"]).Any(x => ((string)L(x)[0])[0] == '~')))
+            avatar = Muscles.BuildAvatar(root, false, new[] { 0.5f, 0.5f, 0.5f, 0.5f }, out _, out _);
         // One controller per layer group, all with every parameter, stacked by a layer mixer as playable layers are.
         int groups = 1 + L(c["layers"]).Max(l => Get(D(l), "group") is object g ? (int)N(g) : 0);
         var ctrls = Enumerable.Range(0, groups).Select(_ => new AnimatorController()).ToArray();
@@ -102,7 +107,7 @@ public static class Goldens
                 var target = (string)curve[0];
                 int colon = target.IndexOf(':');
                 int dot = colon >= 0 ? colon : target.LastIndexOf('.');
-                var (path, prop) = (target.Substring(0, dot), target.Substring(dot + 1));
+                var (path, prop) = (target.Substring(0, Math.Max(dot, 0)), target.Substring(dot + 1));
                 var keys = L(curve[1]).Select(k => (N(L(k)[0]), N(L(k)[1]))).ToList();
                 // Linear tangents, as golden.rs builds them; a flat key at the clip's length gives Unity its length.
                 if (keys[keys.Count - 1].Item1 < length)
@@ -113,7 +118,9 @@ public static class Goldens
                     float slope(int a, int b) => (keys[b].Item2 - keys[a].Item2) / (keys[b].Item1 - keys[a].Item1);
                     frames[i] = new Keyframe(keys[i].Item1, keys[i].Item2, i > 0 ? slope(i - 1, i) : 0f, i + 1 < keys.Count ? slope(i, i + 1) : 0f);
                 }
-                if (colon >= 0)
+                if (target[0] == '@' || target[0] == '~')
+                    clip.SetCurve("", typeof(Animator), target.Substring(1), new AnimationCurve(frames));
+                else if (colon >= 0)
                     clip.SetCurve(path, typeof(MeshRenderer), "material." + prop, new AnimationCurve(frames));
                 else if (prop == "active")
                     clip.SetCurve(path, typeof(GameObject), "m_IsActive", new AnimationCurve(frames));
@@ -236,20 +243,14 @@ public static class Goldens
         }
         var animator = root.AddComponent<Animator>();
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        animator.avatar = avatar;
         var graph = PlayableGraph.Create();
         var playables = ctrls.Select(ctrl => AnimatorControllerPlayable.Create(graph, ctrl)).ToArray();
         var output = AnimationPlayableOutput.Create(graph, "o", animator);
-        if (groups == 1)
-        {
-            output.SetSourcePlayable(playables[0]);
-        }
-        else
-        {
-            var mixer = AnimationLayerMixerPlayable.Create(graph, groups);
-            for (int i = 0; i < groups; i++)
-                mixer.ConnectInput(i, playables[i], 0, 1f);
-            output.SetSourcePlayable(mixer);
-        }
+        var mixer = AnimationLayerMixerPlayable.Create(graph, groups);
+        for (int i = 0; i < groups; i++)
+            mixer.ConnectInput(i, playables[i], 0, 1f);
+        output.SetSourcePlayable(mixer);
         float dt = N(c["dt"]);
         var s = new StringBuilder("[");
         int f = 0;
@@ -270,6 +271,22 @@ public static class Goldens
             var parts = new List<string>();
             foreach (var key in D(frame["expect"]).Keys)
             {
+                if (key[0] == '@')
+                {
+                    var at = key.Substring(1).Split('@');
+                    var from = playables[at.Length > 1 ? int.Parse(at[1]) : 0];
+                    parts.Add(Str(key) + ": " + from.GetFloat(at[0]).ToString("R", CultureInfo.InvariantCulture));
+                    continue;
+                }
+                if (key[0] == '~')
+                {
+                    var pose = new HumanPose();
+                    using (var handler = new HumanPoseHandler(avatar, root.transform))
+                        handler.GetHumanPose(ref pose);
+                    int muscle = Array.IndexOf(HumanTrait.MuscleName, key.Substring(1));
+                    parts.Add(Str(key) + ": " + pose.muscles[muscle].ToString("R", CultureInfo.InvariantCulture));
+                    continue;
+                }
                 if (key.Contains(':'))
                 {
                     var v = MaterialValue(nodes, key);

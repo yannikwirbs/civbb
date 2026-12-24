@@ -220,7 +220,7 @@
       "visemes": 15
     },
     {
-      "animator_bytes": 1071,
+      "animator_bytes": 1500,
       "audio_bytes": 0,
       "audio_clips": 0,
       "audio_sources": 0,
@@ -236,7 +236,7 @@
       "expression_params": 2,
       "human_bones": 21,
       "keys": 4,
-      "layers": 1,
+      "layers": 2,
       "lod": [
         {
           "triangles": 2192,
@@ -254,22 +254,22 @@
       "materials": 2,
       "meshes": 3,
       "nodes": 29,
-      "parameters": 3,
+      "parameters": 2,
       "shape_deltas": 195,
       "skinned_meshes": 3,
       "stage": "collapse",
-      "states": 2,
+      "states": 4,
       "synced_bits": 2,
       "texture_bytes": 0,
       "textures": 0,
       "toon_materials": 2,
-      "transitions": 0,
+      "transitions": 4,
       "triangles": 2192,
       "vertices": 1376,
       "visemes": 15
     },
     {
-      "animator_bytes": 1071,
+      "animator_bytes": 1500,
       "audio_bytes": 0,
       "audio_clips": 0,
       "audio_sources": 0,
@@ -285,7 +285,7 @@
       "expression_params": 2,
       "human_bones": 21,
       "keys": 4,
-      "layers": 1,
+      "layers": 2,
       "lod": [
         {
           "triangles": 2192,
@@ -303,16 +303,16 @@
       "materials": 2,
       "meshes": 3,
       "nodes": 29,
-      "parameters": 3,
+      "parameters": 2,
       "shape_deltas": 195,
       "skinned_meshes": 3,
       "stage": "compress",
-      "states": 2,
+      "states": 4,
       "synced_bits": 2,
       "texture_bytes": 0,
       "textures": 0,
       "toon_materials": 2,
-      "transitions": 0,
+      "transitions": 4,
       "triangles": 2192,
       "vertices": 1376,
       "visemes": 15

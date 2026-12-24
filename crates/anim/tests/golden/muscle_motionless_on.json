@@ -1,0 +1,26 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): against a Write Defaults on state without a motion it fades to the layer below.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "go2", "kind": "bool", "default": 0}, {"name": "go3", "kind": "bool", "default": 0}],
+  "clips": {
+    "M": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, 0.5], [1, 1.5]]]]},
+    "R": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.1], [1, -0.2]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "R"}, "wd": true}]},
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0.25}]}, {"name": "q", "motion": null, "wd": true, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.25}]}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"~Left Arm Down-Up": 0.6}},
+    {"expect": {"~Left Arm Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": 0.8}},
+    {"set": {"go": 1}, "expect": {"~Left Arm Down-Up": 0.9}},
+    {"set": {"go2": 1}, "expect": {"~Left Arm Down-Up": 0.54}},
+    {"expect": {"~Left Arm Down-Up": 0.092}},
+    {"set": {"go": 0}, "expect": {"~Left Arm Down-Up": -0.17}},
+    {"set": {"go3": 1}, "expect": {"~Left Arm Down-Up": -0.18}},
+    {"expect": {"~Left Arm Down-Up": 0.126}},
+    {"expect": {"~Left Arm Down-Up": 0.52}}
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): an exit time above 1 reached in the update in which the fade into the state ends is missed for good.",
+  "nodes": [{"name": "A"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "M": {"length": 0.3, "looping": false, "curves": [["A.x", [[0, 0], [0.3, 3]]]]},
+    "R": {"length": 0.3, "looping": false, "curves": [["A.x", [[0, 10], [0.3, 13]]]]},
+    "Q": {"length": 1, "looping": false, "curves": [["A.x", [[0, -3]]]]}
+  },
+  "layers": [
+    {"name": "T", "states": [{"name": "a", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "b", "if": ["go"], "duration": 0.35}]}, {"name": "b", "motion": {"clip": "R"}, "wd": true, "transitions": [{"to": "c", "exit_time": 1.2, "duration": 0}]}, {"name": "c", "motion": {"clip": "Q"}, "wd": true}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"T": "a"}},
+    {"set": {"go": 1}, "expect": {"T": "a"}},
+    {"expect": {"T": "a"}},
+    {"expect": {"T": "a"}},
+    {"expect": {"T": "a"}},
+    {"expect": {"T": "b"}},
+    {"expect": {"T": "b"}},
+    {"expect": {"T": "b"}},
+    {"expect": {"T": "b"}},
+    {"expect": {"T": "b"}},
+    {"expect": {"T": "b"}},
+    {"expect": {"T": "b"}}
+  ]
+}

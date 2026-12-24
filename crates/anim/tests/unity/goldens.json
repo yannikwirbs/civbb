@@ -2,15 +2,15 @@
   "unity": "6000.3.28f1",
   "cases": {
     "additive_fade_over_hold": [
-      {"A.x": 0.1, "C.x": 1, "L": "Off"},
-      {"A.x": 0.2, "C.x": 1, "L": "Off"},
-      {"A.x": 0.3, "C.x": 1, "L": "Off"},
-      {"A.x": 0.333333343, "C.x": 1, "L": "Off"},
-      {"A.x": 0.2851852, "C.x": 1, "L": "Off"},
-      {"A.x": 0.195061713, "C.x": 1, "L": "Off"},
-      {"A.x": 0.121673509, "C.x": 1, "L": "Off"},
-      {"A.x": 0.221673518, "C.x": 1, "L": "On"},
-      {"A.x": 0.3216735, "C.x": 1, "L": "On"}
+      {"B.x": 1, "A.x": 0.1, "C.x": 1, "L": "Off"},
+      {"B.x": 1, "A.x": 0.2, "C.x": 1, "L": "Off"},
+      {"B.x": 1, "A.x": 0.3, "C.x": 1, "L": "Off"},
+      {"B.x": 0.7777778, "A.x": 0.333333343, "C.x": 1, "L": "Off"},
+      {"B.x": 0.5555555, "A.x": 0.2851852, "C.x": 1, "L": "Off"},
+      {"B.x": 0.333333254, "A.x": 0.195061713, "C.x": 1, "L": "Off"},
+      {"B.x": 0.111111045, "A.x": 0.121673509, "C.x": 1, "L": "Off"},
+      {"B.x": 1, "A.x": 0.221673518, "C.x": 1, "L": "On"},
+      {"B.x": 1, "A.x": 0.3216735, "C.x": 1, "L": "On"}
     ],
     "additive_other_controller": [
       {"A.x": 0.1, "B.x": 1, "C.x": 0},
@@ -27,11 +27,11 @@
       {"A.x": 0.1, "B.x": 1, "C.x": 0, "L": "On"}
     ],
     "additive_partial_hold": [
-      {"A.x": 0.1, "D.x": 0.1, "C.x": 1},
-      {"A.x": 0.15, "D.x": 0.2, "C.x": 1},
-      {"A.x": 0.175000012, "D.x": 0.3, "C.x": 1},
-      {"A.x": 0.1875, "D.x": 0.4, "C.x": 1},
-      {"A.x": 0.19375, "D.x": 0.5, "C.x": 1}
+      {"B.x": 0.5, "A.x": 0.1, "D.x": 0.1, "C.x": 1},
+      {"B.x": 0.5, "A.x": 0.15, "D.x": 0.2, "C.x": 1},
+      {"B.x": 0.5, "A.x": 0.175000012, "D.x": 0.3, "C.x": 1},
+      {"B.x": 0.5, "A.x": 0.1875, "D.x": 0.4, "C.x": 1},
+      {"B.x": 0.5, "A.x": 0.19375, "D.x": 0.5, "C.x": 1}
     ],
     "additive_without_hold": [
       {"A.x": 0.1, "B.x": 1, "C.x": 0},
@@ -44,6 +44,42 @@
       {"A.x": 0.25, "B.x": 0.75, "C.x": 0},
       {"A.x": 0, "B.x": 0.75, "C.x": 0.25},
       {"A.x": 0, "B.x": 0, "C.x": 1}
+    ],
+    "controller_additive": [
+      {"A.x": 0.1, "C.x": 1},
+      {"A.x": 0.2, "C.x": 1},
+      {"A.x": 0.3, "C.x": 1},
+      {"A.x": 0.4, "C.x": 1},
+      {"A.x": 0.5, "C.x": 1},
+      {"A.x": 0.6, "C.x": 1},
+      {"A.x": 0.700000048, "C.x": 1},
+      {"A.x": 0.8000001, "C.x": 1},
+      {"A.x": 0.9000001, "C.x": 1},
+      {"A.x": 1.00000012, "C.x": 1}
+    ],
+    "controller_hold_overwrites": [
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5},
+      {"A.x": 0, "C.x": 0.5}
+    ],
+    "controller_own_pose": [
+      {"A.x": 3, "B.x": 0, "T": "p"},
+      {"A.x": 3.5, "B.x": 0, "T": "p"},
+      {"A.x": 4, "B.x": 0, "T": "p"},
+      {"A.x": 4.5, "B.x": 0, "T": "p"},
+      {"A.x": 3.9, "B.x": 0.2, "T": "p"},
+      {"A.x": 2.65999985, "B.x": 0.4, "T": "p"},
+      {"A.x": 1.32999992, "B.x": 0.5, "T": "q"},
+      {"A.x": 0.664999962, "B.x": 0.5, "T": "q"},
+      {"A.x": 1.3995, "B.x": 0.3, "T": "q"},
+      {"A.x": 2.93995, "B.x": 0.099999994, "T": "q"}
     ],
     "directional_2d": [
       {"centre0.x": 1, "centre1.x": 0, "centre2.x": 0, "centre3.x": 0, "centre4.x": 0, "no_centre0.x": 0.25, "no_centre1.x": 0.25, "no_centre2.x": 0.25, "no_centre3.x": 0.25, "opposite0.x": 1, "opposite1.x": 0, "opposite2.x": 0, "opposite_no_centre0.x": 0.5, "opposite_no_centre1.x": 0.5, "forward0.x": 0.333333343, "forward1.x": 0.333333343, "forward2.x": 0.333333343, "forward_centre0.x": 1, "forward_centre1.x": 0, "forward_centre2.x": 0, "forward_centre3.x": 0, "alone0.x": 1, "alone_centre0.x": 1, "alone_centre1.x": 0, "same_direction0.x": 1, "same_direction1.x": 0, "same_direction2.x": 0, "same_direction3.x": 0},
@@ -63,6 +99,32 @@
       {"centre0.x": 0.0500000119, "centre1.x": 0.7, "centre2.x": 0.25, "centre3.x": 0, "centre4.x": 0, "no_centre0.x": 0.7125, "no_centre1.x": 0.2625, "no_centre2.x": 0.012500003, "no_centre3.x": 0.012500003, "opposite0.x": 0, "opposite1.x": 0, "opposite2.x": 0, "opposite_no_centre0.x": 0, "opposite_no_centre1.x": 0, "forward0.x": 0.514285743, "forward1.x": 0.421428561, "forward2.x": 0.06428571, "forward_centre0.x": 0.192857116, "forward_centre1.x": 0.450000018, "forward_centre2.x": 0.357142866, "forward_centre3.x": 0, "alone0.x": 1, "alone_centre0.x": 1, "alone_centre1.x": 0, "same_direction0.x": 0.0500000119, "same_direction1.x": 0.25, "same_direction2.x": 0, "same_direction3.x": 0.7},
       {"centre0.x": 0.0500000119, "centre1.x": 0.9, "centre2.x": 0.05, "centre3.x": 0, "centre4.x": 0, "no_centre0.x": 0.912499964, "no_centre1.x": 0.0625, "no_centre2.x": 0.012500003, "no_centre3.x": 0.012500003, "opposite0.x": 0, "opposite1.x": 0, "opposite2.x": 0, "opposite_no_centre0.x": 0, "opposite_no_centre1.x": 0, "forward0.x": 0.8761904, "forward1.x": 0.09761906, "forward2.x": 0.02619048, "forward_centre0.x": 0.07857144, "forward_centre1.x": 0.849999964, "forward_centre2.x": 0.0714285746, "forward_centre3.x": 0, "alone0.x": 1, "alone_centre0.x": 1, "alone_centre1.x": 0, "same_direction0.x": 0.0500000119, "same_direction1.x": 0.05, "same_direction2.x": 0, "same_direction3.x": 0.9}
     ],
+    "entry_held_by_first_layer": [
+      {"@p": 6, "T": "p"},
+      {"@p": 7, "T": "p"},
+      {"@p": 8, "T": "p"},
+      {"@p": 9, "T": "p"},
+      {"@p": 9.6, "T": "p"},
+      {"@p": 9.88, "T": "p"},
+      {"@p": 9.88, "T": "q"},
+      {"@p": 9.88, "T": "q"},
+      {"@p": 8.328001, "T": "q"},
+      {"@p": 7.2656, "T": "q"},
+      {"@p": 8, "T": "p"}
+    ],
+    "entry_rests_above": [
+      {"@p": 6, "T": "p"},
+      {"@p": 7, "T": "p"},
+      {"@p": 8, "T": "p"},
+      {"@p": 9, "T": "p"},
+      {"@p": 6.4, "T": "p"},
+      {"@p": 2.99999976, "T": "p"},
+      {"@p": 1, "T": "q"},
+      {"@p": 1, "T": "q"},
+      {"@p": 3, "T": "q"},
+      {"@p": 5.79999971, "T": "q"},
+      {"@p": 8, "T": "p"}
+    ],
     "exit_time_fade": [
       {"L": "S1", "A.x": 0.2, "B.x": 0},
       {"A.x": 0.4, "B.x": 0},
@@ -70,6 +132,20 @@
       {"L": "S1", "A.x": 0.64, "B.x": 0.200000048},
       {"L": "S2", "A.x": 0, "B.x": 1},
       {"L": "S2", "A.x": 0, "B.x": 1}
+    ],
+    "exit_time_missed_at_fade_end": [
+      {"T": "a"},
+      {"T": "a"},
+      {"T": "a"},
+      {"T": "a"},
+      {"T": "a"},
+      {"T": "b"},
+      {"T": "b"},
+      {"T": "b"},
+      {"T": "b"},
+      {"T": "b"},
+      {"T": "b"},
+      {"T": "b"}
     ],
     "exit_time_reversed": [
       {"at75.x": 0.85, "fade.x": 0.85, "fast.x": 0.7, "negative.x": 0.85, "into.x": 0.15, "into_offset.x": 0.15, "backwards.x": 0.85, "both.x": 1, "Lat75": "a", "Lfade": "a", "Lfast": "a", "Lnegative": "a", "Linto": "a", "Linto_offset": "a", "Lbackwards": "a", "Lboth": "a"},
@@ -95,6 +171,52 @@
       {"L": "S2", "A.x": 0, "B.x": 1},
       {"L": "S2", "A.x": 0, "B.x": 1},
       {"L": "S2", "A.x": 0, "B.x": 1}
+    ],
+    "fade_off_on_over_hold": [
+      {"A.x": 5, "C.x": 1, "k": "w", "T": "p"},
+      {"A.x": 5, "C.x": 1, "k": "w", "T": "p"},
+      {"A.x": 5, "C.x": 1, "k": "w", "T": "p"},
+      {"A.x": 5, "C.x": 1, "k": "w", "T": "p"},
+      {"A.x": 3, "C.x": 0.6, "k": "e", "T": "p"},
+      {"A.x": 0.599999964, "C.x": 0.199999988, "k": "e", "T": "p"},
+      {"A.x": 0.599999964, "C.x": 1, "k": "e", "T": "q"},
+      {"A.x": 0.599999964, "C.x": 1, "k": "e", "T": "q"},
+      {"A.x": 0.24, "C.x": 0.4, "k": "e", "T": "q"},
+      {"A.x": 0.192, "C.x": 0.8, "k": "e", "T": "q"}
+    ],
+    "fade_off_on_rests_every_slot": [
+      {"A.x": 1.1, "T": "p"},
+      {"A.x": 1.2, "T": "p"},
+      {"A.x": 1.3, "T": "p"},
+      {"A.x": 1.4, "T": "p"},
+      {"A.x": 0.900000036, "T": "p"},
+      {"A.x": 0.32, "T": "p"},
+      {"A.x": 1.7, "T": "q"},
+      {"A.x": 1.80000007, "T": "q"},
+      {"A.x": 0.76000005, "T": "q"},
+      {"A.x": 1.6, "T": "q"}
+    ],
+    "hold_by_weight": [
+      {"A.x": 5, "B.x": 0, "C.x": 0.5},
+      {"A.x": 5, "B.x": 0, "C.x": 0.5},
+      {"A.x": 5, "B.x": 0, "C.x": 0.5},
+      {"A.x": 2.5, "B.x": 1, "C.x": 0.5},
+      {"A.x": 1.25, "B.x": 1, "C.x": 0.5},
+      {"A.x": 0.625, "B.x": 1, "C.x": 0.5},
+      {"A.x": 5, "B.x": 0.5, "C.x": 0.5},
+      {"A.x": 5, "B.x": 0.25, "C.x": 0.5},
+      {"A.x": 5, "B.x": 0.125, "C.x": 0.5}
+    ],
+    "hold_fades_with_its_state": [
+      {"A.x": 5, "B.x": 0, "C.x": 1},
+      {"A.x": 5, "B.x": 0, "C.x": 1},
+      {"A.x": 5, "B.x": 0, "C.x": 1},
+      {"A.x": 5, "B.x": 1, "C.x": 1},
+      {"A.x": 3, "B.x": 1, "C.x": 1},
+      {"A.x": 0.599999964, "B.x": 1, "C.x": 1},
+      {"A.x": 5, "B.x": 0, "C.x": 1},
+      {"A.x": 5, "B.x": 0, "C.x": 1},
+      {"A.x": 5, "B.x": 0, "C.x": 1}
     ],
     "interruption_self_restart": [
       {"Src": "S1", "A.x": 1, "Off": "S1", "B.x": 1},
@@ -137,6 +259,118 @@
       {"Hat.active": 0, "B.x": 2},
       {"Toggle": "On", "Hat.active": 1},
       {"Toggle": "Off", "Hat.active": 1}
+    ],
+    "motionless_off_after_on": [
+      {"A.x": 6, "T": "w"},
+      {"A.x": 7, "T": "w"},
+      {"A.x": 8, "T": "w"},
+      {"A.x": 9, "T": "w"},
+      {"A.x": 4.333334, "T": "w"},
+      {"A.x": 1.6, "T": "x"},
+      {"A.x": 1.7, "T": "x"},
+      {"A.x": 1.80000007, "T": "x"},
+      {"A.x": 1.9000001, "T": "x"},
+      {"A.x": 2, "T": "y"},
+      {"A.x": 2, "T": "y"},
+      {"A.x": 2, "T": "y"}
+    ],
+    "motionless_off_freezes": [
+      {"A.x": 6},
+      {"A.x": 7},
+      {"A.x": 8},
+      {"A.x": 9},
+      {"A.x": 9.6},
+      {"A.x": 9.88},
+      {"A.x": 9.88},
+      {"A.x": 9.88},
+      {"A.x": 8.328001}
+    ],
+    "motionless_off_freezes_held": [
+      {"A.x": 6, "T": "w"},
+      {"A.x": 7, "T": "w"},
+      {"A.x": 8, "T": "w"},
+      {"A.x": 1.4, "T": "x"},
+      {"A.x": 1.5, "T": "x"},
+      {"A.x": 1.6, "T": "x"},
+      {"A.x": 1.7, "T": "x"},
+      {"A.x": 1.7, "T": "y"},
+      {"A.x": 1.7, "T": "y"},
+      {"A.x": 1.7, "T": "y"},
+      {"A.x": 1.7, "T": "y"},
+      {"A.x": 1.7, "T": "y"}
+    ],
+    "motionless_off_interrupted": [
+      {"A.x": 6, "T": "a"},
+      {"A.x": 7, "T": "a"},
+      {"A.x": 8, "T": "a"},
+      {"A.x": 8.8, "T": "a"},
+      {"A.x": 8.8, "T": "a"},
+      {"A.x": 7.714286, "T": "a"},
+      {"A.x": 6.62857151, "T": "a"},
+      {"A.x": 5.542857, "T": "a"},
+      {"A.x": 5, "T": "c"},
+      {"A.x": 5, "T": "c"},
+      {"A.x": 5, "T": "c"}
+    ],
+    "motionless_on_first_layer": [
+      {"A.x": 6, "T": "p"},
+      {"A.x": 7, "T": "p"},
+      {"A.x": 8, "T": "p"},
+      {"A.x": 9, "T": "p"},
+      {"A.x": 10, "T": "p"},
+      {"A.x": 11, "T": "p"},
+      {"A.x": 12, "T": "q"},
+      {"A.x": 5, "T": "q"},
+      {"A.x": 6, "T": "q"},
+      {"A.x": 7, "T": "q"}
+    ],
+    "motionless_on_first_layer_cut": [
+      {"A.x": 6, "T": "p"},
+      {"A.x": 7, "T": "p"},
+      {"A.x": 8, "T": "p"},
+      {"A.x": 9, "T": "q"},
+      {"A.x": 0, "T": "q"},
+      {"A.x": 0, "T": "q"},
+      {"A.x": 5, "T": "p"},
+      {"A.x": 6, "T": "p"},
+      {"A.x": 7, "T": "p"},
+      {"A.x": 8, "T": "p"}
+    ],
+    "motionless_on_passes_through": [
+      {"A.x": 3.55000019, "T": "p"},
+      {"A.x": 4.10000038, "T": "p"},
+      {"A.x": 4.64999962, "T": "p"},
+      {"A.x": 5.2, "T": "p"},
+      {"A.x": 4.05, "T": "p"},
+      {"A.x": 2.54, "T": "p"},
+      {"A.x": 1.7, "T": "q"},
+      {"A.x": 1.80000007, "T": "q"},
+      {"A.x": 2.72, "T": "q"},
+      {"A.x": 4, "T": "q"}
+    ],
+    "muscle_motionless_on": [
+      {"~Left Arm Down-Up": 0.6},
+      {"~Left Arm Down-Up": 0.6999999},
+      {"~Left Arm Down-Up": 0.7999999},
+      {"~Left Arm Down-Up": 0.9},
+      {"~Left Arm Down-Up": 0.54},
+      {"~Left Arm Down-Up": 0.0920001343},
+      {"~Left Arm Down-Up": -0.169999853},
+      {"~Left Arm Down-Up": -0.180000156},
+      {"~Left Arm Down-Up": 0.126000032},
+      {"~Left Arm Down-Up": 0.5199998}
+    ],
+    "muscle_not_held": [
+      {"~Left Arm Down-Up": 0.6},
+      {"~Left Arm Down-Up": 0.6999999},
+      {"~Left Arm Down-Up": 0.7999999},
+      {"~Left Arm Down-Up": 0.9},
+      {"~Left Arm Down-Up": 0.6},
+      {"~Left Arm Down-Up": 0.21999988},
+      {"~Left Arm Down-Up": -0.169999853},
+      {"~Left Arm Down-Up": -0.180000156},
+      {"~Left Arm Down-Up": 0.23999995},
+      {"~Left Arm Down-Up": 0.559999943}
     ],
     "normalised_durations": [
       {"plain.x": 0, "fast.x": 0, "reversed.x": 0, "fast_param.x": 0, "backwards.x": 0, "stopped.x": 0, "stops.x": 0, "time_param.x": 0, "at_exit.x": 0, "no_duration.x": 0, "tree.x": 0, "length.x": 0, "by_source.x": 0, "by_dest.x": 0, "Lplain": "a", "Lfast": "a", "Lreversed": "a", "Lfast_param": "a", "Lbackwards": "a", "Lstopped": "a", "Lstops": "a", "Ltime_param": "a", "Lat_exit": "a", "Lno_duration": "a", "Ltree": "a", "Llength": "a", "Lby_source": "a", "Lby_dest": "a"},

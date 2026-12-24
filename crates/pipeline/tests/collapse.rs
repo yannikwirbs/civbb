@@ -35,21 +35,19 @@ fn collapsed(before: &Document) -> (Document, usize) {
 
 #[test]
 fn corpus_toggle_layers_collapse_into_one() {
-    let (a, removed) = collapsed(&civbb_corpus::generate(&civbb_corpus::lean()));
+    // Two toggles with Write Defaults off would need two layers again.
+    let mut a = civbb_corpus::generate(&civbb_corpus::lean());
+    assert_eq!(collapsed(&a).1, 0);
+    rest(&mut a);
+    let (a, removed) = collapsed(&a);
     assert_eq!((removed, a.animator.unwrap().layers.len()), (1, 1));
     let before = bloated();
     let (a, removed) = collapsed(&before);
-    assert_eq!(removed, 47);
-    let an = a.animator.as_ref().unwrap();
-    assert_eq!(an.layers.len(), 1);
-    let states: Vec<_> = an.layers[0]
-        .state_machine
-        .states
-        .iter()
-        .map(|s| s.name.as_str())
-        .collect();
-    // Every state was a toggle's, with Write Defaults off: `Hold` keeps frames starting from the last pose.
-    assert_eq!(states, ["Toggles", "Hold"]);
+    assert_eq!(removed, 46);
+    // Every state was a toggle's, with Write Defaults off: `Hold` holds what they held (ADR 0185).
+    let layers = &a.animator.as_ref().unwrap().layers;
+    let names: Vec<_> = layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Hold", "Toggles"]);
     assert_eq!(a.state.entries.last().unwrap().name, "civbb/One");
     let mut again = a.clone();
     assert_eq!(collapse(&mut again), 0);
@@ -61,27 +59,27 @@ fn layers_that_are_not_plain_toggles_stay() {
     let mut a = bloated();
     let clip = layer_clip(&a, 3, 1);
     a.clips[clip].curves[0].keys = vec![key(0.0, 1.0), key(1.0 / 60.0, 1.0)];
-    assert_eq!(collapsed(&a).1, 46);
+    assert_eq!(collapsed(&a).1, 45);
 
     // A float parameter's conditions are not a bool's.
     let mut a = bloated();
     let p = toggle_param(&a, 7);
     a.state.entries[p].kind = EntryKind::Float;
+    assert_eq!(collapsed(&a).1, 45);
+
+    // An additive layer adds to what toggles with Write Defaults off hold (ADR 0184), which `Hold` goes on holding.
+    let mut a = bloated();
+    a.animator.as_mut().unwrap().layers[47].blending = LayerBlending::Additive;
+    assert_eq!(collapsed(&a).1, 45);
+    rest(&mut a);
     assert_eq!(collapsed(&a).1, 46);
 
-    // An additive layer adds to what toggles with Write Defaults off hold (ADR 0184); with it on they hold nothing.
+    // Toggles that hold and toggles that don't stay apart: the first one decides.
     let mut a = bloated();
-    let an = a.animator.as_mut().unwrap();
-    an.layers[47].blending = LayerBlending::Additive;
-    assert_eq!(collapsed(&a).1, 0);
-    let states = |l: &mut Layer| {
-        l.state_machine
-            .states
-            .iter_mut()
-            .for_each(|s| s.unwritten = Unwritten::Rest)
-    };
-    a.animator.as_mut().unwrap().layers.iter_mut().for_each(states);
-    assert_eq!(collapsed(&a).1, 46);
+    let layer = &mut a.animator.as_mut().unwrap().layers[20];
+    let states = layer.state_machine.states.iter_mut();
+    states.for_each(|s| s.unwritten = Unwritten::Rest);
+    assert_eq!(collapsed(&a).1, 45);
 
     // Layer 11's on clip also writes layer 10's node: both stay, as summing them is not layering them.
     let mut a = bloated();
@@ -90,7 +88,7 @@ fn layers_that_are_not_plain_toggles_stay() {
     let mut curve = a.clips[clip].curves[0].clone();
     curve.target = target;
     a.clips[clip].curves.push(curve);
-    assert_eq!(collapsed(&a).1, 45);
+    assert_eq!(collapsed(&a).1, 44);
 
     // A driver between the first toggle and toggle 5 sets its bool whenever the `Drive` bool turns on: toggle 5
     // sees it that frame, the collapsed layer (in the first toggle's place) only next frame, so toggle 5 stays. The
@@ -164,7 +162,7 @@ fn layers_that_are_not_plain_toggles_stay() {
         },
     );
     let (a, removed) = collapsed(&a);
-    assert_eq!(removed, 46);
+    assert_eq!(removed, 45);
     let names: Vec<_> = a
         .animator
         .as_ref()
@@ -173,9 +171,16 @@ fn layers_that_are_not_plain_toggles_stay() {
         .iter()
         .map(|l| l.name.as_str())
         .collect();
-    assert_eq!(names, ["Toggles", "Driver", "Outfit_5"]);
-    let driver = &a.animator.as_ref().unwrap().layers[1].state_machine.states[1];
-    assert!(matches!(driver.actions[1], Action::LayerWeight { layer: 1, .. }));
+    assert_eq!(names, ["Hold", "Toggles", "Driver", "Outfit_5"]);
+    let driver = &a.animator.as_ref().unwrap().layers[2].state_machine.states[1];
+    assert!(matches!(driver.actions[1], Action::LayerWeight { layer: 2, .. }));
+}
+
+/// Gives every state Write Defaults on.
+fn rest(a: &mut Document) {
+    let layers = a.animator.as_mut().unwrap().layers.iter_mut();
+    let states = layers.flat_map(|l| &mut l.state_machine.states);
+    states.for_each(|s| s.unwritten = Unwritten::Rest);
 }
 
 fn key(time: f32, value: f32) -> Key {

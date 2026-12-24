@@ -1,0 +1,28 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): an animated parameter goes to its default when a layer above the first stops writing it, whatever holds.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "p", "kind": "float", "default": 1}],
+  "clips": {
+    "O": {"length": 1, "looping": false, "curves": [["B.x", [[0, 1]]]]},
+    "G": {"length": 1, "looping": false, "curves": [["C.x", [[0, 1]]]]},
+    "M": {"length": 1, "looping": false, "curves": [["@p", [[0, 5], [1, 15]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "G"}, "wd": false}]},
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0.25}]}, {"name": "q", "motion": {"clip": "O"}, "wd": false, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.25}]}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"@p": 6, "T": "p"}},
+    {"expect": {"@p": 7, "T": "p"}},
+    {"expect": {"@p": 8, "T": "p"}},
+    {"set": {"go": 1}, "expect": {"@p": 9, "T": "p"}},
+    {"expect": {"@p": 6.4, "T": "p"}},
+    {"set": {"p": 2}, "expect": {"@p": 3.0, "T": "p"}},
+    {"set": {"go": 0}, "expect": {"@p": 1, "T": "q"}},
+    {"expect": {"@p": 1, "T": "q"}},
+    {"set": {"p": 3, "go": 1}, "expect": {"@p": 3, "T": "q"}},
+    {"expect": {"@p": 5.8, "T": "q"}},
+    {"expect": {"@p": 8, "T": "p"}}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): a muscle fades to 0, not to the layer below, against a motion without muscles, also with Write Defaults off.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "go2", "kind": "bool", "default": 0}, {"name": "go3", "kind": "bool", "default": 0}],
+  "clips": {
+    "E": {"length": 1, "looping": false, "curves": []},
+    "M": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, 0.5], [1, 1.5]]]]},
+    "R": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.1], [1, -0.2]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "R"}, "wd": true}]},
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "M"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0.25}]}, {"name": "q", "motion": {"clip": "E"}, "wd": false, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.25}]}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"~Left Arm Down-Up": 0.6}},
+    {"expect": {"~Left Arm Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": 0.8}},
+    {"set": {"go": 1}, "expect": {"~Left Arm Down-Up": 0.9}},
+    {"set": {"go2": 1}, "expect": {"~Left Arm Down-Up": 0.6}},
+    {"expect": {"~Left Arm Down-Up": 0.22}},
+    {"set": {"go": 0}, "expect": {"~Left Arm Down-Up": -0.17}},
+    {"set": {"go3": 1}, "expect": {"~Left Arm Down-Up": -0.18}},
+    {"expect": {"~Left Arm Down-Up": 0.24}},
+    {"expect": {"~Left Arm Down-Up": 0.56}}
+  ]
+}

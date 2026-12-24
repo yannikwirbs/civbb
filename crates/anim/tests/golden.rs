@@ -3,6 +3,7 @@
 //! A case is a small controller (nodes, parameters, clips, layers) plus frames: parameter changes, then expected
 //! values (`"<node>.x|y|z|active"`, a material's property as its shader receives it in Unity's units
 //! `"<node>:<material>:<property>"`, `null` when the material lacks it) and current states (`"<layer>": "<state>"`).
+//! `"@<entry>"` is an animated float entry and `"~<muscle>"` a muscle, as curve targets and as keys.
 //! Material curves target `"<node>:<property>"` by Unity name and are lowered as the importer does (ADR 0099). Every
 //! expectation is Unity's:
 //! `tools/unity-truth/Assets/Editor/Goldens.cs` plays the cases and records `tests/unity/goldens.json` (#54), which
@@ -12,18 +13,18 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use civbb_anim::material::{self, to_linear, to_srgb};
-use civbb_anim::{Controller, Instance, Target};
-use civbb_format::Document;
+use civbb_anim::{Controller, Instance, Target, muscle};
 use civbb_format::animator::Target as CurveTarget;
 use civbb_format::animator::*;
 use civbb_format::blob::BlobId;
-use civbb_format::hierarchy::{Hierarchy, Node};
+use civbb_format::hierarchy::{BoneNode, Hierarchy, HumanBone, Humanoid, MuscleFrame, Node};
 use civbb_format::material::{
     AlphaMode, ColorSpace, ImageFormat, Material, MaterialField, MaterialModel, Pbr, Texture, TextureSlot, Unlit,
 };
 use civbb_format::math::Transform;
 use civbb_format::mesh::{Mesh, Submesh};
 use civbb_format::state::{Entry, EntryKind, StateTable};
+use civbb_format::{Avatar, Document, Role};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -264,6 +265,8 @@ impl Case {
             rest: Transform::IDENTITY,
             active: n.active,
         }));
+        let human = (self.clips.values().flat_map(|c| &c.curves)).any(|(t, _)| t.starts_with('~'));
+        let humanoid = human.then(|| humanoid(&mut nodes));
         let clips: Vec<Clip> = self
             .clips
             .iter()
@@ -273,7 +276,16 @@ impl Case {
                 looping: c.looping,
                 root: None,
                 curves: (c.curves.iter())
-                    .map(|(target, keys)| curve(&self.nodes, target, keys))
+                    .map(
+                        |(target, keys)| match (target.strip_prefix('@'), target.strip_prefix('~')) {
+                            (Some(p), _) => curve_keys(CurveTarget::Entry { entry: self.param(p) }, keys),
+                            (_, Some(m)) => {
+                                let property = muscle::property(muscle::find(m).unwrap());
+                                curve_keys(CurveTarget::Humanoid { property }, keys)
+                            }
+                            _ => curve(&self.nodes, target, keys),
+                        },
+                    )
                     .collect(),
             })
             .collect();
@@ -377,6 +389,10 @@ impl Case {
                 layers,
             }),
             clips,
+            role: Role::Avatar(Avatar {
+                humanoid,
+                ..Avatar::default()
+            }),
             ..Document::default()
         }
     }
@@ -403,6 +419,38 @@ impl Case {
             can_transition_to_self: false,
         }
     }
+}
+
+/// A humanoid whose bones, new nodes under the root, all have a muscle frame: enough to bind muscles.
+fn humanoid(nodes: &mut Vec<Node>) -> Humanoid {
+    let mut human = Humanoid {
+        bones: Vec::new(),
+        human_scale: 0.0,
+        center_of_mass: None,
+        muscle_frames: Vec::new(),
+    };
+    for bone in HumanBone::ALL {
+        human.bones.push(BoneNode {
+            bone,
+            node: nodes.len() as u32,
+        });
+        human.muscle_frames.push(MuscleFrame {
+            bone,
+            pre: [0.0, 0.0, 0.0, 1.0],
+            post: [0.0, 0.0, 0.0, 1.0],
+            sign: [1.0; 3],
+            min: [-60.0; 3],
+            max: [60.0; 3],
+            twist: if bone.twist_child().is_some() { 0.5 } else { 1.0 },
+        });
+        nodes.push(Node {
+            name: format!("{bone:?}"),
+            parent: Some(0),
+            rest: Transform::IDENTITY,
+            active: true,
+        });
+    }
+    human
 }
 
 /// A saved Unity material as the importer maps it: `Standard` to PBR (its `_MainTex` always present, so a texture
@@ -585,6 +633,13 @@ fn curve_keys(target: CurveTarget, keys: &[(f32, f32)]) -> Curve {
 
 /// The current value of `"<node>.<property>"`: its slot, or the node's rest value when nothing animates it.
 fn value(c: &Controller, a: &Document, i: &Instance, key: &str) -> f32 {
+    if let Some(p) = key.strip_prefix('@') {
+        return i.params[c.param(p).unwrap() as usize];
+    }
+    if let Some(m) = key.strip_prefix('~') {
+        let m = Target::Muscle(muscle::find(m).unwrap());
+        return i.pose()[c.bound.bindings.targets.iter().position(|t| *t == m).unwrap()];
+    }
     let (path, prop) = key.rsplit_once('.').unwrap_or_else(|| panic!("bad key {key}"));
     let node = a
         .hierarchy

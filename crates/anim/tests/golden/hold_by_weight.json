@@ -1,0 +1,27 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #263): a slot nobody writes is held by a Write Defaults off motion as far as its layer weighs: at 0.5 half of the last value stays.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "B": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5]]]]},
+    "O": {"length": 1, "looping": false, "curves": [["B.x", [[0, 1]]]]},
+    "G": {"length": 1, "looping": false, "curves": [["C.x", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "z", "states": [{"name": "s", "motion": null, "wd": true}]},
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "G"}, "wd": false}], "weight": 0.5},
+    {"name": "T", "states": [{"name": "w", "motion": {"clip": "B"}, "wd": true, "transitions": [{"to": "o", "if": ["go"], "duration": 0}]}, {"name": "o", "motion": {"clip": "O"}, "wd": true, "transitions": [{"to": "w", "if_not": ["go"], "duration": 0}]}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 5, "B.x": 0, "C.x": 0.5}},
+    {"expect": {"A.x": 5, "B.x": 0, "C.x": 0.5}},
+    {"expect": {"A.x": 5, "B.x": 0, "C.x": 0.5}},
+    {"set": {"go": 1}, "expect": {"A.x": 2.5, "B.x": 1, "C.x": 0.5}},
+    {"expect": {"A.x": 1.25, "B.x": 1, "C.x": 0.5}},
+    {"expect": {"A.x": 0.625, "B.x": 1, "C.x": 0.5}},
+    {"set": {"go": 0}, "expect": {"A.x": 5, "B.x": 0.5, "C.x": 0.5}},
+    {"expect": {"A.x": 5, "B.x": 0.25, "C.x": 0.5}},
+    {"expect": {"A.x": 5, "B.x": 0.125, "C.x": 0.5}}
+  ]
+}
