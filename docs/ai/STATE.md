@@ -278,6 +278,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Parity
 
+- Against Unity, `parity` starts our avatar at the reference's own start values (`rig.json`, which our `rig` wrote with the rules of its
+  day) and names in `parity.log` each that differs from ours (#269: Cokoro's `07_monitor`, default 0.5 of an Int, 1 there and 0 here).
 - FLIP parity (ADR 0033): `civbb-client parity <reference> <test> --key <k>.pub [--images <dir>]` renders both avatars
   with the reference's rig (640x640, front/left/back/right framed from the bind-pose bounds) in every state
   (`civbb_client::parity::states`: rest, then each state entry set away from its start in turn, 60 frames each so
@@ -817,7 +819,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Resampler::retune` ignores cutoffs within 2 %. A speed that changes all the time costs 149 µs per stereo sound and 10 ms, a steady 1 costs 50, 3 costs 114. Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test
   sounds -- --ignored --nocapture` (absolute paths).
 
-## Network (`protocol`, `node`)
+## Network (`protocol`, `node`, `hub`)
 
 - Voice (ADR 0159): `ClientDatagram::Voice { seq, time, frame }`, `ServerDatagram::Voice { player, .. }` (`MAX_VOICE` 160
   bytes). Node `voice.rs`: `choose` (12 nearest talking within 25 m, hysteresis), called by `instance::listen` when someone
@@ -944,6 +946,14 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Refused(Version)` are frozen frames. `Refusal` has a `Display` for players. Node certificate: `Config::identity` /
   `--identity`, default `node.pem` in `%LOCALAPPDATA%\CIVBB` or `~/.local/share/civbb`, made once by `secret::kept` (also the
   admin token); `None` = a new one per start (tests). `view --cache` finds packages by `Package::peek_id`, whatever their names.
+- `civbb-hub` (#273, ADR 0201; MIT OR Apache-2.0): HTTP API on SQLite, `Hub::open(Config)`, `Hub::serve(listener)`,
+  `civbb_hub::invite` (the operator's codes, beside a running hub). `server.rs`: own hyper accept loop (1,024 connections, 5 min each,
+  slow heads). `api.rs`: the `routes()` table, `guard` around everything (address rate, `patience` 10 s), extractors `Body<T>` and `Me`
+  (session). `credentials.rs`: `Challenges` (stateless until used), signed texts, hashes. `rates.rs`: `Limit` buckets in memory, `client`
+  (trusted proxies). `db.rs`: all SQL, `STEPS` (never edit one that ran), one row per pair in `friendships`; blocks (#204) get their own
+  table; `accounts.age_status` unused (D6). `error.rs`: every refusal's status and code. A new route goes into `routes()` and
+  `openapi.json`. Tests: `tests/api.rs`; `tests/client/mod.rs` checks answers against the description. `BODY` (4 KiB), `patience` and
+  `server::AGE` apply to every route: #275's uploads and downloads need their own. Clients sign the host they connect to (#276).
 
 ## Release
 
