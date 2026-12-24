@@ -127,3 +127,5 @@ run that takes minutes.
 - A new voice's guard (ADR 0176) is unsettled for its first 5 s: tests of a loss must place it later (#231).
 - A test client on bare quinn sends no pings: once a fix silences the node, it times out after 10 s and looks thrown out. Give
   it `keep_alive_interval`, and put a timeout around its reads, or it then waits for ever (#244).
+- Don't edit files while the gate runs in the background: its result then belongs to no tree, and it has to run again (#252). A run
+  that takes an hour with little CPU time in its processes was a sleeping PC, not a hang.

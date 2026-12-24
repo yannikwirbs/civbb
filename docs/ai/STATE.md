@@ -696,6 +696,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   cross-avatar grid broadphase (`contact::step`/`step_with`, ADR 0017): sphere, capsule and box shapes, face proximity, the
   component's node apart from the root transform, Proximity from a sender's second frame (ADR 0047). Format v13
   (`rebake` ADR 0046, contact shapes ADR 0047, PhysBone `version` ADR 0049, `Toon::light` ADR 0050).
+- Speeds, cycle offsets, normalised durations and simple directional trees follow Unity with their edge cases (ADR 0183): a negative
+  speed or time scale samples backwards while time runs on, a negative speed parameter runs time backwards. Additive layers add
+  to the default or to what lower layers of their group hold (ADR 0184; `Instance::held`). Known wrong: which slots nobody
+  writes keep their value, and what motionless states do (#263).
 - What validation bounds in a stranger's avatar (#245, ADR 0179): unit rotations (the importer normalises others), offsets up to
   1e5, scales up to 1e4, settings up to 1e6, and a cap on every list that costs time per frame (`Caps`, table in
   `docs/spec/README.md`; checks in `validate/dynamics.rs`, `validate/animator.rs`). Clips can still move bones to any number, so IK,

@@ -101,3 +101,10 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
   every state writes every bound slot at rest. Compare with the rest value instead (ADR 0168).
 - A test that a source switches something off must remove the other sources: the eye-tracking test's avatar also had an
   `EyeTrackingActive` entry, which could hide a missing `track_eyes` (#178).
+- Record several frames after a change: ADR 0065's rule for motionless states came from a case that ended one frame after it, and Unity
+  resets the value one frame later (#263). Give hidden state time to show.
+- Write a probe grid, not a case: `scratch/write-defaults/probe3.py` generates 540 controllers from a few factors, `Goldens.Record`
+  plays them in 8 s, and grouping equal outcomes shows the rule at once. Single hand-made cases suggested three wrong rules
+  for additive layers (#252).
+- Put independent questions about one rule on layers with a node each in one case, except where layers interact: Write Defaults
+  and additive layers do, so each such case needs its own controller (#252).
