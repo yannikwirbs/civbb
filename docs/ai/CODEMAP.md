@@ -616,6 +616,7 @@ Internal deps: none
 - `docs/adr/0193-an-expressions-type-decides-what-is-sent.md`: 0193: An expression parameter's type decides what is sent, also where the animator's is another
 - `docs/adr/0194-a-layer-with-muscles-writes-the-whole-human-pose.md`: 0194: A layer with muscles writes the whole human pose
 - `docs/adr/0195-doppler-of-avatar-sounds.md`: 0195: Doppler of avatar sounds: from the smoothed change of distance to the player's head
+- `docs/adr/0196-mtoon-0x-as-its-shader-shows-it.md`: 0196: MToon 0.x imports as its shader shows it, not as UniVRM migrates it; what has no place is reported
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

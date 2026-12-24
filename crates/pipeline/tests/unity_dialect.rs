@@ -7,9 +7,10 @@
 use std::path::Path;
 
 use civbb_anim::action::coerce;
+use civbb_anim::curve::eval;
 use civbb_anim::material::to_linear;
 use civbb_format::Document;
-use civbb_format::animator::{Action, EntryOp, MeshProperty, NodeProperty, Target};
+use civbb_format::animator::{Action, EntryOp, Key, MeshProperty, NodeProperty, Target};
 use civbb_format::constraint::ConstraintField;
 use civbb_format::material::{MaterialField, MaterialModel};
 use civbb_format::math::Vec3;
@@ -427,15 +428,25 @@ fn hdr_colours_are_converted_only_where_a_curve_binds_them() {
     assert!(close(body, [half * 3.0; 3]), "{body:?}");
     assert_eq!(emission(&bound, "Twin"), [1.5; 3]);
 
-    // MToon's is `[HDR]` too.
+    // MToon's is `[HDR]` too, and so is its rim.
     let mtoon = json!({
         "shader": "VRM/MToon", "floats": {"_MToonVersion": 38},
-        "colors": {"_EmissionColor": [0.5, 0.5, 0.5, 1]},
+        "colors": {"_EmissionColor": [0.5, 0.5, 0.5, 1], "_RimColor": [0.5, 0.5, 0.5, 1]},
     });
+    let rim = |a: &Document, name: &str| {
+        let mesh = a.meshes.iter().find(|m| m.name == name).unwrap();
+        let material = &a.materials[mesh.submeshes[0].material as usize];
+        let [r, g, b, _] = civbb_anim::material::get(material, MaterialField::RimColor).unwrap();
+        [r, g, b]
+    };
     let bound = curves_on_a_shared_material(&mtoon, &names);
     let body = emission(&bound, "Body");
     assert!(close(body, [half; 3]), "{body:?}");
     assert_eq!(emission(&bound, "Twin"), [0.5; 3]);
+    assert_eq!(rim(&bound, "Body"), [0.5; 3], "only the emission is bound");
+    let bound = curves_on_a_shared_material(&mtoon, &["_RimColor.r", "_RimColor.g", "_RimColor.b"]);
+    assert!(close(rim(&bound, "Body"), [half; 3]), "{:?}", rim(&bound, "Body"));
+    assert_eq!((rim(&bound, "Twin"), emission(&bound, "Body")), ([0.5; 3], [0.5; 3]));
 }
 
 /// MToon 0.x's shade shift and toony each move both of the model's: lit from `n . l` = shift to `lerp(1, shift, toony)`,
@@ -492,14 +503,106 @@ fn mtoon0_shade_curves_drive_both_native_fields() {
     assert!(near(slopes(shift[0].out_tangent, toony[0].out_tangent), [2.0, 0.0])); // 2 * 0.5 - 1 * 1
     assert!(near(range(shift[1].value, toony[1].value), [-1.0, -1.0]));
 
-    // Keyed at different times: the shift's, with the material's toony.
-    let (shift, toony, warnings) = import(json!([
-        curve("_ShadeToony", json!([key(0.5, 0.5, 0.0)])),
-        curve("_ShadeShift", shifts),
-    ]));
-    assert!(near(range(shift[1].value, toony[1].value), [-1.0, 1.0 - 2.0 * 0.9]));
-    let reported = |w: &String| w.contains("shade shift and toony keyed at different times");
-    assert!(warnings.iter().any(reported), "{warnings:?}");
+    // Keyed at different times, compared with Unity's own curves over the whole clip. `at` samples the merged curves;
+    // the largest distance is returned.
+    let mut merged = |shifts: Value, toonies: Value, keys: usize| {
+        let read = |v: &Value| serde_json::from_value::<Vec<Key>>(v.clone()).unwrap();
+        let (s, t) = (read(&shifts), read(&toonies));
+        let curves = json!([curve("_ShadeToony", toonies), curve("_ShadeShift", shifts)]);
+        let (shift, toony, warnings) = import(curves);
+        assert!(!warnings.iter().any(|w| w.contains("shade")), "{warnings:?}");
+        assert_eq!((shift.len(), toony.len()), (keys, keys));
+        let off = |i: u16| {
+            let at = f32::from(i) / 1000.0;
+            let (s, t) = (eval(&s, at), eval(&t, at));
+            let got = range(eval(&shift, at), eval(&toony, at));
+            let want = [s, 1.0 + (s - 1.0) * t];
+            (got[0] - want[0]).abs().max((got[1] - want[1]).abs())
+        };
+        (0..=2000).map(off).fold(0.0, f32::max)
+    };
+    // One moves while the other rests, before its first key or after its last (whose outer tangents say nothing): exact.
+    let rising = json!([key(0.2, 0.0, 3.0), key(0.8, -0.6, 2.0)]);
+    let off = merged(rising.clone(), json!([key(0.8, 0.9, 5.0), key(1.5, 0.3, -4.0)]), 3);
+    assert!(off < 1e-5, "{off}");
+    // Both move: the product of two cubics, which one cubic between the keys follows closely.
+    let off = merged(
+        rising.clone(),
+        json!([key(0.0, 0.9, 0.0), key(0.5, 0.6, -0.5), key(1.5, 0.9, 0.2)]),
+        5,
+    );
+    assert!(off < 0.01, "{off}");
+    // The shift steps at 0.5 and 1 while the toony moves on; both step at their own times.
+    let held = |time: f32, value: f32| json!({"time": time, "value": value, "in_tangent": null, "out_tangent": null});
+    let steps = json!([held(0.0, 0.0), held(0.5, -0.5), held(1.0, 0.5)]);
+    let off = merged(steps.clone(), json!([key(0.0, 0.1, 0.3), key(1.5, 0.9, 1.0)]), 6);
+    assert!(off < 1e-5, "{off}");
+    let off = merged(steps, json!([held(0.25, 0.1), held(1.0, 0.9)]), 4);
+    assert!(off < 1e-5, "{off}");
+}
+
+/// 0.x moves every texture but the matcap by the main one's tiling; the native curve moves the base texture alone.
+#[test]
+fn an_animated_mtoon_tiling_is_reported_where_other_textures_stay_behind() {
+    let load = |shader: &str, textures: &[&str], property: &str| {
+        let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+        let slot = json!({"index": 0, "scale_offset": [1, 1, 0, 0]});
+        let textures: serde_json::Map<_, _> = textures.iter().map(|k| (k.to_string(), slot.clone())).collect();
+        doc["materials"][0]["extensions"] = json!({"X_toon_material": {"shader": shader, "textures": textures}});
+        doc["extensionsUsed"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("X_toon_material"));
+        doc["images"] = json!([{"uri": "data:image/png;base64,iVBORw0KGgo="}]);
+        doc["textures"] = json!([{"source": 0}]);
+        let key = json!([{"time": 0.0, "value": 0.5, "in_tangent": 0.0, "out_tangent": 0.0}]);
+        doc["extensions"]["X_animator"]["clips"][1]["curves"] =
+            json!([{"binding": {"path": "Body", "property": {"Material": property}}, "keys": key}]);
+        let mut warnings = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files)
+            .unwrap()
+            .warnings;
+        warnings.retain(|w| w.contains("_MainTex_ST"));
+        warnings
+    };
+    let all = ["_MainTex", "_ShadeTexture", "_BumpMap", "_SphereAdd"];
+    assert_eq!(
+        load("VRM/MToon", &all, "_MainTex_ST.z"),
+        ["material `Plain`: the animated _MainTex_ST moves _MainTex only, not _ShadeTexture, _BumpMap"]
+    );
+    let none: [&str; 0] = [];
+    assert_eq!(load("VRM/MToon", &["_MainTex", "_SphereAdd"], "_MainTex_ST.z"), none);
+    assert_eq!(load("VRM/MToon", &all, "_Color.r"), none);
+    assert_eq!(load("Standard", &all, "_MainTex_ST.z"), none);
+}
+
+/// A normal map that only a material-slot animation brings in needs tangents as the drawn material's does (ADR 0186).
+#[test]
+fn a_swapped_in_normal_map_gets_tangents() {
+    let tangents = |swapped: f32| {
+        let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+        let materials = doc["materials"].as_array_mut().unwrap();
+        materials.push(json!({"name": "Bumpy", "normalTexture": {"index": 0}}));
+        // The fixture's UVs are all 0: take the positions' X and Y.
+        let views = doc["bufferViews"].as_array_mut().unwrap();
+        views.push(json!({"buffer": 0, "byteLength": 36, "byteStride": 12}));
+        let view = views.len() - 1;
+        let accessors = doc["accessors"].as_array_mut().unwrap();
+        accessors.push(json!({"bufferView": view, "componentType": 5126, "count": 3, "type": "VEC2"}));
+        let uv = accessors.len() - 1;
+        doc["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"] = json!(uv);
+        doc["images"] = json!([{"uri": "data:image/png;base64,iVBORw0KGgo="}]);
+        doc["textures"] = json!([{"source": 0}]);
+        let key =
+            |time: f32, value: f32| json!({"time": time, "value": value, "in_tangent": null, "out_tangent": null});
+        doc["extensions"]["X_animator"]["clips"][1]["curves"] = json!([{
+            "binding": {"path": "Body", "property": {"MaterialSlot": 0}}, "keys": [key(0.0, 0.0), key(0.5, swapped)]}]);
+        let i = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files).unwrap();
+        i.avatar.meshes[0].tangents.clone()
+    };
+    assert_eq!(tangents(1.0).iter().map(|t| t[0]).collect::<Vec<_>>(), [1.0; 3]);
+    for other in [0.0, 0.5, -1.0, 2.0, 1e30] {
+        assert_eq!(tangents(other), [[0.0; 4]; 0], "material {other}");
+    }
 }
 
 /// Audio came after the dialect was frozen (ADR 0162): `X_audio` and the `Audio` behaviour carry the native shapes.

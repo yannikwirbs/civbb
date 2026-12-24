@@ -253,7 +253,8 @@ fn unity_toon_families_clamp_the_light_while_mtoon_and_mobile_add_the_ambient() 
 }
 
 /// MToon in Unity is 0.x: its shift and toony become 1.0's, `[HDR]` emission stays as saved, and the main texture's tiling is
-/// every texture's but the matcap's (`MToon.shader`, `MToonCore.cginc`).
+/// every texture's but the matcap's (`MToon.shader`, `MToonCore.cginc`). Its rim is `[HDR]` too, its outline width the
+/// texture's R channel (`tests/gltf_material.rs` tests the copy), and what has no place is reported.
 #[test]
 fn mtoon_shade_emission_and_tiling_are_mtoon_0s() {
     let m = material(json!({
@@ -275,6 +276,28 @@ fn mtoon_shade_emission_and_tiling_are_mtoon_0s() {
     ];
     assert_eq!(tiled.map(|t| t.unwrap().scale_offset), [[2.0, 3.0, 0.25, -2.5]; 5]);
     assert_eq!(t.matcaps[0].tex.unwrap().scale_offset, [1.0, 1.0, 0.0, 0.0]);
+
+    let mut red = std::io::Cursor::new(Vec::new());
+    let image = image::RgbImage::from_pixel(1, 1, image::Rgb([255, 0, 0]));
+    image.write_to(&mut red, image::ImageFormat::Png).unwrap();
+    let x = json!({
+        "shader": "VRM/MToon", "floats": {"_OutlineWidthMode": 1, "_OutlineWidth": 0.5, "_UvAnimScrollX": 1.0},
+        "colors": {"_RimColor": [0.5, 3.0, 0, 1]},
+        "textures": {"_MainTex": tex([1.0, 1.0, 0.0, 0.0]), "_OutlineWidthTexture": tex([1.0, 1.0, 0.0, 0.0]),
+            "_RimTexture": tex([1.0, 1.0, 0.0, 0.0]), "_ShadingGradeTexture": {"index": null, "scale_offset": [1, 1, 0, 0]}},
+    });
+    let i = import(&gltf_png(x, red.get_ref()), &Limits::default(), |_| None).unwrap();
+    let t = toon(&i.avatar.materials[0]);
+    assert_eq!(rim_color(t), [0.5, 3.0, 0.0]);
+    let width = t.outline.unwrap().width_tex.unwrap().texture;
+    assert_ne!(width, t.base_color_tex.unwrap().texture);
+    assert_eq!(
+        i.warnings,
+        [
+            "material `m`: MToon UV animation (_UvAnimScrollX) dropped",
+            "material `m`: MToon rim texture (_RimTexture) dropped",
+        ]
+    );
 }
 
 #[test]

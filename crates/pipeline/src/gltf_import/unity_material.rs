@@ -300,18 +300,23 @@ impl Props<'_> {
     }
 }
 
-/// The emission of `m`, mapped from `x`, once a curve binds it: Unity then converts the saved `[HDR]` colour from gamma
-/// as it does plain ones (ADR 0067), under the same factors (strength, alpha, gradient). `None` when nothing changes.
-fn bound_emission(x: &XToonMaterial, m: &Material) -> Option<Vec3> {
-    let name = match family(x) {
-        Family::LilToon(_) | Family::Poiyomi | Family::MToon => "_EmissionColor",
-        Family::Uts2 => "_Emissive_Color",
-        _ => return None,
+/// The `[HDR]` colours of `m`, mapped from `x`, once a curve binds them: Unity then converts the saved colour from gamma
+/// as it does plain ones (ADR 0067), under the same factors (strength, alpha, gradient).
+fn bound_hdr(x: &XToonMaterial, m: &Material) -> Vec<(MaterialField, Vec3)> {
+    let emission = ("_EmissionColor", MaterialField::Emission);
+    let names = match family(x) {
+        Family::LilToon(_) | Family::Poiyomi => vec![emission],
+        Family::MToon => vec![emission, ("_RimColor", MaterialField::RimColor)],
+        Family::Uts2 => vec![("_Emissive_Color", MaterialField::Emission)],
+        _ => Vec::new(),
     };
-    let saved = x.colors.get(name)?; // Unsaved, the defaults are black or white: the same either way.
-    let shown = get(m, MaterialField::Emission)?;
-    let factor = |s: f32| if s == 0.0 { 1.0 } else { to_linear(s) / s };
-    Some(std::array::from_fn(|c| shown[c] * factor(saved[c])))
+    let bound = |(name, field): (&str, MaterialField)| {
+        let saved = x.colors.get(name)?; // Unsaved, the defaults are black or white: the same either way.
+        let shown = get(m, field)?;
+        let factor = |s: f32| if s == 0.0 { 1.0 } else { to_linear(s) / s };
+        Some((field, std::array::from_fn(|c| shown[c] * factor(saved[c]))))
+    };
+    names.into_iter().filter_map(bound).collect()
 }
 
 const WHITE: [f32; 4] = [1.0; 4];
@@ -416,8 +421,14 @@ impl Importer<'_> {
                 name,
                 ..self.unity_material(&x)
             };
-            self.bound_emission.resize(self.materials.len(), None);
-            self.bound_emission[i] = bound_emission(&x, &self.materials[i]);
+            self.bound_hdr.resize(self.materials.len(), Vec::new());
+            self.bound_hdr[i] = bound_hdr(&x, &self.materials[i]);
+            if family(&x) == Family::MToon {
+                let p = Props(&x);
+                let name = self.materials[i].name.clone();
+                let has = |k: &str| x.textures.get(k).is_some_and(|t| t.index.is_some());
+                self.mtoon0_losses(&name, |k, d| p.f(k, d), has, p.hdr_rgb("_RimColor", BLACK));
+            }
         }
         Ok(())
     }
@@ -633,7 +644,7 @@ impl Importer<'_> {
                 let emission_tex = slot("_EmissionMap", srgb);
                 [t.shade_shift, t.shade_toony] = mtoon0_shade(p.f("_ShadeShift", 0.0), p.f("_ShadeToony", 0.9));
                 t.normal = normal(normal_tex, p.f("_BumpScale", 1.0));
-                t.rim = Some(rim(p.rgb("_RimColor", BLACK), p.f("_RimFresnelPower", 1.0)));
+                t.rim = Some(rim(p.hdr_rgb("_RimColor", BLACK), p.f("_RimFresnelPower", 1.0)));
                 t.emission = Some(emission(p.hdr_rgb("_EmissionColor", BLACK), emission_tex));
                 if p.f("_OutlineWidthMode", 0.0) as i32 == 1 {
                     // World outline width in centimetres.
@@ -641,7 +652,7 @@ impl Importer<'_> {
                     t.outline = Some(outline(
                         p.f("_OutlineWidth", 0.0) * 0.01,
                         p.rgb("_OutlineColor", BLACK),
-                        width_tex,
+                        width_tex.map(|s| self.width_from_red(s)),
                     ));
                 }
                 if let Some(mut tex) = self.unity_slot(x, "_SphereAdd", srgb) {

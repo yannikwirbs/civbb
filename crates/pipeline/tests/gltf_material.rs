@@ -1,14 +1,19 @@
 //! glTF and VRM materials: MToon 0.x values as MToon 1.0 has them (UniVRM's migration and `MToonCore.cginc`), texture
-//! transforms, emissive strength, and MToon beside its unlit fallback (#251).
+//! transforms, emissive strength, and MToon beside its unlit fallback (#251); its outline width channel and losses (#266).
 
 use base64::Engine;
 use civbb_format::Document;
-use civbb_format::material::{MaterialModel, Pbr, Toon};
+use civbb_format::material::{ColorSpace, MaterialModel, Pbr, Toon};
 use civbb_pipeline::gltf_import::{Imported, Limits, import};
 use serde_json::{Value, json};
 
 /// A triangle with `material` and one texture, and the document's `extensions`.
 fn load(material: Value, extensions: Value) -> Imported {
+    load_png(material, extensions, b"\x89PNG\r\n\x1a\n\0\0\0\0")
+}
+
+/// [`load`] with `png` as the texture's image.
+fn load_png(material: Value, extensions: Value, png: &[u8]) -> Imported {
     let bin: Vec<u8> = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
         .iter()
         .flat_map(|x| x.to_le_bytes())
@@ -26,7 +31,7 @@ fn load(material: Value, extensions: Value) -> Imported {
         "nodes": [{"name": "Body", "mesh": 0}],
         "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
         "materials": [material],
-        "images": [{"uri": data(b"\x89PNG\r\n\x1a\n\0\0\0\0")}],
+        "images": [{"uri": data(png)}],
         "textures": [{"source": 0}],
         "buffers": [{"byteLength": 36, "uri": data(&bin)}],
         "bufferViews": [{"buffer": 0, "byteLength": 36}],
@@ -52,12 +57,16 @@ fn pbr(a: &Document) -> &Pbr {
 fn mtoon0(floats: Value, vectors: Value) -> Document {
     let textures = json!({"_MainTex": 0, "_ShadeTexture": 0, "_BumpMap": 0, "_EmissionMap": 0,
         "_OutlineWidthTexture": 0, "_SphereAdd": 0});
+    mtoon0_with(floats, vectors, textures, b"\x89PNG\r\n\x1a\n\0\0\0\0").avatar
+}
+
+fn mtoon0_with(floats: Value, vectors: Value, textures: Value, png: &[u8]) -> Imported {
     let vrm = json!({"VRM": {
         "humanoid": {"humanBones": []},
         "materialProperties": [{"name": "Skin", "shader": "VRM/MToon", "renderQueue": 2000,
             "floatProperties": floats, "vectorProperties": vectors, "textureProperties": textures}],
     }});
-    load(json!({"name": "Skin"}), vrm).avatar
+    load_png(json!({"name": "Skin"}), vrm, png)
 }
 
 /// 0.x is lit from `n . l` = shift to `lerp(1, shift, toony)`, in 1.0's terms from `toony - 1 - shift` to
@@ -96,15 +105,80 @@ fn mtoon0_tiles_every_texture_but_the_matcap_as_the_main_one() {
     assert_eq!(t.matcaps[0].tex.unwrap().scale_offset, [1.0, 1.0, 0.0, 0.0]);
 }
 
-/// `_EmissionColor` is `[HDR]`: saved linear. The shade colour is not.
+/// `_EmissionColor` and `_RimColor` are `[HDR]`: saved linear. The shade colour is not.
 #[test]
-fn mtoon0_emission_is_linear_as_saved() {
+fn mtoon0_emission_and_rim_are_linear_as_saved() {
     let a = mtoon0(
         json!({}),
-        json!({"_EmissionColor": [2.86, 2.13, 0.5, 1.0], "_ShadeColor": [0.5, 0.5, 0.5, 1.0]}),
+        json!({"_EmissionColor": [2.86, 2.13, 0.5, 1.0], "_RimColor": [0.5, 0.25, 3.0, 1.0], "_ShadeColor": [0.5, 0.5, 0.5, 1.0]}),
     );
     assert_eq!(toon(&a).emission.unwrap().color, [2.86, 2.13, 0.5]);
+    assert_eq!(toon(&a).rim.unwrap().color, [0.5, 0.25, 3.0]);
     assert!((toon(&a).shade_color[0] - 0.214).abs() < 1e-3);
+}
+
+fn png(texels: &[[u8; 3]]) -> Vec<u8> {
+    let image = image::RgbImage::from_raw(texels.len() as u32, 1, texels.concat()).unwrap();
+    let mut out = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// 0.x reads the outline width from the texture's R channel, the renderer from G: a texture where they differ gets a grey
+/// copy of R for the outline, and its other uses keep it.
+#[test]
+fn mtoon0_outline_width_is_the_red_channel() {
+    let textures = json!({"_MainTex": 0, "_OutlineWidthTexture": 0});
+    let load = |floats: Value, texels: &[[u8; 3]]| {
+        let i = mtoon0_with(floats, json!({}), textures.clone(), &png(texels));
+        assert!(!i.warnings.iter().any(|w| w.contains("width")), "{:?}", i.warnings);
+        let t = toon(&i.avatar);
+        let used = [t.base_color_tex, t.outline.unwrap().width_tex].map(|s| s.unwrap().texture);
+        (i, used)
+    };
+    let on = json!({"_OutlineWidthMode": 1, "_OutlineWidth": 0.5});
+    let (i, [base, width]) = load(on.clone(), &[[255, 0, 0], [128, 255, 7]]);
+    assert_eq!((base, width), (0, 1));
+    let texels = |t: u32| {
+        let t = &i.avatar.textures[t as usize];
+        // UniVRM reads the width texture as sRGB, like the colours.
+        assert_eq!(t.color_space, ColorSpace::Srgb);
+        image::load_from_memory(&i.blobs[&t.blob])
+            .unwrap()
+            .into_rgb8()
+            .into_raw()
+    };
+    assert_eq!(texels(base), [255, 0, 0, 128, 255, 7]);
+    assert_eq!(texels(width), [255, 255, 255, 128, 128, 128]);
+
+    // The same channels, and no outline to draw: the texture itself.
+    assert_eq!(load(on, &[[9, 9, 200]]).1, [0, 0]);
+    assert_eq!(load(json!({}), &[[255, 0, 0]]).1, [0, 0]);
+}
+
+/// What the Toon model has no place for is reported by material and property, but only where it would show.
+#[test]
+fn mtoon0_losses_are_reported() {
+    let textures = json!({"_RimTexture": 0, "_ShadingGradeTexture": 0});
+    let warnings = |floats: Value, vectors: Value| {
+        let mut w = mtoon0_with(floats, vectors, textures.clone(), b"").warnings;
+        w.retain(|w| w.contains("MToon"));
+        w
+    };
+    let all = warnings(
+        json!({"_UvAnimScrollY": 0.5, "_UvAnimRotation": -1.0}),
+        json!({"_RimColor": [0.0, 0.1, 0.0, 1.0]}),
+    );
+    assert_eq!(
+        all,
+        [
+            "material `Skin`: MToon UV animation (_UvAnimScrollY, _UvAnimRotation) dropped",
+            "material `Skin`: MToon rim texture (_RimTexture) dropped",
+            "material `Skin`: MToon shading grade texture (_ShadingGradeTexture) dropped",
+        ]
+    );
+    let none = warnings(json!({"_UvAnimScrollX": 0.0, "_ShadingGradeRate": 0.0}), json!({}));
+    assert!(none.is_empty(), "{none:?}");
 }
 
 fn tiled(scale: f32) -> Value {
