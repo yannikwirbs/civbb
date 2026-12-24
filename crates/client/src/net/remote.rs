@@ -4,6 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
@@ -17,11 +19,14 @@ use civbb_protocol::{AvatarId, PlayerId};
 use super::Network;
 use crate::frame::{Runtime, Shows};
 use crate::island::Island;
-use crate::package::Handle;
+use crate::package::{self, Handle};
 use crate::player::{EYE_MAX, EYE_MIN};
 
 /// Island ids of remote players start here, past the viewer's grid of local copies.
 const IDS: u64 = 1 << 32;
+
+/// How long a package nobody shows is kept, for whoever comes back or changes avatar and back ([`Library::keep`]).
+const KEEP: Duration = Duration::from_secs(300);
 
 /// Loads a package by content id, if this client can find it; the task's handle must carry that id.
 pub type Loader = Box<dyn Fn(AvatarId) -> Option<Task<Result<Handle, String>>> + Send>;
@@ -29,7 +34,10 @@ pub type Loader = Box<dyn Fn(AvatarId) -> Option<Task<Result<Handle, String>>> +
 /// The packages remote players can be shown with: those loaded here, those the loader finds (a local cache until
 /// the CDN, M1.7), and the placeholder for the rest.
 pub struct Library {
-    known: HashMap<AvatarId, Handle>,
+    /// How long a package is kept after nothing else held it any more: 5 minutes.
+    pub keep: Duration,
+    /// Each with the last time something else held it.
+    known: HashMap<AvatarId, (Handle, Instant)>,
     loading: HashMap<AvatarId, Task<Result<Handle, String>>>,
     missing: HashSet<AvatarId>,
     load: Option<Loader>,
@@ -40,6 +48,7 @@ impl Library {
     /// A library showing `placeholder` for avatars it cannot find, finding others with `load`.
     pub fn new(placeholder: Handle, load: Option<Loader>) -> Self {
         Library {
+            keep: KEEP,
             known: HashMap::new(),
             loading: HashMap::new(),
             missing: HashSet::new(),
@@ -48,35 +57,44 @@ impl Library {
         }
     }
 
-    /// Makes a loaded package findable by its content id; one without an id is ignored.
+    /// Makes a loaded package findable by its content id while its owner holds it; one without an id is ignored.
     pub fn add(&mut self, package: &Handle) {
         if let Some(id) = package.content {
-            self.known.insert(id, Handle::clone(package));
+            self.known.insert(id, (Handle::clone(package), Instant::now()));
         }
     }
 
-    /// The package with content id `id`, if it is here; else starts loading it once.
-    fn get(&mut self, id: AvatarId) -> Option<Handle> {
-        if let Some(p) = self.known.get(&id) {
-            return Some(Handle::clone(p));
-        }
-        if let Some(task) = self.loading.remove(&id) {
-            if !task.is_finished() {
-                self.loading.insert(id, task);
-                return None;
-            }
+    /// Takes in the loads that are done, wanted still or not, and frees the packages nothing else has held for
+    /// [`Library::keep`].
+    fn tidy(&mut self) {
+        let now = Instant::now();
+        for (id, task) in self.loading.extract_if(|_, task| task.is_finished()) {
             match bevy_tasks::block_on(task) {
                 Ok(p) if p.content == Some(id) => {
-                    self.known.insert(id, Handle::clone(&p));
-                    return Some(p);
+                    self.known.insert(id, (p, now));
+                    continue;
                 }
                 Ok(_) => eprintln!("civbb-client: avatar {}: the cached package has another id", hex(id)),
                 Err(e) => eprintln!("civbb-client: avatar {}: {e}", hex(id)),
             }
             self.missing.insert(id);
-            return None;
         }
-        if !self.missing.contains(&id) {
+        let keep = self.keep;
+        let unused = self.known.extract_if(|_, (p, held)| {
+            if Arc::strong_count(p) > 1 {
+                *held = now;
+            }
+            now.duration_since(*held) > keep
+        });
+        unused.for_each(|(_, (p, _))| package::free(p));
+    }
+
+    /// The package with content id `id`, if it is here; else starts loading it once.
+    fn get(&mut self, id: AvatarId) -> Option<Handle> {
+        if let Some((p, _)) = self.known.get(&id) {
+            return Some(Handle::clone(p));
+        }
+        if !self.loading.contains_key(&id) && !self.missing.contains(&id) {
             match self.load.as_ref().and_then(|load| load(id)) {
                 Some(task) => {
                     self.loading.insert(id, task);
@@ -113,11 +131,16 @@ pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
     let players: Vec<(PlayerId, Option<AvatarId>, Origin)> = (net.players.iter())
         .filter_map(|(&p, r)| Some((p, r.avatar, origin(r.buffer.newest()?, 0.0))))
         .collect();
+    library.tidy();
+    // Unknown avatars nobody wears any more are forgotten, or a node could name new ones for ever.
+    if library.missing.len() > players.len() {
+        (library.missing).retain(|id| players.iter().any(|(_, a, _)| *a == Some(*id)));
+    }
     let mut have: HashMap<PlayerId, (Entity, Option<AvatarId>)> = HashMap::new();
     let mut gone = Vec::new();
     let mut query = runtime.world.query::<(Entity, &RemotePlayer)>();
     for (e, r) in query.iter(&runtime.world) {
-        if players.iter().any(|(p, ..)| *p == r.player) {
+        if players.binary_search_by_key(&r.player, |(p, ..)| *p).is_ok() {
             have.insert(r.player, (e, r.avatar));
         } else {
             gone.push(e);

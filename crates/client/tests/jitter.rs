@@ -320,8 +320,8 @@ fn the_clock_offset_comes_from_the_shortest_round_trip() {
     };
     for _ in 0..20 {
         let (up, down) = (leg(), leg());
-        let server = local + up + offset;
-        estimate = estimator.pong(local, server, local + up + down);
+        let server = (local + up + offset) as u64;
+        estimate = (estimator.pong(local as u64, server, local + up + down)).expect("possible times");
         local += 1_000_000;
     }
     let rtt = estimator.round_trip().expect("pongs");
@@ -329,6 +329,17 @@ fn the_clock_offset_comes_from_the_shortest_round_trip() {
     // Off by at most half the queueing of the best round trip.
     assert!((estimate - offset).abs() <= (rtt - 40_000) / 2 + 1, "{estimate} {rtt}");
     assert!((estimate - offset).abs() < 5_000, "{estimate}");
+}
+
+/// The node is not trusted: times that would overflow the estimate, or a pong to a ping from the future, are none (#249).
+#[test]
+fn impossible_pongs_are_refused() {
+    let mut estimator = Estimator::default();
+    for (sent, server) in [(0, 1 << 63), (0, u64::MAX), (1 << 63, 0), (u64::MAX, 0), (1_001, 0)] {
+        assert_eq!(estimator.pong(sent, server, 1_000), None, "{sent} {server}");
+    }
+    assert_eq!(estimator.round_trip(), None);
+    assert_eq!(estimator.pong(1_000, 0, 1_000), Some(-1_000));
 }
 
 #[test]

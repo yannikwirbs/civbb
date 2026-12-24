@@ -1,9 +1,10 @@
 //! Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 //! platform values and synced parameters; two networked runtimes each show the other's avatar where it walks,
-//! a player without a known avatar shows the placeholder, and leaving despawns the island.
+//! a player without a known avatar shows the placeholder, and leaving despawns the island and, some time later, frees the
+//! avatar.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use civbb_client::frame::Runtime;
@@ -289,4 +290,66 @@ fn a_panic_while_loading_someones_avatar_ends_only_that_load() {
     }
     let shown: Vec<_> = remotes(&mut a).iter().map(|(r, _)| r.avatar).collect();
     assert_eq!(shown, [None], "the placeholder");
+}
+
+/// An avatar nobody wears any more is freed after a while (#249), one whose wearer left while it loaded too; whoever comes
+/// back before that costs no new load.
+#[test]
+fn an_avatar_nobody_wears_is_freed() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = node(&rt);
+    let mine = lean();
+    let theirs = |id| {
+        let avatar = civbb_corpus::generate(&civbb_corpus::lean());
+        Package::named(avatar, Vec::new(), Some(AvatarId([id; 32])))
+    };
+    let loads = Arc::new(AtomicUsize::new(0));
+    let loaded: Arc<Mutex<Vec<Weak<Package>>>> = Arc::default();
+    let (count, keep) = (Arc::clone(&loads), Arc::clone(&loaded));
+    let loader = move |id: AvatarId| {
+        count.fetch_add(1, Ordering::Relaxed);
+        let keep = Arc::clone(&keep);
+        Some(package::spawn(move || {
+            if id.0[0] == 8 {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            let p = theirs(id.0[0]);
+            keep.lock().expect("whole").push(Arc::downgrade(&p));
+            Ok(p)
+        }))
+    };
+    let mut library = Library::new(lean(), Some(Box::new(loader)));
+    library.keep = Duration::from_secs(1);
+    let mut a = online_with(&node, &mine, library);
+    let until = |a: &mut Runtime, mut b: Option<&mut Runtime>, done: &dyn Fn(&mut Runtime) -> bool| {
+        let start = Instant::now();
+        while !done(a) {
+            assert!(start.elapsed() < WAIT, "{:?}", remotes(a));
+            a.step(DT);
+            b.iter_mut().for_each(|b| _ = b.step(DT));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let shows = |id| move |a: &mut Runtime| matches!(&remotes(a)[..], [(r, _)] if r.avatar == Some(AvatarId([id; 32])));
+    let alone = |a: &mut Runtime| remotes(a).is_empty();
+    let freed = |_: &mut Runtime| {
+        let loaded = loaded.lock().expect("whole");
+        !loaded.is_empty() && loaded.iter().all(|p| p.strong_count() == 0)
+    };
+    // Twice in a row, on one load.
+    for _ in 0..2 {
+        let mut b = online(&node, &theirs(7), &[]);
+        until(&mut a, Some(&mut b), &shows(7));
+        drop(b);
+        until(&mut a, None, &alone);
+    }
+    assert_eq!((loads.load(Ordering::Relaxed), freed(&mut a)), (1, false));
+    until(&mut a, None, &freed);
+
+    // Gone before the avatar is here.
+    let mut b = online(&node, &theirs(8), &[]);
+    until(&mut a, Some(&mut b), &|_| loads.load(Ordering::Relaxed) == 2);
+    drop(b);
+    until(&mut a, None, &|_| loaded.lock().expect("whole").len() == 2);
+    until(&mut a, None, &freed);
 }
