@@ -735,6 +735,10 @@ What exists, by area. Read the section for the area you touch; update it when th
 - A layer that plays a clip with muscles writes the whole human pose its mask passes, muscles without a curve at 0 and the body
   pose at rest (ADR 0194, #264; `Controller::poses`, filled in `Mixer::layer`). Additive layers add only their clips' muscles. Not
   modelled: a motionless Write Defaults off state zeroes all muscles in Unity; it needs VRChat's default FX mask first (#270).
+- Additive layer groups (ADR 0197, #265): `LayerGroup::blending`, set by the importer for a group named `Additive` that has layers. It
+  evaluates like any group, then `mix::stack_additive` adds its values as they are (no reference pose). Its body pose starts from zero
+  (`Controller::rest`). `Goldens.cs` cases take `groups` (`additive`, `weight`), node `position`, and rotation, scale and `~RootQ` keys.
+  What additive layers inside a controller still do otherwise than Unity: #272.
 - What validation bounds in a stranger's avatar (#245, ADR 0179): unit rotations (the importer normalises others), offsets up to
   1e5, scales up to 1e4, settings up to 1e6, and a cap on every list that costs time per frame (`Caps`, table in
   `docs/spec/README.md`; checks in `validate/dynamics.rs`, `validate/animator.rs`). Clips can still move bones to any number, so IK,

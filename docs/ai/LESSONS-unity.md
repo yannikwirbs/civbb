@@ -148,3 +148,4 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - `Goldens.Record` also runs in plain 2022.3: a scratch project with `Goldens.cs`, `Muscles.cs`, a `ProjectVersion.txt` and the animation
   module is enough. It rules out a version difference (#264).
 - `unity-batch.sh` can report exit 139 after the output file was written (a crash while quitting): check the file before running again.
+- The first Unity run in a fresh worktree took 4 minutes on a busy PC, with the log standing at "Compiling Scripts"; later ones 8 to 70 s (#265).

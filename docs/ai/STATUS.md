@@ -14,17 +14,18 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 **First for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
 is the guide (ADR 0181). Nothing should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-Code, in this order: #254 (PhysBones under mirrored and zero scale; its last comment says what #253 left), #255 (importer:
-int parameters read as floats, hostile sources), #264 and #265 (animator), #266 (what MToon 0.x import still leaves out).
-As a sprint: #254, #255 and #264 are in different crates. #205 needs `corpus/local`, #200 needs #212: neither for a sprint worker.
+Code: the avatar fidelity left over from the review and the last sprint, in this order: #256 (exporter: root scale, disabled components,
+EditorOnly), #270 (VRChat's default FX mask, needs new exports: check first what runs without the SDK), #269 and #272 (animator), #268
+(contacts below mirrored scales), #271 and #239 (materials). Then #212, the hub, which #200, #267 and most of M1.7 wait for.
+As a sprint: #256, #269, #268 and #271 are in different crates. #205 needs `corpus/local`, #200 needs #212: neither for a sprint worker.
 #212 is three issues (its last comment).
 
 A question for the owner is open in #97 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
-cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e` (all need `--merged`);
-`slot-b` and `slot-c` exist without builds. Run the gate and `tools/parity.sh` side by side, then compare every view, not the
-summary only. Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
+cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e` (all need `--merged`);
+`slot-c` exists without builds. Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
 <key>.pub --world --connect localhost:7777 --cert <dir>/node.der --cache <dir>/cache` (and `--avatar lean` for the second;
@@ -43,7 +44,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s62-253` (equal to s61-263 but for Megumi, which got better).
+  Last full run: `corpus/local/unity-ref/scores/s63-265` (equal to s62-253 in all 928 views).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -69,9 +70,12 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     vanish; back on, within 15 s you are in the same spot, seen and heard. Stop the node for half a minute and start it again:
     everyone returns by themselves. Let a PC or headset sleep while in an instance. Is the menu's "Voice (reconnecting)" enough in VR?
   - Materials and mirrored parts (#251, #253): AliciaSolid's face is lit, Seed-san's clothes show folds, VRM_COKORO's yellow glows
-    less. An accessory mirrored by scale X = -1 with a single-sided material looks as in Unity.
+    less. An accessory mirrored by scale X = -1 with a single-sided material looks as in Unity, and its PhysBones hang and swing like
+    its twin's (#254). A PhysBone part hidden by scale 0 comes back in its rest shape.
   - Avatar sounds (#226): `target/release/civbb-client view scratch/kohzie.civpkg --key corpus/local/unity-ref/key.pub`:
     one sound as it appears, `--copies 4` for several, `--avatar-sounds 0` for none. Loud enough beside a voice?
+  - Doppler (#237), with an avatar that has looping music at Doppler Level 1 or more: another player runs or flies closely past: the pitch
+    glides down without steps. Your own music stays steady while you walk, run and teleport; no chirp from swinging the camera.
   - Eyes (#178): `view <a package with eyes> --key <key.pub> --copies 4`: they blink at different times; from within 4 m in
     front of one its eyes follow you.
   - VR talk button (#230): add `--xr`; hold left X: the icon low on the left turns green. `--voice open`: X mutes. Is the icon
@@ -104,12 +108,11 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-24 (60): #252 closed: negative speeds, cycle offsets, normalised durations, directional trees (ADR 0183) and additive layers
-  (ADR 0184) as recorded in Unity, ten golden cases. Two of the review's expected values were wrong: Unity does grow additive
-  layers over held slots and plays nothing between opposite directions. Filed #263. Parity unchanged. Next: #263.
 - 2026-12-24 (61): #263 closed: Write Defaults as Unity evaluates them (ADR 0185), 19 golden cases out of 2,100 recordings. Each layer
   group evaluates alone, values are held only while a Write Defaults off motion plays, motionless states freeze or pass through.
   Parity: rest unchanged, Cokoro seated 0.52 to 0.11, Tessakuchan prone 0.42 to 0.07, HAOLAN without red states. The animator costs 2
   to 8 µs more per avatar. Filed #264, #265. Next: #202, #253.
 - 2026-12-24 (62): fifth sprint, seven issues closed: #224 (ADR 0187), #243 (ADR 0191), #250 (ADR 0188), #251 (ADR 0186), #253 (ADR 0189),
   #258 and #203 (ADR 0190). Parity: Megumi's hair better in all four views, the other 924 views equal. Filed #266, #267. Next: #202, #254.
+- 2026-12-24 (63): sixth sprint, seven issues closed: #241, #254 (ADR 0192), #255 (ADR 0193), #264 (ADR 0194), #237 (ADR 0195), #266
+  (ADR 0196), #265 (ADR 0197); and a closing node no longer announces leaves (#203). Parity unchanged. Filed #268 to #272. Next: #202, #256.
