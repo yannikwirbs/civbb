@@ -391,7 +391,7 @@ impl<'a> Binder<'a> {
             Target::Scale(n, i) => a.hierarchy.nodes[n as usize].rest.scale[i as usize],
             Target::BlendShape(m, i) => a.meshes[m as usize].blend_shapes[i as usize].default_weight,
             Target::Active(n) => f32::from(u8::from(a.hierarchy.nodes[n as usize].active)),
-            Target::RendererEnabled(_) => 1.0,
+            Target::RendererEnabled(m) => f32::from(u8::from(!a.meshes[m as usize].hidden)),
             Target::Parameter(p) => a.state.entries[p as usize].rest(),
             // Unity's default human pose is every muscle at 0, not the rest pose (#86, recorded at rest).
             Target::Muscle(_) => 0.0,

@@ -50,6 +50,7 @@ fn corpus_round_trips_through_native_extensions() {
             max: [40.0, 30.0, 20.0],
             twist: 1.0,
         });
+        original.meshes[0].hidden = true;
         // The generator makes no actions; every kind and both unwritten rules travel.
         let states = &mut original.animator.as_mut().unwrap().layers[0].state_machine.states;
         assert!(states.iter().any(|s| s.unwritten == Unwritten::Hold), "{}", spec.name);
@@ -178,6 +179,9 @@ fn hostile_native_extensions_are_rejected() {
     });
     reject("CIVBB_node: node 0 has no mesh", &|d| {
         d["nodes"][0]["extensions"] = json!({"CIVBB_node": {"version": 1, "first_person": "both"}})
+    });
+    reject("CIVBB_node: node 0 has no mesh", &|d| {
+        d["nodes"][0]["extensions"] = json!({"CIVBB_node": {"version": 1, "hidden": true}})
     });
     let toon = |f: &dyn Fn(&mut Value)| {
         let lean = civbb_corpus::generate(&civbb_corpus::lean());

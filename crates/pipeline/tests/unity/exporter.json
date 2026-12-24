@@ -56,6 +56,15 @@
     "RightUpperLeg": [0.4840173, 1.13894844, 0.373983264],
     "RightLowerLeg": [0.585017145, 0.51774013, 0.405986756],
     "RightFoot": [0.6373646, 0.4282481, -0.216147467],
-    "RightToes": [0.672192454, 0.236985415, -0.268162549]
-  }
+    "RightToes": [0.672192454, 0.236985415, -0.268162549],
+    "On": [0, 0, 0],
+    "Off": [0, 0, 0],
+    "Later": [0, 0, 0],
+    "Until": [0, 0, 0],
+    "Follows": [0, 0, 0],
+    "Rests": [0, 0, 0],
+    "FollowsLater": [0, 0, 0]
+  },
+  "drawn": ["On", "Until", "Follows", "Rests", "FollowsLater"],
+  "drawn_with_show": ["On", "Later", "Follows", "Rests", "FollowsLater"]
 }

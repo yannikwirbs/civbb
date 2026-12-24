@@ -19,7 +19,7 @@ The `CIVBB_` prefix is provisional until the platform's final name (#126).
 | `CIVBB_dynamics` | root | simulated bone chains and their colliders | [CIVBB_dynamics.md](CIVBB_dynamics.md) |
 | `CIVBB_contacts` | root | contact senders and receivers | [CIVBB_contacts.md](CIVBB_contacts.md) |
 | `CIVBB_audio` | root | audio sources and their clips | [CIVBB_audio.md](CIVBB_audio.md) |
-| `CIVBB_node` | node | activity, first-person visibility | [CIVBB_node.md](CIVBB_node.md) |
+| `CIVBB_node` | node | activity, visibility | [CIVBB_node.md](CIVBB_node.md) |
 | `CIVBB_materials_toon` | material | the toon material model and draw order | [CIVBB_materials_toon.md](CIVBB_materials_toon.md) |
 
 ## Rules for every extension

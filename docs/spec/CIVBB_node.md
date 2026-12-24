@@ -11,7 +11,9 @@ On a glTF node. What a glTF node lacks (ADR 0101 point 2). Schema:
   - `both`: visible in both views;
   - `first_person_only`: only in the owner's first-person view;
   - `third_person_only`: hidden from the owner's first-person view.
+- `hidden` (default `false`): whether the mesh the node carries starts not drawn; a clip curve targeting the mesh's
+  visibility changes it. The node and what is below it stay active.
 
 ## Rules
 
-`first_person` appears only on a node carrying a mesh. A node without the extension is active with `auto` visibility.
+`first_person` and `hidden` appear only on a node carrying a mesh. A node without the extension is active with `auto` visibility.

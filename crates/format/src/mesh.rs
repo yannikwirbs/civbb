@@ -40,6 +40,9 @@ pub struct Mesh {
     pub blend_shapes: Vec<BlendShape>,
     /// Visibility in the owner's first-person view.
     pub first_person: FirstPerson,
+    /// Not drawn until a clip makes it visible ([`crate::animator::MeshProperty::Visible`]): a renderer that starts disabled.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     /// Lower levels of detail, each coarser than the one before; empty if none (ADR 0031).
     pub lods: Vec<Lod>,
 }
@@ -95,6 +98,7 @@ impl Mesh {
                 })
                 .collect(),
             first_person: self.first_person,
+            hidden: self.hidden,
             lods: Vec::new(),
         }
     }

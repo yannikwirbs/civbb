@@ -53,7 +53,34 @@ namespace Civbb.Exporter
         public void Skip(string what) => skipped[what] = skipped.TryGetValue(what, out int n) ? n + 1 : 1;
 
         IEnumerable<Component> Components(string type) => root.GetComponentsInChildren<Component>(true)
-            .Where(c => c != null && c.GetType().FullName == type);
+            .Where(c => c != null && c.GetType().FullName == type && node(c.transform) >= 0);
+
+        /// The components of a type that do anything, see `Works`.
+        IEnumerable<Component> Working(string type) => Components(type).Where(Works);
+
+        /// The components clips switch on, by path and type; set once the animator is exported.
+        public HashSet<(string, Type)> SwitchedOn = new HashSet<(string, Type)>();
+
+        /// Whether a component does anything: it is not part of an `EditorOnly` object, and on or switched on by a clip. Those
+        /// left out for being off are counted; so are VRChat's that a clip switches on, since they work from the start here.
+        public bool Works(Component c)
+        {
+            if (node(c.transform) < 0)
+            {
+                return false;
+            }
+            if (((Behaviour)c).enabled)
+            {
+                return true;
+            }
+            var type = c.GetType();
+            bool later = SwitchedOn.Contains((AnimationUtility.CalculateTransformPath(c.transform, root), type));
+            if (!later || !(c is UnityEngine.Animations.IConstraint))
+            {
+                Skip(later ? $"disabled start of {type.Name}" : $"{type.Name} (disabled)");
+            }
+            return later;
+        }
 
         /// A serialized property that must exist; a missing one means an SDK version this exporter does not know.
         static SerializedProperty P(SerializedObject so, string path) =>
@@ -254,7 +281,7 @@ namespace Civbb.Exporter
         {
             var colliders = new List<string>();
             var colliderIndex = new Dictionary<Component, int>();
-            foreach (var c in Components(DynamicsNs + "PhysBone.Components.VRCPhysBoneCollider"))
+            foreach (var c in Working(DynamicsNs + "PhysBone.Components.VRCPhysBoneCollider"))
             {
                 try
                 {
@@ -281,7 +308,7 @@ namespace Civbb.Exporter
             }
             var chains = new List<string>();
             int v11 = 0;
-            foreach (var c in Components(DynamicsNs + "PhysBone.Components.VRCPhysBone"))
+            foreach (var c in Working(DynamicsNs + "PhysBone.Components.VRCPhysBone"))
             {
                 try
                 {
@@ -358,7 +385,7 @@ namespace Civbb.Exporter
             foreach (var receiver in new[] { false, true })
             {
                 var type = DynamicsNs + "Contact.Components." + (receiver ? "VRCContactReceiver" : "VRCContactSender");
-                foreach (var c in Components(type))
+                foreach (var c in Working(type))
                 {
                     try
                     {
@@ -459,7 +486,7 @@ namespace Civbb.Exporter
             var list = new List<string>();
             foreach (var kind in new[] { "Position", "Rotation", "Scale", "Parent" })
             {
-                foreach (var c in Components(DynamicsNs + $"Constraint.Components.VRC{kind}Constraint"))
+                foreach (var c in Working(DynamicsNs + $"Constraint.Components.VRC{kind}Constraint"))
                 {
                     try
                     {
@@ -473,7 +500,7 @@ namespace Civbb.Exporter
             }
             foreach (var kind in new[] { "Aim", "LookAt" })
             {
-                foreach (var _ in Components(DynamicsNs + $"Constraint.Components.VRC{kind}Constraint"))
+                foreach (var _ in Working(DynamicsNs + $"Constraint.Components.VRC{kind}Constraint"))
                 {
                     Skip($"VRC{kind}Constraint");
                 }
@@ -558,6 +585,10 @@ namespace Civbb.Exporter
                 if (c == null)
                 {
                     Skip("missing script");
+                    continue;
+                }
+                if (node(c.transform) < 0)
+                {
                     continue;
                 }
                 var type = c.GetType();

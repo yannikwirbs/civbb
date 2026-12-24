@@ -31,6 +31,8 @@ namespace Civbb.Exporter
             w.Humanoid(root.transform);
             var audio = new AudioExport(root.transform, w.NodeIndex, bytes => w.View(bytes, null), vrc.Skip);
             var animator = AnimatorExport.Write(root.transform, layers, vrc.Masks, w.MaterialFor, audio);
+            // What works in Unity from the start: components that are off, and that no clip switches on, do nothing there.
+            vrc.SwitchedOn = animator.switchedOn;
             void Put(string name, string json)
             {
                 if (json != null)
@@ -39,7 +41,7 @@ namespace Civbb.Exporter
                 }
             }
             Put("X_animator", animator.json);
-            var constraints = ConstraintExport.Write(root.transform, w.NodeIndex, vrc.Constraints());
+            var constraints = ConstraintExport.Write(root.transform, w.NodeIndex, vrc.Works, vrc.Constraints());
             Put("X_constraints", constraints.json);
             Put("X_dynamics", vrc.Dynamics());
             Put("X_contacts", vrc.Contacts());
@@ -65,7 +67,7 @@ namespace Civbb.Exporter
             /// `asset.extras.civbb_dropped`: components left out, by type.
             public string Dropped;
             public readonly SortedDictionary<string, string> extensions = new SortedDictionary<string, string>();
-            int primitives, vertices, triangles, shapes, multiFrameShapes, skippedTextures, skippedSubmeshes,
+            int editorOnly, primitives, vertices, triangles, shapes, multiFrameShapes, skippedTextures, skippedSubmeshes,
                 extraMaterials, missingBones, humanBones;
 
             public void Run(Transform root)
@@ -79,12 +81,14 @@ namespace Civbb.Exporter
                 foreach (var t in order)
                 {
                     int mesh = -1, skin = -1;
+                    bool hidden = false;
                     var smr = t.GetComponent<SkinnedMeshRenderer>();
                     var filter = t.GetComponent<MeshFilter>();
                     var renderer = t.GetComponent<MeshRenderer>();
                     if (smr != null && smr.sharedMesh != null)
                     {
                         mesh = Mesh(smr.sharedMesh, smr.sharedMaterials, smr);
+                        hidden = !smr.enabled;
                         if (smr.sharedMesh.bindposes.Length > 0 && smr.bones.Length > 0)
                         {
                             skin = Skin(smr, root);
@@ -93,21 +97,28 @@ namespace Civbb.Exporter
                     else if (filter != null && renderer != null && filter.sharedMesh != null)
                     {
                         mesh = Mesh(filter.sharedMesh, renderer.sharedMaterials, null);
+                        hidden = !renderer.enabled;
                     }
-                    nodes.Add(Node(t, t == root, mesh, skin));
+                    nodes.Add(Node(t, t == root, mesh, skin, hidden));
                 }
             }
 
-            static void Collect(Transform t, List<Transform> order)
+            /// `t` and what is below it, without objects tagged `EditorOnly`: VRChat's build leaves those out.
+            void Collect(Transform t, List<Transform> order)
             {
                 order.Add(t);
                 foreach (Transform c in t)
                 {
+                    if (c.CompareTag("EditorOnly"))
+                    {
+                        editorOnly++;
+                        continue;
+                    }
                     Collect(c, order);
                 }
             }
 
-            string Node(Transform t, bool root, int mesh, int skin)
+            string Node(Transform t, bool root, int mesh, int skin, bool hidden)
             {
                 var sb = new StringBuilder("{\"name\":").Append(Str(t.name));
                 // The root's position and rotation are where the prefab stands in its scene; its scale is the avatar's size
@@ -124,7 +135,10 @@ namespace Civbb.Exporter
                 var children = new List<int>();
                 foreach (Transform c in t)
                 {
-                    children.Add(nodeIndex[c]);
+                    if (nodeIndex.TryGetValue(c, out int i))
+                    {
+                        children.Add(i);
+                    }
                 }
                 if (children.Count > 0)
                 {
@@ -138,9 +152,18 @@ namespace Civbb.Exporter
                 {
                     sb.Append(",\"skin\":").Append(skin);
                 }
+                var extras = new List<string>();
                 if (!t.gameObject.activeSelf)
                 {
-                    sb.Append(",\"extras\":{\"active\":false}");
+                    extras.Add("\"active\":false");
+                }
+                if (hidden)
+                {
+                    extras.Add("\"hidden\":true");
+                }
+                if (extras.Count > 0)
+                {
+                    sb.Append(",\"extras\":{").Append(string.Join(",", extras)).Append('}');
                 }
                 return sb.Append('}').ToString();
             }
@@ -716,7 +739,7 @@ namespace Civbb.Exporter
 
             public string Report()
             {
-                return $"{nodes.Count} nodes, {meshes.Count} meshes, {primitives} primitives, {vertices} vertices, " +
+                return $"{nodes.Count} nodes ({editorOnly} EditorOnly left out), {meshes.Count} meshes, {primitives} primitives, {vertices} vertices, " +
                     $"{triangles} triangles, {shapes} shapes ({multiFrameShapes} multi-frame), {skins.Count} skins " +
                     $"({missingBones} missing bones), {materials.Count} materials ({extraMaterials} extra), " +
                     $"{images.Count} images ({skippedTextures} textures skipped), {skippedSubmeshes} submeshes skipped, " +

@@ -374,7 +374,7 @@ fn the_extract_step_copies_every_island_in_spawn_order() {
         island.materials(&mut materials);
         assert_eq!(s.materials, materials);
         for (m, mesh) in avatar.meshes.iter().enumerate() {
-            let expected = island.active()[mesh.node as usize].then(|| {
+            let expected = island.drawn()[m].then(|| {
                 let mut out = Vec::new();
                 skin_matrices(mesh, island, &mut out);
                 out

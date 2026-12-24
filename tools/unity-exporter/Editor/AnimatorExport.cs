@@ -18,17 +18,18 @@ namespace Civbb.Exporter
         public static bool SdkAsset(UnityEngine.Object o) =>
             o != null && AssetDatabase.GetAssetPath(o).StartsWith("Packages/com.vrchat.", StringComparison.Ordinal);
 
-        /// The extension JSON (null without layers) and a report fragment. A null path leaves its group empty.
+        /// The extension JSON (null without layers), a report fragment and the components clips switch on, by path and type.
+        /// A null path leaves its group empty.
         /// `masks`: the descriptor's mask per group (VRChat masks each playable layer's whole output with it).
         /// `materialFor`: the glTF index of a material, written if new (material-slot curves key on it).
         /// `audio`: the avatar's sources and clips, for play audio behaviours.
-        public static (string json, string report) Write(Transform root, IList<(string group, string path)> layers,
+        public static (string json, string report, HashSet<(string, Type)> switchedOn) Write(Transform root, IList<(string group, string path)> layers,
             IReadOnlyDictionary<string, AvatarMask> masks = null, Func<Material, int> materialFor = null,
             AudioExport audio = null)
         {
             if (layers.All(l => l.path == null))
             {
-                return (null, "no animator");
+                return (null, "no animator", new HashSet<(string, Type)>());
             }
             var controllers = layers.Select(l => l.path == null ? null
                 : AssetDatabase.LoadAssetAtPath<AnimatorController>(l.path)
@@ -50,12 +51,13 @@ namespace Civbb.Exporter
             var json = $"{{\"animator\":{{\"parameters\":[{string.Join(",", w.parameters)}]," +
                 $"\"groups\":[{string.Join(",", groups)}],\"layers\":[{string.Join(",", w.layers)}]}}," +
                 $"\"clips\":[{string.Join(",", w.clips)}]}}";
-            return (json, w.Report());
+            return (json, w.Report(), w.switchedOn);
         }
 
         sealed class Writer
         {
             public readonly List<string> parameters = new List<string>(), layers = new List<string>(), clips = new List<string>();
+            public readonly HashSet<(string, Type)> switchedOn = new HashSet<(string, Type)>();
             readonly Dictionary<string, (int index, AnimatorControllerParameterType type)> paramIndex =
                 new Dictionary<string, (int, AnimatorControllerParameterType)>();
             readonly Dictionary<AnimationClip, int> clipIndex = new Dictionary<AnimationClip, int>();
@@ -361,7 +363,12 @@ namespace Civbb.Exporter
                 foreach (var b in AnimationUtility.GetCurveBindings(clip))
                 {
                     var (property, mirror) = Property(b);
-                    var keys = Keys(AnimationUtility.GetEditorCurve(clip, b), mirror);
+                    var curve = AnimationUtility.GetEditorCurve(clip, b);
+                    if (b.propertyName == "m_Enabled" && curve.keys.Any(k => k.value != 0))
+                    {
+                        switchedOn.Add((b.path, b.type));
+                    }
+                    var keys = Keys(curve, mirror);
                     list.Add($"{{\"binding\":{{\"path\":{Str(b.path)},\"property\":{property}}},\"keys\":[{keys}]}}");
                     curves++;
                 }
@@ -434,7 +441,7 @@ namespace Civbb.Exporter
                 var constraint = ConstraintType(b.type);
                 if (constraint != null)
                 {
-                    string field = name == "m_Weight" ? "\"Weight\"" : name == "m_Active" ? "\"Active\"" : null;
+                    string field = name == "m_Weight" ? "\"Weight\"" : name == "m_Active" || name == "m_Enabled" ? "\"Active\"" : null;
                     const string source = "m_Sources.Array.data[";
                     if (name.StartsWith(source) && name.EndsWith("].weight") &&
                         int.TryParse(name.Substring(source.Length, name.Length - source.Length - 8), out int n) && n < 256)
