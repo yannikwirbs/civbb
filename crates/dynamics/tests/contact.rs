@@ -437,6 +437,28 @@ fn on_enter_needs_the_relative_speed() {
     close(pair(r(0.1), 0.05, 0.0).value(), 0.0);
 }
 
+/// What was switched off has no speed on the frame it comes back, however far it went meanwhile and however fast the
+/// avatar walks: standing inside a receiver it did not enter it at speed.
+#[test]
+fn a_contact_switched_on_again_has_no_speed() {
+    for (off, still) in [(1, true), (1, false), (0, true), (0, false)] {
+        let mut r = receiver(sphere(0.1), ReceiverKind::OnEnter);
+        r.min_velocity = 1.0;
+        let mut s = pair(r, 0.1, 0.0);
+        for f in 0..130 {
+            s.active[off] = !(5..125).contains(&f);
+            // 2 m in a second, then still for ten frames, or on at 2 m/s.
+            let end = if still { 60.0 } else { 130.0 };
+            let x = (f as f32 - 55.0).clamp(0.0, end) / 30.0;
+            assert_eq!(
+                s.at(0, [x, 0.0, 0.0]).at(1, [x, 0.0, 0.0]).value(),
+                0.0,
+                "{off} off, frame {f}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_grid_finds_pairs_across_cell_boundaries() {
     for (r, x) in [(0.99, 1.01), (-0.01, 0.01), (-1.0, -0.99), (2.98, 3.01), (0.5, 0.5)] {

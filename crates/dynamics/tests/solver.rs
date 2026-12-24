@@ -1,8 +1,10 @@
 //! Chain solver behaviour in closed form or by property (ADR 0049; the SDK replay is `vrc_physbone.rs`): rest,
 //! gravity by version, falloff, spring, stiffness, limits, colliders, immobile, frame rates, multi-child roots, grab,
-//! pose and the reported parameters.
+//! pose, the reported parameters, and mirrored, uneven and zero node scales (ADR 0192).
 
-use civbb_core::math::{Pose, length, normalize, sub};
+use civbb_core::math::{
+    IDENTITY, Pose, conj, euler_to_quat, length, mul, normalize, rotate, sub, transform_point, world_matrices,
+};
 use civbb_dynamics::rig::{MAX_TOTAL, eval};
 use civbb_dynamics::{Rig, State};
 use civbb_format::Document;
@@ -570,4 +572,207 @@ fn overlapping_chains_share_a_bounded_number_of_particles() {
     assert_eq!(rig.chains[99].count, 1);
     assert_eq!(rig.len(), MAX_TOTAL + 100 - MAX_TOTAL / 256);
     run(&a, &mut State::new(&rig), &rig, 0.05, 60.0, |_| [0.0; 3]);
+}
+
+/// With nothing acting on it a chain stays at rest, so no node may turn.
+#[test]
+fn a_chain_under_a_mirrored_node_rests() {
+    for mirror in [[1.0, 1.0, -1.0], [1.0, -1.0, 1.0], [-1.0, 1.0, 1.0], [-1.0; 3]] {
+        let mut a = avatar(3, chain(1));
+        a.hierarchy.nodes[0].rest.scale = mirror;
+        let rig = Rig::new(&a);
+        let l = run(&a, &mut State::new(&rig), &rig, 0.2, 60.0, |_| [0.0; 3]);
+        for (k, l) in l.iter().enumerate() {
+            assert!(
+                l.rotation[3].abs() > 0.999_999,
+                "{mirror:?}: node {k}: {:?}",
+                l.rotation
+            );
+        }
+    }
+}
+
+/// Where every node is drawn in the world, then the point `endpoint` of the last.
+fn drawn(a: &Document, locals: &[Transform], origin: Pose, endpoint: Vec3) -> Vec<Vec3> {
+    let parents: Vec<_> = a.hierarchy.nodes.iter().map(|n| n.parent).collect();
+    let w = world_matrices(&parents, origin, locals);
+    let mut out: Vec<Vec3> = w.iter().map(|m| [m[12], m[13], m[14]]).collect();
+    out.push(transform_point(&w[w.len() - 1], endpoint));
+    out
+}
+
+/// A part mirrored by a node's scale swings, collides, bends, is held and posed as the mirror image of the part.
+#[test]
+fn a_mirrored_chain_moves_as_the_mirror_image() {
+    const TIP: Vec3 = [0.02, 0.08, 0.03];
+    let limit = Limit::Polar {
+        max_pitch: g(50.0),
+        max_yaw: g(35.0),
+        rotation: [20.0, 10.0, -15.0],
+    };
+    // The mirrored part's motion over 2 s at 90 Hz, seen in the mirror when `mirrored`.
+    let motion = |c: &Chain, root: u32, side: ([f32; 4], Vec3), mirrored: bool| -> Vec<Vec3> {
+        let flip = |v: Vec3| if mirrored { [-v[0], v[1], v[2]] } else { v };
+        let mut a = avatar(4, chain(1));
+        for (n, (at, turn)) in a.hierarchy.nodes.iter_mut().zip([
+            ([0.0, 1.0, 0.0], [0.0; 3]),
+            ([0.0; 3], [0.0; 3]),
+            ([0.2, 0.1, 0.05], [10.0, 30.0, 20.0]),
+            ([0.1, 0.02, 0.0], [0.0, 15.0, -25.0]),
+            ([0.08, -0.03, 0.04], [5.0, 0.0, 30.0]),
+            ([0.0, 0.1, 0.0], [0.0, 40.0, 0.0]),
+        ]) {
+            n.rest.translation = at;
+            n.rest.rotation = euler_to_quat(turn);
+        }
+        (a.hierarchy.nodes[1].rest.rotation, a.hierarchy.nodes[1].rest.scale) = side;
+        a.dynamics.chains[0] = Chain { root, ..c.clone() };
+        let on_side = |shape, position, turn| Collider {
+            node: 1,
+            ..collider(shape, position, euler_to_quat(turn), false)
+        };
+        a.dynamics.colliders = vec![
+            on_side(Shape::Plane, [0.0, -0.12, 0.0], [10.0, 0.0, 15.0]),
+            on_side(
+                Shape::Capsule {
+                    radius: 0.04,
+                    height: 0.3,
+                },
+                [0.33, 0.02, 0.1],
+                [70.0, 20.0, 0.0],
+            ),
+        ];
+        let rig = Rig::new(&a);
+        let mut s = State::new(&rig);
+        let mut seen = Vec::new();
+        for f in 0..180 {
+            let t = f as f32 / 90.0;
+            let [x, y, z, w] = euler_to_quat([10.0 * (3.0 * t).sin(), 60.0 * t, 0.0]);
+            let origin = Pose {
+                pos: flip([0.3 * (5.0 * t).sin(), 0.1 * t, 0.5 * t]),
+                rot: if mirrored { [x, -y, -z, w] } else { [x, y, z, w] },
+                scale: 1.0,
+            };
+            if f == 90 {
+                assert!(s.grab(&rig, 0, 3, flip([0.4, 1.3, 0.6])));
+            } else if f == 120 {
+                s.release(&rig, 0, true);
+            }
+            let mut locals: Vec<Transform> = a.hierarchy.nodes.iter().map(|n| n.rest).collect();
+            s.step(&rig, origin, &mut locals, if f == 0 { 0.0 } else { 1.0 / 90.0 });
+            seen.extend(drawn(&a, &locals, origin, TIP).into_iter().map(flip));
+        }
+        seen
+    };
+    let base = Chain {
+        endpoint: TIP,
+        pull: g(0.2),
+        spring: g(0.6),
+        gravity: g(0.4),
+        gravity_falloff: g(0.5),
+        immobile: g(0.3),
+        radius: g(0.01),
+        colliders: vec![0, 1],
+        max_stretch: g(0.3),
+        ..chain(1)
+    };
+    let chains = [
+        base.clone(),
+        Chain {
+            integration: Integration::Advanced,
+            stiffness: g(0.2),
+            limit,
+            ..base.clone()
+        },
+        Chain {
+            version: Version::V1_0,
+            immobile_type: ImmobileType::World,
+            ..base
+        },
+    ];
+    // Three ways to write the same mirror image.
+    let mirrors = [
+        (IDENTITY, [-1.0, 1.0, 1.0]),
+        (euler_to_quat([0.0, 0.0, 180.0]), [1.0, -1.0, 1.0]),
+        (euler_to_quat([180.0, 0.0, 0.0]), [-1.0; 3]),
+    ];
+    for (i, c) in chains.iter().enumerate() {
+        // Below the mirrored node, and starting at it.
+        for root in [2, 1] {
+            let want = motion(c, root, (IDENTITY, [1.0; 3]), false);
+            for mirror in mirrors {
+                let got = motion(c, root, mirror, true);
+                let off = got.iter().zip(&want).map(|(a, b)| length(sub(*a, *b)));
+                let off = off.fold(0.0, f32::max);
+                assert!(off < 1e-4, "chain {i}, root {root}, {mirror:?}: {off} m");
+            }
+        }
+    }
+}
+
+/// Below a node scaled by axis the bones are drawn where the solver turned them: hanging straight down.
+#[test]
+fn a_chain_under_a_stretched_node_hangs_straight_down() {
+    let mut a = avatar(
+        3,
+        Chain {
+            gravity: g(1.0),
+            endpoint: [0.1, 0.0, 0.0],
+            ..chain(1)
+        },
+    );
+    a.hierarchy.nodes[0].rest.scale = [1.0, 3.0, 0.5];
+    a.hierarchy.nodes[0].rest.rotation = euler_to_quat([30.0, 0.0, 50.0]);
+    a.hierarchy.nodes[1].rest.rotation = euler_to_quat([20.0, 30.0, 40.0]);
+    a.hierarchy.nodes[3].rest.scale = [1.5, 1.0, 0.8];
+    let rig = Rig::new(&a);
+    let l = run(&a, &mut State::new(&rig), &rig, 3.0, 60.0, |_| [0.0; 3]);
+    let at = drawn(&a, &l, Pose::IDENTITY, [0.1, 0.0, 0.0]);
+    for k in 2..at.len() {
+        let d = normalize(sub(at[k], at[k - 1]));
+        assert!(d[1] < -0.9999, "bone {k} points to {d:?}");
+    }
+}
+
+/// Animations hide a part by scaling it to 0: when it comes back, each bone starts at rest again, whichever node was
+/// scaled and wherever the avatar went meanwhile.
+#[test]
+fn a_chain_recovers_after_a_scale_of_zero() {
+    for (hidden, pull) in [(0, 0.5), (0, 0.0), (1, 0.0), (3, 0.0)] {
+        for zero in [[0.0; 3], [0.0, 1.0, 1.0], [1e-9; 3]] {
+            let c = Chain {
+                immobile: g(0.2),
+                spring: g(0.5),
+                pull: g(pull),
+                ..chain(1)
+            };
+            let a = avatar(4, c);
+            let rig = Rig::new(&a);
+            let mut s = State::new(&rig);
+            let mut locals = Vec::new();
+            for f in 0..125 {
+                locals = a.hierarchy.nodes.iter().map(|n| n.rest).collect();
+                if (60..120).contains(&f) {
+                    locals[hidden].scale = zero;
+                }
+                // Walks only while hidden.
+                let origin = Pose {
+                    pos: [(f as f32 - 60.0).clamp(0.0, 50.0) * 0.02, 0.0, 0.0],
+                    rot: IDENTITY,
+                    scale: 1.0,
+                };
+                s.step(&rig, origin, &mut locals, 1.0 / 60.0);
+            }
+            let first = if pull > 0.0 || hidden == 0 { 1 } else { hidden + 1 };
+            for (l, n) in locals.iter().zip(&a.hierarchy.nodes).skip(first) {
+                let moved = length(sub(l.translation, n.rest.translation));
+                let turned = mul(l.rotation, conj(n.rest.rotation));
+                assert!(
+                    moved < 1e-4 && rotate(turned, [1.0, 0.0, 0.0])[0] > 0.999,
+                    "{} with {hidden} at {zero:?}, pull {pull}: {l:?}",
+                    n.name
+                );
+            }
+        }
+    }
 }

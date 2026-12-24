@@ -5,6 +5,7 @@ use civbb_format::dynamics::{MultiChild, Shape};
 use civbb_format::math::{Quat, Transform, Vec3};
 
 use crate::rig::{LimitKind, NO_PARENT, Rig};
+use crate::world::{Place, Shape as NodeShape, World, shape_into};
 use civbb_core::math::{
     IDENTITY, Pose, add, conj, cross, dot, from_to, length, mul, nlerp, normalize, qnormalize, rotate, scale, sub,
     unit, world_poses_into,
@@ -22,6 +23,8 @@ const COLLISION_FRICTION: f32 = 0.25;
 /// A bone within this angle of its rest direction snaps onto it: the SDK's `dot > 0.999999f` (0.0816 degrees,
 /// recorded; ADR 0069), as the squared sine, which f32 resolves at this size.
 const REST_SNAP: f32 = 2.0266e-6;
+/// A bone whose rest was shorter than this, metres, was scaled away: its direction is lost, and it starts at rest again.
+const GONE: f32 = 1e-6;
 
 /// What a chain reports to the animator under its parameter prefix (`_IsGrabbed`, `_IsPosed`, `_Angle`,
 /// `_Stretch`, `_Squish`).
@@ -105,7 +108,7 @@ pub struct State {
     /// Per chain: posed rest vectors per particle, in the chain frame's space.
     posed: Vec<Option<Vec<Vec3>>>,
     /// Per chain: the frame's placement at the last full step.
-    frame: Vec<Option<Pose>>,
+    frame: Vec<Option<Place>>,
     /// The animated world pose at the last full step, as interpolated for it; empty before the first frame.
     last: Vec<Pose>,
     /// The animated world pose at the last frame (colliders interpolate from it); empty before the first.
@@ -121,6 +124,8 @@ pub struct State {
 struct Scratch {
     /// The animated world pose at the frame's time.
     world: Vec<Pose>,
+    /// What the poses lack below mirrored or uneven scales, taken as constant over the frame; empty without any.
+    shapes: Vec<Option<NodeShape>>,
     /// The animated pose at a step's time.
     between: Vec<Pose>,
     /// The pose colliders are placed from at a step's time.
@@ -157,9 +162,19 @@ impl State {
         }
         let mut s = std::mem::take(&mut self.scratch);
         world_poses_into(&rig.parents, origin, locals, &mut s.world);
+        shape_into(&rig.parents, origin, locals, &mut s.world, &mut s.shapes);
+        let shapes = &s.shapes[..];
         if self.last.is_empty() {
             for c in 0..rig.chains.len() {
-                self.start(rig, c, origin, &s.world);
+                self.start(
+                    rig,
+                    c,
+                    origin,
+                    World {
+                        poses: &s.world,
+                        shapes,
+                    },
+                );
             }
             self.last.clone_from(&s.world);
         }
@@ -186,12 +201,23 @@ impl State {
             if !rig.colliders.is_empty() {
                 blend(&mut s.colliders, &self.previous, &s.world, t);
             }
-            place(rig, &s.colliders, &mut s.placed);
+            place(
+                rig,
+                World {
+                    poses: &s.colliders,
+                    shapes,
+                },
+                &mut s.placed,
+            );
             for c in 0..rig.chains.len() {
-                let frame = frame_of(rig, c, origin, &s.between);
+                let world = World {
+                    poses: &s.between,
+                    shapes,
+                };
+                let frame = frame_of(rig, c, origin, world);
                 let last = self.frame[c].replace(frame);
                 let ctx = Ctx {
-                    world: &s.between,
+                    world,
                     placed: &s.placed,
                     frame,
                     last,
@@ -205,16 +231,20 @@ impl State {
         self.time = left;
         // The output between steps, for the leftover time; not kept (ADR 0074).
         let r = self.time / STEP;
-        place(rig, &s.world, &mut s.placed);
+        let world = World {
+            poses: &s.world,
+            shapes,
+        };
+        place(rig, world, &mut s.placed);
         for c in 0..rig.chains.len() {
             let ch = &rig.chains[c];
             let range = ch.first as usize..(ch.first + ch.count) as usize;
             self.out.copy_range(&self.p, range.clone());
             if r > 1e-4 {
                 let ctx = Ctx {
-                    world: &s.world,
+                    world,
                     placed: &s.placed,
-                    frame: frame_of(rig, c, origin, &s.world),
+                    frame: frame_of(rig, c, origin, world),
                     last: self.frame[c],
                     posed: self.posed[c].as_deref(),
                     grab: self.grab[c],
@@ -227,7 +257,7 @@ impl State {
         }
         self.previous.clone_from(&s.world);
         for c in 0..rig.chains.len() {
-            self.write(rig, c, origin, &mut s.world, locals);
+            self.write(rig, c, origin, (&mut s.world, &mut s.shapes), locals);
         }
         if steps > 0 {
             std::mem::swap(&mut self.last, &mut s.between);
@@ -236,7 +266,7 @@ impl State {
     }
 
     /// Puts chain `c` at the animated pose, at rest.
-    fn start(&mut self, rig: &Rig, c: usize, origin: Pose, world: &[Pose]) {
+    fn start(&mut self, rig: &Rig, c: usize, origin: Pose, world: World) {
         let ch = &rig.chains[c];
         for k in ch.first as usize..(ch.first + ch.count) as usize {
             let a = anim(rig, world, k);
@@ -257,16 +287,36 @@ impl State {
     }
 
     /// Turns each chain node so its rest directions point at its simulated children, parents first.
-    fn write(&self, rig: &Rig, c: usize, origin: Pose, world: &mut [Pose], locals: &mut [Transform]) {
+    fn write(
+        &self,
+        rig: &Rig,
+        c: usize,
+        origin: Pose,
+        (world, shapes): (&mut [Pose], &mut [Option<NodeShape>]),
+        locals: &mut [Transform],
+    ) {
         let ch = &rig.chains[c];
         let first = ch.first as usize;
         let range = first..first + ch.count as usize;
         let pos = &self.out.pos;
         for k in range.clone() {
             let Some(n) = rig.node[k] else { continue };
+            let parent = match rig.parents[n as usize] {
+                Some(p) => World { poses: world, shapes }.place(p),
+                None => Place {
+                    pose: origin,
+                    shape: None,
+                },
+            };
             let n = n as usize;
-            let parent = rig.parents[n].map_or(origin, |p| world[p as usize]);
-            let base = parent.then(&locals[n]);
+            // Below a mirrored or uneven scale a turn in the world is another one in the parent's space, so the node's
+            // own rotation is turned there. A parent scaled flat keeps its children's.
+            let bent = shapes.get(n).is_some_and(Option::is_some);
+            let base = parent.pose.then(&locals[n]);
+            // There the drawn length changes as the bone turns, so directions come from the solver's own positions.
+            let at = if bent { pos[k] } else { base.pos };
+            let (own, size) = (locals[n].rotation, locals[n].scale);
+            let turned = if bent { own } else { base.rot };
             let take = match (k == first, ch.multi_child) {
                 (true, MultiChild::Ignore) => 0,
                 (true, MultiChild::First) => 1,
@@ -276,13 +326,19 @@ impl State {
             let mut sum = [0.0; 4];
             let mut aimed = false;
             for q in aim() {
-                aimed = true;
-                let rest_dir = match rig.node[q] {
+                let mut rest_dir = match rig.node[q] {
                     Some(m) => locals[m as usize].translation,
                     None => rig.endpoint[q],
                 };
-                let rest_dir = normalize(rotate(base.rot, rest_dir));
-                let swing = from_to(rest_dir, normalize(sub(pos[q], base.pos)));
+                let mut goal = sub(pos[q], at);
+                if bent {
+                    let Some(local) = parent.local(goal) else { continue };
+                    goal = local;
+                    rest_dir = std::array::from_fn(|i| rest_dir[i] * size[i]);
+                }
+                aimed = true;
+                let rest_dir = normalize(rotate(turned, rest_dir));
+                let swing = from_to(rest_dir, normalize(goal));
                 let sign = if sum.iter().zip(swing).map(|(a, b)| a * b).sum::<f32>() < 0.0 {
                     -1.0
                 } else {
@@ -291,22 +347,32 @@ impl State {
                 sum = std::array::from_fn(|i| sum[i] + sign * swing[i]);
             }
             let rot = if !aimed {
-                base.rot
+                turned
             } else {
-                qnormalize(mul(qnormalize(sum), base.rot))
+                qnormalize(mul(qnormalize(sum), turned))
             };
-            world[n] = Pose { rot, ..base };
-            locals[n].rotation = mul(conj(parent.rot), rot);
             // Grabbed bones may stretch or squish: scale the child's offset to the simulated length.
             for q in aim() {
                 if let Some(m) = rig.node[q] {
                     let t = &mut locals[m as usize].translation;
-                    let rest = length(*t) * base.scale;
-                    let now = length(sub(pos[q], base.pos));
+                    let rest = if bent {
+                        length(sub(world[m as usize].pos, world[n].pos))
+                    } else {
+                        length(*t) * base.scale
+                    };
+                    let now = length(sub(pos[q], at));
                     if rest > 1e-9 && (now / rest - 1.0).abs() > 1e-4 {
                         *t = scale(*t, now / rest);
                     }
                 }
+            }
+            if bent {
+                locals[n].rotation = rot;
+                let place = parent.then(&locals[n]);
+                (world[n], shapes[n]) = (place.pose, place.shape);
+            } else {
+                world[n] = Pose { rot, ..base };
+                locals[n].rotation = mul(conj(parent.pose.rot), rot);
             }
         }
     }
@@ -333,13 +399,13 @@ impl State {
         if pose && ch.allow_posing {
             let range = ch.first as usize..(ch.first + ch.count) as usize;
             let pos = &self.p.pos;
-            let shape = range
+            // No pose while the frame is scaled flat.
+            self.posed[chain] = range
                 .map(|k| match rig.parent[k] {
-                    NO_PARENT => [0.0; 3],
-                    p => scale(rotate(conj(frame.rot), sub(pos[k], pos[p as usize])), 1.0 / frame.scale),
+                    NO_PARENT => Some([0.0; 3]),
+                    p => frame.local(sub(pos[k], pos[p as usize])),
                 })
                 .collect();
-            self.posed[chain] = Some(shape);
         }
     }
 
@@ -385,11 +451,11 @@ impl State {
 /// What one step of one chain reads.
 struct Ctx<'a> {
     /// The animated world pose at the step's time.
-    world: &'a [Pose],
+    world: World<'a>,
     placed: &'a [(Placed, bool)],
     /// The chain frame now and at the last full step.
-    frame: Pose,
-    last: Option<Pose>,
+    frame: Place,
+    last: Option<Place>,
     posed: Option<&'a [Vec3]>,
     grab: Option<(u32, Vec3)>,
     /// The step's length as a fraction of [`STEP`] (below 1 for the partial output step).
@@ -397,8 +463,12 @@ struct Ctx<'a> {
 }
 
 /// The node whose motion `immobile` cancels, placed: the chain root's parent, or the avatar origin.
-fn frame_of(rig: &Rig, c: usize, origin: Pose, world: &[Pose]) -> Pose {
-    rig.chains[c].frame.map_or(origin, |f| world[f as usize])
+fn frame_of(rig: &Rig, c: usize, origin: Pose, world: World) -> Place {
+    let origin = Place {
+        pose: origin,
+        shape: None,
+    };
+    rig.chains[c].frame.map_or(origin, |f| world.place(f))
 }
 
 /// Every pose of `out` a fraction `t` of the way from `a` to `b`.
@@ -413,32 +483,36 @@ fn blend(out: &mut [Pose], a: &[Pose], b: &[Pose], t: f32) {
 }
 
 /// Particle `k`'s animated position.
-fn anim(rig: &Rig, world: &[Pose], k: usize) -> Vec3 {
+fn anim(rig: &Rig, world: World, k: usize) -> Vec3 {
     match rig.node[k] {
-        Some(n) => world[n as usize].pos,
+        Some(n) => world.poses[n as usize].pos,
         None => {
             let leaf = rig.node[rig.parent[k] as usize].expect("tips hang off nodes");
-            world[leaf as usize].point(rig.endpoint[k])
+            world.place(leaf).point(rig.endpoint[k])
         }
     }
 }
 
 /// Every collider placed in the world, into `out`.
-fn place(rig: &Rig, world: &[Pose], out: &mut Vec<(Placed, bool)>) {
+fn place(rig: &Rig, world: World, out: &mut Vec<(Placed, bool)>) {
     out.clear();
     out.extend(rig.colliders.iter().map(|col| {
-        let w = world[col.node as usize];
+        let w = world.place(col.node);
         let center = w.point(col.position);
-        let up = rotate(mul(w.rot, col.rotation), [0.0, 1.0, 0.0]);
+        let up = match w.shape {
+            None => rotate(mul(w.pose.rot, col.rotation), [0.0, 1.0, 0.0]),
+            Some(_) => normalize(w.vector(rotate(col.rotation, [0.0, 1.0, 0.0]))),
+        };
+        let size = w.pose.scale.abs();
         let shape = match col.shape {
             Shape::Sphere { radius } => Placed::Capsule {
                 a: center,
                 b: center,
-                radius: radius.max(0.0) * w.scale,
+                radius: radius.max(0.0) * size,
             },
             Shape::Capsule { radius, height } => {
-                let radius = radius.max(0.0) * w.scale;
-                let half = (height * 0.5 * w.scale - radius).max(0.0);
+                let radius = radius.max(0.0) * size;
+                let half = (height * 0.5 * size - radius).max(0.0);
                 Placed::Capsule {
                     a: add(center, scale(up, -half)),
                     b: add(center, scale(up, half)),
@@ -465,20 +539,21 @@ fn advance(rig: &Rig, c: usize, ctx: &Ctx, ps: &mut Particles, turn: &mut [Quat]
     let base = |k: usize| -> Vec3 {
         match (ctx.posed, rig.parent[k]) {
             (_, NO_PARENT) => [0.0; 3],
-            (Some(posed), _) => rotate(frame.rot, scale(posed[k - first], frame.scale)),
+            (Some(posed), _) => frame.vector(posed[k - first]),
             (None, p) => sub(anim(rig, world, k), anim(rig, world, p as usize)),
         }
     };
-    // Immobile carries particles along with the frame's motion since the last step, so it adds no velocity.
+    // Immobile carries particles along with the frame's motion since the last step, so it adds no velocity;
+    // out of a frame that was scaled flat nothing can be carried.
     if let Some(last) = ctx.last {
         for k in range.clone() {
             let im = rig.immobile[k];
             if im > 0.0 && !rig.pinned[k] {
                 for x in [&mut ps.pos[k], &mut ps.prev[k]] {
                     let moved = if ch.immobile_world {
-                        add(*x, sub(frame.pos, last.pos))
+                        add(*x, sub(frame.pose.pos, last.pose.pos))
                     } else {
-                        frame.point(scale(rotate(conj(last.rot), sub(*x, last.pos)), 1.0 / last.scale))
+                        last.local(sub(*x, last.pose.pos)).map_or(*x, |l| frame.point(l))
                     };
                     *x = add(*x, scale(sub(moved, *x), im));
                 }
@@ -501,6 +576,12 @@ fn advance(rig: &Rig, c: usize, ctx: &Ctx, ps: &mut Particles, turn: &mut [Quat]
         // The rest offset follows the parent bone's simulated rotation.
         let off = rotate(turn[p], b);
         let dir = normalize(off);
+        if len > GONE && dot(ps.rest[k], ps.rest[k]) < GONE * GONE {
+            ps.pos[k] = add(parent, off);
+            ps.prev[k] = ps.pos[k];
+            ps.vel[k] = [0.0; 3];
+            (ps.off[k], ps.shown[k]) = (off, off);
+        }
         let mut g = rig.gravity[k];
         if g != 0.0 && rig.gravity_falloff[k] > 0.0 {
             // The bone's offset as last shown, carried with its parent bone's turn since, against its animated rest
@@ -554,7 +635,8 @@ fn advance(rig: &Rig, c: usize, ctx: &Ctx, ps: &mut Particles, turn: &mut [Quat]
         let mut vel = sub(x, pos);
         // Colliders push the bone (the segment from its parent) out, then the bone keeps its length; true if they
         // moved it. The bone's radius scales with its node (an endpoint's with its leaf), as recorded (#90).
-        let radius = rig.radius[k] * world[rig.node[k].or(rig.node[p]).expect("tips hang off nodes") as usize].scale;
+        let sized = rig.node[k].or(rig.node[p]).expect("tips hang off nodes");
+        let radius = rig.radius[k] * world.poses[sized as usize].scale.abs();
         let push = |x: &mut Vec3| {
             let mut hit = false;
             for &ci in &ch.colliders {
@@ -640,11 +722,23 @@ fn dir_or(v: Vec3) -> Vec3 {
 
 /// Particle `k`'s limit frame (its Y and X): the parent node's animated rotation turned with the parent bone
 /// (`turn`), swung in the parent's space so Y lies along the child's local direction, then by the limit rotation.
-fn limit_axes(rig: &Rig, world: &[Pose], turn: Quat, limit_rotation: Quat, k: usize, p: usize) -> (Vec3, Vec3) {
+/// Below a mirrored scale it is the mirror image of that.
+fn limit_axes(rig: &Rig, world: World, turn: Quat, limit_rotation: Quat, k: usize, p: usize) -> (Vec3, Vec3) {
     let node = rig.node[p].expect("limits apply below nodes");
-    let rot = world[node as usize].rot;
+    let at = world.place(node);
+    let rot = at.pose.rot;
+    let offset = |n| sub(world.poses[n as usize].pos, at.pose.pos);
+    if at.shape.is_some() {
+        let local = rig.node[k].map_or(Some(rig.endpoint[k]), |n| at.local(offset(n)));
+        let frame = mul(
+            from_to([0.0, 1.0, 0.0], dir_or(local.unwrap_or_default())),
+            limit_rotation,
+        );
+        let axis = |v| normalize(rotate(turn, at.vector(rotate(frame, v))));
+        return (axis([0.0, 1.0, 0.0]), axis([1.0, 0.0, 0.0]));
+    }
     let local = match rig.node[k] {
-        Some(n) => rotate(conj(rot), sub(world[n as usize].pos, world[node as usize].pos)),
+        Some(n) => rotate(conj(rot), offset(n)),
         None => rig.endpoint[k],
     };
     let frame = mul(
