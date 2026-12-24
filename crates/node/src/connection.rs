@@ -1,6 +1,7 @@
 //! One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 use civbb_protocol::{
@@ -252,7 +253,9 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
         }
     };
     // Taken, so that the seat is free from here on, however long the goodbye takes.
-    if let Some(Joined { player, events, .. }) = joined.take() {
+    if let Some(Joined { player, events, .. }) = joined.take()
+        && !manager.closing.load(Relaxed)
+    {
         let _ = events.send(Event::Leave { player }).await;
     }
     let goodbye = async move {

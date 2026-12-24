@@ -323,3 +323,22 @@ async fn refusals() {
     })
     .await;
 }
+
+/// Whoever is still connected when the node closes hears of nobody's leaving: clients let the others stand still until the
+/// node is back (ADR 0190). With this many clients the announcements got through in one run of nine.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_closing_node_announces_no_leaves() {
+    for _ in 0..5 {
+        let node = node(80);
+        let mut clients = Vec::new();
+        for _ in 0..60 {
+            clients.push(Client::join(&node).await.0);
+        }
+        node.close();
+        for c in &mut clients {
+            while let Some(m) = c.next().await {
+                assert!(!matches!(m, ServerControl::PlayerLeft { .. }), "{m:?}");
+            }
+        }
+    }
+}
