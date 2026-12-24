@@ -20,7 +20,7 @@ EditorOnly), #270 (VRChat's default FX mask, needs new exports: check first what
 As a sprint: #256, #269, #268 and #271 are in different crates. #205 needs `corpus/local`, #200 needs #212: neither for a sprint worker.
 #212 is three issues (its last comment).
 
-A question for the owner is open in #97 (see Blockers).
+#97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e` (all need `--merged`);
@@ -51,8 +51,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 - **#202, the first meeting:** `cargo xtask pack`, then HOSTING in the zip's `README.txt` with a friend on another network. Does the
   firewall ask, is the guide enough? Answer `y` to "In the headset?" once, to check the loader with SteamVR.
-- **#97, a decision:** it needs a project with the SDK to be developed in, which ADR 0155 rules out on our side. May sessions use a
-  project of yours that has it?
+- **#97, from 2026-12-29 (ask then, not before):** there is no project with Modular Avatar or VRCFury to develop it in. The owner looks at making
+  one: a new avatar project in the Creator Companion with both tools and an avatar wearing an outfit that uses them. It would serve
+  #207 too. Blocked until its path is known; ADR 0155 rules out our own SDK project.
 - **A copy of `corpus/local`** (Unity references, avatars, the signing key) on another drive: it exists once, and git ignores it.
 - **#207**: one to three avatar projects as people really wear them, in `corpus/local/worn/`.
 - **By ear and eye** (after `cargo build --release -p civbb-client -p civbb-node`; a real microphone as Windows' default input,
