@@ -20,3 +20,4 @@ Read before working on Booth archives, Blender conversions, GLB files, meshes or
 - UniVRM marks MToon 1.0 materials `KHR_materials_unlit` too, for viewers without MToon: read normal map and emission from the glTF
   material, not from the imported base (#251).
 - MikkTSpace wants V up (`-v` for glTF); its sign is then glTF's `w` (#251).
+- Exported node scales are full of 0.99999 (up to 1e-4 off): compare axes with a tolerance (#253).
