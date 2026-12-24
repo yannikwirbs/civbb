@@ -1,0 +1,28 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #264): an additive layer adds the muscles its clips have and leaves the others alone.",
+  "nodes": [{"name": "A"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "R": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.4]]], ["~Head Nod Down-Up", [[0, -0.3]]], ["~Left Upper Leg Front-Back", [[0, -0.2]]], ["~Jaw Close", [[0, 0.6]]], ["~Left Eye Down-Up", [[0, 0.7]]], ["~Spine Front-Back", [[0, 0.2]]]]},
+    "V": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, 0.4]]]]},
+    "U": {"length": 1, "looping": false, "curves": [["~Head Nod Down-Up", [[0, 0.5]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "R"}, "wd": true}]},
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "V"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0.25}]}, {"name": "q", "motion": {"clip": "U"}, "wd": true, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.25}]}], "additive": true}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"set": {"go": 1}, "expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"set": {"go": 0}, "expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.3, "~Left Upper Leg Front-Back": -0.2, "~Jaw Close": 0.6, "~Left Eye Down-Up": 0.7}}
+  ]
+}

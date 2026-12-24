@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use civbb_format::Document;
 use civbb_format::animator::{
-    Action, Animator, BodyPart, Motion, PartSource, PoseSource, State, StateIndex, Unwritten,
+    Action, Animator, BodyPart, LayerBlending, Motion, PartSource, PoseSource, State, StateIndex, Unwritten,
 };
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Transform};
@@ -52,6 +52,9 @@ pub struct Controller {
     /// Per slot, whether it is part of the human pose, which Write Defaults off never holds: Unity writes the whole
     /// pose each frame, what nothing animates at its default (probed in the SDK host project, ADR 0056).
     pub(crate) human: Vec<bool>,
+    /// Per override layer with a clip that has muscles, the slots of the human pose its mask passes: Unity writes them
+    /// all while such a clip plays, those without a curve at their default (recorded, ADR 0194). Empty for others.
+    pub(crate) poses: Vec<Vec<Slot>>,
     /// Slots of animated entries, and for each the groups with a clip that writes it.
     entries: Vec<(usize, Vec<bool>)>,
     /// Per entry, the value an instance starts at, in the entry's type: `Entry::default` (for lowered Unity content
@@ -74,7 +77,7 @@ impl Controller {
             Target::Parameter(_) | Target::Muscle(_) | Target::Body(_) => None,
         };
         // Muscles follow the mask's body parts; other targets its nodes, if it lists any.
-        let masks = animator
+        let masks: Vec<Option<Vec<bool>>> = animator
             .layers
             .iter()
             .map(|l| {
@@ -148,8 +151,23 @@ impl Controller {
         // enters one.
         let most = |states: &[State]| 5 * states.iter().map(audio_in).max().unwrap_or(0);
         let audio_events = (animator.layers.iter()).map(|l| most(&l.state_machine.states)).sum();
-        let human = (bound.bindings.targets.iter())
+        let human: Vec<bool> = (bound.bindings.targets.iter())
             .map(|t| matches!(t, Target::Muscle(_) | Target::Body(_)))
+            .collect();
+        let muscles: Vec<Slot> = (0..bound.bindings.len() as Slot)
+            .filter(|&s| matches!(bound.bindings.targets[s as usize], Target::Muscle(_)))
+            .collect();
+        let poses = (animator.layers.iter().zip(&masks))
+            .map(|(l, mask)| {
+                let motions = l.state_machine.states.iter().filter_map(|s| s.motion.as_ref());
+                if l.blending == LayerBlending::Additive || !{ motions }.any(|m| writes(m, &bound, &muscles)) {
+                    return Vec::new();
+                }
+                (0..bound.bindings.len())
+                    .filter(|&s| human[s] && mask.as_ref().is_none_or(|m| m[s]))
+                    .map(|s| s as Slot)
+                    .collect()
+            })
             .collect();
         let entries = (0..bound.bindings.targets.len())
             .filter(|&s| matches!(bound.bindings.targets[s], Target::Parameter(_)))
@@ -157,7 +175,7 @@ impl Controller {
                 let mut groups = vec![false; animator.groups.len()];
                 for l in &animator.layers {
                     let motions = l.state_machine.states.iter().filter_map(|s| s.motion.as_ref());
-                    groups[l.group as usize] |= { motions }.any(|m| writes(m, &bound, s as Slot));
+                    groups[l.group as usize] |= { motions }.any(|m| writes(m, &bound, &[s as Slot]));
                 }
                 (s, groups)
             })
@@ -179,6 +197,7 @@ impl Controller {
             audio_events,
             audio_count,
             human,
+            poses,
             entries,
             start,
         })
@@ -540,10 +559,10 @@ impl Instance {
     }
 }
 
-/// Whether a motion has a clip that writes slot `s`.
-fn writes(m: &Motion, bound: &Bound, s: Slot) -> bool {
+/// Whether a motion has a clip that writes one of `slots`.
+fn writes(m: &Motion, bound: &Bound, slots: &[Slot]) -> bool {
     match m {
-        Motion::Clip { clip } => bound.clips[*clip as usize].slots.contains(&s),
-        Motion::BlendTree(t) => t.children.iter().any(|c| writes(&c.motion, bound, s)),
+        Motion::Clip { clip } => slots.iter().any(|s| bound.clips[*clip as usize].slots.contains(s)),
+        Motion::BlendTree(t) => t.children.iter().any(|c| writes(&c.motion, bound, slots)),
     }
 }

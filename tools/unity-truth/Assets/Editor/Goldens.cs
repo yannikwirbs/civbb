@@ -4,7 +4,8 @@
 //! keys (`<node>:<material>:<property>`) read what the material's shader receives, in curve units: the renderer's
 //! property block (which the animator writes) when it has the property, else the material's own value. `@<parameter>` is
 //! a parameter as a clip animates it, read from the controller of group 0 (`@<parameter>@<group>`: of another), and
-//! `~<muscle>` a humanoid muscle of the test skeleton of `Muscles.cs`.
+//! `~<muscle>` a humanoid muscle of the test skeleton of `Muscles.cs`, `~RootT.x|y|z` the body position. In a mask,
+//! `~<part>` is a part of the human body; a mask that names none passes them all.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -129,6 +130,9 @@ public static class Goldens
             }
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
             settings.loopTime = Get(spec, "looping") is bool loop && loop;
+            // The body pose as keyed, not taken out as root motion.
+            settings.loopBlendOrientation = settings.loopBlendPositionY = settings.loopBlendPositionXZ = true;
+            settings.keepOriginalOrientation = settings.keepOriginalPositionY = settings.keepOriginalPositionXZ = true;
             AnimationUtility.SetAnimationClipSettings(clip, settings);
             clips[kv.Key] = clip;
         }
@@ -195,7 +199,7 @@ public static class Goldens
                 states[state.name] = state;
                 names.Add(state.name);
             }
-            sm.defaultState = states[names[0]];
+            if (names.Count > 0) sm.defaultState = states[names[0]];
             foreach (Dictionary<string, object> st in L(l["states"]))
             {
                 foreach (Dictionary<string, object> t in L(Get(st, "transitions")))
@@ -220,13 +224,16 @@ public static class Goldens
             if (Get(l, "mask") != null)
             {
                 // Only the listed transform paths are written; nodes are the root's children, so a path is a name.
-                var paths = L(l["mask"]).Cast<string>().ToList();
+                var parts = L(l["mask"]).Cast<string>().Where(p => p[0] == '~').Select(p => p.Substring(1)).ToList();
+                var paths = L(l["mask"]).Cast<string>().Where(p => p[0] != '~').ToList();
                 mask = new AvatarMask { transformCount = paths.Count };
                 for (int i = 0; i < paths.Count; i++)
                 {
                     mask.SetTransformPath(i, paths[i]);
                     mask.SetTransformActive(i, true);
                 }
+                for (var part = AvatarMaskBodyPart.Root; parts.Count > 0 && part < AvatarMaskBodyPart.LastBodyPart; part++)
+                    mask.SetHumanoidBodyPartActive(part, parts.Contains(part.ToString()));
             }
             int group = Get(l, "group") is object gi ? (int)N(gi) : 0;
             layerAt.Add((group, ctrls[group].layers.Length));
@@ -284,7 +291,8 @@ public static class Goldens
                     using (var handler = new HumanPoseHandler(avatar, root.transform))
                         handler.GetHumanPose(ref pose);
                     int muscle = Array.IndexOf(HumanTrait.MuscleName, key.Substring(1));
-                    parts.Add(Str(key) + ": " + pose.muscles[muscle].ToString("R", CultureInfo.InvariantCulture));
+                    float read = muscle < 0 ? pose.bodyPosition["xyz".IndexOf(key[key.Length - 1])] : pose.muscles[muscle];
+                    parts.Add(Str(key) + ": " + read.ToString("R", CultureInfo.InvariantCulture));
                     continue;
                 }
                 if (key.Contains(':'))

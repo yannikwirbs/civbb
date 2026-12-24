@@ -236,6 +236,19 @@
       {"Src": "S3", "A.x": 3, "Off": "S2", "B.x": 2},
       {"Src": "S3", "A.x": 3, "Off": "S2", "B.x": 2}
     ],
+    "layer_without_states": [
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.23999995, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.07999998, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": 0.160000011, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.319999963, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0}
+    ],
     "masked_layer": [
       {"A.x": 2, "B.x": 1},
       {"A.x": 2, "B.x": 1}
@@ -347,6 +360,58 @@
       {"A.x": 1.80000007, "T": "q"},
       {"A.x": 2.72, "T": "q"},
       {"A.x": 4, "T": "q"}
+    ],
+    "muscle_layer_additive": [
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986}
+    ],
+    "muscle_layer_masked": [
+      {"~Left Arm Down-Up": 0.399999917, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999917, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999917, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999917, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.07999999, "~Head Nod Down-Up": -0.11999993, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.240001008, "~Left Eye Down-Up": 0.280000418},
+      {"~Left Arm Down-Up": -0.239999831, "~Head Nod Down-Up": -0.239999712, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.479999721, "~Left Eye Down-Up": 0.560000062},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.07999998, "~Head Nod Down-Up": -0.1799998, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.359999657, "~Left Eye Down-Up": 0.420000345},
+      {"~Left Arm Down-Up": 0.24000001, "~Head Nod Down-Up": -0.0599999167, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.119999908, "~Left Eye Down-Up": 0.139999822},
+      {"~Left Arm Down-Up": 0.399999917, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0, "~Left Eye Down-Up": 0}
+    ],
+    "muscle_layer_over_other_controller": [
+      {"~Left Arm Down-Up": 0.199999943, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.199999943, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.199999943, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.199999943, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.120000035, "~Head Nod Down-Up": 0.09999993, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.0399999954, "~Head Nod Down-Up": 0.200000092, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0, "~Head Nod Down-Up": 0.2499999, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0, "~Head Nod Down-Up": 0.2499999, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.07999998, "~Head Nod Down-Up": 0.150000051, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.160000011, "~Head Nod Down-Up": 0.0500002056, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.199999943, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0}
+    ],
+    "muscle_layer_writes_whole_pose": [
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.23999995, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.07999998, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": -0.400000274, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986},
+      {"~Left Arm Down-Up": 0.160000011, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.319999963, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0},
+      {"~Left Arm Down-Up": 0.399999857, "~Head Nod Down-Up": 0, "~Left Upper Leg Front-Back": 2.04905675E-07, "~Jaw Close": 0, "~Left Eye Down-Up": 0}
     ],
     "muscle_motionless_on": [
       {"~Left Arm Down-Up": 0.6},

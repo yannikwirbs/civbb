@@ -1,7 +1,14 @@
 //! Automatic blinking and eye look (ADR 0168): the schedule, whom the eyes follow, and how the bones and shapes move.
 
 use civbb_anim::eyes::{BLINK, CONE, Eyes, Head, PAUSE, PICK, REACH, State};
+use civbb_anim::frames::derive;
+use civbb_anim::muscle::{find, property};
+use civbb_anim::{Controller, Instance, Target};
 use civbb_core::math::{Pose, conj, euler_to_quat, mul, rotate, world_poses};
+use civbb_format::animator::{
+    Animator, Clip, Curve, HumanoidProperty, Key, Layer, LayerBlending, LayerGroup, Motion, State as Plays,
+    StateMachine, Target as CurveTarget, Unwritten,
+};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::{Document, validate};
 
@@ -161,6 +168,100 @@ fn eye_bones_turn_through_the_range_maps() {
         assert!((a - b).abs() < 1e-6, "the animated eye moved");
     }
     assert_ne!(animated[bones[1]], before[bones[1]], "the other eye looks");
+}
+
+/// A layer in a group of its own that plays clip `clip`.
+fn layer(clip: u32) -> Layer {
+    Layer {
+        name: format!("l{clip}"),
+        group: clip,
+        weight: 1.0,
+        blending: LayerBlending::Override,
+        mask: None,
+        state_machine: StateMachine {
+            states: vec![Plays {
+                name: "s".into(),
+                motion: Some(Motion::Clip { clip }),
+                speed: 1.0,
+                speed_param: None,
+                cycle_offset: 0.0,
+                cycle_offset_param: None,
+                time_param: None,
+                unwritten: Unwritten::Rest,
+                mirror: false,
+                mirror_param: None,
+                transitions: Vec::new(),
+                actions: Vec::new(),
+            }],
+            ..StateMachine::default()
+        },
+    }
+}
+
+/// A clip that holds one value.
+fn clip(property: HumanoidProperty, value: f32) -> Clip {
+    Clip {
+        name: "c".into(),
+        length: 1.0,
+        looping: true,
+        root: None,
+        curves: vec![Curve {
+            target: CurveTarget::Humanoid { property },
+            keys: vec![Key {
+                time: 0.0,
+                value,
+                in_tangent: 0.0,
+                out_tangent: 0.0,
+            }],
+        }],
+    }
+}
+
+/// A layer that animates one muscle writes the others at 0 and the body at rest (ADR 0194): eyes a layer below turned are
+/// back at rest, which leaves them to the eye look.
+#[test]
+fn a_layer_that_only_moves_an_arm_leaves_the_eyes_to_the_eye_look() {
+    let (mut doc, [left, _]) = avatar(false);
+    let hierarchy = doc.hierarchy.clone();
+    let humanoid = doc.avatar_mut().and_then(|r| r.humanoid.as_mut()).expect("a humanoid");
+    humanoid.muscle_frames = derive(&hierarchy, humanoid);
+    let muscle = |name| property(find(name).expect("a muscle"));
+    let mut below = clip(muscle("Left Eye Down-Up"), 0.8);
+    below
+        .curves
+        .extend(clip(HumanoidProperty::Body { component: 1 }, 0.3).curves);
+    doc.clips = vec![below, clip(muscle("Left Arm Down-Up"), 0.5)];
+    // Whether the eye look moves the eye, and the body's height.
+    let play = |doc: &mut Document, layers: u32| {
+        doc.animator = Some(Animator {
+            groups: (0..layers)
+                .map(|g| LayerGroup {
+                    name: format!("g{g}"),
+                    weight: 1.0,
+                })
+                .collect(),
+            layers: (0..layers).map(layer).collect(),
+        });
+        let c = Controller::new(doc).expect("an animator");
+        let eyes = Eyes::new(doc, Some(&c)).expect("eyes");
+        let state = looking(doc, &eyes, 15.0, 0.0);
+        let mut i = Instance::new(&c, true);
+        i.update(&c, DT);
+        let mut animated = locals(doc);
+        i.write_nodes(&c, &mut animated, &mut vec![true; doc.hierarchy.nodes.len()]);
+        let before = animated[left].rotation;
+        state.turn(&eyes, &mut animated);
+        let body = c.bound.bindings.targets.iter().position(|t| *t == Target::Body(1));
+        let body = body.expect("a slot for the body's height");
+        let moved = (animated[left].rotation.iter().zip(before)).any(|(a, b)| (a - b).abs() > 1e-3);
+        (moved, i.pose()[body], c.bound.bindings.defaults[body])
+    };
+    let (moved, height, rest) = play(&mut doc, 1);
+    assert!(!moved, "the animation holds the eye");
+    assert!(height == 0.3 && rest != 0.3, "{height}, at rest {rest}");
+    let (moved, height, rest) = play(&mut doc, 2);
+    assert!(moved, "the eye looks");
+    assert_eq!(height, rest);
 }
 
 #[test]

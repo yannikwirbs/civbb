@@ -3,7 +3,7 @@
 use civbb_format::animator::{LayerBlending, State, Unwritten};
 use civbb_format::math::Quat;
 
-use crate::bind::Slot;
+use crate::bind::{Slot, Target};
 use crate::controller::Controller;
 use crate::machine::{From, LayerRun, Playing};
 use crate::motion::{self, Leaf, Phase};
@@ -189,6 +189,13 @@ impl Mixer {
             }
         }
         let passing = if additive { 0.0 } else { passing };
+        // A source with muscles writes the whole human pose.
+        let muscle = |s: &Slot| matches!(c.bound.bindings.targets[*s as usize], Target::Muscle(_));
+        if !c.poses[li].is_empty() && self.written.iter().any(muscle) {
+            for &s in &c.poses[li] {
+                self.add(s, 0.0);
+            }
+        }
         // Holding what a layer below holds already changes nothing, unless a state with Write Defaults on or a frozen
         // one mixes in, or the layer has to remember it.
         let animated = self.written.len();

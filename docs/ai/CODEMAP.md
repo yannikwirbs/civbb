@@ -613,6 +613,7 @@ Internal deps: none
 - `docs/adr/0191-the-encoder-expects-loss.md`: 0191: The voice encoder always expects 5 % of its packets to be lost
 - `docs/adr/0192-chains-move-where-they-are-drawn.md`: 0192: PhysBone chains move where they are drawn, below mirrored and uneven scales too
 - `docs/adr/0193-an-expressions-type-decides-what-is-sent.md`: 0193: An expression parameter's type decides what is sent, also where the animator's is another
+- `docs/adr/0194-a-layer-with-muscles-writes-the-whole-human-pose.md`: 0194: A layer with muscles writes the whole human pose
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

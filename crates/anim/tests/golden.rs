@@ -82,8 +82,10 @@ struct LayerSpec {
     weight: f32,
     #[serde(default)]
     additive: bool,
-    /// Transform paths the layer may write (an avatar mask); absent writes all.
+    /// Transform paths and `~<body part>`s the layer may write (an avatar mask); absent writes all, and so does a mask
+    /// that names no path for transforms, or no part for the human body.
     mask: Option<Vec<String>>,
+    /// None for a Unity layer without states, which `avatar` lowers as the exporter does.
     states: Vec<StateSpec>,
 }
 
@@ -299,9 +301,19 @@ impl Case {
                         .position(|s| s.name == name)
                         .unwrap_or_else(|| panic!("no state {name}")) as u32
                 };
-                let states = l
-                    .states
-                    .iter()
+                let empty = StateSpec {
+                    name: "(empty)".into(),
+                    motion: None,
+                    wd: true,
+                    speed: 1.0,
+                    speed_param: None,
+                    cycle_offset: 0.0,
+                    cycle_offset_param: None,
+                    time_param: None,
+                    transitions: Vec::new(),
+                };
+                let states = (l.states.iter())
+                    .chain(l.states.is_empty().then_some(&empty))
                     .map(|s| State {
                         name: s.name.clone(),
                         motion: s.motion.as_ref().map(|m| self.motion(m)),
@@ -326,10 +338,7 @@ impl Case {
                     } else {
                         LayerBlending::Override
                     },
-                    mask: l.mask.as_ref().map(|t| Mask {
-                        body_parts: Vec::new(),
-                        transforms: Some(t.iter().map(|name| node_index(&self.nodes, name)).collect()),
-                    }),
+                    mask: l.mask.as_deref().map(|names| self.mask(names)),
                     state_machine: StateMachine {
                         states,
                         default_state: 0,
@@ -394,6 +403,27 @@ impl Case {
                 ..Avatar::default()
             }),
             ..Document::default()
+        }
+    }
+
+    fn mask(&self, names: &[String]) -> Mask {
+        let (parts, paths): (Vec<_>, Vec<_>) = names.iter().partition(|n| n.starts_with('~'));
+        use BodyPart::*;
+        let all = [
+            Root,
+            Body,
+            Head,
+            LeftLeg,
+            RightLeg,
+            LeftArm,
+            RightArm,
+            LeftFingers,
+            RightFingers,
+        ];
+        let named = |p: &BodyPart| parts.is_empty() || parts.contains(&&format!("~{p:?}"));
+        Mask {
+            body_parts: all.into_iter().filter(named).collect(),
+            transforms: (!paths.is_empty()).then(|| paths.iter().map(|n| node_index(&self.nodes, n)).collect()),
         }
     }
 
