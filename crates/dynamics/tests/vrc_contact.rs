@@ -140,6 +140,7 @@ fn vrchat_sdk_recordings_match() {
                 rig: &rig,
                 state: &mut state,
                 world: &world,
+                drawn: None,
                 active: &active,
                 local: true,
             }];
