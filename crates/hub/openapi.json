@@ -1,0 +1,229 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CIVBB hub",
+    "version": "1",
+    "license": { "name": "MIT OR Apache-2.0", "identifier": "MIT OR Apache-2.0" },
+    "description": "Accounts, sign-in and friends.\n\nA device owns an Ed25519 key pair and never sends the private half. To make an account or to sign in it asks for a challenge, signs the text named at the operation, and sends the signature. The lines of that text are joined by one line feed, without one at the end. `<host>` is the host of the address the client itself connects to, in lowercase, with the port unless it is 443; it must never come from the hub, or another hub could pass a signature on. A challenge counts once, within its time.\n\nBytes are lowercase hex. Bodies are at most 4096 bytes and hold no unknown fields. Every operation can also answer with the errors `rate` (429, with `Retry-After` in seconds), `slow` (408), `too_large` (413), `body` (400) and `internal` (500)."
+  },
+  "paths": {
+    "/openapi.json": {
+      "get": {
+        "summary": "This description",
+        "responses": {
+          "200": { "description": "OpenAPI 3.1", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/challenges": {
+      "post": {
+        "summary": "Get a challenge to sign",
+        "responses": {
+          "201": { "description": "A new challenge", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Challenge" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/accounts": {
+      "post": {
+        "summary": "Make an account with an invite code",
+        "description": "Signed text: `civbb-hub new account v1`, `<host>`, the challenge, the name, the invite code as sent. The key becomes the account's first device; sign in with it afterwards. If the answer got lost, try to sign in before trying again. Errors: `name`, `signature`, `challenge`, `invite` (unknown, used or expired), `name_taken`, `device_taken`; none of them uses the code up.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Register" } } } },
+        "responses": {
+          "201": { "description": "The new account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/sessions": {
+      "post": {
+        "summary": "Sign in",
+        "description": "Signed text: `civbb-hub sign in v1`, `<host>`, the challenge. Errors: `signature`, `challenge`, `unknown_device` (the key has no account).",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SignIn" } } } },
+        "responses": {
+          "201": { "description": "A new session", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/session": {
+      "delete": {
+        "summary": "Sign out",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "The session has ended" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/account": {
+      "get": {
+        "summary": "The caller's own account",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "The account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/invite-codes": {
+      "post": {
+        "summary": "Make an invite code for somebody new",
+        "description": "The code is shown only here. Error: `too_many`, when the account has made as many in 30 days as the hub allows.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "201": { "description": "A new code", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InviteCode" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/friends": {
+      "get": {
+        "summary": "Friends and open questions, by name",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "All of them", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Friends" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "summary": "Ask an account to be friends",
+        "description": "If that account has asked the caller, they are friends at once. Asking again changes nothing. Errors: `not_found`, `yourself`, `too_many`.",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ask" } } } },
+        "responses": {
+          "200": { "description": "How it stands now", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Friend" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/friends/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The other account's id", "schema": { "$ref": "#/components/schemas/Id" } }],
+      "put": {
+        "summary": "Accept what an account asked",
+        "description": "Errors: `not_found` (it asked nothing), `too_many`.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "They are friends", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Friend" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "summary": "End a friendship, refuse a question or take one back",
+        "description": "Error: `not_found`, when there was nothing between the two.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Nothing is between the two" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": { "type": "http", "scheme": "bearer", "description": "The `token` of a session" }
+    },
+    "responses": {
+      "Error": { "description": "Not done", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "Id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+      "Name": { "type": "string", "pattern": "^[A-Za-z0-9_]{3,20}$", "description": "Unique, whatever its case" },
+      "PublicKey": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Ed25519" },
+      "Signature": { "type": "string", "pattern": "^[0-9a-f]{128}$", "description": "Ed25519 over the text named at the operation" },
+      "Seconds": { "type": "integer", "description": "From now" },
+      "Challenge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["challenge", "expires_in"],
+        "properties": {
+          "challenge": { "type": "string" },
+          "expires_in": { "$ref": "#/components/schemas/Seconds" }
+        }
+      },
+      "Register": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "invite", "public_key", "challenge", "signature"],
+        "properties": {
+          "name": { "$ref": "#/components/schemas/Name" },
+          "invite": { "type": "string", "description": "Case, spaces and dashes do not matter" },
+          "public_key": { "$ref": "#/components/schemas/PublicKey" },
+          "challenge": { "type": "string" },
+          "signature": { "$ref": "#/components/schemas/Signature" }
+        }
+      },
+      "SignIn": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["public_key", "challenge", "signature"],
+        "properties": {
+          "public_key": { "$ref": "#/components/schemas/PublicKey" },
+          "challenge": { "type": "string" },
+          "signature": { "$ref": "#/components/schemas/Signature" }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["token", "expires_in", "account"],
+        "properties": {
+          "token": { "type": "string", "description": "For `Authorization: Bearer`" },
+          "expires_in": { "$ref": "#/components/schemas/Seconds" },
+          "account": { "$ref": "#/components/schemas/Account" }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "name": { "$ref": "#/components/schemas/Name" }
+        }
+      },
+      "InviteCode": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "expires_in"],
+        "properties": {
+          "code": { "type": "string" },
+          "expires_in": { "$ref": "#/components/schemas/Seconds" }
+        }
+      },
+      "Ask": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": { "name": { "$ref": "#/components/schemas/Name" } }
+      },
+      "Friend": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["account", "state"],
+        "properties": {
+          "account": { "$ref": "#/components/schemas/Account" },
+          "state": { "type": "string", "enum": ["friends", "asked", "asking"], "description": "`asked`: the caller waits for the other; `asking`: the other waits for the caller" }
+        }
+      },
+      "Friends": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["friends"],
+        "properties": { "friends": { "type": "array", "items": { "$ref": "#/components/schemas/Friend" } } }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "not_found", "yourself", "too_many", "internal"]
+          }
+        }
+      }
+    }
+  }
+}

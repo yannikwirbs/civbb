@@ -22,6 +22,8 @@
 __pycache__/
 # A node run from the repo: its settings and admin token (crates/node/node.example.toml).
 /node.toml
+# The same of a hub (crates/hub/hub.example.toml); its data lies elsewhere by default.
+/hub.toml
 *.token
 *.pem
 /node.der
