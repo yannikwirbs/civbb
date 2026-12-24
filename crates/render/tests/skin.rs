@@ -2,7 +2,7 @@
 //! GPU output for every mesh of the bloated corpus avatar against a dense CPU reference. Device tests skip without one.
 
 use civbb_format::math::Mat4;
-use civbb_format::mesh::Mesh;
+use civbb_format::mesh::{BlendShape, Mesh, ShapeDelta};
 use civbb_render::skin::{Active, Job, SkinnedMesh, Skinning, active_shapes};
 use civbb_render::{Capacity, Context, Error, MemoryLocation, Scene, vk};
 
@@ -271,6 +271,55 @@ fn matches_the_dense_reference_on_the_bloated_avatar() {
         for m in meshes {
             m.destroy(&ctx, &mut scene);
         }
+        skinning.destroy(ctx.device());
+        scene.destroy(&ctx);
+    }
+    assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
+}
+
+/// More active deltas in one mesh than one row of the dispatch holds (4,194,240): each is applied once.
+#[test]
+fn a_mesh_with_over_four_million_active_deltas_is_skinned() {
+    let Some(ctx) = context() else { return };
+    let (n, shapes) = (4000, 1050);
+    let delta = |v| ShapeDelta {
+        vertex: v,
+        position: [0.0, 0.0, 0.001],
+        normal: [0.0; 3],
+    };
+    let shape = |i| BlendShape {
+        name: format!("s{i}"),
+        default_weight: 0.0,
+        deltas: (0..n).map(delta).collect(),
+    };
+    let mesh = Mesh {
+        positions: vec![[0.0; 3]; n as usize],
+        normals: vec![[0.0, 0.0, 1.0]; n as usize],
+        indices: vec![0, 1, 2],
+        blend_shapes: (0..shapes).map(shape).collect(),
+        ..Mesh::default()
+    };
+    let skinning = Skinning::new(&ctx).unwrap();
+    let mut scene = Scene::new(&ctx, Capacity::for_meshes(std::slice::from_ref(&mesh), 1, 0)).unwrap();
+    let data = scene.add_mesh(&ctx, &mesh).unwrap();
+    let skinned = SkinnedMesh::new(&ctx, &mut scene, &data).unwrap();
+    let job = Job {
+        mesh: &skinned,
+        joints: &[matrix(0.0, [0.0; 3])],
+        weights: &vec![1.0; shapes],
+    };
+    let out = run(&ctx, &scene, &skinning, &[job]);
+    let want = shapes as f32 * 0.001;
+    for (v, moved) in out[0].iter().enumerate() {
+        assert!(
+            (moved[0][2] - want).abs() < 1e-3,
+            "vertex {v} at {:?}, not {want}",
+            moved[0]
+        );
+    }
+    // SAFETY: `run` waited for its GPU work.
+    unsafe {
+        skinned.destroy(&ctx, &mut scene);
         skinning.destroy(ctx.device());
         scene.destroy(&ctx);
     }

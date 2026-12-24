@@ -115,6 +115,14 @@ impl Renderer {
         Ok(r)
     }
 
+    /// What an external renderer's targets are from now on, for one made before they are: a headset's swapchain needs the
+    /// device, and has to go before it.
+    pub fn retarget(&mut self, format: vk::Format, width: u32, height: u32) {
+        assert!(self.external.is_some(), "only external targets change");
+        self.external = Some(format);
+        self.extent = vk::Extent2D { width, height };
+    }
+
     fn with_context(ctx: Context, width: u32, height: u32) -> Result<Self> {
         let mut r = Renderer {
             frames: Vec::new(),
@@ -288,7 +296,10 @@ impl Renderer {
         }
         let headless = !self.offscreen.is_empty();
         if into.is_none() && !headless && (self.stale || self.swapchain.is_none()) {
-            self.recreate()?;
+            // The window may have been minimised since the last resize it reported.
+            if !self.recreate()? {
+                return Ok(FrameStatus::Skipped);
+            }
         }
         let frame = &self.frames[self.current];
         let device = self.ctx.device();
@@ -415,24 +426,22 @@ impl Renderer {
             .read_image(last.handle, self.extent.width, self.extent.height, 1)
     }
 
-    fn recreate(&mut self) -> Result<()> {
+    /// Makes the swapchain anew; false, and it stays stale, while the window has no area.
+    fn recreate(&mut self) -> Result<bool> {
         let device = self.ctx.device();
         // SAFETY: after the wait no frame uses the old swapchain; it is retired by the new one, then destroyed.
         unsafe {
             device.device_wait_idle()?;
-            let old = self.swapchain.take();
-            let new = Swapchain::new(
-                &self.ctx,
-                self.extent,
-                old.as_ref().map_or(vk::SwapchainKHR::null(), |s| s.handle),
-            );
-            if let Some(mut old) = old {
+            let old = (self.swapchain.as_ref()).map_or(vk::SwapchainKHR::null(), |s| s.handle);
+            let Some(new) = Swapchain::new(&self.ctx, self.extent, old)? else {
+                return Ok(false);
+            };
+            if let Some(mut old) = self.swapchain.replace(new) {
                 old.destroy(device);
             }
-            self.swapchain = Some(new?);
         }
         self.stale = false;
-        Ok(())
+        Ok(true)
     }
 }
 

@@ -51,11 +51,14 @@ struct Push
 
 [[vk::push_constant]] Push pc;
 
+// Threads in a row of the dispatch: 65535 groups, the most per dimension Vulkan guarantees (`ROW` in `skin.rs`).
+static const uint ROW = 65535 * 64;
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void morph(uint3 id: SV_DispatchThreadID)
 {
-    uint t = id.x;
+    uint t = id.y * ROW + id.x;
     if (t >= pc.thread_count)
         return;
     // The last active shape starting at or before t.

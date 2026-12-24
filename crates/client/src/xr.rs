@@ -94,7 +94,9 @@ pub fn stage(camera: &Camera) -> Pose {
     }
 }
 
-/// Each eye's view in the world: `located` (in the play space) placed by `stage`.
+/// Each eye's view in the world: `located` (in the play space) placed by `stage`. The near plane is [`NEAR`] of the
+/// user's metres away, whatever the avatar's size: hands stay visible, and depth is `NEAR` over the user's distance, as
+/// the runtime is told (ADR 0134).
 pub fn eye_views(stage: &Pose, located: &[xr::View]) -> [View; 2] {
     std::array::from_fn(|k| {
         let (o, p, f) = (located[k].pose.orientation, located[k].pose.position, located[k].fov);
@@ -102,7 +104,7 @@ pub fn eye_views(stage: &Pose, located: &[xr::View]) -> [View; 2] {
             stage.point([p.x, p.y, p.z]),
             mul(stage.rot, [o.x, o.y, o.z, o.w]),
             [f.angle_left, f.angle_right, f.angle_up, f.angle_down],
-            NEAR,
+            NEAR * stage.scale,
         )
     })
 }
@@ -267,8 +269,12 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
     let ctx = unsafe { Context::create(cfg!(debug_assertions), None, &mut ByRuntime::new(&xr)) }
         .map_err(|e| e.to_string())?;
     let formats = [vk::Format::R8G8B8A8_SRGB, vk::Format::B8G8R8A8_SRGB].map(|f| f.as_raw() as u32);
+    // Owns the device from here, declared first so that whatever fails below drops the session before it.
+    let mut renderer = Renderer::external(ctx, vk::Format::UNDEFINED, 1, 1).map_err(|e| e.to_string())?;
+    let ctx = renderer.context();
     // SAFETY: the context's handles came from this runtime; the queue is used only by the render thread, which owns
-    // the frames and drops them before the renderer; the session half is dropped before the render thread ends.
+    // the frames and drops them before the renderer; the session half is dropped before the render thread ends, which it
+    // only does when told to, also after an error.
     let (mut session, frames) = unsafe {
         Session::new(
             &xr,
@@ -282,7 +288,7 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
     }
     .map_err(|e| e.to_string())?;
     let format = vk::Format::from_raw(frames.format as i32);
-    let renderer = Renderer::external(ctx, format, frames.size[0], frames.size[1]).map_err(|e| e.to_string())?;
+    renderer.retarget(format, frames.size[0], frames.size[1]);
     let mut headset = Headset {
         targets: Vec::new(),
         depths: Vec::new(),
@@ -333,9 +339,8 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
     let mut viewer = Viewer::new(cfg);
     viewer.add_headset(vr);
     let mut pacing = Pacing::default();
-    let mut result = (viewer.start_on(renderer, 2, Box::new(headset)))
-        .map_err(Into::into)
-        .and_then(|()| frame_loop(&mut session, &mut viewer, &mut pacing));
+    viewer.start_on(renderer, 2, Box::new(headset));
+    let mut result = frame_loop(&mut session, &mut viewer, &mut pacing);
     // No frame may be in flight when the session goes; then the render thread ends, dropping the swapchain before
     // the device.
     let settled = viewer.settle();
@@ -484,7 +489,7 @@ mod tests {
                 Err(e) => panic!("{e}"),
             };
             let renderer = Renderer::external(ctx, HEADLESS_FORMAT, SIZE, SIZE).unwrap();
-            let gpu = Gpu::new(&renderer, msaa, 2).unwrap();
+            let gpu = Gpu::new(&renderer, msaa, 2);
             let info = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(HEADLESS_FORMAT)
@@ -658,12 +663,14 @@ mod tests {
     }
 
     /// The depth kept for the runtime (ADR 0134), drawn into a depth image of a layer per eye or resolved into it
-    /// from sample zero: reverse Z as submitted, the avatar's pixels at about `NEAR / DISTANCE`, nearer than the
-    /// cleared background's 0 (infinitely far). Skips without a device.
+    /// from sample zero: reverse Z as submitted, the avatar's pixels at about `NEAR` over its distance in the user's
+    /// metres, whatever the avatar's size, nearer than the cleared background's 0 (infinitely far). Skips without a
+    /// device.
     #[test]
     fn the_depth_layers_hold_each_eyes_depth() {
-        for msaa in [1, 4] {
+        for (msaa, scale) in [(1, 1.0), (4, 1.0), (1, 0.25), (1, 2.0)] {
             let Some(mut s) = Stereo::new(msaa) else { return };
+            s.place.scale = scale;
             let info = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(DEPTH)
@@ -684,7 +691,7 @@ mod tests {
                 layers: 2,
                 last: Use::TransferSrc,
             };
-            let views = eye_views(&s.place, &eyes(0.0, s.height, 0.064));
+            let views = eye_views(&s.place, &eyes(0.0, s.height / scale, 0.064));
             let into = s.target();
             let snapshot = s.runtime.world.resource::<Snapshot>();
             let scratch = &mut Scratch::default();
@@ -714,10 +721,10 @@ mod tests {
                     .iter()
                     .fold((1.0f32, 0.0f32), |(lo, hi), &d| (lo.min(d), hi.max(d)));
                 // The avatar stands DISTANCE away, give or take its own depth.
-                let (lo, hi) = (NEAR / (DISTANCE + 0.5), NEAR / (DISTANCE - 0.5));
+                let (lo, hi) = (NEAR * scale / (DISTANCE + 0.5), NEAR * scale / (DISTANCE - 0.5));
                 assert!(
                     lo < far && near < hi,
-                    "{msaa}x, layer {l}: depths {far}..{near}, expected within {lo}..{hi}"
+                    "{msaa}x, scale {scale}, layer {l}: depths {far}..{near}, expected within {lo}..{hi}"
                 );
             }
             // SAFETY: after the wait nothing is in flight.
@@ -726,6 +733,24 @@ mod tests {
                 ctx.destroy_image(depth);
             }
             s.destroy();
+        }
+    }
+
+    /// A hand's length before the eyes is in front of the near plane for the smallest avatar's player too.
+    #[test]
+    fn the_near_plane_is_as_near_for_small_avatars() {
+        for eye_height in [1.6, crate::player::EYE_MIN] {
+            let place = Pose {
+                scale: eye_height / 1.6,
+                ..Pose::IDENTITY
+            };
+            let m = eye_views(&place, &eyes(0.0, 1.6, 0.0))[0].view_proj;
+            let shown = |ahead: f32| {
+                let p = place.point([0.0, 1.6, -ahead]);
+                let clip = |r: usize| (0..3).map(|c| m[c * 4 + r] * p[c]).sum::<f32>() + m[12 + r];
+                clip(2) <= clip(3)
+            };
+            assert!(shown(NEAR * 1.1) && !shown(NEAR * 0.9), "eye height {eye_height} m");
         }
     }
 
@@ -922,9 +947,7 @@ mod tests {
             };
             let mut viewer = Viewer::new(cfg);
             viewer.add_headset(Vr::new(crate::gamepad::Turning::default(), crate::vr::Steer::Head));
-            viewer
-                .start_on(renderer, 2, Box::new(Owned(headset, Some(image))))
-                .unwrap();
+            viewer.start_on(renderer, 2, Box::new(Owned(headset, Some(image))));
             let head = xr::Posef {
                 orientation: back,
                 position: xr::Vector3f { x: 0.0, y: 1.6, z: 0.0 },

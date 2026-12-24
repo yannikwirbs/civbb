@@ -3,7 +3,7 @@
 //! 0025 and 0104).
 
 use std::collections::{HashSet, VecDeque};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy_tasks::Task;
 use civbb_audio::device::Output;
@@ -32,7 +32,7 @@ use crate::hearing::{Devices, Hearing};
 use crate::menu::ExpressionMenu;
 use crate::mirror::Mirror;
 use crate::net::remote::{Library, Loader};
-use crate::net::{Connect, Link, Network};
+use crate::net::{Connect, INTERVAL, Link, Network};
 use crate::package::{Handle, Package};
 use crate::player::{Input, Player, RESIZE, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
@@ -138,15 +138,14 @@ pub fn run(cfg: Config) -> Result<Summary, String> {
 pub fn run_headless(cfg: Config, width: u32, height: u32) -> civbb_render::Result<(Summary, String)> {
     let frames = cfg.frames.unwrap_or(0);
     let mut viewer = Viewer::new(cfg);
-    let result = Renderer::headless(cfg!(debug_assertions), width, height)
-        .and_then(|r| viewer.start(r))
-        .and_then(|()| {
-            // An offscreen target never skips a frame; stop if it does rather than loop.
-            while viewer.timing.frames < frames && viewer.timing.skipped == 0 && viewer.error.is_none() {
-                viewer.frame()?;
-            }
-            Ok(())
-        });
+    let result = Renderer::headless(cfg!(debug_assertions), width, height).and_then(|r| {
+        viewer.start_on(r, 1, Box::new(Own));
+        // An offscreen target never skips a frame; stop if it does rather than loop.
+        while viewer.timing.frames < frames && viewer.timing.skipped == 0 && viewer.error.is_none() {
+            viewer.frame()?;
+        }
+        Ok(())
+    });
     let ended = viewer.shutdown();
     result
         .and(ended)
@@ -320,6 +319,8 @@ pub(crate) struct Viewer {
     pub(crate) error: Option<String>,
     /// The XR runtime's frame the next [`Viewer::frame`] is for, if it paces them (ADR 0123).
     pub(crate) pace: Option<Pace>,
+    /// Frames the render thread skipped since the last it drew.
+    skipped: u32,
 }
 
 impl Viewer {
@@ -412,6 +413,7 @@ impl Viewer {
             validation_errors: 0,
             error: None,
             pace: None,
+            skipped: 0,
         }
     }
 
@@ -523,23 +525,12 @@ impl Viewer {
         }
     }
 
-    /// Hands `renderer` to a new render thread.
-    fn start(&mut self, renderer: Renderer) -> civbb_render::Result<()> {
-        self.start_on(renderer, 1, Box::new(Own))
-    }
-
     /// Hands `renderer` to a new render thread drawing `views` at once through `present`.
-    pub(crate) fn start_on(
-        &mut self,
-        renderer: Renderer,
-        views: u32,
-        present: Box<dyn Present>,
-    ) -> civbb_render::Result<()> {
+    pub(crate) fn start_on(&mut self, renderer: Renderer, views: u32, present: Box<dyn Present>) {
         self.device = renderer.context().device_name();
-        let gpu = Gpu::new(&renderer, self.msaa, views)?;
+        let gpu = Gpu::new(&renderer, self.msaa, views);
         self.render = Some(RenderThread::spawn(renderer, gpu, present));
         self.free = Some(Box::default());
-        Ok(())
     }
 
     /// Whether the frames asked for are done.
@@ -574,16 +565,27 @@ impl Viewer {
         self.loads.is_empty() && self.warmup == 0
     }
 
-    /// Waits until the render thread has handed back the snapshot it holds, if any: no frame is being drawn.
+    /// Waits until the render thread has handed back the snapshot it holds, if any: no frame is being drawn. Fails if
+    /// that frame did, once.
     pub(crate) fn settle(&mut self) -> civbb_render::Result<()> {
         if self.free.is_none()
             && let Some(render) = &mut self.render
         {
             let (s, drawn) = render.drawn();
-            self.drawn(&drawn?);
             self.free = Some(s);
+            self.drawn(&drawn?);
         }
         Ok(())
+    }
+
+    /// Waits after a frame where the swapchain does not: a minimised window's frames are skipped at once. After two in a
+    /// row (one is a swapchain gone stale) they come only as often as poses are sent, for the network and the voice.
+    pub(crate) fn rest(&self) {
+        if self.skipped > 1
+            && let Some(last) = self.last
+        {
+            std::thread::sleep(Duration::from_secs_f32(INTERVAL).saturating_sub(last.elapsed()));
+        }
     }
 
     /// Ends the render thread after the frames handed to it; fails if one of them failed.
@@ -677,17 +679,10 @@ impl Viewer {
         }
         let systems = start.elapsed().as_secs_f32() * 1000.0;
         // Frame N-1's snapshot comes back once drawn; waiting for it is not this thread's work.
-        let mut waited = 0.0;
-        let mut snapshot = match self.free.take() {
-            Some(s) => s,
-            None => {
-                let wait = Instant::now();
-                let (s, drawn) = self.render.as_mut().expect("checked above").drawn();
-                waited = wait.elapsed().as_secs_f32() * 1000.0;
-                self.drawn(&drawn?);
-                s
-            }
-        };
+        let wait = Instant::now();
+        self.settle()?;
+        let waited = wait.elapsed().as_secs_f32() * 1000.0;
+        let mut snapshot = self.free.take().expect("settled");
         std::mem::swap(&mut *snapshot, &mut *self.runtime.world.resource_mut::<Snapshot>());
         let pace = self.pace.take();
         self.render.as_mut().expect("checked above").draw(snapshot, pace);
@@ -702,8 +697,10 @@ impl Viewer {
         let t = &mut self.timing;
         let Some((draws, skinned)) = drawn.counts else {
             t.skipped += 1;
+            self.skipped += 1;
             return;
         };
+        self.skipped = 0;
         (t.draws, t.skinned) = (draws, skinned);
         if !self.loads.is_empty() {
             return;
@@ -794,9 +791,7 @@ impl ApplicationHandler for Viewer {
             Ok(r) => r,
             Err(e) => return self.fail(event_loop, e),
         };
-        if let Err(e) = self.start(renderer) {
-            return self.fail(event_loop, e);
-        }
+        self.start_on(renderer, 1, Box::new(Own));
         window.request_redraw();
         self.window = Some(window);
     }
@@ -920,6 +915,7 @@ impl ApplicationHandler for Viewer {
                 if self.done() {
                     event_loop.exit();
                 }
+                self.rest();
                 if let Some(w) = &self.window {
                     w.request_redraw();
                 }

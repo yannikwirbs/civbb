@@ -18,6 +18,21 @@ pub fn choose_format(formats: &[vk::SurfaceFormatKHR]) -> vk::SurfaceFormatKHR {
         .unwrap_or_default()
 }
 
+/// The size a swapchain has now: the surface's, or about `wanted` where it leaves the choice. `None` while it has no
+/// area, as a window minimised a moment ago, for which none can be made.
+fn size(caps: &vk::SurfaceCapabilitiesKHR, wanted: vk::Extent2D) -> Option<vk::Extent2D> {
+    let (own, min, max) = (caps.current_extent, caps.min_image_extent, caps.max_image_extent);
+    let size = if own.width != u32::MAX {
+        own
+    } else {
+        vk::Extent2D {
+            width: wanted.width.clamp(min.width, max.width),
+            height: wanted.height.clamp(min.height, max.height),
+        }
+    };
+    (size.width > 0 && size.height > 0).then_some(size)
+}
+
 pub(crate) struct Swapchain {
     pub(crate) loader: khr::swapchain::Device,
     pub(crate) handle: vk::SwapchainKHR,
@@ -30,29 +45,21 @@ pub(crate) struct Swapchain {
 }
 
 impl Swapchain {
-    /// Creates a swapchain of about `extent` (the surface decides), replacing `old` if not null.
+    /// Creates a swapchain of about `extent` (the surface decides), replacing `old` if not null; `None` while the
+    /// surface has no area.
     ///
     /// # Safety
     ///
     /// `ctx` has a surface; `old` is null or a swapchain of it no longer in use.
-    pub(crate) unsafe fn new(ctx: &Context, extent: vk::Extent2D, old: vk::SwapchainKHR) -> Result<Self> {
+    pub(crate) unsafe fn new(ctx: &Context, extent: vk::Extent2D, old: vk::SwapchainKHR) -> Result<Option<Self>> {
         let (surface_fn, surface) = ctx.surface().expect("renderer contexts have a surface");
         // SAFETY: handles from `ctx`; create infos are alive for each call.
         unsafe {
             let caps = surface_fn.get_physical_device_surface_capabilities(ctx.physical(), surface)?;
-            let format = choose_format(&surface_fn.get_physical_device_surface_formats(ctx.physical(), surface)?);
-            let extent = if caps.current_extent.width != u32::MAX {
-                caps.current_extent
-            } else {
-                vk::Extent2D {
-                    width: extent
-                        .width
-                        .clamp(caps.min_image_extent.width, caps.max_image_extent.width),
-                    height: extent
-                        .height
-                        .clamp(caps.min_image_extent.height, caps.max_image_extent.height),
-                }
+            let Some(extent) = size(&caps, extent) else {
+                return Ok(None);
             };
+            let format = choose_format(&surface_fn.get_physical_device_surface_formats(ctx.physical(), surface)?);
             let mut count = caps.min_image_count + 1;
             if caps.max_image_count > 0 {
                 count = count.min(caps.max_image_count);
@@ -100,7 +107,7 @@ impl Swapchain {
                 Ok(())
             })();
             match result {
-                Ok(()) => Ok(sc),
+                Ok(()) => Ok(Some(sc)),
                 Err(e) => {
                     sc.destroy(ctx.device());
                     Err(e)
@@ -124,5 +131,26 @@ impl Swapchain {
             self.loader.destroy_swapchain(self.handle, None);
         }
         self.handle = vk::SwapchainKHR::null();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_surface_without_area_gets_no_swapchain() {
+        let extent = |width, height| vk::Extent2D { width, height };
+        let caps = |own| vk::SurfaceCapabilitiesKHR {
+            current_extent: own,
+            min_image_extent: extent(1, 1),
+            max_image_extent: extent(100, 100),
+            ..Default::default()
+        };
+        let wanted = extent(640, 50);
+        assert_eq!(size(&caps(extent(0, 0)), wanted), None);
+        assert_eq!(size(&caps(extent(30, 20)), wanted), Some(extent(30, 20)));
+        let free = extent(u32::MAX, u32::MAX);
+        assert_eq!(size(&caps(free), wanted), Some(extent(100, 50)));
     }
 }

@@ -328,7 +328,7 @@ impl Textures {
     }
 }
 
-/// Copies every mip level from one staging buffer and leaves them ready for fragment shaders.
+/// Copies every mip level from one staging buffer and leaves them ready for vertex and fragment shaders.
 fn upload_levels(ctx: &Context, image: &Image, width: u32, height: u32, levels: &[Vec<u8>]) -> Result<()> {
     let total: usize = levels.iter().map(Vec::len).sum();
     let mut staging = ctx.create_buffer(
@@ -383,7 +383,9 @@ fn upload_levels(ctx: &Context, image: &Image, width: u32, height: u32, levels: 
                 })
         };
         let written = (S::ALL_TRANSFER, A::TRANSFER_WRITE, L::TRANSFER_DST_OPTIMAL);
-        let read = (S::FRAGMENT_SHADER, A::SHADER_SAMPLED_READ, L::SHADER_READ_ONLY_OPTIMAL);
+        // Outline widths are sampled per vertex.
+        let shaders = S::VERTEX_SHADER | S::FRAGMENT_SHADER;
+        let read = (shaders, A::SHADER_SAMPLED_READ, L::SHADER_READ_ONLY_OPTIMAL);
         // SAFETY: the image and staging buffer are alive and sized for these commands.
         unsafe {
             let to_write = [barrier((S::NONE, A::NONE, L::UNDEFINED), written)];
