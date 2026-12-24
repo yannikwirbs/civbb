@@ -26,13 +26,16 @@ const IDENTITY: Mat4 = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ];
 
+/// The tangent of a vertex without one in a mesh with others: the renderer leaves the normal map out there.
+pub(crate) const NO_TANGENT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
 /// What merged meshes share: the animated-activity nodes above them (so they show in exactly the same states),
-/// first-person visibility and which optional vertex streams they have.
+/// first-person visibility and which UV sets they have (missing tangents have a value that says so, ADR 0186).
 #[derive(PartialEq, Eq)]
 struct Key {
     toggles: Vec<NodeIndex>,
     first_person: FirstPerson,
-    streams: [bool; 3],
+    uvs: [bool; 2],
 }
 
 /// Merges meshes of a validated, pruned avatar in place; it stays valid and looks the same in every state.
@@ -86,7 +89,7 @@ pub fn merge(a: &mut Document) -> Merged {
             Some(Key {
                 toggles,
                 first_person: m.first_person,
-                streams: [!m.tangents.is_empty(), !m.uv0.is_empty(), !m.uv1.is_empty()],
+                uvs: [!m.uv0.is_empty(), !m.uv1.is_empty()],
             })
         })
         .collect();
@@ -191,6 +194,7 @@ fn combine(parts: Vec<Mesh>) -> Mesh {
         first_person: first.first_person,
         ..Mesh::default()
     };
+    let tangents = parts.iter().any(|m| !m.tangents.is_empty());
     let mut skin = Skin::default();
     let mut shared: HashMap<(NodeIndex, [u32; 16]), u16> = HashMap::new();
     for m in parts {
@@ -224,6 +228,9 @@ fn combine(parts: Vec<Mesh>) -> Mesh {
         out.positions.extend(m.positions);
         out.normals.extend(m.normals);
         out.tangents.extend(m.tangents);
+        if tangents {
+            out.tangents.resize(out.positions.len(), NO_TANGENT);
+        }
         out.uv0.extend(m.uv0);
         out.uv1.extend(m.uv1);
         out.indices.extend(m.indices.iter().map(|i| i + base));

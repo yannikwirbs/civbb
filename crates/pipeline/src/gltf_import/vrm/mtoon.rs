@@ -8,9 +8,12 @@ use serde_json::Value;
 
 use super::{arr, index, num};
 use crate::gltf_import::Importer;
+use crate::gltf_import::material::mtoon0_shade;
+use crate::gltf_import::unity_material::st_to_gltf;
 
 impl Importer<'_> {
-    fn mtoon_slot(&mut self, v: &Value, space: ColorSpace, scale_offset: Option<[f32; 4]>) -> Option<TextureSlot> {
+    /// A 1.0 texture reference (glTF's `textureInfo`) or a 0.x texture index as a slot.
+    fn mtoon_slot(&mut self, v: &Value, space: ColorSpace) -> Option<TextureSlot> {
         let doc = self.doc;
         let i = index(if v.is_object() { &v["index"] } else { v })?;
         let Some(texture) = doc.textures().nth(i) else {
@@ -19,7 +22,12 @@ impl Importer<'_> {
             return None;
         };
         let tex_coord = index(&v["texCoord"]).unwrap_or(0) as u32;
-        self.slot(&texture, tex_coord, scale_offset, space)
+        self.json_slot(
+            &texture,
+            tex_coord,
+            v.pointer("/extensions/KHR_texture_transform"),
+            space,
+        )
     }
 
     /// Replaces MToon materials with the Toon model; other materials keep their glTF import.
@@ -28,7 +36,7 @@ impl Importer<'_> {
         for (i, m) in doc.materials().enumerate() {
             let toon = if v1 {
                 match m.extension_value("VRMC_materials_mtoon") {
-                    Some(x) => self.mtoon_v1(i, x),
+                    Some(x) => self.mtoon_v1(i, &m, x),
                     None => continue,
                 }
             } else {
@@ -42,21 +50,17 @@ impl Importer<'_> {
         }
     }
 
-    fn mtoon_v1(&mut self, i: usize, x: &Value) -> Material {
+    fn mtoon_v1(&mut self, i: usize, m: &gltf::Material, x: &Value) -> Material {
         let base = self.materials[i].clone();
-        let (base_color, base_color_tex, normal_tex, normal_scale, emissive, emissive_tex) = match &base.model {
-            MaterialModel::Pbr(p) => (
-                p.base_color,
-                p.base_color_tex,
-                p.normal_tex,
-                p.normal_scale,
-                p.emissive,
-                p.emissive_tex,
-            ),
-            MaterialModel::Unlit(u) => (u.color, u.color_tex, None, 1.0, [0.0; 3], None),
-            MaterialModel::Toon(t) => (t.base_color, t.base_color_tex, None, 1.0, [0.0; 3], None),
+        let (base_color, base_color_tex) = match &base.model {
+            MaterialModel::Pbr(p) => (p.base_color, p.base_color_tex),
+            MaterialModel::Unlit(u) => (u.color, u.color_tex),
+            MaterialModel::Toon(t) => (t.base_color, t.base_color_tex),
         };
-        let matcap_tex = self.mtoon_slot(&x["matcapTexture"], ColorSpace::Srgb, None);
+        // From the file: UniVRM marks MToon materials `KHR_materials_unlit` as well, for viewers without MToon.
+        let (normal_tex, normal_scale) = self.normal_map(m);
+        let (emissive, emissive_tex) = self.emission(m);
+        let matcap_tex = self.mtoon_slot(&x["matcapTexture"], ColorSpace::Srgb);
         let outline_width = match x["outlineWidthMode"].as_str() {
             Some("worldCoordinates") => num(&x["outlineWidthFactor"], 0.0),
             Some("screenCoordinates") => {
@@ -75,8 +79,8 @@ impl Importer<'_> {
             self.warnings.push(format!("material {i}: MToon UV animation dropped"));
         }
         let offset = x["renderQueueOffsetNumber"].as_i64().unwrap_or(0).clamp(-9, 9) as i32;
-        let shade_tex = self.mtoon_slot(&x["shadeMultiplyTexture"], ColorSpace::Srgb, None);
-        let outline_width_tex = self.mtoon_slot(&x["outlineWidthMultiplyTexture"], ColorSpace::Linear, None);
+        let shade_tex = self.mtoon_slot(&x["shadeMultiplyTexture"], ColorSpace::Srgb);
+        let outline_width_tex = self.mtoon_slot(&x["outlineWidthMultiplyTexture"], ColorSpace::Linear);
         let matcap_strength = arr(&x["matcapFactor"], [1.0; 3]).into_iter().fold(0.0, f32::max);
         Material {
             model: MaterialModel::Toon(Toon {
@@ -118,11 +122,20 @@ impl Importer<'_> {
 
     fn mtoon_v0(&mut self, i: usize, p: &Value) -> Material {
         let (f, v, t) = (&p["floatProperties"], &p["vectorProperties"], &p["textureProperties"]);
-        // UniVRM 0.x stores texture tiling as [offset x, offset y, scale x, scale y].
+        // UniVRM 0.x stores texture tiling as [offset x, offset y, scale x, scale y], V up. The shader reads only the main
+        // texture's, for every texture but the matcap (`MToonCore.cginc`).
         let main = arr(&v["_MainTex"], [0.0, 0.0, 1.0, 1.0]);
-        let main_so = [main[2], main[3], main[0], main[1]];
-        let base_color_tex = self.mtoon_slot(&t["_MainTex"], ColorSpace::Srgb, Some(main_so));
-        let matcap_tex = self.mtoon_slot(&t["_SphereAdd"], ColorSpace::Srgb, None);
+        let scale_offset = st_to_gltf([main[2], main[3], main[0], main[1]]);
+        let mut slot = |key: &str, space| {
+            let slot = self.mtoon_slot(&t[key], space)?;
+            Some(TextureSlot { scale_offset, ..slot })
+        };
+        let base_color_tex = slot("_MainTex", ColorSpace::Srgb);
+        let normal_tex = slot("_BumpMap", ColorSpace::Linear);
+        let shade_tex = slot("_ShadeTexture", ColorSpace::Srgb);
+        let emissive_tex = slot("_EmissionMap", ColorSpace::Srgb);
+        let outline_width_tex = slot("_OutlineWidthTexture", ColorSpace::Linear);
+        let matcap_tex = self.mtoon_slot(&t["_SphereAdd"], ColorSpace::Srgb);
         let outline_width = match num(&f["_OutlineWidthMode"], 0.0) as i32 {
             // MToon 0.x world outline width is in centimetres.
             1 => num(&f["_OutlineWidth"], 0.0) * 0.01,
@@ -142,10 +155,7 @@ impl Importer<'_> {
         };
         let color = |key: &str, default: [f32; 4]| srgb(arr(&v[key], default));
         let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
-        let normal_tex = self.mtoon_slot(&t["_BumpMap"], ColorSpace::Linear, None);
-        let shade_tex = self.mtoon_slot(&t["_ShadeTexture"], ColorSpace::Srgb, None);
-        let emissive_tex = self.mtoon_slot(&t["_EmissionMap"], ColorSpace::Srgb, None);
-        let outline_width_tex = self.mtoon_slot(&t["_OutlineWidthTexture"], ColorSpace::Linear, None);
+        let [shade_shift, shade_toony] = mtoon0_shade(num(&f["_ShadeShift"], 0.0), num(&f["_ShadeToony"], 0.9));
         Material {
             name: self.materials[i].name.clone(),
             model: MaterialModel::Toon(Toon {
@@ -153,15 +163,16 @@ impl Importer<'_> {
                 base_color_tex,
                 shade_color: rgb(color("_ShadeColor", [0.97, 0.81, 0.86, 1.0])),
                 shade_tex,
-                shade_shift: num(&f["_ShadeShift"], 0.0),
-                shade_toony: num(&f["_ShadeToony"], 0.9),
+                shade_shift,
+                shade_toony,
                 light_clamp: None,
                 normal: normal_tex.map(|tex| Normal {
                     tex,
                     scale: num(&f["_BumpScale"], 1.0),
                 }),
                 emission: Some(Emission {
-                    color: rgb(color("_EmissionColor", [0.0, 0.0, 0.0, 1.0])),
+                    // `[HDR]` in the shader: saved linear.
+                    color: rgb(arr(&v["_EmissionColor"], [0.0, 0.0, 0.0, 1.0])),
                     tex: emissive_tex,
                     main_strength: 0.0,
                 }),

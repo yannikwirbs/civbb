@@ -180,15 +180,18 @@ float4 base(Material m, float4 uv)
     return c;
 }
 
-// The shading normal: the interpolated normal, perturbed by the normal map if there is one and a tangent.
+// The shading normal: the interpolated normal, perturbed by the normal map if there is one and a tangent that is not
+// along the normal. A zero normal stays zero.
 float3 normal(Material m, Varyings i, bool front)
 {
-    float3 n = normalize(i.normal);
+    float3 n = i.normal / max(length(i.normal), 1e-20);
     if (!front)
         n = -n;
-    if (m.slots[1].tex.x == NONE || dot(i.tangent.xyz, i.tangent.xyz) == 0)
+    float3 t = i.tangent.xyz - n * dot(n, i.tangent.xyz);
+    float l = length(t);
+    if (m.slots[1].tex.x == NONE || l < 1e-4)
         return n;
-    float3 t = normalize(i.tangent.xyz - n * dot(n, i.tangent.xyz));
+    t /= l;
     float3 b = cross(n, t) * i.tangent.w;
     float3 tn = sample(m.slots[1], i.uv).xyz * 2 - 1;
     tn.xy *= m.params.z;

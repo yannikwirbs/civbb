@@ -1,9 +1,9 @@
 //! Unity material curves lowered to native material fields (ADR 0099): property names by the renderer's shader
 //! family, V-up texture offsets to the stored V-down ones, and the components Unity writes as 0 because no curve
 //! animates them (ADR 0067) baked into the renderer's materials, as are the converted defaults of animated `[HDR]`
-//! colours (ADR 0173).
+//! colours (ADR 0173); MToon 0.x's shade shift and toony to the model's.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use civbb_anim::material::{get, set};
 use civbb_format::animator::{Clip, Curve, Key, MeshProperty, Target};
@@ -11,6 +11,7 @@ use civbb_format::material::{Material, MaterialField};
 use civbb_format::math::Vec3;
 use civbb_format::mesh::{Mesh, MeshIndex};
 
+use super::super::material::{mtoon0_saved, mtoon0_shade};
 use super::super::unity_material::{Family, curve_field};
 
 /// The target of a Unity material curve (`_Color.r`, `_Metallic`) on `mesh`: the field the first of its submesh
@@ -63,7 +64,8 @@ pub(in crate::gltf_import) struct Bake {
     value: Option<f32>,
 }
 
-/// Rewrites the clips' texture offset curves from Unity's V-up offset to the stored one, and lists the components of
+/// Rewrites the clips' texture offset curves from Unity's V-up offset to the stored one and their shade shift and toony
+/// curves from MToon 0.x's to the model's, and lists the components of
 /// animated fields that no clip animates, at the value Unity holds them at, and the animated ones of emission. Until
 /// then component 3 of [`MaterialField::BaseColorTransform`] curves holds Unity's V offset.
 pub(super) fn finish(
@@ -84,6 +86,18 @@ pub(super) fn finish(
                     animated.push((mesh, field, a));
                 }
             }
+        }
+    }
+    let shaded = animated.iter().filter(|a| SHADE.contains(&a.1)).map(|a| a.0);
+    for mesh in shaded.collect::<BTreeSet<_>>() {
+        let first = &meshes[mesh as usize].submeshes[0];
+        let [shift, toony] = SHADE.map(|f| get(&materials[first.material as usize], f));
+        let default = match (shift, toony) {
+            (Some(s), Some(t)) => mtoon0_saved([s[0], t[0]]),
+            _ => [0.0; 2],
+        };
+        for clip in clips.iter_mut() {
+            shade(clip, mesh, default, dropped);
         }
     }
     let mut bakes = Vec::new();
@@ -252,6 +266,72 @@ fn offset(
             },
             keys,
         }),
+    }
+}
+
+/// MToon's shade fields, which 0.x defines together.
+const SHADE: [MaterialField; 2] = [MaterialField::ShadeShift, MaterialField::ShadeToony];
+
+/// Rewrites the clip's shade shift and toony curves on `mesh` from MToon 0.x's values to the model's, which each depend on
+/// both; one the clip lacks holds its default (0.x's values). Exact at the keys, and between them unless both change.
+fn shade(clip: &mut Clip, mesh: MeshIndex, default: [f32; 2], dropped: &mut BTreeMap<&'static str, usize>) {
+    let find = |f| (clip.curves.iter()).position(|x| material(&x.target) == Some((mesh, f, 0)));
+    let at = SHADE.map(find);
+    let keys = at.map(|i| i.map(|i| clip.curves[i].keys.clone()));
+    let held = |other: &[Key], value| -> Vec<Key> {
+        let hold = |k: &Key| Key {
+            time: k.time,
+            value,
+            in_tangent: 0.0,
+            out_tangent: 0.0,
+        };
+        other.iter().map(hold).collect()
+    };
+    let (shift, toony) = match keys {
+        [None, None] => return,
+        [Some(s), None] => (s.clone(), held(&s, default[1])),
+        [None, Some(t)] => (held(&t, default[0]), t),
+        [Some(s), Some(t)] if s.len() == t.len() && s.iter().zip(&t).all(|(a, b)| a.time == b.time) => (s, t),
+        [Some(s), Some(_)] => {
+            *dropped
+                .entry("shade shift and toony keyed at different times")
+                .or_default() += 1;
+            (s.clone(), held(&s, default[1]))
+        }
+    };
+    for (field, (f, at)) in SHADE.into_iter().zip(at).enumerate() {
+        let key = |(s, t): (&Key, &Key)| {
+            // The derivative of `mtoon0_shade`; a step in either is one in both.
+            let slope = |ds: f32, dt: f32| {
+                if !(ds.is_finite() && dt.is_finite()) {
+                    return f32::INFINITY;
+                }
+                let by_toony = dt * (1.0 - s.value);
+                let by_shift = [-ds * (1.0 + t.value), ds * (1.0 - t.value)];
+                0.5 * (by_toony + by_shift[field])
+            };
+            Key {
+                time: s.time,
+                value: mtoon0_shade(s.value, t.value)[field],
+                in_tangent: slope(s.in_tangent, t.in_tangent),
+                out_tangent: slope(s.out_tangent, t.out_tangent),
+            }
+        };
+        let keys = shift.iter().zip(&toony).map(key).collect();
+        match at {
+            Some(i) => clip.curves[i].keys = keys,
+            None => clip.curves.push(Curve {
+                target: Target::Mesh {
+                    mesh,
+                    property: MeshProperty::Material {
+                        field: f,
+                        component: 0,
+                        srgb: false,
+                    },
+                },
+                keys,
+            }),
+        }
     }
 }
 

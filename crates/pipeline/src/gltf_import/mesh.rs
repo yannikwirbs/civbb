@@ -9,6 +9,7 @@ use gltf::mesh::{Mode, Semantic};
 
 use super::Importer;
 use crate::accessor::{arrays, floats, uints};
+use crate::merge::NO_TANGENT;
 
 impl Importer<'_> {
     pub(super) fn meshes(&mut self) -> Result<(), String> {
@@ -188,7 +189,7 @@ impl Importer<'_> {
             }
         }
         if streams.tangents {
-            let v = read(Semantic::Tangents)?.map_or_else(|| vec![[1.0, 0.0, 0.0, 1.0]; n], chunk::<4>);
+            let v = read(Semantic::Tangents)?.map_or_else(|| vec![NO_TANGENT; n], chunk::<4>);
             m.tangents.extend(v);
         }
         if streams.uv0 {

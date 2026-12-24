@@ -5,247 +5,14 @@
 
 use civbb_format::Document;
 use civbb_format::material::{
-    AlphaMode, ColorAdjust, Emission, LightClamp, Matcap, MatcapBlend, Material, MaterialModel, Outline, Pbr, Rim,
-    RimShade, Shade, TextureSlot, Toon, Unlit,
+    AlphaMode, ColorAdjust, Emission, LightClamp, Matcap, MatcapBlend, MaterialModel, Outline, Pbr, Rim, RimShade,
+    Shade, TextureSlot, Toon,
 };
-use civbb_format::math::Mat4;
 use civbb_format::mesh::{Mesh, Submesh};
-use civbb_render::material::{MATERIAL_WORDS, pack};
-use civbb_render::skin::{Job, SkinnedMesh, Skinning};
-use civbb_render::{
-    Access, Batches, Capacity, Context, Error, Forward, Graph, MaterialId, MemoryLocation, Output, Pass, Scene,
-    Transients, Use, View, batch, vk,
-};
-
-const SIZE: u32 = 64;
-const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
-const IDENTITY: Mat4 = [
-    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-];
-
-fn context() -> Option<Context> {
-    match Context::headless(cfg!(debug_assertions)) {
-        Ok(ctx) => Some(ctx),
-        Err(e @ (Error::Load(_) | Error::NoDevice)) => {
-            eprintln!("skipped: {e}");
-            None
-        }
-        Err(e) => panic!("{e}"),
-    }
-}
-
-/// A quad facing +Z over `x` by `y` at depth `z`, counter-clockwise seen from the front, drawn with `material`.
-fn quad(x: [f32; 2], y: [f32; 2], z: f32, material: u32) -> Mesh {
-    Mesh {
-        name: "quad".into(),
-        positions: vec![[x[0], y[0], z], [x[1], y[0], z], [x[1], y[1], z], [x[0], y[1], z]],
-        normals: vec![[0.0, 0.0, 1.0]; 4],
-        tangents: vec![[1.0, 0.0, 0.0, 1.0]; 4],
-        uv0: vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
-        indices: vec![0, 1, 2, 0, 2, 3],
-        submeshes: vec![Submesh {
-            first_index: 0,
-            index_count: 6,
-            material,
-        }],
-        ..Mesh::default()
-    }
-}
-
-fn material(model: MaterialModel, alpha: AlphaMode) -> Material {
-    Material {
-        name: "m".into(),
-        model,
-        alpha,
-        double_sided: false,
-        order: 0,
-    }
-}
-
-fn unlit(color: [f32; 4], color_tex: Option<TextureSlot>) -> MaterialModel {
-    MaterialModel::Unlit(Unlit { color, color_tex })
-}
-
-fn toon(base_color: [f32; 4], shade_color: [f32; 3], shade_shift: f32) -> MaterialModel {
-    MaterialModel::Toon(Toon {
-        base_color,
-        base_color_tex: None,
-        shade_color,
-        shade_tex: None,
-        shade_shift,
-        shade_toony: 0.9,
-        light_clamp: None,
-        normal: None,
-        emission: None,
-        matcaps: Vec::new(),
-        rim: None,
-        rim_shade: None,
-        shade: None,
-        color_adjust: None,
-        outline: None,
-    })
-}
-
-/// Skins every mesh with identity joints and draws them into a `SIZE` square image after rewriting `updates`;
-/// returns its RGBA8 pixels.
-fn render(
-    ctx: &Context,
-    scene: &mut Scene,
-    meshes: &[Mesh],
-    materials: &[MaterialId],
-    updates: &[(u32, [u32; MATERIAL_WORDS])],
-    view: &View,
-) -> Vec<u8> {
-    let one = vk::SampleCountFlags::TYPE_1;
-    render_views(ctx, scene, meshes, materials, updates, std::slice::from_ref(view), one)
-}
-
-/// As [`render`], with `samples` per pixel and each of `views` into its own layer by multiview (ADR 0120); returns
-/// the layers' pixels one after the other.
-fn render_views(
-    ctx: &Context,
-    scene: &mut Scene,
-    meshes: &[Mesh],
-    materials: &[MaterialId],
-    updates: &[(u32, [u32; MATERIAL_WORDS])],
-    views: &[View],
-    samples: vk::SampleCountFlags,
-) -> Vec<u8> {
-    let layers = views.len() as u32;
-    let data: Vec<_> = meshes.iter().map(|m| scene.add_mesh(ctx, m).unwrap()).collect();
-    let instances: Vec<_> = data.iter().map(|d| SkinnedMesh::new(ctx, scene, d).unwrap()).collect();
-    let joints: Vec<Vec<Mat4>> = data.iter().map(|d| vec![IDENTITY; d.joint_count() as usize]).collect();
-    let weights: Vec<Vec<f32>> = data.iter().map(|d| vec![0.0; d.shape_count()]).collect();
-    let jobs: Vec<Job> = instances
-        .iter()
-        .zip(&joints)
-        .zip(&weights)
-        .map(|((mesh, joints), weights)| Job { mesh, joints, weights })
-        .collect();
-    let mut draws = Vec::new();
-    for (d, i) in data.iter().zip(&instances) {
-        d.draws(i, materials, &[], 1.0, &mut draws);
-    }
-    let mut batches = Batches::default();
-    batch(&mut draws, &mut batches);
-
-    let skinning = Skinning::new(ctx).unwrap();
-    let output = Output {
-        color: FORMAT,
-        samples,
-        views: layers,
-    };
-    let forward = Forward::new(ctx, scene, output, 1024).unwrap();
-    let info = vk::ImageCreateInfo::default()
-        .image_type(vk::ImageType::TYPE_2D)
-        .format(FORMAT)
-        .extent(vk::Extent3D {
-            width: SIZE,
-            height: SIZE,
-            depth: 1,
-        })
-        .mip_levels(1)
-        .array_layers(layers)
-        .samples(vk::SampleCountFlags::TYPE_1)
-        .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC);
-    let target = ctx.create_image("target", &info, vk::ImageAspectFlags::COLOR).unwrap();
-    let readback = ctx
-        .create_buffer(
-            "readback",
-            u64::from(SIZE * SIZE * 4 * layers),
-            vk::BufferUsageFlags::TRANSFER_DST,
-            MemoryLocation::GpuToCpu,
-        )
-        .unwrap();
-    let mut pool = Transients::default();
-    // SAFETY: `cmd` is recording on `ctx`'s device; the imported target, scene buffers and pool all belong to `ctx`,
-    // and the target starts undefined.
-    ctx.one_shot(|d, cmd| unsafe {
-        let mut graph = Graph::new();
-        let extent = vk::Extent2D {
-            width: SIZE,
-            height: SIZE,
-        };
-        let image = graph.import_layers(
-            target.handle,
-            target.view,
-            extent,
-            layers,
-            Use::Undefined,
-            Use::TransferSrc,
-        );
-        let skinned = graph.import_buffer(scene.skinned().handle, &[Access::VertexRead]);
-        graph.add(
-            Pass::new("skin")
-                .buffer(skinned, Access::ComputeWrite)
-                .record(|d, cmd| skinning.record(d, cmd, &*scene, &jobs)),
-        );
-        forward.add(
-            &mut graph,
-            &*scene,
-            image,
-            None,
-            skinned,
-            views,
-            &batches,
-            updates,
-            [0.0, 0.0, 0.0, 1.0],
-            None,
-        );
-        graph.record(ctx, &mut pool, cmd).unwrap();
-        let region = vk::BufferImageCopy::default()
-            .image_subresource(vk::ImageSubresourceLayers {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                layer_count: layers,
-                ..Default::default()
-            })
-            .image_extent(extent.into());
-        d.cmd_copy_image_to_buffer(
-            cmd,
-            target.handle,
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            readback.handle,
-            &[region],
-        );
-        let to_host = vk::MemoryBarrier2::default()
-            .src_stage_mask(vk::PipelineStageFlags2::COPY)
-            .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-            .dst_stage_mask(vk::PipelineStageFlags2::HOST)
-            .dst_access_mask(vk::AccessFlags2::HOST_READ);
-        d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().memory_barriers(&[to_host]));
-    })
-    .unwrap();
-    let pixels = readback.mapped().unwrap()[..(SIZE * SIZE * 4 * layers) as usize].to_vec();
-    let multisampled = samples != vk::SampleCountFlags::TYPE_1;
-    assert_eq!(
-        pool.len(),
-        1 + multisampled as usize,
-        "a transient depth and multisampled colour"
-    );
-    // SAFETY: `one_shot` waited for the GPU to finish; nothing uses these any more.
-    unsafe {
-        pool.destroy(ctx);
-        ctx.destroy_buffer(readback);
-        ctx.destroy_image(target);
-        forward.destroy(ctx);
-        skinning.destroy(ctx.device());
-        for i in instances {
-            i.destroy(ctx, scene);
-        }
-    }
-    pixels
-}
-
-fn pixel(pixels: &[u8], x: u32, y: u32) -> [u8; 4] {
-    pixels[((y * SIZE + x) * 4) as usize..][..4].try_into().unwrap()
-}
-
-fn assert_near(got: [u8; 4], want: [u8; 3], tolerance: u8, what: &str) {
-    assert!(
-        got.iter().zip(&want).all(|(&g, &w)| g.abs_diff(w) <= tolerance),
-        "{what}: got {got:?}, want about {want:?}"
-    );
-}
+use civbb_render::material::pack;
+use civbb_render::{Capacity, Context, MaterialId, Scene, View, vk};
+mod common;
+use common::{SIZE, assert_near, context, material, pixel, quad, render, render_views, toon, unlit};
 
 #[test]
 fn draws_quads_with_each_shader_depth_textures_and_blending() {
@@ -978,4 +745,75 @@ fn multiview_draws_each_view_into_its_own_layer() {
     // SAFETY: `render_views` waited for the GPU to finish with the scene.
     unsafe { scene.destroy(&ctx) };
     assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
+}
+
+/// The middle pixel of a quad facing +Z (or +X), lit and seen from the front, whose normal map turns the normal 53 degrees
+/// towards the tangent; without `map`, unmapped. Half the light is ambient.
+fn normal_mapped(ctx: &Context, map: bool, facing_x: bool, edit: impl Fn(&mut Mesh)) -> [u8; 4] {
+    let capacity = Capacity {
+        vertices: 4,
+        indices: 6,
+        deltas: 0,
+        skinned: 4,
+        materials: 1,
+    };
+    let mut scene = Scene::new(ctx, capacity).unwrap();
+    let texture = scene.add_texture(ctx, 1, 1, &[230, 128, 204, 255], false).unwrap();
+    let slot = TextureSlot {
+        texture: 0,
+        uv_set: 0,
+        scale_offset: [1.0, 1.0, 0.0, 0.0],
+    };
+    let pbr = Pbr {
+        base_color: [1.0; 4],
+        base_color_tex: None,
+        metallic: 0.0,
+        roughness: 1.0,
+        metallic_roughness_tex: None,
+        normal_tex: map.then_some(slot),
+        normal_scale: 1.0,
+        occlusion_tex: None,
+        emissive: [0.0; 3],
+        emissive_tex: None,
+    };
+    let m = material(MaterialModel::Pbr(pbr), AlphaMode::Opaque);
+    let m = scene.add_material(ctx, &m, &[texture]).unwrap();
+    let mut mesh = quad([-3.0, 3.0], [-3.0, 3.0], 0.0, 0);
+    let mut light = [0.0, 0.0, 1.0];
+    if facing_x {
+        mesh.positions.iter_mut().for_each(|p| *p = [p[2], p[1], -p[0]]);
+        mesh.normals = vec![[1.0, 0.0, 0.0]; 4];
+        light = [1.0, 0.0, 0.0];
+    }
+    edit(&mut mesh);
+    let eye = light.map(|x| 2.0 * x);
+    let mut view = View::look_at(eye, [0.0; 3], std::f32::consts::FRAC_PI_2, 1.0, 0.1);
+    view.light_dir = light;
+    view.light_color = [0.5; 3];
+    view.ambient = [0.5; 3];
+    let pixels = render(ctx, &mut scene, &[mesh], &[m], &[], &view);
+    // SAFETY: `render` waited for the GPU to finish with the scene.
+    unsafe { scene.destroy(ctx) };
+    assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
+    pixel(&pixels, SIZE / 2, SIZE / 2)
+}
+
+/// A normal map needs a tangent across the normal; without one the surface keeps its own normal. A zero normal gets the
+/// ambient light. All of these divided by 0 (#251).
+#[test]
+fn normal_maps_need_a_tangent_across_the_normal() {
+    let Some(ctx) = context() else { return };
+    let rgb = |p: [u8; 4]| [p[0], p[1], p[2]];
+    let plain = normal_mapped(&ctx, false, false, |_| {});
+    let mapped = normal_mapped(&ctx, true, false, |_| {});
+    assert!(
+        mapped[0] + 30 < plain[0],
+        "the map shows: {mapped:?}, without {plain:?}"
+    );
+    for (what, tangent) in [("no", [0.0, 0.0, 0.0, 1.0]), ("the normal as", [1.0, 0.0, 0.0, 1.0])] {
+        let got = normal_mapped(&ctx, true, true, |m| m.tangents = vec![tangent; 4]);
+        assert_near(got, rgb(plain), 2, &format!("{what} tangent"));
+    }
+    let zero = normal_mapped(&ctx, false, false, |m| m.normals = vec![[0.0; 3]; 4]);
+    assert_near(zero, [128; 3], 2, "a zero normal");
 }

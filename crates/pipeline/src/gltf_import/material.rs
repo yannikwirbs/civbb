@@ -4,8 +4,46 @@ use civbb_format::BlobId;
 use civbb_format::material::{
     AlphaMode, ColorSpace, ImageFormat, Material, MaterialModel, Pbr, Texture, TextureSlot, Unlit,
 };
+use civbb_format::math::Vec3;
+use serde::Deserialize;
+use serde_json::Value;
 
 use super::Importer;
+
+/// `KHR_texture_transform` of a texture reference.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct TextureTransform {
+    offset: [f32; 2],
+    rotation: f32,
+    scale: [f32; 2],
+    /// Replaces the reference's UV set.
+    tex_coord: Option<u32>,
+}
+
+impl Default for TextureTransform {
+    fn default() -> Self {
+        Self {
+            offset: [0.0; 2],
+            rotation: 0.0,
+            scale: [1.0; 2],
+            tex_coord: None,
+        }
+    }
+}
+
+/// `_ShadeShift` and `_ShadeToony` of MToon 0.x as the model's shift and toony, MToon 1.0's. 0.x is lit from `shift` to
+/// `lerp(1, shift, toony)`; 1.0 from `toony - 1 - shift` to `1 - toony - shift`.
+pub(super) fn mtoon0_shade(shift: f32, toony: f32) -> [f32; 2] {
+    let lit = 1.0 + (shift - 1.0) * toony;
+    [-0.5 * (lit + shift), 1.0 - 0.5 * (lit - shift)]
+}
+
+/// Inverse of [`mtoon0_shade`].
+pub(super) fn mtoon0_saved([shift, toony]: [f32; 2]) -> [f32; 2] {
+    let (shade, lit) = (toony - 1.0 - shift, 1.0 - toony - shift);
+    [shade, if shade == 1.0 { 0.0 } else { (1.0 - lit) / (1.0 - shade) }]
+}
 
 impl Importer<'_> {
     pub(super) fn material(&mut self, m: &gltf::Material) -> Material {
@@ -26,8 +64,8 @@ impl Importer<'_> {
                 color_tex: base_tex,
             })
         } else {
-            let normal = m.normal_texture();
-            let occlusion = m.occlusion_texture();
+            let (normal_tex, normal_scale) = self.normal_map(m);
+            let (emissive, emissive_tex) = self.emission(m);
             MaterialModel::Pbr(Pbr {
                 base_color: pbr.base_color_factor(),
                 base_color_tex: base_tex,
@@ -36,15 +74,14 @@ impl Importer<'_> {
                 metallic_roughness_tex: pbr
                     .metallic_roughness_texture()
                     .and_then(|t| self.info_slot(&t, ColorSpace::Linear)),
-                normal_tex: normal
-                    .as_ref()
-                    .and_then(|t| self.slot(&t.texture(), t.tex_coord(), None, ColorSpace::Linear)),
-                normal_scale: normal.as_ref().map_or(1.0, |t| t.scale()),
-                occlusion_tex: occlusion
-                    .as_ref()
-                    .and_then(|t| self.slot(&t.texture(), t.tex_coord(), None, ColorSpace::Linear)),
-                emissive: m.emissive_factor(),
-                emissive_tex: m.emissive_texture().and_then(|t| self.info_slot(&t, ColorSpace::Srgb)),
+                normal_tex,
+                normal_scale,
+                occlusion_tex: m.occlusion_texture().and_then(|t| {
+                    let transform = t.extension_value("KHR_texture_transform");
+                    self.json_slot(&t.texture(), t.tex_coord(), transform, ColorSpace::Linear)
+                }),
+                emissive,
+                emissive_tex,
             })
         };
         Material {
@@ -56,21 +93,66 @@ impl Importer<'_> {
         }
     }
 
+    /// The normal map and its scale.
+    pub(super) fn normal_map(&mut self, m: &gltf::Material) -> (Option<TextureSlot>, f32) {
+        let Some(t) = m.normal_texture() else {
+            return (None, 1.0);
+        };
+        let transform = t.extension_value("KHR_texture_transform");
+        let slot = self.json_slot(&t.texture(), t.tex_coord(), transform, ColorSpace::Linear);
+        (slot, t.scale())
+    }
+
+    /// The emission colour, with `KHR_materials_emissive_strength`, and its texture.
+    pub(super) fn emission(&mut self, m: &gltf::Material) -> (Vec3, Option<TextureSlot>) {
+        // Below infinity, which times 0 is NaN.
+        let strength = m.emissive_strength().unwrap_or(1.0).clamp(0.0, f32::MAX);
+        let tex = m.emissive_texture().and_then(|t| self.info_slot(&t, ColorSpace::Srgb));
+        (m.emissive_factor().map(|x| x * strength), tex)
+    }
+
     fn info_slot(&mut self, info: &gltf::texture::Info, space: ColorSpace) -> Option<TextureSlot> {
-        let transform = info.texture_transform();
-        let tex_coord = transform
-            .as_ref()
-            .and_then(|t| t.tex_coord())
-            .unwrap_or(info.tex_coord());
-        if transform.as_ref().is_some_and(|t| t.rotation() != 0.0) {
+        let transform = info.texture_transform().map(|t| TextureTransform {
+            offset: t.offset(),
+            rotation: t.rotation(),
+            scale: t.scale(),
+            tex_coord: t.tex_coord(),
+        });
+        self.transformed_slot(&info.texture(), info.tex_coord(), transform, space)
+    }
+
+    /// A slot whose `KHR_texture_transform` the `gltf` crate leaves as JSON.
+    pub(super) fn json_slot(
+        &mut self,
+        texture: &gltf::Texture,
+        tex_coord: u32,
+        transform: Option<&Value>,
+        space: ColorSpace,
+    ) -> Option<TextureSlot> {
+        let transform = transform.and_then(|v| match TextureTransform::deserialize(v) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                self.warnings.push(format!("KHR_texture_transform: {e}; ignored"));
+                None
+            }
+        });
+        self.transformed_slot(texture, tex_coord, transform, space)
+    }
+
+    fn transformed_slot(
+        &mut self,
+        texture: &gltf::Texture,
+        tex_coord: u32,
+        transform: Option<TextureTransform>,
+        space: ColorSpace,
+    ) -> Option<TextureSlot> {
+        let t = transform.unwrap_or_default();
+        if t.rotation != 0.0 {
             self.warnings
                 .push("KHR_texture_transform rotation is not supported; ignored".into());
         }
-        let scale_offset = transform.map(|t| {
-            let (s, o) = (t.scale(), t.offset());
-            [s[0], s[1], o[0], o[1]]
-        });
-        self.slot(&info.texture(), tex_coord, scale_offset, space)
+        let scale_offset = [t.scale[0], t.scale[1], t.offset[0], t.offset[1]];
+        self.slot(texture, t.tex_coord.unwrap_or(tex_coord), Some(scale_offset), space)
     }
 
     pub(super) fn slot(

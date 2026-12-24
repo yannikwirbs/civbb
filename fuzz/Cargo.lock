@@ -309,6 +309,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_mikktspace"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bff34eb29ff4b8a8688bc7299f14fb6b597461ca80fec03ed7d22939ab33e48f"
+
+[[package]]
 name = "bevy_platform"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -738,6 +744,7 @@ version = "0.0.0"
 dependencies = [
  "base64",
  "basisu_c_sys",
+ "bevy_mikktspace",
  "civbb-anim",
  "civbb-core",
  "civbb-format",

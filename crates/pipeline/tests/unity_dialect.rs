@@ -376,7 +376,7 @@ fn hdr_colours_are_converted_only_where_a_curve_binds_them() {
     assert!(close(body, [half * 3.0; 3]), "{body:?}");
     assert_eq!(emission(&bound, "Twin"), [1.5; 3]);
 
-    // MToon's emission colour is not `[HDR]`: converted once, bound or not.
+    // MToon's is `[HDR]` too.
     let mtoon = json!({
         "shader": "VRM/MToon", "floats": {"_MToonVersion": 38},
         "colors": {"_EmissionColor": [0.5, 0.5, 0.5, 1]},
@@ -384,6 +384,71 @@ fn hdr_colours_are_converted_only_where_a_curve_binds_them() {
     let bound = curves_on_a_shared_material(&mtoon, &names);
     let body = emission(&bound, "Body");
     assert!(close(body, [half; 3]), "{body:?}");
+    assert_eq!(emission(&bound, "Twin"), [0.5; 3]);
+}
+
+/// MToon 0.x's shade shift and toony each move both of the model's: lit from `n . l` = shift to `lerp(1, shift, toony)`,
+/// which 1.0 writes as `toony - 1 - shift` to `1 - toony - shift`.
+#[test]
+fn mtoon0_shade_curves_drive_both_native_fields() {
+    let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+    doc["materials"][0]["extensions"] = json!({"X_toon_material": {
+        "shader": "VRM/MToon", "floats": {"_ShadeShift": -0.5, "_ShadeToony": 0.9}}});
+    doc["extensionsUsed"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("X_toon_material"));
+    let key = |time: f32, value: f32, slope: f32| json!({"time": time, "value": value, "in_tangent": slope, "out_tangent": slope});
+    let curve =
+        |name: &str, keys: Value| json!({"binding": {"path": "Body", "property": {"Material": name}}, "keys": keys});
+    let mut import = |curves: Value| {
+        doc["extensions"]["X_animator"]["clips"][1]["curves"] = curves;
+        let i = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files).unwrap();
+        let curves = i.avatar.clips.last().unwrap().curves.clone();
+        let field = |f| {
+            let is = |t: &Target| matches!(t, Target::Mesh { property: MeshProperty::Material { field, .. }, .. } if *field == f);
+            curves.iter().find(|c| is(&c.target)).expect("a curve").keys.clone()
+        };
+        (
+            field(MaterialField::ShadeShift),
+            field(MaterialField::ShadeToony),
+            i.warnings,
+        )
+    };
+    // Where the light starts and ends, and how fast both move, from the native values and back.
+    let range = |shift: f32, toony: f32| [toony - 1.0 - shift, 1.0 - toony - shift];
+    let slopes = |shift: f32, toony: f32| [toony - shift, -toony - shift];
+    let near = |a: [f32; 2], b: [f32; 2]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+
+    // One alone: the other holds the material's value.
+    let (shift, toony, _) = import(json!([curve("_ShadeShift", json!([key(0.0, 0.2, 1.0)]))]));
+    assert!(near(range(shift[0].value, toony[0].value), [0.2, 1.0 - 0.8 * 0.9]));
+    assert!(near(slopes(shift[0].in_tangent, toony[0].in_tangent), [1.0, 0.9]));
+    let (shift, toony, _) = import(json!([curve("_ShadeToony", json!([key(0.0, 0.4, 1.0)]))]));
+    assert!(near(range(shift[0].value, toony[0].value), [-0.5, 1.0 - 1.5 * 0.4]));
+    assert!(near(slopes(shift[0].out_tangent, toony[0].out_tangent), [0.0, -1.5]));
+
+    // Both, with a step in one.
+    let mut step = key(1.0, 0.5, 0.0);
+    step["out_tangent"] = json!(null);
+    let shifts = json!([key(0.0, 0.0, 2.0), key(1.0, -1.0, 0.0)]);
+    let (shift, toony, _) = import(json!([
+        curve("_ShadeToony", json!([key(0.0, 0.5, 1.0), key(1.0, 1.0, 0.0)])),
+        curve("_ShadeShift", shifts.clone()),
+    ]));
+    assert_eq!((shift.len(), toony.len()), (2, 2));
+    assert!(near(range(shift[0].value, toony[0].value), [0.0, 0.5]));
+    assert!(near(slopes(shift[0].out_tangent, toony[0].out_tangent), [2.0, 0.0])); // 2 * 0.5 - 1 * 1
+    assert!(near(range(shift[1].value, toony[1].value), [-1.0, -1.0]));
+
+    // Keyed at different times: the shift's, with the material's toony.
+    let (shift, toony, warnings) = import(json!([
+        curve("_ShadeToony", json!([key(0.5, 0.5, 0.0)])),
+        curve("_ShadeShift", shifts),
+    ]));
+    assert!(near(range(shift[1].value, toony[1].value), [-1.0, 1.0 - 2.0 * 0.9]));
+    let reported = |w: &String| w.contains("shade shift and toony keyed at different times");
+    assert!(warnings.iter().any(reported), "{warnings:?}");
 }
 
 /// Audio came after the dialect was frozen (ADR 0162): `X_audio` and the `Audio` behaviour carry the native shapes.
