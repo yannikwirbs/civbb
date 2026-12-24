@@ -145,3 +145,6 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
   check with a hash on a real project, not only on files the same Editor made. `OnStateExit` fires when the cross-fade ends, not when it starts.
 - "Connectivity with IL Post Processor runner cannot be established yet", repeated for minutes, means the PC is
   overloaded; the run finishes by itself.
+- `Goldens.Record` also runs in plain 2022.3: a scratch project with `Goldens.cs`, `Muscles.cs`, a `ProjectVersion.txt` and the animation
+  module is enough. It rules out a version difference (#264).
+- `unity-batch.sh` can report exit 139 after the output file was written (a crash while quitting): check the file before running again.

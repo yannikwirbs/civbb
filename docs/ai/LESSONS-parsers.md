@@ -55,3 +55,8 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
   length each open list or map states: 64 nested maps of a few bytes took 64 MiB (#250).
 - To test a memory limit, measure the peak without one, then decode with 1/2 and 4/5 of it. At 1/2 alone a missing charge for the
   block that moves went unseen (#250).
+- A sparse glTF accessor without a buffer view states any count in a few bytes: check caps and the expected count before reading it.
+  Lists of indices into lists (springs, collider groups, joints) multiply, also when one index is repeated: dedupe the indices and
+  count against the cap while the list grows (#255).
+- Memory tests relative to the input size: importing a file that is mostly JSON takes up to 65 times its size for the parsed values
+  alone, so allow 100 times plus a fixed 1 MiB (#255).

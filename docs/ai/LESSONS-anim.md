@@ -113,3 +113,9 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
 - To fit a model to many recordings, write the recorded values into the cases as expectations and run them all through
   `golden.rs` in a temporary test that catches panics and lists mismatches: 2,144 cases take 0.4 s, and grouping the names shows
   which rule is missing (#263). Such recordings belong in a mixer, as playable layers are; `Goldens.cs` always uses one now.
+- `Pose` with scale -1 is a point inversion, not a mirror: a chain along the mirrored axis looks right and one across it is upside
+  down. Test mirrors by comparing the whole motion with the unmirrored part's, written three ways: (-1,1,1), (1,-1,1) with a half
+  turn about Z, (-1,-1,-1) with a half turn about X. A test below an uneven scale needs the scaled node turned as well: with the
+  scale's axes along gravity the old solver passed (#254).
+- When recordings and a real avatar disagree, look at the avatar's `.controller` file, not only at our export: the exporter writes a
+  layer without states as a state `(empty)`, which sent #263 and #264 after a rule that was never at work.
