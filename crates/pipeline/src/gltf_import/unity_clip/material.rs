@@ -15,6 +15,7 @@ use civbb_format::mesh::{Mesh, MeshIndex};
 use super::super::material::{mtoon0_saved, mtoon0_shade};
 use super::super::unity_material::{Family, curve_field};
 use super::Scope;
+use super::hdr::{emission, is_weight};
 
 /// The target of a Unity material curve (`_Color.r`, `_Metallic`) on `mesh`: the field the first of its submesh
 /// materials whose family reads the name maps it to. Colours are sRGB-encoded, as Unity animates them.
@@ -38,6 +39,14 @@ pub(super) fn target(
         None => (name, None),
     };
     let family = |m: u32| families.get(m as usize).copied().flatten();
+    if (meshes[mesh as usize].submeshes.iter()).any(|s| is_weight(family(s.material), name)) {
+        let property = MeshProperty::Material {
+            field: MaterialField::Emission,
+            component: 3,
+            srgb: false,
+        };
+        return Ok(Target::Mesh { mesh, property });
+    }
     let field = (meshes[mesh as usize].submeshes.iter())
         .find_map(|s| curve_field(family(s.material), base))
         .ok_or("unknown material property")?;
@@ -69,8 +78,10 @@ pub(in crate::gltf_import) struct Bake {
 /// Rewrites the clips' texture offset curves from Unity's V-up offset to the stored one and their shade shift and toony
 /// curves from MToon 0.x's to the model's, and lists the components of animated fields that no clip animates, at the value
 /// Unity holds them at, and the animated ones of emission and rim. Until then component 3 of
-/// [`MaterialField::BaseColorTransform`] curves holds Unity's V offset.
-pub(super) fn finish(clips: &mut [Clip], meshes: &[Mesh], materials: &[Material]) -> Vec<Bake> {
+/// [`MaterialField::BaseColorTransform`] curves holds Unity's V offset. Emission curves get the importer's factors
+/// ([`emission`]); what that loses is returned too.
+pub(super) fn finish(clips: &mut [Clip], s: &Scope) -> (Vec<Bake>, Vec<String>) {
+    let (meshes, materials) = (s.meshes, s.materials);
     // Components animated in any clip, per mesh and field, in first-seen order.
     let mut animated: Vec<(MeshIndex, MaterialField, [bool; 4])> = Vec::new();
     for c in clips.iter().flat_map(|c| &c.curves) {
@@ -97,8 +108,14 @@ pub(super) fn finish(clips: &mut [Clip], meshes: &[Mesh], materials: &[Material]
             shade(clip, mesh, default);
         }
     }
-    let mut bakes = Vec::new();
+    let (mut bakes, mut losses) = (Vec::new(), Vec::new());
     for &(mesh, field, mut a) in &animated {
+        if field == MaterialField::Emission {
+            let (defaults, lost) = emission(clips, mesh, a, s);
+            losses.extend(lost);
+            let Some(defaults) = defaults else { continue };
+            a = defaults;
+        }
         if field == MaterialField::BaseColorTransform {
             for clip in clips.iter_mut() {
                 offset(clip, mesh, a, renderer_default(meshes, materials, mesh, field));
@@ -122,7 +139,7 @@ pub(super) fn finish(clips: &mut [Clip], meshes: &[Mesh], materials: &[Material]
             });
         }
     }
-    bakes
+    (bakes, losses)
 }
 
 /// Writes `bakes` into the materials of their meshes' submeshes that have the field; a material another mesh also
@@ -187,7 +204,7 @@ fn put(m: &mut Material, b: &Bake, value: f32) {
     set(m, b.field, b.component, value);
 }
 
-fn material(t: &Target) -> Option<(MeshIndex, MaterialField, u8)> {
+pub(super) fn material(t: &Target) -> Option<(MeshIndex, MaterialField, u8)> {
     match *t {
         Target::Mesh {
             mesh,
@@ -268,15 +285,6 @@ fn shade(clip: &mut Clip, mesh: MeshIndex, default: [f32; 2]) {
     let find = |f| (clip.curves.iter()).position(|x| material(&x.target) == Some((mesh, f, 0)));
     let at = SHADE.map(find);
     let keys = at.map(|i| i.map(|i| clip.curves[i].keys.clone()));
-    let held = |other: &[Key], value| -> Vec<Key> {
-        let hold = |k: &Key| Key {
-            time: k.time,
-            value,
-            in_tangent: 0.0,
-            out_tangent: 0.0,
-        };
-        other.iter().map(hold).collect()
-    };
     let (shift, toony) = match keys {
         [None, None] => return,
         [Some(s), None] => (s.clone(), held(&s, default[1])),
@@ -322,17 +330,25 @@ fn shade(clip: &mut Clip, mesh: MeshIndex, default: [f32; 2]) {
     }
 }
 
+/// A curve that holds `value`, keyed where `other` is.
+pub(super) fn held(other: &[Key], value: f32) -> Vec<Key> {
+    let hold = |k: &Key| Key {
+        time: k.time,
+        value,
+        in_tangent: 0.0,
+        out_tangent: 0.0,
+    };
+    other.iter().map(hold).collect()
+}
+
 /// Both curves with a key wherever either has one and their values unchanged; `None` for keys out of order, which
 /// validation refuses.
-fn aligned(a: &[Key], b: &[Key]) -> Option<(Vec<Key>, Vec<Key>)> {
+pub(super) fn aligned(a: &[Key], b: &[Key]) -> Option<(Vec<Key>, Vec<Key>)> {
     let ascending = |keys: &[Key]| keys.windows(2).all(|w| w[0].time < w[1].time);
     if !(ascending(a) && ascending(b)) {
         return None;
     }
-    let still = |keys: &[Key]| {
-        let flat = |w: &[Key]| w[0].value == w[1].value && w[0].out_tangent == 0.0 && w[1].in_tangent == 0.0;
-        keys.windows(2).all(|w| steps(&w[0], &w[1]) || flat(w))
-    };
+    let still = |keys: &[Key]| keys.windows(2).all(|w| rests(&w[0], &w[1]));
     let (a, b) = if still(a) && still(b) {
         (a.to_vec(), b.to_vec())
     } else {
@@ -342,6 +358,11 @@ fn aligned(a: &[Key], b: &[Key]) -> Option<(Vec<Key>, Vec<Key>)> {
     times.sort_by(f32::total_cmp);
     times.dedup();
     Some((cut(&a, &times), cut(&b, &times)))
+}
+
+/// Whether the curve keeps one value from the first key until the second.
+pub(super) fn rests(a: &Key, b: &Key) -> bool {
+    steps(a, b) || a.value == b.value && a.out_tangent == 0.0 && b.in_tangent == 0.0
 }
 
 /// Whether the curve holds the first key's value until the second (as [`eval`] does).
@@ -373,7 +394,7 @@ fn late_steps(keys: &[Key]) -> Vec<Key> {
 }
 
 /// The same curve with a key at each of `times` (ascending, its own among them): part of a cubic is a cubic.
-fn cut(keys: &[Key], times: &[f32]) -> Vec<Key> {
+pub(super) fn cut(keys: &[Key], times: &[f32]) -> Vec<Key> {
     let flat = |time, value| Key {
         time,
         value,

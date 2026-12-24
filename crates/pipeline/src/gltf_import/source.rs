@@ -238,6 +238,7 @@ impl Importer<'_> {
             constraints: &s.constraints,
             materials: &self.materials,
             families: &self.families,
+            emitted: &self.emitted,
             string_len: self.caps.string_len,
         };
         let (clips, warnings, bakes) = unity_clip::lower(clips, &scope);

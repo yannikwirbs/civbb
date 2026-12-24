@@ -107,6 +107,8 @@ pub fn import(
         materials: Vec::new(),
         families: Vec::new(),
         bound_hdr: Vec::new(),
+        emitted: Vec::new(),
+        emits: None,
         default_material: None,
         textures: Vec::new(),
         texture_map: HashMap::new(),
@@ -364,6 +366,10 @@ pub(crate) struct Importer<'a> {
     families: Vec<Option<unity_material::Family>>,
     /// Each material's `[HDR]` colours as they are once a curve binds them (ADR 0173); missing or empty for the others.
     bound_hdr: Vec<Vec<(MaterialField, Vec3)>>,
+    /// Each material's emission colour and the factors on it (ADR 0203); missing or `None` where there are none.
+    emitted: Vec<Option<unity_clip::Emitted>>,
+    /// That of the material being imported.
+    emits: Option<unity_clip::Emitted>,
     default_material: Option<u32>,
     textures: Vec<Texture>,
     texture_map: HashMap<(usize, bool), Option<u32>>,

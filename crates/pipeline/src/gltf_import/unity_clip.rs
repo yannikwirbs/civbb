@@ -17,8 +17,10 @@ use serde_json::Value;
 
 use super::unity_material::Family;
 
+mod hdr;
 mod material;
 
+pub(super) use hdr::{Emitted, bound_hdr};
 pub(super) use material::{Bake, bake};
 
 /// A clip as dialect 1 writes it (`X_animator.clips`).
@@ -82,6 +84,8 @@ pub(super) struct Scope<'a> {
     pub materials: &'a [Material],
     /// Each material's shader family, where it came from Unity.
     pub families: &'a [Option<Family>],
+    /// Each material's emission colour and the factors on it, where there are any.
+    pub emitted: &'a [Option<Emitted>],
     /// Longest name a path can match, in bytes.
     pub string_len: usize,
 }
@@ -134,10 +138,11 @@ pub(super) fn lower(clips: Vec<XClip>, s: &Scope) -> (Vec<Clip>, Vec<String>, Ve
                 .collect(),
         })
         .collect();
-    let bakes = material::finish(&mut clips, s.meshes, s.materials);
+    let (bakes, lost) = material::finish(&mut clips, s);
     let warnings = (dropped.into_iter())
         .map(|(reason, n)| format!("X_animator: {n} curves dropped: {reason}"))
         .chain(material::moved_alone(&clips, s))
+        .chain(lost)
         .collect();
     (clips, warnings, bakes)
 }

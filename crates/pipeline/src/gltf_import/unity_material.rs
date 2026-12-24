@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use civbb_anim::material::{get, to_linear};
+use civbb_anim::material::to_linear;
 use civbb_format::material::{
     AlphaMode, ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Material, MaterialField,
     MaterialModel, Normal, Outline, Pbr, Rim, RimShade, Shade, TextureSlot, Toon, Unlit,
@@ -16,6 +16,7 @@ use serde::Deserialize;
 
 use super::Importer;
 use super::material::{mtoon0_shade, texels};
+use super::unity_clip::{Emitted, bound_hdr};
 
 /// One material's `X_toon_material`.
 #[derive(Debug, Deserialize)]
@@ -300,25 +301,6 @@ impl Props<'_> {
     }
 }
 
-/// The `[HDR]` colours of `m`, mapped from `x`, once a curve binds them: Unity then converts the saved colour from gamma
-/// as it does plain ones (ADR 0067), under the same factors (strength, alpha, gradient).
-fn bound_hdr(x: &XToonMaterial, m: &Material) -> Vec<(MaterialField, Vec3)> {
-    let emission = ("_EmissionColor", MaterialField::Emission);
-    let names = match family(x) {
-        Family::LilToon(_) | Family::Poiyomi => vec![emission],
-        Family::MToon => vec![emission, ("_RimColor", MaterialField::RimColor)],
-        Family::Uts2 => vec![("_Emissive_Color", MaterialField::Emission)],
-        _ => Vec::new(),
-    };
-    let bound = |(name, field): (&str, MaterialField)| {
-        let saved = x.colors.get(name)?; // Unsaved, the defaults are black or white: the same either way.
-        let shown = get(m, field)?;
-        let factor = |s: f32| if s == 0.0 { 1.0 } else { to_linear(s) / s };
-        Some((field, std::array::from_fn(|c| shown[c] * factor(saved[c]))))
-    };
-    names.into_iter().filter_map(bound).collect()
-}
-
 const WHITE: [f32; 4] = [1.0; 4];
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
@@ -423,6 +405,8 @@ impl Importer<'_> {
             };
             self.bound_hdr.resize(self.materials.len(), Vec::new());
             self.bound_hdr[i] = bound_hdr(&x, &self.materials[i]);
+            self.emitted.resize(self.materials.len(), None);
+            self.emitted[i] = self.emits.take();
             if family(&x) == Family::MToon {
                 let p = Props(&x);
                 let name = self.materials[i].name.clone();
@@ -610,9 +594,15 @@ impl Importer<'_> {
                     t.rim = Some(rim(color, 5.0));
                 }
                 if p.on("_EnableEmission") {
-                    let color = scale(p.hdr_rgb("_EmissionColor", BLACK), p.f("_EmissionStrength", 1.0));
+                    let e = Emitted {
+                        color: p.hdr_rgb("_EmissionColor", BLACK),
+                        weight: p.f("_EmissionStrength", 1.0),
+                        alpha: false,
+                        tint: [1.0; 3],
+                    };
+                    self.emits = Some(e);
                     t.emission = Some(emission(
-                        color,
+                        e.shown(),
                         self.poiyomi_slot(x, "_EmissionMap", "_EmissionMapUV", srgb),
                     ));
                 }
@@ -920,16 +910,22 @@ impl Importer<'_> {
         }
         if p.on("_UseEmission") {
             let tex = self.unity_slot(x, "_EmissionMap", srgb);
-            let mut color = scale(p.hdr_rgb("_EmissionColor", WHITE), p.color("_EmissionColor", WHITE)[3]);
+            let mut e = Emitted {
+                color: p.hdr_rgb("_EmissionColor", WHITE),
+                weight: p.color("_EmissionColor", WHITE)[3],
+                alpha: true,
+                tint: [1.0; 3],
+            };
             if p.on("_EmissionUseGrad") {
                 // The gradient is sampled at speed times time; without time in our runtime, at its start (where
                 // Unity's reference renders sample it too).
                 if let Some(g) = self.unity_texel_at_zero(x, "_EmissionGradTex") {
-                    color = mul(color, g);
+                    e.tint = g;
                 }
             }
+            self.emits = Some(e);
             t.emission = Some(Emission {
-                color,
+                color: e.shown(),
                 tex,
                 main_strength: p.f("_EmissionMainStrength", 0.0),
             });

@@ -306,6 +306,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `src/gltf_import/scale.rs`: Meshes on mirrored or unevenly scaled nodes: triangles wound as they are drawn, and normals that the renderer's plain
 - `src/gltf_import/source.rs`: The source package's `X_*` extensions (ADR 0041): humanoid map, viewpoint and face, animator and clips,
 - `src/gltf_import/tangents.rs`: Tangents for normal-mapped triangles whose vertices came without them (ADR 0186): MikkTSpace's, as glTF asks for.
+- `src/gltf_import/unity_clip/hdr.rs`: `[HDR]` colours of Unity materials under clips: the values they have once a curve binds them (ADR 0173), and emission
 - `src/gltf_import/unity_clip/material.rs`: Unity material curves lowered to native material fields (ADR 0099): property names by the renderer's shader
 - `src/gltf_import/unity_clip.rs`: Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089): `/`-separated node paths and Unity
 - `src/gltf_import/unity_material.rs`: Unity materials from the source package's `X_toon_material` (ADR 0043): the shader family fingerprinted by shader
@@ -655,6 +656,7 @@ Internal deps: none
 - `docs/adr/0200-contacts-where-they-are-drawn.md`: 0200: Contacts are where they are drawn, below mirrored and uneven scales too
 - `docs/adr/0201-hub-accounts-and-device-keys.md`: 0201: Hub accounts are device keys, sessions are random tokens, codes are hashed
 - `docs/adr/0202-mtoon-light-losses-and-textures-read-at-import.md`: 0202: MToon's light settings are reported as losses; a texture read at import may take 64 MiB
+- `docs/adr/0203-emission-curves-under-the-importers-factors.md`: 0203: The importer multiplies emission curves by the factors it stores with the colour
 - `docs/adr/0204-join-tokens-on-the-nodes-clock.md`: 0204: Join tokens are 152 signed bytes that expire on the node's own clock
 - `docs/adr/0206-a-cheaper-sprint-loop.md`: 0206: Sprints refill before they merge, merge with one script, and never gate the same tree twice
 - `docs/adr/0207-the-pc-stays-awake-while-agents-work.md`: 0207: The PC stays awake while agents work

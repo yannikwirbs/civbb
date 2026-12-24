@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use base64::Engine;
 use civbb_anim::action::coerce;
 use civbb_anim::curve::eval;
 use civbb_anim::material::to_linear;
@@ -470,6 +471,223 @@ fn hdr_colours_are_converted_only_where_a_curve_binds_them() {
     let bound = curves_on_a_shared_material(&mtoon, &["_RimColor.r", "_RimColor.g", "_RimColor.b"]);
     assert!(close(rim(&bound, "Body"), [half; 3]), "{:?}", rim(&bound, "Body"));
     assert_eq!((rim(&bound, "Twin"), emission(&bound, "Body")), ([0.5; 3], [0.5; 3]));
+}
+
+/// The dialect fixture with `materials` as the `X_toon_material`s of `Body`'s submeshes, played with the `clips`' material
+/// curves on `Body` (one clip each), and the warnings about emission.
+fn emission_clips(materials: &[Value], clips: &[Value]) -> (Document, Vec<String>) {
+    let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+    doc["extensionsUsed"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("X_toon_material"));
+    // A gradient of one colour: linear 0.214, 1, 0.
+    let mut png = std::io::Cursor::new(Vec::new());
+    let image = image::RgbImage::from_pixel(1, 1, image::Rgb([128, 255, 0]));
+    image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = base64::engine::general_purpose::STANDARD.encode(png.get_ref());
+    doc["images"] = json!([{"uri": format!("data:image/png;base64,{png}")}]);
+    doc["textures"] = json!([{"source": 0}]);
+    let primitive = doc["meshes"][0]["primitives"][0].clone();
+    let mut primitives = Vec::new();
+    for (i, x) in materials.iter().enumerate() {
+        let list = doc["materials"].as_array_mut().unwrap();
+        list.push(json!({"name": format!("M{i}"), "extensions": {"X_toon_material": x}}));
+        let mut primitive = primitive.clone();
+        primitive["material"] = json!(list.len() - 1);
+        primitives.push(primitive);
+    }
+    doc["meshes"][0]["primitives"] = Value::Array(primitives);
+    let list = doc["extensions"]["X_animator"]["clips"].as_array_mut().unwrap();
+    let base = list[1].clone();
+    list.truncate(1);
+    for curves in clips {
+        let mut clip = base.clone();
+        let curve = |(name, keys): (&String, &Value)| json!({"binding": {"path": "Body", "property": {"Material": name}}, "keys": keys});
+        clip["curves"] = curves.as_object().unwrap().iter().map(curve).collect();
+        list.push(clip);
+    }
+    // The fixture's animator names its two clips.
+    let short = 2usize.saturating_sub(list.len());
+    list.extend(vec![base; short]);
+    let mut i = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files).unwrap();
+    i.warnings
+        .retain(|w| w.contains("emission") || w.contains("curves dropped: no such material"));
+    (i.avatar, i.warnings)
+}
+
+/// The emission colour of `Body`'s first material `t` seconds into the clip after the fixture's own, as the runtime shows it.
+fn emission_at(a: &Document, clip: usize, t: f32) -> Vec3 {
+    let stored = emission_and_shade(a, "Body")[0];
+    std::array::from_fn(|c| {
+        let curve = |x: &&civbb_format::animator::Curve| {
+            matches!(x.target, Target::Mesh { mesh: 0, property: MeshProperty::Material { field: MaterialField::Emission,
+                component, .. } } if component as usize == c)
+        };
+        match a.clips[1 + clip].curves.iter().find(curve) {
+            Some(x) => {
+                let srgb = matches!(
+                    x.target,
+                    Target::Mesh {
+                        property: MeshProperty::Material { srgb: true, .. },
+                        ..
+                    }
+                );
+                let v = eval(&x.keys, t);
+                if srgb { to_linear(v) } else { v }
+            }
+            None => stored[c],
+        }
+    })
+}
+
+/// The largest distance between what the clip shows over two seconds and `want`.
+fn emission_off(a: &Document, clip: usize, want: impl Fn(f32) -> Vec3) -> f32 {
+    let off = |i: u16| {
+        let t = f32::from(i) / 1000.0;
+        let (got, want) = (emission_at(a, clip, t), want(t));
+        (0..3).map(|c| (got[c] - want[c]).abs()).fold(0.0, f32::max)
+    };
+    (0..=2000).map(off).fold(0.0, f32::max)
+}
+
+fn flat_key(value: f32) -> Value {
+    json!([{"time": 0.0, "value": value, "in_tangent": 0.0, "out_tangent": 0.0}])
+}
+
+fn poiyomi(color: [f32; 4], strength: f32) -> Value {
+    json!({"shader": "Hidden/.poiyomi/Poiyomi Toon/Body", "floats": {"_EnableEmission": 1, "_EmissionStrength": strength},
+        "colors": {"_EmissionColor": color}})
+}
+
+/// Unity shows an animated emission as the colour from gamma times Poiyomi's strength (ADR 0203).
+#[test]
+fn animated_emission_keeps_poiyomis_strength() {
+    let slope =
+        |time: f32, value: f32, s: f32| json!({"time": time, "value": value, "in_tangent": s, "out_tangent": s});
+    let names = ["_EmissionColor.r", "_EmissionColor.g", "_EmissionColor.b"];
+    let rgb = |keys: [Value; 3]| Value::Object(names.iter().map(|n| n.to_string()).zip(keys).collect());
+    let steps = json!([{"time": 0.0, "value": 0.2, "in_tangent": null, "out_tangent": null},
+        {"time": 1.0, "value": 2.0, "in_tangent": null, "out_tangent": null}]);
+    let rising = json!([slope(0.0, 0.0, 0.0), slope(1.5, 1.0, 0.0)]);
+    let read = |v: &Value| serde_json::from_value::<Vec<Key>>(v.clone()).unwrap();
+    for strength in [3.0, 0.3, 1.0] {
+        let x = [poiyomi([0.5, 0.5, 0.5, 1.0], strength)];
+        let curves = rgb([flat_key(0.5), steps.clone(), rising.clone()]);
+        let (a, lost) = emission_clips(&x, &[curves]);
+        assert!(lost.is_empty(), "{lost:?}");
+        let shown = |t: f32| {
+            let c = [0.5, eval(&read(&steps), t), eval(&read(&rising), t)];
+            c.map(|c| to_linear(c) * strength)
+        };
+        let mut keys = emission_at(&a, 0, 0.0);
+        assert!(close(keys, shown(0.0)), "{keys:?}");
+        keys = emission_at(&a, 0, 1.5);
+        assert!(
+            keys.iter().zip(shown(1.5)).all(|(a, b)| (a - b).abs() < 1e-4),
+            "{keys:?}"
+        );
+        // Between the keys of a moving colour, within a fiftieth of the strength.
+        let off = emission_off(&a, 0, shown);
+        assert!(off < 0.02 * strength, "strength {strength}: {off}");
+        // The default is the saved colour, also from gamma now.
+        let stored = emission_and_shade(&a, "Body")[0];
+        assert!(close(stored, [to_linear(0.5) * strength; 3]), "{stored:?}");
+    }
+
+    // The strength alone: the colour stays as saved, which `[HDR]` ones reach the shader as. Exact.
+    let pulse = json!([slope(0.0, 0.0, 1.0), slope(0.7, 3.0, 0.0), slope(1.5, 1.0, -2.0)]);
+    let strength = |t: f32| eval(&read(&pulse), t);
+    let x = [poiyomi([0.5, 2.0, 0.0, 1.0], 3.0)];
+    let (a, lost) = emission_clips(&x, &[json!({"_EmissionStrength": pulse})]);
+    assert!(lost.is_empty(), "{lost:?}");
+    let off = emission_off(&a, 0, |t| [0.5, 2.0, 0.0].map(|c| c * strength(t)));
+    assert!(off < 1e-5, "{off}");
+    assert_eq!(emission_and_shade(&a, "Body")[0], [1.5, 6.0, 0.0]);
+
+    // Both, keyed at different times: exact where the colour rests or steps. A clip with the strength alone holds the
+    // default colour, which the other clip binds.
+    let mut both = rgb([flat_key(0.5), steps.clone(), flat_key(1.0)]);
+    both["_EmissionStrength"] = pulse.clone();
+    let mut moving = rgb([rising.clone(), rising.clone(), rising.clone()]);
+    let stronger = json!([slope(0.0, 1.0, 0.0), slope(1.5, 3.0, 0.0)]);
+    moving["_EmissionStrength"] = stronger.clone();
+    let (a, lost) = emission_clips(&x, &[both, json!({"_EmissionStrength": pulse}), moving]);
+    assert!(lost.is_empty(), "{lost:?}");
+    let off = emission_off(&a, 0, |t| {
+        [0.5, eval(&read(&steps), t), 1.0].map(|c| to_linear(c) * strength(t))
+    });
+    assert!(off < 1e-4, "{off}");
+    let off = emission_off(&a, 1, |t| [0.5, 2.0, 0.0].map(|c| to_linear(c) * strength(t)));
+    assert!(off < 1e-4, "{off}");
+    // Both moving.
+    let off = emission_off(&a, 2, |t| {
+        [to_linear(eval(&read(&rising), t)) * eval(&read(&stronger), t); 3]
+    });
+    assert!(off < 0.02, "{off}");
+}
+
+/// lilToon's alpha and gradient multiply its emission; the alpha is part of the colour, so Unity writes it with the colour.
+#[test]
+fn animated_emission_keeps_liltoons_alpha_and_gradient() {
+    let x = json!({"shader": "lilToon", "floats": {"_UseEmission": 1, "_EmissionUseGrad": 1},
+        "colors": {"_EmissionColor": [1, 1, 1, 0.5]}, "textures": {"_EmissionGradTex": {"index": 0, "scale_offset": [1, 1, 0, 0]}}});
+    let clip = |alpha: Option<f32>| {
+        let mut c = json!({"_EmissionColor.r": flat_key(0.5), "_EmissionColor.g": flat_key(2.0), "_EmissionColor.b": flat_key(1.0)});
+        if let Some(a) = alpha {
+            c["_EmissionColor.a"] = flat_key(a);
+        }
+        c
+    };
+    let shown = |alpha: f32| {
+        [
+            to_linear(0.5) * to_linear(128.0 / 255.0) * alpha,
+            to_linear(2.0) * alpha,
+            0.0,
+        ]
+    };
+    let near = |a: Vec3, b: Vec3| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4);
+    // The saved alpha, another one, and a clip that leaves it to the default because the other has it.
+    for alpha in [0.5, 0.25] {
+        let (a, lost) = emission_clips(std::slice::from_ref(&x), &[clip(Some(alpha)), clip(None)]);
+        assert!(lost.is_empty(), "{lost:?}");
+        assert!(
+            near(emission_at(&a, 0, 0.0), shown(alpha)),
+            "{:?}",
+            emission_at(&a, 0, 0.0)
+        );
+        assert!(
+            near(emission_at(&a, 1, 0.0), shown(0.5)),
+            "{:?}",
+            emission_at(&a, 1, 0.0)
+        );
+    }
+    // No clip animates the alpha: Unity writes it as 0 (ADR 0067).
+    let (a, _) = emission_clips(&[x], &[clip(None)]);
+    assert_eq!(
+        [emission_at(&a, 0, 0.0), emission_and_shade(&a, "Body")[0]],
+        [[0.0; 3]; 2]
+    );
+}
+
+/// A curve drives a whole renderer, a strength is one material's: where the materials differ, it is reported.
+#[test]
+fn emission_strengths_that_differ_within_a_renderer_are_reported() {
+    let colour = json!({"_EmissionColor.r": flat_key(1.0)});
+    let strength = json!({"_EmissionStrength": flat_key(2.0)});
+    let (white, red) = ([1.0; 4], [1.0, 0.0, 0.0, 1.0]);
+    let warnings = |a: Value, b: Value, clip: &Value| emission_clips(&[a, b], std::slice::from_ref(clip)).1;
+    let none: [&str; 0] = [];
+    assert_eq!(warnings(poiyomi(white, 3.0), poiyomi(red, 3.0), &colour), none);
+    assert_eq!(
+        warnings(poiyomi(white, 3.0), poiyomi(red, 1.0), &colour),
+        ["renderer `Body`: its materials' emission strengths differ; while animated, all have the first one's"]
+    );
+    assert_eq!(warnings(poiyomi(white, 3.0), poiyomi(white, 1.0), &strength), none);
+    assert_eq!(
+        warnings(poiyomi(white, 3.0), poiyomi(red, 3.0), &strength),
+        ["renderer `Body`: animated _EmissionStrength dropped: its materials' emission colours differ"]
+    );
 }
 
 /// MToon 0.x's shade shift and toony each move both of the model's: lit from `n . l` = shift to `lerp(1, shift, toony)`,
