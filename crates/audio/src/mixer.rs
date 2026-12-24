@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::CHANNELS;
 use crate::level::{Limiter, Normaliser};
 use crate::spatial::{Ears, Place, Placed, Spatial};
+use crate::{CHANNELS, RATE};
 
 /// Sources mixed at once.
 pub const SOURCES: usize = 64;
@@ -16,6 +16,8 @@ pub const SOURCES: usize = 64;
 pub const MAX_GAIN: f32 = 4.0;
 /// Frames mixed at a time; gains move over one block.
 pub(crate) const BLOCK: usize = 480;
+/// Frames of what was played that wait for [`Control::played`] at most; further ones are lost to it.
+const PLAYED: usize = RATE as usize / 2;
 /// Samples are cut to this before anything else sees them, so that no sum or square overflows.
 const LOUDEST: f32 = 16.0;
 
@@ -97,6 +99,8 @@ pub struct Control {
     ends: Arc<Mutex<Ends>>,
     callback: Arc<AtomicU32>,
     volume: Arc<AtomicU32>,
+    played: Arc<Mutex<Consumer<f32>>>,
+    device: Arc<AtomicU32>,
 }
 
 struct Ends {
@@ -108,6 +112,19 @@ impl Control {
     /// Frames the last callback took at once; 0 before the first.
     pub fn callback(&self) -> usize {
         self.callback.load(Ordering::Relaxed) as usize
+    }
+
+    /// How many devices the mixer has played on so far.
+    pub fn device(&self) -> u32 {
+        self.device.load(Ordering::Relaxed)
+    }
+
+    /// Appends to `samples` what [`Mixer::render`] gave since the last call of any clone, left and right in one, as the echo
+    /// canceller needs it ([`crate::process`]).
+    pub fn played(&self, samples: &mut Vec<f32>) {
+        // The callback never takes this lock.
+        let mut played = self.played.lock().unwrap_or_else(PoisonError::into_inner);
+        samples.extend(std::iter::from_fn(|| played.pop().ok()));
     }
 
     /// Sets the volume of everything, 0 to 1, ahead of the limiter; heard as a ramp over the next 10 ms.
@@ -156,12 +173,16 @@ pub struct Mixer {
     reached: f32,
     /// Frames of the last [`Mixer::render`].
     callback: Arc<AtomicU32>,
+    played: Producer<f32>,
+    device: Arc<AtomicU32>,
 }
 
 /// A mixer and the handle that adds sources to it.
 pub fn mixer() -> (Control, Mixer) {
     let (added, take) = RingBuffer::new(SOURCES);
     let (give, done) = RingBuffer::new(SOURCES);
+    let (played, listen) = RingBuffer::new(PLAYED);
+    let device = Arc::<AtomicU32>::default();
     let callback = Arc::<AtomicU32>::default();
     let volume = Arc::new(AtomicU32::new(1.0f32.to_bits()));
     let mixer = Mixer {
@@ -173,13 +194,26 @@ pub fn mixer() -> (Control, Mixer) {
         volume: volume.clone(),
         reached: 1.0,
         callback: callback.clone(),
+        played,
+        device: device.clone(),
     };
     let ends = Arc::new(Mutex::new(Ends { added, done }));
-    let control = Control { ends, callback, volume };
+    let control = Control {
+        ends,
+        callback,
+        volume,
+        played: Arc::new(Mutex::new(listen)),
+        device,
+    };
     (control, mixer)
 }
 
 impl Mixer {
+    /// Says that another device plays what is rendered from now on ([`Control::device`]).
+    pub fn set_device(&mut self) {
+        self.device.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Fills `out`, interleaved stereo, with the next frames of the sum, limited. A source that has too few queued is
     /// silent for the rest.
     pub fn render(&mut self, out: &mut [f32]) {
@@ -204,6 +238,12 @@ impl Mixer {
                 }
             }
             self.limiter.process(block);
+            // All or nothing: a hole at a random place would shift what follows.
+            if self.played.slots() >= block.len() / CHANNELS {
+                for [left, right] in block.as_chunks::<CHANNELS>().0 {
+                    let _ = self.played.push((left + right) / 2.0);
+                }
+            }
         }
         let mut i = 0;
         while i < self.slots.len() {

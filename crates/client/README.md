@@ -30,6 +30,7 @@ it.
   (ADR 0140).
 - `voice`: the voice thread (ADR 0161): microphone to node, others to the mixer. `view --connect ... --voice push|open` also
   opens the microphone; T talks, or mutes an open one, as a controller's talk button does. Others are always heard.
+  What the microphone gives loses echo and noise first and is raised if quiet (ADR 0187); the menu switches each part.
 - `microphone`: the icon that says whether the microphone is on (ADR 0170).
 - `hearing`: what the player wants to hear (ADR 0172): the volume of everything and of each player, mute, earmuffs, and the
   output device. `menu/voice.rs` is the menu's page for that, `talking` the mark above whoever talks.

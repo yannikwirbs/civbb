@@ -1,6 +1,7 @@
 //! Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
-//! it encodes and sends what the microphone gave while the player talks, and keeps every speaker's source filled. Each frame
-//! says where the listener hears each speaker from (ADR 0165) and how loud, and moves the speakers' mouths (ADR 0172).
+//! it cleans what the microphone gave (ADR 0187), encodes and sends it while the player talks, and keeps every speaker's
+//! source filled. Each frame says where the listener hears each speaker from (ADR 0165) and how loud, and moves the
+//! speakers' mouths (ADR 0172).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
@@ -14,6 +15,7 @@ use civbb_audio::device::{Device, Microphone, prioritise};
 use civbb_audio::lips::{Lips, Mouth};
 use civbb_audio::mixer::{Control, SOURCES};
 use civbb_audio::opus::{Encoder, MAX_PACKET};
+use civbb_audio::process::{Parts, Processor};
 use civbb_audio::spatial::Place;
 use civbb_audio::speaker::{Speaker, WAKE};
 use civbb_core::math::{cross, dot, normalize, rotate, sub, unit};
@@ -95,6 +97,8 @@ struct Shared {
     speaking: Mutex<Vec<(PlayerId, Speaking)>>,
     /// The frames of a microphone opened since the thread last looked.
     frames: Mutex<Option<Frames>>,
+    /// The parts of the microphone's processing, if they changed since then.
+    parts: Mutex<Option<Parts>>,
 }
 
 /// The voice thread and the microphone it uses, until dropped.
@@ -107,6 +111,7 @@ pub struct Voice {
     device: Option<Device>,
     /// The frames come from the caller: no microphone is opened.
     given: bool,
+    parts: Parts,
     talk: Talk,
     muted: bool,
     /// The talk key is down.
@@ -115,6 +120,7 @@ pub struct Voice {
 
 impl Voice {
     /// Starts the thread between `line` and the mixer behind `control`. `microphone` is where captured frames arrive.
+    /// They are sent as they are until [`Voice::process`].
     pub fn start(line: Line, control: Control, microphone: Option<Frames>, talk: Talk) -> std::io::Result<Voice> {
         let shared = Arc::new(Shared::default());
         let given = microphone.is_some();
@@ -129,6 +135,7 @@ impl Voice {
             microphone: None,
             device: None,
             given,
+            parts: Parts::NONE,
             talk,
             muted: false,
             held: false,
@@ -137,9 +144,10 @@ impl Voice {
         Ok(voice)
     }
 
-    /// [`Voice::start`] with, unless `talk` is off, the default microphone.
+    /// [`Voice::start`] with, unless `talk` is off, the default microphone, and all of its processing.
     pub fn on_microphone(line: Line, control: Control, talk: Talk) -> std::io::Result<Voice> {
         let mut voice = Voice::start(line, control, None, talk)?;
+        voice.process(Parts::default());
         voice.open_microphone()?;
         Ok(voice)
     }
@@ -155,6 +163,17 @@ impl Voice {
         self.microphone = Some(Microphone::start(framer, device, report)?);
         *lock(&self.shared.frames) = Some(frames);
         Ok(())
+    }
+
+    /// What is done to the microphone's sound.
+    pub fn parts(&self) -> Parts {
+        self.parts
+    }
+
+    /// Does `parts` to the microphone's sound from now on, before it is sent or moves the player's mouth.
+    pub fn process(&mut self, parts: Parts) {
+        self.parts = parts;
+        *lock(&self.shared.parts) = Some(parts);
     }
 
     /// When the microphone is sent.
@@ -359,16 +378,35 @@ fn run(mut line: Line, mut control: Control, shared: &Shared) {
         shared.level.store(mouth.level.to_bits(), Relaxed);
         shared.viseme.store(mouth.viseme as u8, Relaxed);
     };
+    let (mut processor, mut played, mut devices) = (Processor::default(), Vec::new(), (0, 0));
     let mut captured = Instant::now();
     while !shared.stop.load(Relaxed) {
         std::thread::sleep(WAKE);
         if let Ok(mut new) = shared.frames.try_lock()
             && new.is_some()
         {
-            microphone = new.take();
+            // Its count of devices begins anew: whatever comes, the echo canceller starts afresh.
+            (microphone, devices) = (new.take(), (0, 0));
         }
-        while let Some(frame) = microphone.as_mut().and_then(Frames::pop) {
+        if let Ok(mut new) = shared.parts.try_lock()
+            && let Some(parts) = new.take()
+        {
+            processor.set(parts);
+        }
+        played.clear();
+        control.played(&mut played);
+        // Without a microphone there is no echo.
+        if captured.elapsed() < QUIET {
+            processor.played(&played);
+        }
+        while let Some(mut frame) = microphone.as_mut().and_then(Frames::pop) {
             captured = Instant::now();
+            let now = (control.device(), frame.device);
+            if std::mem::replace(&mut devices, now) != now {
+                processor.restart();
+            }
+            // Also while nothing is sent, so that the first word already goes through settled parts.
+            processor.process(&mut frame.samples);
             let open = shared.open.load(Relaxed);
             own(if open { lips.read(&frame.samples) } else { Mouth::REST });
             if open && let Some(packet) = encoder.encode(&frame.samples) {

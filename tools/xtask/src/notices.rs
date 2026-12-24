@@ -138,6 +138,13 @@ fn texts(d: &Dependency, mit: &str) -> Result<Vec<String>, String> {
     }
 }
 
+/// The crate `d` is named after, `sonora` for `sonora-aec3`, if it has the same licence: one project often has several crates
+/// and the text not in every one.
+fn main_crate<'a>(d: &Dependency, dependencies: &'a [Dependency]) -> Option<&'a Dependency> {
+    let named_after = |o: &&Dependency| d.name.strip_prefix(&o.name).is_some_and(|rest| rest.starts_with('-'));
+    dependencies.iter().filter(named_after).find(|o| o.licence == d.licence)
+}
+
 /// The notices of `dependencies` as one text: who is in, then each licence text once with the crates it is from.
 pub fn text(dependencies: &[Dependency]) -> Result<String, String> {
     let mit = fs::read_to_string(root().join("LICENSE-MIT")).map_err(|e| e.to_string())?;
@@ -151,7 +158,9 @@ pub fn text(dependencies: &[Dependency]) -> Result<String, String> {
     for d in dependencies {
         let name = format!("{} {}", d.name, d.version);
         out += &format!("  {name}: {}\n", d.licence);
-        for text in texts(d, &mit)? {
+        let own = texts(d, &mit);
+        let found = own.or_else(|e| main_crate(d, dependencies).map_or(Err(e), |main| texts(main, &mit)));
+        for text in found? {
             let key = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let (_, users) = by_text.entry(key).or_insert((text, Vec::new()));
             if users.last() != Some(&name) {
@@ -184,6 +193,29 @@ mod tests {
         assert_eq!(text, "MIT License\n\nCopyright (c) Ann\n\nPermission is hereby granted");
         assert!(texts(&bare("MIT OR Apache-2.0", ""), mit).expect("standard text")[0].contains("LICENSE-APACHE.txt"));
         assert!(texts(&bare("BSD-3-Clause", "Ann"), mit).is_err());
+    }
+
+    #[test]
+    fn a_crate_is_named_after_the_main_one_of_its_project() {
+        let [main, part, other, free] = [
+            ("sound", "BSD-3-Clause"),
+            ("sound-echo", "BSD-3-Clause"),
+            ("sounder", "BSD-3-Clause"),
+            ("sound-free", "ISC"),
+        ]
+        .map(|(name, licence)| Dependency {
+            name: name.into(),
+            version: "1.0.0".into(),
+            dir: PathBuf::new(),
+            licence: licence.into(),
+            authors: String::new(),
+        });
+        let all = [main];
+        let found = |d: &Dependency| main_crate(d, &all).map(|m| m.name.as_str());
+        assert_eq!(
+            [&part, &other, &free, &all[0]].map(found),
+            [Some("sound"), None, None, None]
+        );
     }
 
     #[test]
