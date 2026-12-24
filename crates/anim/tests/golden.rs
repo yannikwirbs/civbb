@@ -376,7 +376,16 @@ impl Case {
                     group: l.group,
                     weight: l.weight,
                     blending: blending(l.additive),
-                    mask: l.mask.as_deref().map(|names| self.mask(names)),
+                    mask: l.mask.as_deref().map(|names| {
+                        let mut mask = self.mask(names);
+                        // The mask of a controller's only layer holds no body pose back where a mixer has several
+                        // controllers, which the exporter writes into it (ADR 0205).
+                        let alone = self.layers.iter().filter(|x| x.group == l.group).count() == 1;
+                        if alone && self.layers.len() > 1 && !mask.body_parts.contains(&BodyPart::Root) {
+                            mask.body_parts.push(BodyPart::Root);
+                        }
+                        mask
+                    }),
                     state_machine: StateMachine {
                         states,
                         default_state: 0,

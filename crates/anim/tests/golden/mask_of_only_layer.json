@@ -1,0 +1,19 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): the mask of a controller's only layer holds back muscles but not the body pose.",
+  "nodes": [{"name": "A"}],
+  "params": [],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.4]]], ["~RootT.x", [[0, 0.2]]], ["~RootT.y", [[0, 0.7]]], ["~RootT.z", [[0, 0.1]]], ["~RootQ.x", [[0, 0]]], ["~RootQ.y", [[0, 0.0]]], ["~RootQ.z", [[0, 0]]], ["~RootQ.w", [[0, 1.0]]]]},
+    "Up": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, 0.5], [1, 1.5]]], ["~RootT.x", [[0, 0.1], [1, 1]]], ["~RootT.y", [[0, 0.9], [1, 1.4]]], ["~RootT.z", [[0, 0.2], [1, 0]]], ["~RootQ.x", [[0, 0], [1, 0]]], ["~RootQ.y", [[0, 0.087156], [1, 0.642788]]], ["~RootQ.z", [[0, 0], [1, 0]]], ["~RootQ.w", [[0, 0.996195], [1, 0.766044]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "mask": ["~LeftArm"], "group": 1}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"~Left Arm Down-Up": 0.6, "~RootT.x": 0.19, "~RootT.y": 0.95, "~RootT.z": 0.18, "~RootQ.x": 0, "~RootQ.y": 0.1451, "~RootQ.z": 0, "~RootQ.w": 0.98942}},
+    {"expect": {"~Left Arm Down-Up": 0.7, "~RootT.x": 0.28, "~RootT.y": 1, "~RootT.z": 0.16, "~RootQ.x": 0, "~RootQ.y": 0.20428, "~RootQ.z": 0, "~RootQ.w": 0.97891}},
+    {"expect": {"~Left Arm Down-Up": 0.8, "~RootT.x": 0.37, "~RootT.y": 1.05, "~RootT.z": 0.14, "~RootQ.x": 0, "~RootQ.y": 0.26407, "~RootQ.z": 0, "~RootQ.w": 0.9645}}
+  ]
+}

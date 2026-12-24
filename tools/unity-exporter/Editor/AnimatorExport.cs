@@ -140,13 +140,15 @@ namespace Civbb.Exporter
             }
 
             /// The controller's layers; each layer's mask is intersected with the group's descriptor mask, which is
-            /// what masking the whole controller's output amounts to (#80).
+            /// what masking the whole controller's output amounts to (#80). Unity lets a controller's only layer write the
+            /// body pose whatever its own mask says (ADR 0205); but VRChat masks all of Gesture and FX with that one.
             public void Layers(AnimatorController ac, int group, AvatarMask groupMask)
             {
+                bool body = ac.layers.Length == 1 && groupNames[group] != "Gesture" && groupNames[group] != "FX";
                 foreach (var l in ac.layers)
                 {
                     syncedLayers += l.syncedLayerIndex >= 0 ? 1 : 0;
-                    var mask = Mask(l.avatarMask, groupMask);
+                    var mask = Mask(l.avatarMask, groupMask, body);
                     layers.Add($"{{\"name\":{Str(l.name)},\"group\":{group},\"weight\":{Num(l.defaultWeight)}," +
                         $"\"blending\":\"{(l.blendingMode == AnimatorLayerBlendingMode.Additive ? "Additive" : "Override")}\"," +
                         $"\"mask\":{mask},\"state_machine\":{Machine(l.stateMachine)}}}");
@@ -154,8 +156,8 @@ namespace Civbb.Exporter
             }
 
             /// Both masks as one: body parts active in both, transforms active in both. A missing mask, or one
-            /// without transforms, lets everything through.
-            static string Mask(AvatarMask a, AvatarMask b)
+            /// without transforms, lets everything through. `body`: `a` lets the body pose through anyway.
+            static string Mask(AvatarMask a, AvatarMask b, bool body)
             {
                 if (a == null && b == null)
                 {
@@ -167,7 +169,7 @@ namespace Civbb.Exporter
                 var parts = new List<string>();
                 for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++)
                 {
-                    if (Part(a, i) && Part(b, i))
+                    if ((Part(a, i) || (body && i == (int)AvatarMaskBodyPart.Root)) && Part(b, i))
                     {
                         parts.Add(Str(((AvatarMaskBodyPart)i).ToString().Replace("IK", "Ik")));
                     }

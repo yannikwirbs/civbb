@@ -10,7 +10,7 @@ use std::sync::Arc;
 use civbb_client::{Island, Model, frame};
 use civbb_core::math::{Pose, length, sub};
 use civbb_format::Document;
-use civbb_format::animator::Target;
+use civbb_format::animator::{BodyPart, Target};
 use civbb_format::constraint::ConstraintField;
 use civbb_format::math::Vec3;
 use civbb_pipeline::{Imported, Limits, import, merge, prune};
@@ -151,6 +151,28 @@ fn a_clip_keeps_the_time_of_its_reference_pose() {
             ("Show", 0.0),
             ("Body", 0.25),
             ("From another", 0.0)
+        ]
+    );
+}
+
+/// Unity lets a controller's only layer write the body pose past its mask, but VRChat masks all of Gesture with that one.
+#[test]
+fn the_mask_of_an_only_layer_passes_the_body_pose() {
+    let (Imported { avatar, .. }, _) = exported();
+    let animator = avatar.animator.expect("an animator");
+    let masks: Vec<_> = (animator.layers.iter())
+        .filter_map(|l| {
+            let group = animator.groups[l.group as usize].name.as_str();
+            Some((group, l.mask.as_ref()?.body_parts.as_slice()))
+        })
+        .collect();
+    use BodyPart::{LeftLeg, Root};
+    assert_eq!(
+        masks,
+        [
+            ("Other", &[LeftLeg][..]),
+            ("Action", &[Root, LeftLeg]),
+            ("Gesture", &[LeftLeg])
         ]
     );
 }
