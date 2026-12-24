@@ -1,7 +1,9 @@
 //! Full-body IK (design doc §7, ADRs 0111, 0112): 3-, 6- and 10-point goals in avatar space reached by a FABRIK
 //! spine, the hips and analytic two-bone limbs, on top of the animated pose.
 
-use civbb_core::math::{IDENTITY, Pose, add, conj, dot, from_to, length, mul, qnormalize, rotate, scale, sub, unit};
+use civbb_core::math::{
+    IDENTITY, Pose, add, conj, dot, evenly_scaled, from_to, length, mul, qnormalize, rotate, scale, sub, unit,
+};
 use civbb_format::Document;
 use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
@@ -144,6 +146,7 @@ impl Solver {
     /// then keep their animated placement. Allocates nothing.
     pub fn solve(&self, locals: &mut [Transform], targets: &Targets, sources: &PoseSources) {
         use PosePart as P;
+        let targets = &unstretched(&locals[0], *targets);
         let tracked = |p: PosePart| sources[part_index(p)] == PoseSource::Tracking;
         let head = targets.head.filter(|_| tracked(P::Head));
         let hips = targets.hips.filter(|_| tracked(P::Hip));
@@ -332,6 +335,25 @@ type Anchor = (Option<NodeIndex>, Pose);
 
 /// The avatar root's parent, at the avatar-space origin.
 const ROOT: Anchor = (None, Pose::IDENTITY);
+
+/// `targets` for a solver that places bones by the X scale alone, on an avatar whose `root` scales its axes differently: a
+/// position the solver reaches is drawn at the one asked for (ADR 0198).
+fn unstretched(root: &Transform, mut targets: Targets) -> Targets {
+    let s = root.scale;
+    if evenly_scaled(std::slice::from_ref(root)) || s.contains(&0.0) {
+        return targets;
+    }
+    let to = |p: &mut Vec3| {
+        let v = rotate(conj(root.rotation), sub(*p, root.translation));
+        let v = std::array::from_fn(|k| v[k] * s[0] / s[k]);
+        *p = add(root.translation, rotate(root.rotation, v));
+    };
+    let goals = [&mut targets.head, &mut targets.hips, &mut targets.chest].into_iter();
+    let goals = goals.chain(&mut targets.hands).chain(&mut targets.feet).flatten();
+    goals.for_each(|g| to(&mut g.pos));
+    (targets.elbows.iter_mut().chain(&mut targets.knees).flatten()).for_each(to);
+    targets
+}
 
 /// `node`'s placement in avatar space from its ancestors' local transforms, walking up to the anchor `at` (or to the
 /// root when `at` is not an ancestor).

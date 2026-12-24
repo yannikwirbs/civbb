@@ -8,7 +8,7 @@ Schema: [`schema/CIVBB_avatar.schema.json`](schema/CIVBB_avatar.schema.json).
 - `humanoid` (optional): `bones`, a list of `{bone, node}` mapping VRM 1.0 humanoid bones (camelCase) to glTF nodes;
   `muscle_frames`, `human_scale` and `center_of_mass` describe the rig in muscle space (ADRs 0042, 0063). Absent for
   a non-humanoid avatar.
-- `viewpoint`: the eye position in the avatar's root space, metres.
+- `viewpoint`: the eye position in metres in the space the root node stands in, so the root's scale is part of it.
 - `face` (optional): `visemes` (`{viseme, binds}` per viseme), `blink` binds and `eyes` (look maps and a driver,
   bones or shapes). A bind is `{mesh, shape, weight}`: `mesh` the glTF node carrying the mesh, `shape` its morph
   target index.

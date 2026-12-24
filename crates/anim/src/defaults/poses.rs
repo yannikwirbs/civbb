@@ -363,7 +363,9 @@ impl Poser {
         let rig = Rig::new(h, |n| nodes[n as usize].rest.rotation)?;
         let body = BodyRig::new(&doc.hierarchy, h)?;
         let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
-        let rest: Vec<Transform> = nodes.iter().map(|n| n.rest).collect();
+        let mut rest: Vec<Transform> = nodes.iter().map(|n| n.rest).collect();
+        // Body heights are in the avatar's space without its root's scale, as `BodyRig` has it.
+        rest.first_mut()?.scale = [1.0; 3];
         let bones: Vec<NodeIndex> = h.bones.iter().map(|b| b.node).collect();
         let world = world_poses(&parents, Pose::IDENTITY, &rest);
         let floor = bones

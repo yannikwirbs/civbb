@@ -454,7 +454,7 @@
           "type": "array"
         },
         "center_of_mass": {
-          "description": "Unity's centre of mass of the rest pose in avatar space (`bodyPosition * humanScale`), which anchors the\nruntime's mass model (ADR 0063); `None` when the source has none.",
+          "description": "Unity's centre of mass of the rest pose in avatar space (`bodyPosition * humanScale`), before the root node's scale,\nwhich anchors the runtime's mass model (ADR 0063); `None` when the source has none.",
           "items": {
             "format": "float",
             "type": "number"
@@ -467,7 +467,7 @@
           ]
         },
         "human_scale": {
-          "description": "Metres per body position unit (Unity's `Animator.humanScale`, the T-pose's centre-of-mass height; ADR 0063);\n0 when the source has none.",
+          "description": "Metres per body position unit (Unity's `Animator.humanScale`, the T-pose's centre-of-mass height; ADR 0063), before\nthe root node's scale; 0 when the source has none.",
           "format": "float",
           "type": "number"
         },
@@ -856,7 +856,7 @@
       "type": "integer"
     },
     "viewpoint": {
-      "description": "Eye position in avatar space, used for first-person view and eye-height calibration.",
+      "description": "Eye position in avatar space (where the root stands, its scale included), used for first-person view and\neye-height calibration.",
       "items": {
         "format": "float",
         "type": "number"

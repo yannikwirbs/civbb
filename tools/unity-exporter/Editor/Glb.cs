@@ -110,15 +110,17 @@ namespace Civbb.Exporter
             string Node(Transform t, bool root, int mesh, int skin)
             {
                 var sb = new StringBuilder("{\"name\":").Append(Str(t.name));
+                // The root's position and rotation are where the prefab stands in its scene; its scale is the avatar's size
+                // (ADR 0198).
                 if (!root)
                 {
                     var p = t.localPosition;
                     var q = t.localRotation.normalized;
-                    var s = t.localScale;
                     sb.Append(",\"translation\":").Append(Nums(-p.x, p.y, p.z));
                     sb.Append(",\"rotation\":").Append(Nums(q.x, -q.y, -q.z, q.w));
-                    sb.Append(",\"scale\":").Append(Nums(s.x, s.y, s.z));
                 }
+                var s = t.localScale;
+                sb.Append(",\"scale\":").Append(Nums(s.x, s.y, s.z));
                 var children = new List<int>();
                 foreach (Transform c in t)
                 {

@@ -321,6 +321,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `tests/cli.rs`: `civbb` end to end: keygen, build (pruning, atlasing, merging, LOD chain, compression; ADRs 0026, 0027, 0029, 0031)
 - `tests/collapse.rs`: Toggle collapsing (ADR 0028): the corpus avatars' toggle layers become one direct blend tree layer, layers that
 - `tests/common/mod.rs`: Shared by the stage tests: validity, stepping islands through an avatar's states, and what an avatar shows.
+- `tests/exporter.rs`: The Unity exporter's output for a generated avatar (#256, `tools/unity-truth/Assets/Editor/ExporterCase.cs`): what
 - `tests/gltf_import.rs`: glTF importer conformance: corpus round trip, hand-written edge cases, hostile input, Khronos samples.
 - `tests/gltf_material.rs`: glTF and VRM materials: MToon 0.x values as MToon 1.0 has them (UniVRM's migration and `MToonCore.cginc`), texture
 - `tests/lod.rs`: LOD chain (ADR 0031): levels fall in triangles within their error caps, keep submesh borders and UV seams, keep
@@ -637,6 +638,7 @@ Internal deps: none
 - `docs/adr/0195-doppler-of-avatar-sounds.md`: 0195: Doppler of avatar sounds: from the smoothed change of distance to the player's head
 - `docs/adr/0196-mtoon-0x-as-its-shader-shows-it.md`: 0196: MToon 0.x imports as its shader shows it, not as UniVRM migrates it; what has no place is reported
 - `docs/adr/0197-additive-layer-groups-add-their-values.md`: 0197: An additive layer group adds its values as they are
+- `docs/adr/0198-what-the-exporter-keeps-of-a-prefab.md`: 0198: The export has the root's scale, says what starts switched off, and lists what it lost
 - `docs/adr/0199-whole-number-entries.md`: 0199: Entries with an int range hold whole numbers for the wearer too; halves round to even, driver copies round down
 - `docs/adr/0200-contacts-where-they-are-drawn.md`: 0200: Contacts are where they are drawn, below mirrored and uneven scales too
 - `docs/adr/0201-hub-accounts-and-device-keys.md`: 0201: Hub accounts are device keys, sessions are random tokens, codes are hashed
