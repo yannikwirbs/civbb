@@ -150,6 +150,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   `tools/unity-truth/README.md`). Muscle space and constraints (44 cases, batch play mode) are verified against it;
   animator goldens are recorded too (`Goldens.cs`, ADR 0065; transform masks and interruption sources recorded, ADR 0066;
   material curves on renderers with differing materials, ADR 0067).
+- What an export keeps (#256, ADR 0198): the root's scale (not its position or rotation), no `EditorOnly` subtrees, no disabled components
+  that no clip switches on, `extras.hidden` for disabled renderers; every known loss is counted in `asset.extras.civbb_dropped`.
+  `ExporterCase.Record` in `tools/unity-truth` exports a generated avatar without the SDK; copy its `exporter.glb` and `exporter.json`
+  to `crates/pipeline/tests/unity/`. The 13 local exports are older: only Ostgaroa has a scaled root (1, 1, 1.2), and once it is exported
+  again its references need rendering again too (`Reference.cs` keeps the scale now). Sub-state machines are still flattened (#278).
 
 ## Compiler (`civbb-pipeline`)
 
@@ -759,6 +764,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   looks, so past the vertical (to about 150°) nobody turns round and on the side the level look counts. `Steer::Hand` uses
   `heading`, the plain pointing direction. `Vr::lift` holds the lift and the `Vr::height` it was measured with, and is measured
   again when that changes.
+- What is drawn (#256, ADR 0198): `Island::drawn` per mesh: its node is active and its renderer on (starts from `Mesh::hidden`, clips switch
+  it; hidden meshes don't merge). `BodyRig` ignores the topmost node's scale; IK converts its goals below an uneven root (`unstretched`);
+  calibration and eyes use drawn rest positions (`tracking::rest_world`).
 
 ## Audio (`civbb-audio`)
 

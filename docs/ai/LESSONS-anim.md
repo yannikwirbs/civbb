@@ -125,3 +125,4 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
 - VRChat's documentation has a rule per path: mismatched types round like `Mathf.Round`, a parameter driver's Copy rounds down. Read
   both *Animator Parameters* and *State Behaviors*. `curl` on creators.vrchat.com gets a 403; WebFetch works, and State Behaviors is
   also raw in GitHub `vrchat-community/creator-docs`.
+- A bound animator target may have no reader at runtime (`RendererEnabled` had none, #256): test the effect, not the binding.
