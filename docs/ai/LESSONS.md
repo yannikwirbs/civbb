@@ -131,3 +131,7 @@ Add a line to the matching file whenever something costs more than one attempt.
 - Testing `.cmd` scripts from Git Bash: the Bash tool sets `NoDefaultCurrentDirectoryInExePath`, so `cmd //c x.cmd` isn't found: `unset`
   it first. `chcp` swallows redirected stdin and leaves later `set /p` empty: `chcp 65001 >nul <nul`. Feed answers from a file; a
   pipe loses all but the first. Windows' `tar.exe` crashed on file names with Japanese characters; `Compress-Archive` works (#257).
+- Scripts that write files after a `cd`: chain with `&&` or use absolute paths. A failed `cd` in a sprint worker's shell wrote a
+  `Cargo.toml` over the main checkout's; after a command moves to the background the next call starts there again (#224).
+- The gate doesn't build the release notices: after adding a dependency run `cargo xtask pack`, which fails when a crate carries no
+  licence text (`sonora-aec3`, #224).
