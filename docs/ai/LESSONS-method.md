@@ -141,3 +141,5 @@ run that takes minutes.
   low-pass after it (#237). A linear walk can't test a jitter buffer, interpolation and extrapolation are exact on it: add a sway.
 - A race too rare to repeat in the test that met it: find the smallest part that can cause it and give that many more of what
   races (60 clients instead of 2 showed a closing node's leaves in 1 of 9 runs), then count failures before and after the fix (#203).
+- A reference made from our own hand-off proves nothing about what we handed over: Unity "showed" Cokoro's monitor on because our
+  `rig` had rounded its default up (#269). Look in `rig.json` before believing a regression, or a match.

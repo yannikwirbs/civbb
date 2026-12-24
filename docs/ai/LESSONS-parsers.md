@@ -60,3 +60,7 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
   count against the cap while the list grows (#255).
 - Memory tests relative to the input size: importing a file that is mostly JSON takes up to 65 times its size for the parsed values
   alone, so allow 100 times plus a fixed 1 MiB (#255).
+- `axum::serve` (0.8) sets no timer, so hyper's time limit for request heads is off, and it accepts any number of connections. For
+  strangers use an own accept loop (`crates/hub/src/server.rs`). A test of a body limit sends one byte too many: with much more, unread
+  data can reset the connection and lose the 413 (#273).
+- rusqlite without default features has no `prepare_cached`, and `usize` is no SQL type: use `u32` or `i64` (#273).
