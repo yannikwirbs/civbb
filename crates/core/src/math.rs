@@ -166,10 +166,13 @@ pub fn quat_to_euler_zxy(q: Quat) -> Vec3 {
 
 /// Column-major 4x4 matrix product `a * b`.
 pub fn mat4_mul(a: &Mat4, b: &Mat4) -> Mat4 {
-    std::array::from_fn(|i| {
-        let (col, row) = (i / 4, i % 4);
-        (0..4).map(|k| a[k * 4 + row] * b[col * 4 + k]).sum()
-    })
+    // Column by column, which the compiler turns into vector instructions.
+    let [x, y, z, w] = [0, 4, 8, 12].map(|c| [a[c], a[c + 1], a[c + 2], a[c + 3]]);
+    let mut out = [0.0; 16];
+    for (o, v) in out.as_chunks_mut::<4>().0.iter_mut().zip(b.as_chunks::<4>().0) {
+        *o = std::array::from_fn(|r| x[r] * v[0] + y[r] * v[1] + z[r] * v[2] + w[r] * v[3]);
+    }
+    out
 }
 
 /// `v` turned by `angle` radians about unit `axis`.
@@ -178,7 +181,68 @@ pub fn turn(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
     rotate([axis[0] * s, axis[1] * s, axis[2] * s, c], v)
 }
 
-/// A world placement with uniform scale; non-uniform node scale is approximated by its X component.
+/// The matrix that scales each axis, then turns, then moves; column-major.
+fn matrix(pos: Vec3, rot: Quat, s: Vec3) -> Mat4 {
+    let [x, y, z, w] = rot;
+    [
+        (1.0 - 2.0 * (y * y + z * z)) * s[0],
+        2.0 * (x * y + z * w) * s[0],
+        2.0 * (x * z - y * w) * s[0],
+        0.0,
+        2.0 * (x * y - z * w) * s[1],
+        (1.0 - 2.0 * (x * x + z * z)) * s[1],
+        2.0 * (y * z + x * w) * s[1],
+        0.0,
+        2.0 * (x * z + y * w) * s[2],
+        2.0 * (y * z - x * w) * s[2],
+        (1.0 - 2.0 * (x * x + y * y)) * s[2],
+        0.0,
+        pos[0],
+        pos[1],
+        pos[2],
+        1.0,
+    ]
+}
+
+/// `p` moved by a column-major affine matrix.
+pub fn transform_point(m: &Mat4, p: Vec3) -> Vec3 {
+    std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
+}
+
+/// How far a node's scales may differ, relative to the first, and still count as one: 0.1 mm on a metre. Exported files
+/// are full of 0.99999.
+const EVEN: f32 = 1e-4;
+
+/// Whether every node scales its axes alike, so that [`Pose`]s hold their placements.
+pub fn evenly_scaled(locals: &[Transform]) -> bool {
+    (locals.iter()).all(|l| {
+        let [x, y, z] = l.scale;
+        let slack = x.abs() * EVEN;
+        (y - x).abs() <= slack && (z - x).abs() <= slack
+    })
+}
+
+/// Every node's world matrix from its local transform, parents first, as Unity and glTF have it: mirrored, stretched and
+/// sheared where scales differ by axis (ADR 0189). What is drawn uses it; `origin` places the root's parent.
+pub fn world_matrices(parents: &[Option<NodeIndex>], origin: Pose, locals: &[Transform]) -> Vec<Mat4> {
+    let mut world = Vec::with_capacity(locals.len());
+    world_matrices_into(parents, origin, locals, &mut world);
+    world
+}
+
+/// [`world_matrices`] into a reused buffer.
+pub fn world_matrices_into(parents: &[Option<NodeIndex>], origin: Pose, locals: &[Transform], world: &mut Vec<Mat4>) {
+    world.clear();
+    let origin = origin.matrix();
+    for (i, l) in locals.iter().enumerate() {
+        let parent = parents[i].map_or(&origin, |p| &world[p as usize]);
+        let m = mat4_mul(parent, &matrix(l.translation, l.rotation, l.scale));
+        world.push(m);
+    }
+}
+
+/// A world placement with uniform scale; non-uniform node scale is approximated by its X component. For the systems that
+/// move bones; [`world_matrices`] is what is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     /// Position.
@@ -209,6 +273,11 @@ impl Pose {
     /// A point given in this placement's space, in world space.
     pub fn point(&self, local: Vec3) -> Vec3 {
         add(self.pos, rotate(self.rot, scale(local, self.scale)))
+    }
+
+    /// The placement as a column-major matrix.
+    pub fn matrix(&self) -> Mat4 {
+        matrix(self.pos, self.rot, [self.scale; 3])
     }
 }
 

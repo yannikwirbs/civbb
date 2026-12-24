@@ -31,6 +31,10 @@ A minimal Unity project that records Unity's behaviour as JSON test data (ADR 00
   `GetHumanPose` of the result. Runs in this project:
   `tools/unity-batch.sh tools/unity-truth BodyPose.Record -civbbOut <abs path>/crates/anim/tests/unity/body_pose.json`;
   `crates/anim/tests/body_pose.rs` replays it.
+- `Assets/Editor/Scales.cs` (with `Scales.shader`): how Unity draws rigid and skinned meshes below mirrored and unevenly
+  scaled transforms (#253, ADR 0189): world matrix, the normal and tangent a shader gets, the side drawn. It renders:
+  `tools/unity-batch.sh --graphics tools/unity-truth Scales.Record -civbbOut <abs path>/crates/pipeline/tests/unity/scales.json`;
+  `crates/pipeline/tests/scale.rs` replays it.
 - `Assets/Editor/Goldens.cs`: the animator golden cases (#54, ADR 0065): builds each `crates/anim/tests/golden/*.json`
   controller with the AnimatorController API, plays its frames (parameters set, then one evaluation of `dt`) and
   records every expected value and current state. Nodes with `materials` get a renderer (`Unlit/Color` or `Standard`);

@@ -271,6 +271,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `src/gltf_import/material.rs`: glTF materials and textures: metallic-roughness and unlit materials, texture slots and their images.
 - `src/gltf_import/mesh.rs`: glTF meshes: one format mesh per node (its primitives become submeshes), vertex streams, skins and morph targets.
 - `src/gltf_import/native.rs`: The native `CIVBB_*` extensions (ADRs 0086, 0101): document parts at the root, node flags on nodes, toon
+- `src/gltf_import/scale.rs`: Meshes on mirrored or unevenly scaled nodes: triangles wound as they are drawn, and normals that the renderer's plain
 - `src/gltf_import/source.rs`: The source package's `X_*` extensions (ADR 0041): humanoid map, viewpoint and face, animator and clips,
 - `src/gltf_import/tangents.rs`: Tangents for normal-mapped triangles whose vertices came without them (ADR 0186): MikkTSpace's, as glTF asks for.
 - `src/gltf_import/unity_clip/material.rs`: Unity material curves lowered to native material fields (ADR 0099): property names by the renderer's shader
@@ -307,6 +308,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `tests/parity.rs`: FLIP parity on a device (ADR 0033): the lean and bloated corpus avatars after every compiler stage render like
 - `tests/prune.rs`: Pruning (ADR 0026): unused skin joints, unreferenced nodes and undriven blendshapes go; everything referenced,
 - `tests/report.rs`: The per-avatar report (ADR 0032): the lean corpus avatar's counts per stage against a golden JSON, the package
+- `tests/scale.rs`: Mirrored and unevenly scaled nodes (#253, ADR 0189): vertices, normals, winding and handedness as Unity has them
 - `tests/schema.rs`: The `CIVBB_*` JSON Schemas (ADR 0086 point 2): `docs/spec/schema/*.schema.json` equal what the format types
 - `tests/sounds.rs`: Avatars' sounds from a source document to the mixer (#226, ADR 0169), stepped by hand and heard by nobody: a compiled and
 - `tests/tangents.rs`: Tangents the importer makes for normal-mapped triangles without them (ADR 0186): their direction and handedness,
@@ -397,6 +399,7 @@ Internal deps: civbb-format
 - `src/eyes.rs`: Eyes for a generated avatar: eye bones, lids that blink and an eye look by bones or by shapes, as VRM and legacy avatars
 - `src/gltf.rs`: Exports an avatar's node, mesh, skin and morph subset as GLB, the importer's test input.
 - `src/lib.rs`: Deterministic synthetic avatars: a lean control and a deliberately bloated worst case (design doc §21).
+- `src/scales.rs`: Parts below mirrored and unevenly scaled nodes for a generated avatar, as creators build them (#253, ADR 0189).
 - `src/world.rs`: The test world (ADR 0110): ground, stairs and two ramps up to a platform, and a wall, as rigid meshes, CC0.
 
 ## `tools/xtask` (xtask)
@@ -601,6 +604,7 @@ Internal deps: none
 - `docs/adr/0186-tangents-for-normal-maps.md`: 0186: The importer computes missing tangents with MikkTSpace; the renderer leaves a normal map out where there is none
 - `docs/adr/0187-what-the-microphone-goes-through.md`: 0187: What the microphone goes through: echo cancellation, noise suppression, automatic gain
 - `docs/adr/0188-a-packages-root-has-a-memory-limit.md`: 0188: A package's root has a memory limit, kept by our own CBOR reader
+- `docs/adr/0189-every-axis-of-a-nodes-scale-is-drawn.md`: 0189: Every axis of a node's scale is drawn; the bones are still moved with one
 - `docs/adr/0191-the-encoder-expects-loss.md`: 0191: The voice encoder always expects 5 % of its packets to be lost
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

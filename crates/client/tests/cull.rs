@@ -5,14 +5,17 @@ use civbb_client::cull::{Frustum, MeshBounds};
 use civbb_client::parity::{placed, states, toggles};
 use civbb_client::view::skin_matrices;
 use civbb_format::Document;
+use civbb_format::mesh::Mesh;
 use civbb_render::View;
 
 /// Every vertex the GPU would place, in every parity state (toggles move meshes, shapes and bones), lies in its
 /// mesh's world box. The blendshape padding is checked on its own below.
 #[test]
 fn bounds_hold_every_skinned_vertex() {
-    for (name, spec) in [("lean", civbb_corpus::lean()), ("bloated", civbb_corpus::bloated())] {
-        let avatar: Document = civbb_corpus::generate(&spec);
+    let [lean, bloated] = [civbb_corpus::lean(), civbb_corpus::bloated()].map(|s| civbb_corpus::generate(&s));
+    let mut scaled = lean.clone();
+    civbb_corpus::scales::add(&mut scaled);
+    for (name, avatar) in [("lean", lean), ("bloated", bloated), ("scaled", scaled)] {
         let bounds: Vec<MeshBounds> = avatar.meshes.iter().map(MeshBounds::new).collect();
         let shaped = avatar.meshes.iter().filter(|m| !m.blend_shapes.is_empty()).count();
         assert!(shaped > 0, "{name}: no blendshapes to check the padding with");
@@ -24,7 +27,7 @@ fn bounds_hold_every_skinned_vertex() {
             let positions = placed(&avatar, island);
             let mut matrices = Vec::new();
             for (m, mesh) in avatar.meshes.iter().enumerate() {
-                skin_matrices(mesh, island.world(), &mut matrices);
+                skin_matrices(mesh, island, &mut matrices);
                 let (lo, hi) = bounds[m]
                     .world_box(&matrices, &weights[m])
                     .expect("a mesh with vertices");
@@ -70,6 +73,26 @@ fn shape_padding_covers_deltas() {
         }
     }
     assert!(escaped > 0, "no vertex needed the padding");
+}
+
+/// A bone turned below a stretched one shears: a direction then grows by more than any of the matrix's columns is long, and
+/// the box still reaches as far as the vertices and no further.
+#[test]
+fn a_sheared_sphere_fits_its_box() {
+    let mesh = Mesh {
+        positions: vec![[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.6, 0.8, 0.0], [-0.6, -0.8, 0.0]],
+        ..Mesh::default()
+    };
+    // X stretched by 5, after a turn that takes (0.6, 0.8, 0) to X.
+    let sheared = [
+        3.0, -0.8, 0.0, 0.0, 4.0, 0.6, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let (lo, hi) = MeshBounds::new(&mesh).world_box(&[sheared], &[]).unwrap();
+    assert!(
+        (hi[0] - 5.0).abs() < 1e-5 && (lo[0] + 5.0).abs() < 1e-5,
+        "{lo:?}..{hi:?}"
+    );
+    assert!((hi[1] - 1.0).abs() < 1e-5, "{lo:?}..{hi:?}");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use civbb_anim::mouth;
 use civbb_anim::{Constraints, Controller, Instance, Slot, Target};
 use civbb_audio::clip::Clip;
 use civbb_audio::lips::Mouth;
-use civbb_core::math::{Pose, world_poses_into};
+use civbb_core::math::{Pose, evenly_scaled, transform_point, world_matrices_into, world_poses_into};
 use civbb_core::{Counters, System};
 use civbb_dynamics::contact::{Participant, Receiver};
 use civbb_dynamics::{ContactRig, ContactState, State};
@@ -19,7 +19,7 @@ use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::audio::AudioSource;
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
-use civbb_format::math::{Transform, Vec3};
+use civbb_format::math::{Mat4, Transform, Vec3};
 use civbb_format::mesh::MeshIndex;
 use civbb_format::state::{EntryIndex, EntryKind, Platform};
 
@@ -239,6 +239,8 @@ pub struct Island {
     own_active: Vec<bool>,
     active: Vec<bool>,
     world: Vec<Pose>,
+    /// Each node's world matrix while any node scales its axes differently, else empty: `world` says it all (ADR 0189).
+    matrices: Vec<Mat4>,
     /// The constraint pass's world placements, kept between frames.
     constraint_scratch: civbb_anim::constraint::Scratch,
     /// What the audio sources are doing (ADR 0169).
@@ -265,6 +267,7 @@ impl Island {
             own_active: model.active.clone(),
             active: vec![false; n],
             world: Vec::with_capacity(n),
+            matrices: Vec::new(),
             constraint_scratch: Default::default(),
             sounds: Sources::new(&model.audio),
             model,
@@ -307,9 +310,21 @@ impl Island {
         &self.locals
     }
 
-    /// Every node's world placement after the last step.
+    /// Every node's world placement after the last step; its scale is the X axis' ([`Island::matrix`] has them all).
     pub fn world(&self) -> &[Pose] {
         &self.world
+    }
+
+    /// Where `node` is drawn after the last step: its world matrix, with the scale of every axis.
+    pub fn matrix(&self, node: NodeIndex) -> Mat4 {
+        let node = node as usize;
+        (self.matrices.get(node).copied()).unwrap_or_else(|| self.world[node].matrix())
+    }
+
+    /// The point `p` of `node`'s space in the world after the last step, as [`Island::matrix`] moves it.
+    pub fn place(&self, node: NodeIndex, p: Vec3) -> Vec3 {
+        let node = node as usize;
+        (self.matrices.get(node)).map_or_else(|| self.world[node].point(p), |m| transform_point(m, p))
     }
 
     /// Where the humanoid head is in the world after the last step; `None` without one or before the first step.
@@ -493,6 +508,7 @@ impl Island {
             own_active,
             active,
             world,
+            matrices,
             constraint_scratch,
             targets,
             eyes,
@@ -555,6 +571,14 @@ impl Island {
         counters.time(System::Dynamics, || chains.step(&m.chains, *origin, locals, dt));
         counters.time(System::World, || {
             world_poses_into(&m.parents, *origin, locals, world);
+            matrices.clear();
+            if !evenly_scaled(locals) {
+                world_matrices_into(&m.parents, *origin, locals, matrices);
+                // What is heard, touched and looked from sits where it is drawn.
+                for (p, m) in world.iter_mut().zip(&*matrices) {
+                    p.pos = [m[12], m[13], m[14]];
+                }
+            }
             for i in 0..active.len() {
                 active[i] = own_active[i] && m.parents[i].is_none_or(|p| active[p as usize]);
             }

@@ -320,7 +320,9 @@ namespace Civbb.Exporter
                     }
                 }
                 int ibm = Accessor(View(Bytes(f), null), Float, binds.Length, "MAT4");
-                skins.Add($"{{\"inverseBindMatrices\":{ibm},\"joints\":[{string.Join(",", joints)}]}}");
+                // The importer winds the triangles by the root bone, as Unity does (ADR 0189).
+                var skeleton = smr.rootBone != null && nodeIndex.TryGetValue(smr.rootBone, out int top) ? $",\"skeleton\":{top}" : "";
+                skins.Add($"{{\"inverseBindMatrices\":{ibm},\"joints\":[{string.Join(",", joints)}]{skeleton}}}");
                 return skins.Count - 1;
             }
 

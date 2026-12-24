@@ -4,10 +4,14 @@
 
 use std::sync::Arc;
 
-use civbb_client::view::{Orbit, Texels, grid, matrix, transcode_ktx2};
+use civbb_client::view::{Orbit, Texels, grid, skin_matrices, transcode_ktx2};
 use civbb_client::{Island, Model};
 use civbb_core::Counters;
-use civbb_core::math::{Pose, qnormalize};
+use civbb_core::math::{Pose, qnormalize, transform_point};
+use civbb_format::Document;
+use civbb_format::hierarchy::Node;
+use civbb_format::math::{Mat4, Transform, Vec3};
+use civbb_format::mesh::{Mesh, Skin};
 
 #[test]
 fn placement_matrix_matches_pose_point() {
@@ -16,15 +20,67 @@ fn placement_matrix_matches_pose_point() {
         rot: qnormalize([0.2, -0.4, 0.1, 0.9]),
         scale: 1.5,
     };
-    let m = matrix(&pose);
+    let m = pose.matrix();
     for p in [[0.0, 0.0, 0.0], [1.0, 2.0, 3.0], [-0.5, 0.25, 4.0]] {
         let want = pose.point(p);
-        let got: [f32; 3] = std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
+        let got = transform_point(&m, p);
         for k in 0..3 {
             assert!((got[k] - want[k]).abs() < 1e-5, "{p:?}: {got:?} vs {want:?}");
         }
     }
     assert_eq!(&m[12..], [1.0, -2.0, 0.5, 1.0]);
+}
+
+/// The skinning matrix of `mesh` on a node with `scale` below the root.
+fn on_scaled_node(mesh: Mesh, scale: Vec3) -> Mat4 {
+    let node = |name: &str, parent, scale| Node {
+        name: name.into(),
+        parent,
+        rest: Transform {
+            scale,
+            ..Transform::IDENTITY
+        },
+        active: true,
+    };
+    let mut a = Document::default();
+    a.hierarchy.nodes = vec![node("Root", None, [1.0; 3]), node("Part", Some(0), scale)];
+    let mut island = Island::new(Arc::new(Model::new(&a)), 1, true, Pose::IDENTITY);
+    island.step(1.0 / 60.0, &mut Counters::default());
+    let mut out = Vec::new();
+    skin_matrices(&Mesh { node: 1, ..mesh }, &island, &mut out);
+    out[0]
+}
+
+/// Scale -1 on one axis mirrors an accessory to the other side: its top stays on top (#253).
+#[test]
+fn every_axis_of_a_nodes_scale_counts() {
+    for (scale, want) in [
+        ([-1.0, 1.0, 1.0], [-1.0, 2.0, 3.0]),
+        ([1.0, 1.0, -1.0], [1.0, 2.0, -3.0]),
+        ([1.0, 1.0, 0.5], [1.0, 2.0, 1.5]),
+        ([1.0, 0.0, 1.0], [1.0, 0.0, 3.0]),
+        ([2.0; 3], [2.0, 4.0, 6.0]),
+    ] {
+        let m = on_scaled_node(Mesh::default(), scale);
+        assert_eq!(transform_point(&m, [1.0, 2.0, 3.0]), want, "{scale:?}");
+    }
+}
+
+/// A bone stretched before binding cancels against its inverse bind matrix: at rest the vertex is where the file has it.
+#[test]
+fn a_bone_stretched_before_binding_leaves_the_rest_pose_alone() {
+    let mut inverse_bind = [0.0; 16];
+    (inverse_bind[0], inverse_bind[5], inverse_bind[10], inverse_bind[15]) = (1.0, 1.0 / 1.2, 1.0, 1.0);
+    let mesh = Mesh {
+        skin: Some(Skin {
+            joints: vec![1],
+            inverse_bind: vec![inverse_bind],
+            ..Skin::default()
+        }),
+        ..Mesh::default()
+    };
+    let p = transform_point(&on_scaled_node(mesh, [1.0, 1.2, 1.0]), [0.1, 1.0, 0.1]);
+    assert!((p[1] - 1.0).abs() < 1e-6 && p[0] == 0.1 && p[2] == 0.1, "{p:?}");
 }
 
 #[test]

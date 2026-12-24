@@ -2,6 +2,7 @@
 
 pub mod eyes;
 pub mod gltf;
+pub mod scales;
 pub mod world;
 
 pub use world::world;
