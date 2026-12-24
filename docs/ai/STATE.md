@@ -811,7 +811,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   fields (#238). Doppler (ADR 0195): `sounds/doppler.rs` (median of 5 frames, smoothed over 0.1 s, at most half up or down), one per source in
   `Sources`, fed by `Island::listen` from `sounds_system`; the listener is the player's head bone, not the camera. The clip's place stays
   with the clock; `Play::behind` keeps an ended clip until its end is heard. `Player` glides to a new speed over a packet;
-  `Resampler::retune` ignores cutoffs within 2 %. Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test
+  `Resampler::retune` ignores cutoffs within 2 %. A speed that changes all the time costs 149 µs per stereo sound and 10 ms, a steady 1 costs 50, 3 costs 114. Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test
   sounds -- --ignored --nocapture` (absolute paths).
 
 ## Network (`protocol`, `node`)
