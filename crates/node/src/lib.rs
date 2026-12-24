@@ -12,11 +12,13 @@ mod instance;
 mod interest;
 pub mod manager;
 mod metrics;
+pub mod secret;
 mod validate;
 mod voice;
 
 use std::io;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -41,18 +43,22 @@ pub struct Config {
     pub max_players: usize,
     /// Whether the instances' worlds allow flying (ADR 0147); a server setting until worlds carry the rule.
     pub flight: bool,
+    /// The file its certificate and private key are kept in, made at the first start; a new certificate every time without
+    /// one ([`dev::server_config`]).
+    pub identity: Option<PathBuf>,
     /// What the whole node takes on.
     pub limits: Limits,
 }
 
 impl Default for Config {
-    /// All interfaces, port 7777, no instance.
+    /// All interfaces, port 7777, no instance, a new certificate.
     fn default() -> Self {
         Config {
             listen: SocketAddr::from(([0, 0, 0, 0], 7777)),
             instances: Vec::new(),
             max_players: MAX_PLAYERS,
             flight: false,
+            identity: None,
             limits: Limits::default(),
         }
     }
@@ -84,7 +90,7 @@ impl Clock {
 impl Node {
     /// Binds the endpoint, opens the instances and accepts connections on the current Tokio runtime.
     pub fn start(config: Config) -> io::Result<Node> {
-        let (certificate, server) = dev::server_config()?;
+        let (certificate, server) = dev::server_config(config.identity.as_deref())?;
         let endpoint = quinn::Endpoint::server(server, config.listen)?;
         let addr = endpoint.local_addr()?;
         let clock = Clock(Instant::now());

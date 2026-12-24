@@ -1,0 +1,7 @@
+Everything you and your friends exchange:
+
+- avatars: files that end in .civpkg
+- the public keys they are signed with: files that end in .pub
+- node.der: the host's host.cmd puts it here; everybody who joins needs it
+
+Never put a private key here.

@@ -3,27 +3,29 @@
 mod settings;
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
-use civbb_node::Node;
 use civbb_node::admin::{self, Instance, Open, Player};
+use civbb_node::{Node, secret};
 use settings::{Admin, Settings};
 
 const USAGE: &str = "usage:
   civbb-node serve [--config <node.toml>] [--listen <addr:port>] [--instance <id>]... [--max-players N] [--flight]
-                   [--cert <out.der>]
+                   [--identity <file.pem>] [--cert <out.der>]
   civbb-node instances                     [--config <node.toml>]
   civbb-node players <instance>            [--config <node.toml>]
   civbb-node open <instance> [--max-players N] [--config <node.toml>]
   civbb-node close <instance>              [--config <node.toml>]
   civbb-node metrics                       [--config <node.toml>]
 
-serve listens on --listen (default 0.0.0.0:7777) with a fresh self-signed development certificate, written as DER to
---cert so clients can trust it, and opens each --instance for up to --max-players (default 80). Without a config file
-and --instance it opens instance 1. --flight lets players fly (the client's test world allows it); without it the node
-drops flying movement. Flags win over the config file, whose settings crates/node/node.example.toml lists.
+serve listens on --listen (default 0.0.0.0:7777) with the self-signed certificate in --identity, which it makes at the first
+start (default: node.pem in %LOCALAPPDATA%\\CIVBB, on other systems in ~/.local/share/civbb). That file also holds the
+private key: give it to nobody. --cert writes the certificate alone, as DER, for clients to trust. The node opens each
+--instance for up to --max-players (default 80); without a config file and --instance it opens instance 1. --flight lets
+players fly (the client's test world allows it); without it the node drops flying movement. Flags win over the config
+file, whose settings crates/node/node.example.toml lists.
 
 The other commands talk to the running node whose config file (default node.toml) has an [admin] section.";
 
@@ -110,22 +112,15 @@ fn ask(admin: &Admin, method: &str, path: &str, body: Option<&Open>) -> Result<S
 
 /// The admin token in `path`: 32 random bytes as hex, made at the first start and readable by its owner only.
 fn token(path: &Path) -> io::Result<String> {
-    match fs::read_to_string(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Ok(text) if text.trim().len() < 32 => {
-            return Err(io::Error::other("a token needs at least 32 characters"));
-        }
-        read => return read.map(|t| t.trim().to_owned()),
+    let text = secret::kept(path, || {
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+        Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    })?;
+    match text.trim() {
+        short if short.len() < 32 => Err(io::Error::other("a token needs at least 32 characters")),
+        token => Ok(token.to_owned()),
     }
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(io::Error::other)?;
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)?.write_all(token.as_bytes())?;
-    Ok(token)
 }
 
 /// Runs a node until the process is stopped or its admin API fails.

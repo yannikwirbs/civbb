@@ -192,6 +192,21 @@ impl Package {
         BlobId::of(&cbor::to_vec(&self.manifest()))
     }
 
+    /// The content id of the package that starts with `bytes`, which reach at least to the end of its manifest: to find a
+    /// package by its id without reading all of it. Nothing is verified.
+    pub fn peek_id(bytes: &[u8]) -> Result<BlobId, PackageError> {
+        let mut r = Reader(bytes);
+        if r.take(8)? != MAGIC {
+            return Err(PackageError::BadMagic);
+        }
+        let version = r.u32()?;
+        if version != CONTAINER_VERSION {
+            return Err(PackageError::UnsupportedVersion(version));
+        }
+        let len = r.u32()? as usize;
+        Ok(BlobId::of(r.take(len)?))
+    }
+
     /// Serialises and signs the package.
     pub fn encode_signed(&self, key: &SigningKey) -> Vec<u8> {
         let manifest = cbor::to_vec(&self.manifest());
@@ -349,6 +364,9 @@ mod tests {
         let mut other = pkg.clone();
         other.add_blob(b"another".to_vec());
         assert_ne!(other.id(), pkg.id());
+        // Read off the head of the file, too.
+        assert_eq!(Package::peek_id(&bytes).expect("a package"), pkg.id());
+        assert!(Package::peek_id(&bytes[..20]).is_err());
     }
 
     #[test]

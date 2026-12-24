@@ -233,13 +233,14 @@ Internal deps: civbb-protocol
 - `src/admin.rs`: The admin API (ADR 0157): HTTP with JSON on a local address, every request carrying the node's token. The CLI
 - `src/congestion.rs`: How much may be on the way to a client (ADR 0175): Cubic's window, and a trickle beyond it while nothing is acknowledged,
 - `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
-- `src/dev.rs`: Development TLS: a fresh self-signed certificate per node start, and the client config that trusts one.
+- `src/dev.rs`: Development TLS: the node's self-signed certificate, kept in a file or fresh, and the client config that trusts one.
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 - `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 - `src/lib.rs`: The node (design doc §12, §12b; ADR 0138): one QUIC endpoint and many instances, each an actor task.
 - `src/main.rs`: `civbb-node`: runs a node (`serve`) and manages a running one over its admin API.
 - `src/manager.rs`: The instances of a node and its capacity (ADR 0157): opening and closing instances, seats for players, and the
 - `src/metrics.rs`: What the node counts: dropped messages, bytes on the wire and tick times, and their Prometheus text.
+- `src/secret.rs`: Files with secrets the node makes at its first start and keeps: its admin token and its certificate's private key.
 - `src/settings.rs`: The binary's settings: the config file (`node.example.toml` lists every key) and the command line's flags over it.
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
 - `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
@@ -314,10 +315,10 @@ Internal deps: none
 
 - `src/frame.rs`: Messages on a reliable stream: each one prefixed by its varint length, at most `MAX_FRAME` bytes.
 - `src/lib.rs`: Network messages between clients and nodes (design doc §12, ADR 0137): bounded canonical encoding, framing, versions.
-- `src/message.rs`: The messages of protocol version 1, one enum per direction and channel, and their canonical encoding.
+- `src/message.rs`: The messages of the protocol, one enum per direction and channel, and their canonical encoding.
 - `src/pose.rs`: The avatar pose on the wire (ADR 0139): quantised IK targets, platform values and synced parameter bytes, sent
 - `src/wire.rs`: The bounded little-endian reader and writer every message is built on: lengths are checked before anything is read or allocated.
-- `tests/golden.rs`: Pins the wire bytes of every message (a change is a deliberate test update and a version question) and checks
+- `tests/golden.rs`: Pins the wire bytes of every message and, with [`WIRE`], the version they belong to (a change needs a new one, ADR 0181),
 - `tests/pose.rs`: The pose message (ADR 0139): quantisation within its steps, deltas against acknowledged states, fallback to full
 
 ## `crates/render` (civbb-render)
@@ -395,7 +396,9 @@ Repo automation: CI gate, architecture rules, code map.
 
 Internal deps: none
 
-- `src/main.rs`: Repo automation: `cargo xtask ci | test | arch | codemap [--check] | shaders [--check]`.
+- `src/main.rs`: Repo automation: `cargo xtask ci | test | arch | codemap [--check] | shaders [--check] | pack`.
+- `src/notices.rs`: The third-party notices that go with the released programs (#234, ADR 0181): the licence texts of every crate built into
+- `src/pack.rs`: `cargo xtask pack`: the zip that people without build tools start CIVBB from (#257, ADR 0181): client, node, OpenXR
 
 ## Docs
 
@@ -581,6 +584,7 @@ Internal deps: none
 - `docs/adr/0178-what-one-hostile-client-can-do-to-the-others.md`: 0178: Joins have a rate, who does not read is disconnected, and who has no place hears nobody
 - `docs/adr/0179-ranges-and-caps-of-a-strangers-avatar.md`: 0179: Ranges for an avatar's numbers and caps for its lists
 - `docs/adr/0180-what-does-not-fit-is-left-out.md`: 0180: An avatar that does not fit in video memory is left out
+- `docs/adr/0181-a-zip-a-friend-can-start.md`: 0181: A zip a friend can start, a certificate that stays, a version for every wire
 - `docs/adr/0182-who-falls-off-the-world-comes-back.md`: 0182: Who falls off the world comes back to a free place
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

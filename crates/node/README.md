@@ -12,8 +12,8 @@ over QUIC. Glue crate: depends on `civbb-protocol`, never on `civbb-render`. Lic
   them to the other players on a 60 Hz tick.
 - `interest`: how often a receiver hears a sender, by distance (ADR 0156).
 - `validate`: what is accepted from a client (ADR 0146).
-- `dev`: a self-signed certificate per start and the client config that trusts it (hub-issued certificates and join
-  tokens are M1.7).
+- `dev`: the self-signed certificate, kept in a file (ADR 0181), and the client config that trusts it (hub-issued
+  certificates and join tokens are M1.7).
 
 ```sh
 cargo run -p civbb-node -- serve --listen 127.0.0.1:7777 --instance 1 --cert target/node.der

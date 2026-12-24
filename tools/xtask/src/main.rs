@@ -1,4 +1,4 @@
-//! Repo automation: `cargo xtask ci | test | arch | codemap [--check] | shaders [--check]`.
+//! Repo automation: `cargo xtask ci | test | arch | codemap [--check] | shaders [--check] | pack`.
 //!
 //! - `ci`: the full local gate (fmt, clippy, tests, arch rules, fresh code map and shaders). Run before every commit.
 //! - `test`: tests only the crates changed since `HEAD` and the crates that depend on them; the quick check.
@@ -7,11 +7,15 @@
 //! - `codemap`: regenerates `docs/ai/CODEMAP.md`; `--check` fails if it is stale or a file lacks a module doc.
 //! - `shaders`: compiles `crates/*/shaders/*.slang` to committed SPIR-V with `slangc` (`$VULKAN_SDK/Bin` or PATH);
 //!   `--check` fails if a source changed since (ADR 0021), without needing the compiler.
+//! - `pack`: builds both programs in release and zips them for people without build tools (`pack.rs`, ADR 0181).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+mod notices;
+mod pack;
 
 /// Crates with no internal dependencies at all.
 const LEAF: &[&str] = &["civbb-format", "civbb-protocol", "civbb-wit"];
@@ -49,7 +53,8 @@ fn main() -> ExitCode {
         Some("codemap") => codemap(check),
         Some("shaders") => shaders(check),
         Some("schema") => schema(),
-        _ => Err("usage: cargo xtask <ci|test|arch|rules|codemap [--check]|shaders [--check]|schema>".into()),
+        Some("pack") => pack::pack(),
+        _ => Err("usage: cargo xtask <ci|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack>".into()),
     };
     match result {
         Ok(()) => {

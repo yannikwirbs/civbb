@@ -239,7 +239,7 @@ fn refusals_and_a_closed_node_end_the_connection_while_the_player_keeps_running(
 
     let mut runtime = walking(&package);
     runtime.add_network(link(&node, 9));
-    assert_eq!(ended(&mut runtime), "join refused: NoInstance");
+    assert_eq!(ended(&mut runtime), "join refused: the node has no such instance");
     let z = runtime.islands()[0].origin.pos[2];
     runtime.step(DT);
     assert!(runtime.islands()[0].origin.pos[2] > z, "the player walks on");

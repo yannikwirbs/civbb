@@ -315,7 +315,7 @@ async fn ask(
 ) -> Result<ServerControl, String> {
     send.write_all(&frame::encode(m)).await.map_err(|e| e.to_string())?;
     match control.next().await? {
-        ServerControl::Refused { reason } => Err(format!("{step} refused: {reason:?}")),
+        ServerControl::Refused { reason } => Err(format!("{step} refused: {reason}")),
         answer => Ok(answer),
     }
 }
@@ -457,7 +457,7 @@ async fn session(
                         let _ = events.send(Event::Present).await;
                     }
                 }
-                ServerControl::Refused { reason } => return Err(format!("refused: {reason:?}")),
+                ServerControl::Refused { reason } => return Err(format!("refused: {reason}")),
                 other => return Err(format!("node sent {other:?} after the join")),
             },
             d = conn.read_datagram() => {

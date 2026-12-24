@@ -1,5 +1,8 @@
-//! The messages of protocol version 1, one enum per direction and channel, and their canonical encoding.
+//! The messages of the protocol, one enum per direction and channel, and their canonical encoding.
 
+use std::fmt;
+
+use crate::VERSION;
 use crate::pose::Update;
 use crate::wire::{Error, Reader, put_blob, put_u16, put_u32, put_u64, put_varint};
 
@@ -65,7 +68,7 @@ pub trait Message: Sized {
 /// Why the node turns a client away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// The client's version is outside the node's range.
+    /// The client's version is outside the node's range. Its bytes, like the hello's, are the same in every version.
     Version {
         /// Oldest version the node speaks.
         oldest: u16,
@@ -82,6 +85,27 @@ pub enum Refusal {
     Protocol,
     /// The instance was closed.
     Closed,
+}
+
+/// What a player is told.
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Refusal::Version { oldest, .. } if oldest > VERSION => write!(
+                f,
+                "please update CIVBB: this version (protocol {VERSION}) is too old for the node (protocol {oldest})"
+            ),
+            Refusal::Version { newest, .. } => write!(
+                f,
+                "the node's CIVBB (protocol {newest}) is older than this one (protocol {VERSION}): its host has to update"
+            ),
+            Refusal::NoInstance => f.write_str("the node has no such instance"),
+            Refusal::Full => f.write_str("the instance or the node is full"),
+            Refusal::Denied => f.write_str("the node does not let this client in"),
+            Refusal::Protocol => f.write_str("the node did not understand this client"),
+            Refusal::Closed => f.write_str("the instance was closed"),
+        }
+    }
 }
 
 impl Refusal {
@@ -119,7 +143,10 @@ impl Refusal {
 /// Client to node, on the reliable control stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientControl {
-    /// First message of a connection. Its tag and version (the first three bytes) are frozen across versions.
+    /// First message of a connection. **Its bytes never change, in no version**: tag 1, version, build, and nothing after
+    /// them, in a frame on the first stream; nor do those of the answer to a wrong version, [`Refusal::Version`]. A node can
+    /// then tell a client of any other version that it is one (ADR 0181). What a newer hello needs goes into a new message
+    /// after the welcome.
     Hello {
         /// The protocol version the client speaks.
         version: u16,
