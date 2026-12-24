@@ -29,6 +29,7 @@ use crate::frame::Runtime;
 use crate::gamepad::{Pad, Turning};
 use crate::gpu::Gpu;
 use crate::hearing::{Devices, Hearing};
+use crate::island::Island;
 use crate::menu::ExpressionMenu;
 use crate::mirror::Mirror;
 use crate::net::remote::{Library, Loader};
@@ -202,42 +203,18 @@ pub fn grid(copies: u32, spacing: f32) -> Vec<Vec3> {
         .collect()
 }
 
-/// A placement as a column-major matrix.
-pub fn matrix(p: &Pose) -> Mat4 {
-    let [x, y, z, w] = p.rot;
-    let s = p.scale;
-    [
-        (1.0 - 2.0 * (y * y + z * z)) * s,
-        2.0 * (x * y + z * w) * s,
-        2.0 * (x * z - y * w) * s,
-        0.0,
-        2.0 * (x * y - z * w) * s,
-        (1.0 - 2.0 * (x * x + z * z)) * s,
-        2.0 * (y * z + x * w) * s,
-        0.0,
-        2.0 * (x * z + y * w) * s,
-        2.0 * (y * z - x * w) * s,
-        (1.0 - 2.0 * (x * x + y * y)) * s,
-        0.0,
-        p.pos[0],
-        p.pos[1],
-        p.pos[2],
-        1.0,
-    ]
-}
-
-/// The matrices that skin `mesh` given the nodes' world placements, into `out`: joint world times inverse bind
-/// per skin joint, or the mesh node's placement for an unskinned mesh.
-pub fn skin_matrices(mesh: &Mesh, world: &[Pose], out: &mut Vec<Mat4>) {
+/// The matrices that skin `mesh` as `island` stands after its last step, into `out`: joint world times inverse bind per
+/// skin joint, or the mesh node's placement for an unskinned mesh.
+pub fn skin_matrices(mesh: &Mesh, island: &Island, out: &mut Vec<Mat4>) {
     out.clear();
     match &mesh.skin {
         Some(skin) if !skin.joints.is_empty() => out.extend(
             skin.joints
                 .iter()
                 .zip(&skin.inverse_bind)
-                .map(|(&j, ib)| mat4_mul(&matrix(&world[j as usize]), ib)),
+                .map(|(&j, ib)| mat4_mul(&island.matrix(j), ib)),
         ),
-        _ => out.push(matrix(&world[mesh.node as usize])),
+        _ => out.push(island.matrix(mesh.node)),
     }
 }
 

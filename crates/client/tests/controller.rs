@@ -33,6 +33,18 @@ fn walk(w: &WorldMesh, b: &mut Body, walk: Vec3, seconds: f32) -> Vec<(Vec3, boo
         .collect()
 }
 
+/// A world's walls stand where they are drawn when their nodes are stretched, as Unity's scaled cubes are (#253).
+#[test]
+fn stretched_parts_are_walked_on_where_they_are_drawn() {
+    let mut document = civbb_corpus::world();
+    let flat = WorldMesh::from_document(&document, Pose::IDENTITY);
+    document.hierarchy.nodes[0].rest.scale = [1.0, 3.0, 0.5];
+    let stretched = WorldMesh::from_document(&document, Pose::IDENTITY);
+    for (a, b) in flat.triangles.iter().zip(&stretched.triangles) {
+        assert_eq!(a.map(|[x, y, z]| [x, 3.0 * y, 0.5 * z]), *b);
+    }
+}
+
 #[test]
 fn stairs_climb_to_the_platform_on_the_ground() {
     let w = world();

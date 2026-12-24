@@ -154,12 +154,12 @@ impl IslandSnapshot {
         island.materials(&mut self.materials);
         self.joints.resize(avatar.meshes.len(), None);
         self.slots.resize_with(avatar.meshes.len(), Vec::new);
-        let (world, active) = (island.world(), island.active());
+        let active = island.active();
         let hidden = island.hidden().filter(|_| seen != Seen::InMirror);
         for (m, mesh) in avatar.meshes.iter().enumerate() {
             if active[mesh.node as usize] {
                 let joints = self.joints[m].get_or_insert_with(Vec::new);
-                skin_matrices(mesh, world, joints);
+                skin_matrices(mesh, island, joints);
                 if let Some((under, head)) = hidden {
                     shrink(mesh, under, head.pos, joints);
                 }

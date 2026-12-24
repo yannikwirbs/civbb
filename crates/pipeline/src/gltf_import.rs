@@ -23,6 +23,7 @@ mod material;
 mod mesh;
 mod native;
 pub use native::schemas;
+mod scale;
 mod source;
 mod tangents;
 mod unity_clip;
@@ -140,6 +141,7 @@ pub fn import(
     }
     im.native_nodes_and_materials()?;
     im.tangents()?;
+    im.node_scales();
     let mut avatar = Document {
         name: vrm.as_ref().and_then(|v| v.name.clone()).unwrap_or(name),
         hierarchy: Hierarchy {

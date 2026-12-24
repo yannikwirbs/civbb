@@ -33,7 +33,7 @@ pub const MIRROR: [Vec3; 3] = [[0.0, 1.5, 3.0], [-4.0, 0.0, 0.0], [0.0, 1.5, 0.0
 
 /// Flat-shaded triangles of one material.
 #[derive(Default)]
-struct Part {
+pub(crate) struct Part {
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
     indices: Vec<u32>,
@@ -41,7 +41,7 @@ struct Part {
 
 impl Part {
     /// A planar polygon, corners counter-clockwise seen from the side it faces.
-    fn face(&mut self, corners: &[Vec3]) {
+    pub(crate) fn face(&mut self, corners: &[Vec3]) {
         let n = normalize(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
         let first = self.positions.len() as u32;
         self.positions.extend_from_slice(corners);
@@ -69,7 +69,7 @@ impl Part {
         self.face(&[[x1, 0.0, z0], [x1, height, z1], [x1, 0.0, z1]]);
     }
 
-    fn mesh(self, name: &str, material: u32) -> Mesh {
+    pub(crate) fn mesh(self, name: &str, material: u32) -> Mesh {
         Mesh {
             name: name.into(),
             node: 0,

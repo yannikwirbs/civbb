@@ -5,11 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use civbb_anim::{Controller, Instance};
-use civbb_core::math::Pose;
+use civbb_core::math::{Pose, transform_point};
 use civbb_format::Document;
 use civbb_format::animator::COMPILER_PARAMETER_PREFIX;
 use civbb_format::cost::{Light, Parity, Region, Rig, RigView, StateParity, Thresholds, ViewScore};
-use civbb_format::math::{Mat4, Vec3};
+use civbb_format::math::Vec3;
 use civbb_format::state::Platform;
 use civbb_render::Renderer;
 use civbb_render::forward::{AMBIENT, LIGHT_COLOR, LIGHT_TOWARDS};
@@ -280,7 +280,6 @@ pub fn rest_bounds(avatar: &Document) -> (Vec3, Vec3) {
 pub fn placed(avatar: &Document, island: &Island) -> Vec<Vec<Vec3>> {
     let mut weights = Vec::new();
     island.shape_weights(&mut weights);
-    let world = island.world();
     let mut out = Vec::new();
     for (mesh, weights) in avatar.meshes.iter().zip(&weights) {
         let mut pos = mesh.positions.clone();
@@ -299,23 +298,19 @@ pub fn placed(avatar: &Document, island: &Island) -> Vec<Vec<Vec3>> {
                 .map(|((p, js), ws)| {
                     let mut v = [0.0; 3];
                     for (&j, &w) in js.iter().zip(ws).filter(|(_, w)| **w != 0.0) {
-                        let q = world[s.joints[j as usize] as usize].point(transform(&s.inverse_bind[j as usize], *p));
+                        let bound = transform_point(&s.inverse_bind[j as usize], *p);
+                        let q = island.place(s.joints[j as usize], bound);
                         (0..3).for_each(|k| v[k] += w * q[k]);
                     }
                     v
                 })
                 .collect(),
-            _ => pos.iter().map(|p| world[mesh.node as usize].point(*p)).collect(),
+            _ => pos.iter().map(|p| island.place(mesh.node, *p)).collect(),
         };
         // Signed zeros compare equal but sort apart.
         out.push(placed.iter().map(|p| p.map(|x| x + 0.0)).collect());
     }
     out
-}
-
-/// A column-major matrix applied to a point.
-fn transform(m: &Mat4, p: Vec3) -> Vec3 {
-    std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
 }
 
 /// Renders `test` and, for a package, the reference with the reference's [`rig`] (a Unity reference's hand-off rig)

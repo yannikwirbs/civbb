@@ -1,7 +1,7 @@
 //! Frustum culling of mesh instances before skinning (design doc §6, ADR 0077): conservative world bounds from
 //! per-joint spheres and the frame's skinning matrices.
 
-use civbb_core::math::{length, sub};
+use civbb_core::math::{length, sub, transform_point};
 use civbb_format::math::{Mat4, Vec3};
 use civbb_format::mesh::Mesh;
 
@@ -83,13 +83,10 @@ impl MeshBounds {
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         for (sphere, m) in self.spheres.iter().zip(matrices) {
             let Some((c, r)) = sphere else { continue };
-            let centre: Vec3 = std::array::from_fn(|k| m[k] * c[0] + m[4 + k] * c[1] + m[8 + k] * c[2] + m[12 + k]);
-            // The largest column length bounds how far the matrix stretches any direction.
-            let stretch = (0..3)
-                .map(|col| length([m[col * 4], m[col * 4 + 1], m[col * 4 + 2]]))
-                .fold(0.0, f32::max);
-            let radius = (r + pad) * stretch;
+            let centre = transform_point(m, *c);
             for k in 0..3 {
+                // The sphere becomes an ellipsoid, which reaches as far along an axis as that row of the matrix is long.
+                let radius = (r + pad) * length([m[k], m[4 + k], m[8 + k]]);
                 lo[k] = lo[k].min(centre[k] - radius);
                 hi[k] = hi[k].max(centre[k] + radius);
             }

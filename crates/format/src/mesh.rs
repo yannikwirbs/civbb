@@ -19,7 +19,8 @@ pub struct Mesh {
     pub node: NodeIndex,
     /// Vertex positions.
     pub positions: Vec<Vec3>,
-    /// Vertex normals.
+    /// Vertex normals. The node's or the joints' world matrices turn them as they are, so on an unevenly scaled node those of
+    /// a rigid mesh are the surface's times the inverse of that matrix's square (ADR 0189).
     pub normals: Vec<Vec3>,
     /// Tangents with handedness in `w`; empty if absent.
     pub tangents: Vec<[f32; 4]>,
@@ -30,7 +31,8 @@ pub struct Mesh {
     /// Skinning data; `None` for rigid meshes, which follow `node`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skin: Option<Skin>,
-    /// Triangle list indices.
+    /// Triangle list indices, counter-clockwise from outside as drawn at rest: turned round below mirrored nodes, unlike
+    /// glTF's (ADR 0189).
     pub indices: Vec<u32>,
     /// Index ranges, one per material.
     pub submeshes: Vec<Submesh>,

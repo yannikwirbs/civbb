@@ -2,7 +2,7 @@
 //! jumps, walkable slopes, steps and sliding along walls; Jolt's `CharacterVirtual` takes its place with Jolt.
 
 use bevy_ecs::prelude::*;
-use civbb_core::math::{Pose, add, cross, dot, length, scale, sub, world_poses};
+use civbb_core::math::{Pose, add, cross, dot, length, scale, sub, transform_point, world_matrices};
 use civbb_format::Document;
 use civbb_format::math::Vec3;
 
@@ -51,12 +51,12 @@ impl WorldMesh {
         let nodes = &document.hierarchy.nodes;
         let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
         let rest: Vec<_> = nodes.iter().map(|n| n.rest).collect();
-        let world = world_poses(&parents, origin, &rest);
+        let world = world_matrices(&parents, origin, &rest);
         let mut triangles = Vec::new();
         for m in document.meshes.iter().filter(|m| m.skin.is_none()) {
-            let place = world[m.node as usize];
+            let place = &world[m.node as usize];
             for t in m.indices.as_chunks::<3>().0 {
-                triangles.push(t.map(|i| place.point(m.positions[i as usize])));
+                triangles.push(t.map(|i| transform_point(place, m.positions[i as usize])));
             }
         }
         Self { triangles }
