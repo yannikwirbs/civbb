@@ -3,7 +3,7 @@
 
 use civbb_format::animator::{EntryOp, PosePart, PoseSource, Remap};
 use civbb_format::audio::{AudioAction, AudioClipIndex, AudioSourceIndex, ClipChoice, ClipOrder, RandomRange};
-use civbb_format::state::{Entry, EntryKind, Platform};
+use civbb_format::state::{Entry, EntryKind, Platform, Range};
 
 /// A platform value's value for an avatar standing still on the ground at its own scale, which an instance starts
 /// at (#86); `None` leaves the entry's default until the engine sets it. A creator's default of 0 for `Grounded`
@@ -17,11 +17,22 @@ pub fn at_rest(p: Platform) -> Option<f32> {
     }
 }
 
-/// `v` as a parameter of type `kind` holds it: ints round, bools and triggers are 1 when not 0 (ADR 0011).
+/// The type whose values `e` holds, for [`coerce`]: a float or int with an int range holds whole numbers, and with the
+/// range 0 to 1 it is a bool (ADR 0199).
+pub fn held(e: &Entry) -> EntryKind {
+    match (e.kind, e.range) {
+        (EntryKind::Float | EntryKind::Int, Some(Range::Int { min: 0, max: 1 })) => EntryKind::Bool,
+        (EntryKind::Float, Some(Range::Int { .. })) => EntryKind::Int,
+        (kind, _) => kind,
+    }
+}
+
+/// `v` as an entry that holds `kind` ([`held`]) takes it: ints round, halves to the even number, bools and triggers are
+/// 1 when not 0 (ADR 0011, ADR 0199).
 pub fn coerce(kind: EntryKind, v: f32) -> f32 {
     match kind {
         EntryKind::Float => v,
-        EntryKind::Int => v.round(),
+        EntryKind::Int => v.round_ties_even(),
         EntryKind::Bool | EntryKind::Trigger => f32::from(u8::from(v != 0.0)),
     }
 }
@@ -45,6 +56,7 @@ impl Rng {
 /// Applies entry operations in order.
 pub fn drive(ops: &[EntryOp], decls: &[Entry], params: &mut [f32], rng: &mut Rng) {
     for op in ops {
+        let kind = |param: u32| held(&decls[param as usize]);
         let (dst, v) = match *op {
             EntryOp::Set { param, value } => (param, value),
             EntryOp::Add { param, value } => (param, params[param as usize] + value),
@@ -55,7 +67,7 @@ pub fn drive(ops: &[EntryOp], decls: &[Entry], params: &mut [f32], rng: &mut Rng
                 chance,
             } => {
                 let r = rng.unit();
-                let v = match decls[param as usize].kind {
+                let v = match kind(param) {
                     EntryKind::Float => min + r * (max - min),
                     // Inclusive integer range.
                     EntryKind::Int => (min + r * (max - min + 1.0)).floor().min(max),
@@ -73,10 +85,11 @@ pub fn drive(ops: &[EntryOp], decls: &[Entry], params: &mut [f32], rng: &mut Rng
                     Some(Remap { to: [c, _], .. }) => c,
                     None => v,
                 };
-                (dst, v)
+                // Unlike every other conversion, a copy to an int rounds down (ADR 0199).
+                (dst, if kind(dst) == EntryKind::Int { v.floor() } else { v })
             }
         };
-        params[dst as usize] = coerce(decls[dst as usize].kind, v);
+        params[dst as usize] = coerce(kind(dst), v);
     }
 }
 

@@ -93,20 +93,20 @@ impl Entry {
         }
     }
 
-    /// `value` as its wire code in the low [`Entry::sync_bits`] bits: clamped to the range, ints rounded, ranged
+    /// `value` as its wire code in the low [`Entry::sync_bits`] bits: clamped to the range, ints rounded (halves to even), ranged
     /// floats quantised to `2^bits - 2` equal steps so the midpoint is exact (ADR 0098).
     pub fn encode(&self, value: f32) -> u32 {
         match (self.kind, self.range) {
             (EntryKind::Bool | EntryKind::Trigger, _) => u32::from(value != 0.0),
             (_, Some(Range::Int { min, max })) => {
-                let v = (value.round() as i64).clamp(i64::from(min), i64::from(max));
+                let v = (value.round_ties_even() as i64).clamp(i64::from(min), i64::from(max));
                 (v - i64::from(min)) as u32
             }
             (_, Some(Range::Float { min, max, bits })) => {
                 let t = ((value - min) / (max - min)).clamp(0.0, 1.0);
                 (t * float_steps(bits) as f32).round() as u32
             }
-            (EntryKind::Int, None) => value.round() as i32 as u32,
+            (EntryKind::Int, None) => value.round_ties_even() as i32 as u32,
             (EntryKind::Float, None) => value.to_bits(),
         }
     }
@@ -438,6 +438,9 @@ mod tests {
             (-9.0, -3.0),
             (300.0, 252.0),
             (1.6, 2.0),
+            (0.5, 0.0),
+            (2.5, 2.0),
+            (3.5, 4.0),
         ] {
             assert_eq!(round_trip(&int, v), back, "int {v}");
         }

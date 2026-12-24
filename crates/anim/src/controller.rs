@@ -11,7 +11,7 @@ use civbb_format::math::{Quat, Transform};
 use civbb_format::state::{EntryIndex, Platform, StateTable};
 
 use crate::action::{
-    AudioEvent, NO_PICK, PoseSources, Rng, at_rest, audio_enter, audio_exit, coerce, drive, part_index,
+    AudioEvent, NO_PICK, PoseSources, Rng, at_rest, audio_enter, audio_exit, coerce, drive, held, part_index,
 };
 use crate::bind::{Bound, Slot, Target, bind};
 use crate::constraint::{Constraints, Scratch};
@@ -193,7 +193,7 @@ impl Controller {
                 .collect()
         });
         let state = avatar.state.clone();
-        let start = state.entries.iter().map(|e| coerce(e.kind, e.default)).collect();
+        let start = state.entries.iter().map(|e| coerce(held(e), e.default)).collect();
         Some(Self {
             animator,
             state,
@@ -334,7 +334,7 @@ impl Instance {
     /// Sets a platform value if the state table has its entry, converted to the entry's type.
     pub fn set_platform(&mut self, c: &Controller, platform: Platform, value: f32) {
         if let Some(p) = c.param(platform.name()) {
-            self.params[p as usize] = coerce(c.state.entries[p as usize].kind, value);
+            self.params[p as usize] = coerce(held(&c.state.entries[p as usize]), value);
         }
     }
 
