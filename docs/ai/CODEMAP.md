@@ -601,6 +601,7 @@ Internal deps: none
 - `docs/adr/0186-tangents-for-normal-maps.md`: 0186: The importer computes missing tangents with MikkTSpace; the renderer leaves a normal map out where there is none
 - `docs/adr/0187-what-the-microphone-goes-through.md`: 0187: What the microphone goes through: echo cancellation, noise suppression, automatic gain
 - `docs/adr/0188-a-packages-root-has-a-memory-limit.md`: 0188: A package's root has a memory limit, kept by our own CBOR reader
+- `docs/adr/0191-the-encoder-expects-loss.md`: 0191: The voice encoder always expects 5 % of its packets to be lost
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
