@@ -12,6 +12,7 @@ use civbb_audio::clip::Clip;
 use civbb_audio::lips::Mouth;
 use civbb_core::math::{Pose, evenly_scaled, length, sub, transform_point, world_matrices_into, world_poses_into};
 use civbb_core::{Counters, System};
+use civbb_dynamics::Drawn;
 use civbb_dynamics::contact::{Participant, Receiver};
 use civbb_dynamics::{ContactRig, ContactState, State};
 use civbb_format::Document;
@@ -602,6 +603,11 @@ impl Island {
             rig: self.felt.as_ref().unwrap_or(&self.model.contacts),
             state: &mut self.contacts,
             world: &self.world,
+            drawn: (!self.matrices.is_empty()).then_some(Drawn {
+                parents: &self.model.parents,
+                locals: &self.locals,
+                matrices: &self.matrices,
+            }),
             active: &self.active,
             local: self.local,
         }

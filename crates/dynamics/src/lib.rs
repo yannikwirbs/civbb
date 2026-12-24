@@ -9,3 +9,4 @@ mod world;
 pub use contact::{ContactRig, ContactState};
 pub use rig::Rig;
 pub use solver::{ChainParams, State};
+pub use world::Drawn;

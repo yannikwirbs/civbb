@@ -2,9 +2,11 @@
 //! capsules, scale and clamps, inactive nodes, OnEnter speed, and the grid against brute force (`tests/vrc_contact.rs`
 //! has the SDK recordings).
 
-use civbb_core::math::{Pose, euler_to_quat};
+use civbb_core::math::{
+    IDENTITY, Pose, add, euler_to_quat, length, rotate, scale, sub, transform_point, world_matrices, world_poses,
+};
 use civbb_dynamics::contact::{Participant, segment_distance, step};
-use civbb_dynamics::{ContactRig, ContactState};
+use civbb_dynamics::{ContactRig, ContactState, Drawn};
 use civbb_format::Document;
 use civbb_format::dynamics::*;
 use civbb_format::hierarchy::{Hierarchy, Node};
@@ -99,6 +101,7 @@ impl Scene {
                 rig,
                 state,
                 world: std::slice::from_ref(&self.poses[i]),
+                drawn: None,
                 active: std::slice::from_ref(&self.active[i]),
                 local: self.local[i],
             })
@@ -347,6 +350,237 @@ fn contacts_on_mirrored_nodes_keep_their_size() {
                 close(s.value(), touches);
             }
         }
+    }
+}
+
+/// A part and a hand that passes it, their contacts as frames of values: a receiver of every shape and kind on the part,
+/// turned and set off from its node. The part hangs below a node with `side`'s rotation and scale; `mirrored` flips the
+/// rest of the scene. With `drawn` off the contacts see poses only.
+fn passes(side: ([f32; 4], Vec3), mirrored: bool, drawn: bool) -> Vec<Vec<f32>> {
+    let flip = |v: Vec3| if mirrored { [-v[0], v[1], v[2]] } else { v };
+    let shapes = [
+        sphere(0.12),
+        ContactShape::Capsule {
+            radius: 0.06,
+            height: 0.4,
+        },
+        ContactShape::Box { size: [0.1, 0.3, 0.2] },
+    ];
+    let kinds = [ReceiverKind::Constant, ReceiverKind::OnEnter, ReceiverKind::Proximity];
+    let mut receivers = Vec::new();
+    for shape in shapes {
+        for (kind, face) in kinds
+            .map(|k| (k, false))
+            .into_iter()
+            .chain([(ReceiverKind::Proximity, true)])
+        {
+            let mut r = receiver(shape, kind);
+            r.face = face && matches!(shape, ContactShape::Box { .. });
+            (r.volume.node, r.volume.position) = (2, [0.1, 0.15, -0.05]);
+            r.volume.rotation = euler_to_quat([25.0, 40.0, 65.0]);
+            receivers.push(r);
+        }
+    }
+    let node = |parent, translation, turn, scale| Node {
+        name: String::new(),
+        parent,
+        rest: Transform {
+            translation,
+            rotation: turn,
+            scale,
+        },
+        active: true,
+    };
+    let mut part = avatar(vec![], receivers);
+    part.hierarchy.nodes = vec![
+        node(None, [0.0, 1.0, 0.0], IDENTITY, [1.0; 3]),
+        node(Some(0), [0.0; 3], side.0, side.1),
+        node(Some(1), [0.2, 0.1, 0.05], euler_to_quat([10.0, 30.0, 20.0]), [1.2; 3]),
+    ];
+    let hand = ContactShape::Capsule {
+        radius: 0.03,
+        height: 0.2,
+    };
+    let rigs = [
+        ContactRig::new(&part),
+        ContactRig::new(&avatar(vec![sender(hand, &["Hand"])], vec![])),
+    ];
+    let mut states = rigs.each_ref().map(ContactState::new);
+    let parents: Vec<_> = part.hierarchy.nodes.iter().map(|n| n.parent).collect();
+    let locals: Vec<_> = part.hierarchy.nodes.iter().map(|n| n.rest).collect();
+    let turned = |[x, y, z, w]: [f32; 4]| if mirrored { [x, -y, -z, w] } else { [x, y, z, w] };
+    // Where the middle of the receivers is in the scene that is not mirrored.
+    let middle = {
+        let mut plain = locals.clone();
+        (plain[1].rotation, plain[1].scale) = (IDENTITY, [1.0; 3]);
+        world_poses(&parents, Pose::IDENTITY, &plain)[2].point([0.1, 0.15, -0.05])
+    };
+    let mut seen = Vec::new();
+    for f in 0..240 {
+        let t = f as f32 / 60.0;
+        let walk = Pose {
+            pos: [0.3 * t, 0.0, 0.1 * t],
+            rot: euler_to_quat([0.0, 40.0 * t, 0.0]),
+            scale: 1.0,
+        };
+        let origin = Pose {
+            pos: flip(walk.pos),
+            rot: turned(walk.rot),
+            scale: 1.0,
+        };
+        let mut world = world_poses(&parents, origin, &locals);
+        let matrices = world_matrices(&parents, origin, &locals);
+        for (p, m) in world.iter_mut().zip(&matrices) {
+            p.pos = transform_point(m, [0.0; 3]);
+        }
+        let around = [0.25 * (5.0 * t).sin(), 0.3 * (3.1 * t).cos(), 0.2 * (7.3 * t).sin()];
+        let hand = [Pose {
+            pos: flip(add(walk.point(middle), around)),
+            rot: turned(euler_to_quat([90.0 * t, 50.0 * t, 0.0])),
+            scale: 1.0,
+        }];
+        let [a, b] = &mut states;
+        let mut ps = [
+            Participant {
+                id: 1,
+                rig: &rigs[0],
+                state: a,
+                world: &world,
+                drawn: drawn.then_some(Drawn {
+                    parents: &parents,
+                    locals: &locals,
+                    matrices: &matrices,
+                }),
+                active: &[true; 3],
+                local: true,
+            },
+            Participant {
+                id: 2,
+                rig: &rigs[1],
+                state: b,
+                world: &hand,
+                drawn: None,
+                active: &[true],
+                local: true,
+            },
+        ];
+        step(&mut ps, |_, _| true, 1.0 / 60.0);
+        seen.push(states[0].values().to_vec());
+    }
+    seen
+}
+
+/// Three ways to write the same mirror image: its contacts touch as the part's do in the mirror (ADR 0200).
+#[test]
+fn a_mirrored_parts_contacts_touch_as_the_mirror_image() {
+    let want = passes((IDENTITY, [1.0; 3]), false, true);
+    for i in 0..want[0].len() {
+        let some = want.iter().filter(|v| v[i] > 0.0).count();
+        assert!((1..200).contains(&some), "receiver {i} touched in {some} frames");
+    }
+    for mirror in [
+        (IDENTITY, [-1.0, 1.0, 1.0]),
+        (euler_to_quat([0.0, 0.0, 180.0]), [1.0, -1.0, 1.0]),
+        (euler_to_quat([180.0, 0.0, 0.0]), [-1.0; 3]),
+    ] {
+        let got = passes(mirror, true, true);
+        for (f, (a, b)) in got.iter().zip(&want).enumerate() {
+            for (i, (a, b)) in a.iter().zip(b).enumerate() {
+                assert!((a - b).abs() < 1e-3, "{mirror:?}, frame {f}, receiver {i}: {a} for {b}");
+            }
+        }
+    }
+    // A node scaled by -1 on every axis needs no matrices: its avatar may have none.
+    let flipped = (euler_to_quat([180.0, 0.0, 0.0]), [-1.0; 3]);
+    for (a, b) in passes(flipped, true, false).iter().flatten().zip(want.iter().flatten()) {
+        assert!((a - b).abs() < 1e-3, "without matrices: {a} for {b}");
+    }
+    // Nodes without such a scale above them keep their bits.
+    let bits = |v: Vec<Vec<f32>>| -> Vec<u32> { v.into_iter().flatten().map(f32::to_bits).collect() };
+    assert_eq!(bits(want), bits(passes((IDENTITY, [1.0; 3]), false, false)));
+}
+
+/// Below a node scaled by axis a contact is where its offset is drawn, and a capsule lies along its drawn axis.
+#[test]
+fn a_contact_below_an_uneven_scale_is_where_it_is_drawn() {
+    let (parents, locals) = (
+        [None, Some(0)],
+        [
+            Transform {
+                scale: [1.0, 3.0, 0.5],
+                ..Transform::IDENTITY
+            },
+            Transform {
+                rotation: euler_to_quat([20.0, 30.0, 40.0]),
+                ..Transform::IDENTITY
+            },
+        ],
+    );
+    let origin = Pose {
+        pos: [5.0, 1.0, -3.0],
+        ..Pose::IDENTITY
+    };
+    let (world, matrices) = (
+        world_poses(&parents, origin, &locals),
+        world_matrices(&parents, origin, &locals),
+    );
+    let (offset, turn) = ([0.1, 0.2, 0.3], euler_to_quat([0.0, 0.0, 70.0]));
+    let centre = transform_point(&matrices[1], offset);
+    let along = sub(
+        transform_point(&matrices[1], add(offset, rotate(turn, [0.0, 1.0, 0.0]))),
+        centre,
+    );
+    // The capsule's end is 0.5 from its middle.
+    let end = add(centre, scale(along, 0.5 / length(along)));
+    let mut r = receiver(
+        ContactShape::Capsule {
+            radius: 0.01,
+            height: 1.0,
+        },
+        ReceiverKind::Constant,
+    );
+    (r.volume.node, r.volume.position, r.volume.rotation) = (1, offset, turn);
+    let rigs = [
+        ContactRig::new(&avatar(vec![], vec![r])),
+        ContactRig::new(&avatar(vec![sender(sphere(0.01), &["Hand"])], vec![])),
+    ];
+    for (at, touches) in [
+        (centre, 1.0),
+        (end, 1.0),
+        (add(centre, scale(along, 0.55 / length(along))), 0.0),
+    ] {
+        let mut states = rigs.each_ref().map(ContactState::new);
+        let [a, b] = &mut states;
+        let hand = [Pose {
+            pos: at,
+            ..Pose::IDENTITY
+        }];
+        let mut ps = [
+            Participant {
+                id: 1,
+                rig: &rigs[0],
+                state: a,
+                world: &world,
+                drawn: Some(Drawn {
+                    parents: &parents,
+                    locals: &locals,
+                    matrices: &matrices,
+                }),
+                active: &[true; 2],
+                local: true,
+            },
+            Participant {
+                id: 2,
+                rig: &rigs[1],
+                state: b,
+                world: &hand,
+                drawn: None,
+                active: &[true],
+                local: true,
+            },
+        ];
+        step(&mut ps, |_, _| true, 1.0 / 60.0);
+        close(states[0].values()[0], touches);
     }
 }
 

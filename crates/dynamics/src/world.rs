@@ -2,7 +2,7 @@
 //! that points and directions are where they are drawn (ADR 0192).
 
 use civbb_format::hierarchy::NodeIndex;
-use civbb_format::math::{Transform, Vec3};
+use civbb_format::math::{Mat4, Transform, Vec3};
 
 use civbb_core::math::{Pose, add, conj, cross, dot, evenly_scaled, length, rotate, scale};
 
@@ -78,6 +78,26 @@ impl Place {
 /// Whether a pose holds all of the node's scale.
 fn plain(l: &Transform) -> bool {
     l.scale[0] >= 0.0 && evenly_scaled(std::slice::from_ref(l))
+}
+
+/// An avatar's nodes as they are drawn, for contacts (ADR 0200).
+#[derive(Clone, Copy, Debug)]
+pub struct Drawn<'a> {
+    /// Each node's parent.
+    pub parents: &'a [Option<NodeIndex>],
+    /// Each node's local transform.
+    pub locals: &'a [Transform],
+    /// Each node's world matrix ([`civbb_core::math::world_matrices`]).
+    pub matrices: &'a [Mat4],
+}
+
+impl<'a> Drawn<'a> {
+    /// The matrix of node `n`, if it is at or below a mirrored or uneven scale; elsewhere its [`Pose`] says it all.
+    pub(crate) fn shaped(&self, n: NodeIndex) -> Option<&'a Mat4> {
+        let mut up = std::iter::successors(Some(n), |&n| self.parents[n as usize]);
+        up.any(|n| !plain(&self.locals[n as usize]))
+            .then(|| &self.matrices[n as usize])
+    }
 }
 
 /// Every node placed in the world.

@@ -7,7 +7,11 @@ use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::state::EntryIndex;
 
-use civbb_core::math::{Pose, add, conj, cross, dot, length, mul, qnormalize, rotate, scale, sub};
+use civbb_core::math::{
+    Pose, add, conj, cross, dot, from_to, length, mul, qnormalize, rotate, scale, sub, transform_point, unit,
+};
+
+use crate::world::Drawn;
 
 /// Largest radius after scaling, metres.
 pub const MAX_RADIUS: f32 = 3.0;
@@ -164,6 +168,8 @@ pub struct Participant<'a> {
     pub state: &'a mut ContactState,
     /// Every node's world pose after dynamics.
     pub world: &'a [Pose],
+    /// Its nodes as they are drawn; `None` when every node scales its axes alike, so that `world` says it all.
+    pub drawn: Option<Drawn<'a>>,
     /// Whether each node is active, its ancestors included.
     pub active: &'a [bool],
     /// This client owns the avatar, so its local-only contacts exist.
@@ -217,13 +223,23 @@ fn place(v: &Volume, p: &Participant, last: Option<Vec3>, dt: f32) -> Option<(Pl
         return None;
     }
     let w = p.world[v.node as usize];
-    let centre = w.point(v.position);
+    let shaped = p.drawn.and_then(|d| d.shaped(v.node));
+    let centre = shaped.map_or_else(|| w.point(v.position), |m| transform_point(m, v.position));
     // Whatever the avatar holds: a mirrored node's sizes stay positive, a rotation never stretches the shape (ADR 0179).
     let (rot, size) = (qnormalize(mul(w.rot, v.rotation)), w.scale.abs());
+    // Below a mirrored or uneven scale the shape's axes point where they are drawn (ADR 0200).
+    let drawn = |axis: Vec3| {
+        let a = rotate(v.rotation, axis);
+        shaped.map_or_else(
+            || rotate(w.rot, scale(a, w.scale)),
+            |m| std::array::from_fn(|r| m[r] * a[0] + m[4 + r] * a[1] + m[8 + r] * a[2]),
+        )
+    };
+    let odd = shaped.is_some() || w.scale < 0.0;
     let round = |radius: f32, height: f32| {
         let radius = (radius * size).min(MAX_RADIUS);
         let half = ((height * size).min(MAX_HEIGHT) * 0.5 - radius).max(0.0);
-        let up = rotate(rot, [0.0, 1.0, 0.0]);
+        let up = (odd.then(|| unit(drawn(AXES[1]))).flatten()).unwrap_or_else(|| rotate(rot, AXES[1]));
         Body::Round {
             a: add(centre, scale(up, -half)),
             b: add(centre, scale(up, half)),
@@ -235,12 +251,23 @@ fn place(v: &Volume, p: &Participant, last: Option<Vec3>, dt: f32) -> Option<(Pl
         ContactShape::Capsule { radius, height } => round(radius, height),
         ContactShape::Box { size: edges } => Body::Box {
             centre,
-            rot,
+            rot: (odd.then(|| facing(drawn(AXES[2]), drawn(AXES[1]))).flatten()).unwrap_or(rot),
             half: edges.map(|s| (s * size).min(MAX_HEIGHT) * 0.5),
         },
     };
     let velocity = last.filter(|_| dt > 0.0).map(|last| scale(sub(centre, last), 1.0 / dt));
     Some((Placed { body, velocity }, centre))
+}
+
+/// The rotation whose +Z points along `z` and whose +Y is as near to `y` as that allows; `None` for flat ones. A mirrored
+/// box is this box: its X sides are alike.
+fn facing(z: Vec3, y: Vec3) -> Option<Quat> {
+    let z = unit(z)?;
+    let y = unit(sub(y, scale(z, dot(y, z))))?;
+    let tilt = from_to(AXES[2], z);
+    let up = rotate(tilt, AXES[1]);
+    let (s, c) = (dot(cross(up, y), z).atan2(dot(up, y)) * 0.5).sin_cos();
+    Some(mul([z[0] * s, z[1] * s, z[2] * s, c], tilt))
 }
 
 /// Buffers a contact pass reuses from one frame to the next, so passes after the first allocate nothing (#139).

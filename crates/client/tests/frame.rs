@@ -67,6 +67,30 @@ fn receiver_values_reach_parameters_on_the_next_frame() {
     assert_eq!(islands[0].animator_mut().unwrap().params[p], 1.0);
 }
 
+/// A contact set off from a mirrored node is touched where it is drawn (ADR 0200).
+#[test]
+fn a_contact_below_a_mirrored_node_is_where_it_is_drawn() {
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    avatar.animator = None;
+    let volume = &mut avatar.contacts.receivers[0].volume;
+    volume.position = [0.0, 1.0, 0.0];
+    let head = volume.node;
+    avatar.contacts.receivers[0].kind = ReceiverKind::Constant;
+    avatar.hierarchy.nodes[head as usize].rest.scale = [-1.0, 1.0, 1.0];
+    let hand = &mut avatar.contacts.senders[0].volume;
+    (hand.node, hand.position) = (0, [0.0; 3]);
+    let mut islands = vec![island(&avatar, 0, true), island(&avatar, 1, false)];
+    frame::step(&mut islands, |_, _| true, DT);
+    assert_eq!(islands[0].contact_values(), [0.0]);
+    // The other avatar's sender goes where the receiver is drawn.
+    let to = islands[0].place(head, [0.0, 1.0, 0.0]);
+    let at = islands[1].place(0, [0.0; 3]);
+    let origin = &mut islands[1].origin;
+    origin.pos = std::array::from_fn(|k| origin.pos[k] + to[k] - at[k]);
+    frame::step(&mut islands, |_, _| true, DT);
+    assert_eq!(islands[0].contact_values(), [1.0]);
+}
+
 /// Chain outputs (ADR 0088) write their entries by index: the bloated corpus's first tail reports its angle.
 #[test]
 fn chain_outputs_reach_their_entries() {
