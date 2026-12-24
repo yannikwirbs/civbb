@@ -695,7 +695,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `add_headset`, after `contacts_system` in `CrossAvatar`) gives the player's island the receivers and pulses
   `TOUCH_PULSE` (15 ms, 0.4) on a hand whose touch starts. Test `tests/touch.rs`. Never felt on a headset (#174).
 - Benchmark on the reference PC (release, bloated, #132): 100 avatars 7.03 ms/frame on 1 worker, 0.756 ms on 16
-  (9.3x); 1000 avatars 71.6 ms to 7.06 ms (10.1x). The bench makes one pool per worker count and drives frames from
+  (9.3x); 1000 avatars 71.6 ms to 7.06 ms (10.1x). 2026-12-25: 7.65 and 0.76 ms, animator 5.1 µs per avatar. The bench makes one pool per worker count and drives frames from
   a fresh thread (`measure` pins it, 1 worker, ADR 0080). Corpus constraints (#57): lean
   2 twist helpers, bloated 67 (twists and tail bones). The constraint pass places only the nodes constraints read
   and keeps its scratch per island (#66): lean 0.97 to 0.49 µs, bloated 12.7 to 9.45 µs per avatar on one worker.

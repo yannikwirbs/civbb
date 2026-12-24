@@ -14,17 +14,17 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 **First for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
 is the guide (ADR 0181). Nothing should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-Code: the avatar fidelity left over from the review and the last sprint, in this order: #256 (exporter: root scale, disabled components,
-EditorOnly), #270 (VRChat's default FX mask, needs new exports: check first what runs without the SDK), #269 and #272 (animator), #268
-(contacts below mirrored scales), #271 and #239 (materials). Then #212, the hub, which #200, #267 and most of M1.7 wait for.
-As a sprint: #256, #269, #268 and #271 are in different crates. #205 needs `corpus/local`, #200 needs #212: neither for a sprint worker.
-#212 is three issues (its last comment).
+Code, in this order: #280 (why the gate takes long: alone on the PC, before any worker; its comment has the first numbers), then the hub:
+#275 (packages), #276 (the client's front end; split it first), #279, #277; #267 and #200 are possible now that the node knows accounts.
+Avatar fidelity beside it: #270 (VRChat's default FX mask: check first what runs without the SDK), #281, #278, #283.
+As a sprint: #275 with #278 or #281. #205 needs `corpus/local`: not for a sprint worker. The next sprint is the first with `sprint-worker`,
+`tools/merge.sh` and refill before merge (ADR 0206): compare it with the baseline in `scratch/loop-todo.md` and tick what holds.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
-cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e` (all need `--merged`);
-`slot-c` exists without builds. Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
+(all need `--merged`). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -44,7 +44,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s63-265` (equal to s62-253 in all 928 views).
+  Last full run: `corpus/local/unity-ref/scores/s64-272` (equal to s63-265 in all 928 views).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -96,6 +96,10 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - In the headset (#247, #248): lying on your back and bending far down before the mirror the avatar doesn't spin; Seated, then My
     height keeps the view; hands close to the face stay visible with a small and a large avatar; with the headset off for a
     minute while someone joins, voices go on.
+  - Hub (#274): two accounts meet by an invite link; the steps are in `crates/hub/README.md` and `examples/visit.rs`.
+  - An avatar resized by its root, and one with an outfit switched by the Mesh Renderer's checkbox (#256): export both again; size, eye
+    height and hands are right, the outfit starts hidden and toggles. An animated Poiyomi or lilToon emission is as bright as in Unity (#239).
+    Toggles that fade show both parts during the fade (#272).
   - Only with an eye-tracking headset (#235): an avatar without face parameters follows your eyes in the mirror and for others.
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
@@ -109,11 +113,10 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-24 (61): #263 closed: Write Defaults as Unity evaluates them (ADR 0185), 19 golden cases out of 2,100 recordings. Each layer
-  group evaluates alone, values are held only while a Write Defaults off motion plays, motionless states freeze or pass through.
-  Parity: rest unchanged, Cokoro seated 0.52 to 0.11, Tessakuchan prone 0.42 to 0.07, HAOLAN without red states. The animator costs 2
-  to 8 µs more per avatar. Filed #264, #265. Next: #202, #253.
 - 2026-12-24 (62): fifth sprint, seven issues closed: #224 (ADR 0187), #243 (ADR 0191), #250 (ADR 0188), #251 (ADR 0186), #253 (ADR 0189),
   #258 and #203 (ADR 0190). Parity: Megumi's hair better in all four views, the other 924 views equal. Filed #266, #267. Next: #202, #254.
 - 2026-12-24 (63): sixth sprint, seven issues closed: #241, #254 (ADR 0192), #255 (ADR 0193), #264 (ADR 0194), #237 (ADR 0195), #266
   (ADR 0196), #265 (ADR 0197); and a closing node no longer announces leaves (#203). Parity unchanged. Filed #268 to #272. Next: #202, #256.
+- 2026-12-25 (64): seventh sprint, eight issues closed: #256 (ADR 0198), #269 (ADR 0199), #268 (ADR 0200), #273 (ADR 0201), #271 (ADR 0202),
+  #239 (ADR 0203), #274 (ADR 0204), #272 (ADR 0205); #212 split into #273 to #276. The loop audit's changes (ADRs 0206, 0207). Filed #273 to
+  #283. Next: #202, #280.
