@@ -124,27 +124,38 @@ impl Scene {
         let index = vk::BufferUsageFlags::INDEX_BUFFER;
         let record = MATERIAL_WORDS as u64 * 4;
         let c = capacity;
-        Ok(Scene {
-            vertices: Pool::new(
-                ctx,
-                c.vertices,
-                true,
-                vec![
-                    ("scene rest vertices", REST, storage),
-                    ("scene attributes", ATTRS, storage),
-                ],
-            )?,
-            deltas: Pool::new(ctx, c.deltas, true, vec![("scene deltas", DELTA, storage)])?,
-            indices: Pool::new(ctx, c.indices, true, vec![("scene indices", 4, index)])?,
+        let vertices = vec![
+            ("scene rest vertices", REST, storage),
+            ("scene attributes", ATTRS, storage),
+        ];
+        let mut pools = Vec::with_capacity(5);
+        let made = [
+            (c.vertices, true, vertices),
+            (c.deltas, true, vec![("scene deltas", DELTA, storage)]),
+            (c.indices, true, vec![("scene indices", 4, index)]),
             // Every frame skins what it draws, so nothing in it is worth copying.
-            skinned: Pool::new(
-                ctx,
-                c.skinned,
-                false,
-                vec![("scene skinned vertices", SKINNED, storage)],
-            )?,
-            materials: Pool::new(ctx, c.materials, true, vec![("scene materials", record, storage)])?,
-            textures: Textures::new(ctx)?,
+            (c.skinned, false, vec![("scene skinned vertices", SKINNED, storage)]),
+            (c.materials, true, vec![("scene materials", record, storage)]),
+        ]
+        .into_iter()
+        .try_for_each(|(n, kept, kinds)| Pool::new(ctx, n, kept, kinds).map(|p| pools.push(p)));
+        let textures = match made.and_then(|()| Textures::new(ctx)) {
+            Ok(t) => t,
+            Err(e) => {
+                // SAFETY: nothing used them yet.
+                pools.into_iter().for_each(|p| unsafe { p.destroy(ctx) });
+                return Err(e);
+            }
+        };
+        let [vertices, deltas, indices, skinned, materials] =
+            pools.try_into().unwrap_or_else(|_| unreachable!("five were made"));
+        Ok(Scene {
+            vertices,
+            deltas,
+            indices,
+            skinned,
+            materials,
+            textures,
             outgrown: Vec::new(),
         })
     }
@@ -161,12 +172,23 @@ impl Scene {
         self.materials.reserve(ctx, extra.materials, old)
     }
 
-    /// The buffers replaced by larger ones since the last call, to be destroyed once the GPU no longer uses them.
+    /// Gives back the memory past the last element taken in each buffer, as [`Scene::reserve`] by moving to new ones: for
+    /// room made for something that then did not fit.
+    pub fn trim(&mut self, ctx: &Context) -> Result<()> {
+        let old = &mut self.outgrown;
+        self.vertices.trim(ctx, old)?;
+        self.indices.trim(ctx, old)?;
+        self.deltas.trim(ctx, old)?;
+        self.skinned.trim(ctx, old)?;
+        self.materials.trim(ctx, old)
+    }
+
+    /// The buffers replaced by others since the last call, to be destroyed once the GPU no longer uses them.
     pub fn take_outgrown(&mut self) -> Vec<Buffer> {
         std::mem::take(&mut self.outgrown)
     }
 
-    /// Uploads a mesh's rest vertices, attributes, indices and blendshape deltas.
+    /// Uploads a mesh's rest vertices, attributes, indices and blendshape deltas; takes nothing when it fails.
     ///
     /// # Panics
     ///
@@ -206,11 +228,10 @@ impl Scene {
             "vertex index out of range"
         );
         let delta_count: usize = mesh.blend_shapes.iter().map(|s| s.deltas.len()).sum();
-        let delta_base = self.deltas.alloc(ctx, delta_count, &mut self.outgrown)?;
         let mut shapes = Vec::with_capacity(mesh.blend_shapes.len());
         let mut deltas = Vec::with_capacity(delta_count * 8);
         for s in &mesh.blend_shapes {
-            shapes.push((delta_base + (deltas.len() / 8) as u32, s.deltas.len() as u32));
+            shapes.push(((deltas.len() / 8) as u32, s.deltas.len() as u32));
             for d in &s.deltas {
                 assert!((d.vertex as usize) < n, "delta vertex out of range");
                 let (p, nrm) = (d.position, d.normal);
@@ -218,30 +239,46 @@ impl Scene {
                 deltas.extend([nrm[0], nrm[1], nrm[2], 0.0].map(f32::to_bits));
             }
         }
-        let vertex_base = self.vertices.alloc(ctx, n, &mut self.outgrown)?;
-        let index_base = self.indices.alloc(ctx, mesh.indices.len(), &mut self.outgrown)?;
-        let v = u64::from(vertex_base);
-        ctx.upload(self.rest(), v * REST, &bytes(&rest))?;
-        ctx.upload(self.attrs(), v * ATTRS, &bytes(&attrs))?;
-        ctx.upload(self.deltas(), u64::from(delta_base) * DELTA, &bytes(&deltas))?;
-        ctx.upload(self.indices(), u64::from(index_base) * 4, &bytes(&mesh.indices))?;
-        Ok(MeshData {
-            vertex_base,
-            vertex_count: n as u32,
-            index_base,
-            index_count: mesh.indices.len() as u32,
-            deltas: (delta_base, delta_count as u32),
+        // Counts stay 0 until their range is taken.
+        let mut data = MeshData {
+            vertex_base: 0,
+            vertex_count: 0,
+            index_base: 0,
+            index_count: 0,
+            deltas: (0, 0),
             shapes,
             joint_count: joint_count as u32,
             submeshes: mesh.submeshes.clone(),
-        })
+        };
+        let added = (|| -> Result<()> {
+            let delta_base = self.deltas.alloc(ctx, delta_count, &mut self.outgrown)?;
+            data.deltas = (delta_base, delta_count as u32);
+            data.shapes.iter_mut().for_each(|(first, _)| *first += delta_base);
+            data.vertex_base = self.vertices.alloc(ctx, n, &mut self.outgrown)?;
+            data.vertex_count = n as u32;
+            data.index_base = self.indices.alloc(ctx, mesh.indices.len(), &mut self.outgrown)?;
+            data.index_count = mesh.indices.len() as u32;
+            let v = u64::from(data.vertex_base);
+            ctx.upload(self.rest(), v * REST, &bytes(&rest))?;
+            ctx.upload(self.attrs(), v * ATTRS, &bytes(&attrs))?;
+            ctx.upload(self.deltas(), u64::from(delta_base) * DELTA, &bytes(&deltas))?;
+            ctx.upload(self.indices(), u64::from(data.index_base) * 4, &bytes(&mesh.indices))
+        })();
+        match added {
+            Ok(()) => Ok(data),
+            Err(e) => {
+                // SAFETY: no frame has seen it.
+                unsafe { self.remove_mesh(data) };
+                Err(e)
+            }
+        }
     }
 
     /// Uploads an RGBA8 texture (`srgb` for colour, linear for data) and returns its bindless index.
     ///
     /// # Panics
     ///
-    /// If `rgba` is not `width * height * 4` bytes, a side is 0 or over 16384, or the array is full.
+    /// If `rgba` is not `width * height * 4` bytes, or a side is 0 or over 16384.
     pub fn add_texture(&mut self, ctx: &Context, width: u32, height: u32, rgba: &[u8], srgb: bool) -> Result<u32> {
         self.textures.add(ctx, width, height, rgba, srgb)
     }
@@ -255,8 +292,7 @@ impl Scene {
     ///
     /// # Panics
     ///
-    /// If `rgba` is not `width * height * 4` bytes, a side is 0 or over 16384, the array is full or `index` is not
-    /// a slot.
+    /// If `rgba` is not `width * height * 4` bytes, a side is 0 or over 16384, or `index` is not a slot.
     pub unsafe fn put_flat_texture(
         &mut self,
         ctx: &Context,
@@ -273,8 +309,7 @@ impl Scene {
     ///
     /// # Panics
     ///
-    /// If a level's size does not match its blocks, the level count is 0 or too many, a side is 0 or over 16384, or
-    /// the array is full.
+    /// If a level's size does not match its blocks, the level count is 0 or too many, or a side is 0 or over 16384.
     pub fn add_bc7_texture(
         &mut self,
         ctx: &Context,
@@ -286,15 +321,16 @@ impl Scene {
         self.textures.add_bc7(ctx, width, height, levels, srgb)
     }
 
-    /// Uploads a material; `textures` maps its texture indices to bindless indices from [`Scene::add_texture`].
+    /// Uploads a material; `textures` maps its texture indices to bindless indices from [`Scene::add_texture`]. Takes
+    /// nothing when it fails.
     pub fn add_material(&mut self, ctx: &Context, material: &Material, textures: &[u32]) -> Result<MaterialId> {
         let index = self.materials.alloc(ctx, 1, &mut self.outgrown)?;
         let record = MATERIAL_WORDS as u64 * 4;
-        ctx.upload(
-            self.materials(),
-            u64::from(index) * record,
-            &bytes(&pack(material, textures)),
-        )?;
+        let words = bytes(&pack(material, textures));
+        if let Err(e) = ctx.upload(self.materials(), u64::from(index) * record, &words) {
+            self.materials.free(index, 1);
+            return Err(e);
+        }
         Ok(MaterialId {
             index,
             key: PipelineKey::of(material),

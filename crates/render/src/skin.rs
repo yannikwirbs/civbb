@@ -70,13 +70,29 @@ impl SkinnedMesh {
         use vk::BufferUsageFlags as U;
         let gpu = MemoryLocation::GpuOnly;
         let storage_dst = U::STORAGE_BUFFER | U::TRANSFER_DST;
-        // Buffers created before an error leak to the allocator; the device is unusable by then anyway.
+        let mut made = Vec::with_capacity(3);
+        for (name, size) in [
+            ("skin joints", u64::from(mesh.joint_count) * 64),
+            ("skin active", mesh.shapes.len() as u64 * 16),
+            ("skin accum", n * 24),
+        ] {
+            match ctx.create_buffer(name, size, storage_dst, gpu) {
+                Ok(b) => made.push(b),
+                Err(e) => {
+                    // SAFETY: nothing used them yet.
+                    made.into_iter().for_each(|b| unsafe { ctx.destroy_buffer(b) });
+                    scene.free_skinned(base, mesh.vertex_count);
+                    return Err(e);
+                }
+            }
+        }
+        let [joints, active, accum] = made.try_into().unwrap_or_else(|_| unreachable!("three were made"));
         Ok(SkinnedMesh {
             rest: mesh.vertex_base,
             shapes: mesh.shapes.clone(),
-            joints: ctx.create_buffer("skin joints", u64::from(mesh.joint_count) * 64, storage_dst, gpu)?,
-            active: ctx.create_buffer("skin active", mesh.shapes.len() as u64 * 16, storage_dst, gpu)?,
-            accum: ctx.create_buffer("skin accum", n * 24, storage_dst, gpu)?,
+            joints,
+            active,
+            accum,
             base,
             vertex_count: mesh.vertex_count,
             joint_count: mesh.joint_count,

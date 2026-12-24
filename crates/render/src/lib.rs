@@ -42,7 +42,7 @@ pub enum Error {
     Load(String),
     /// No device supports Vulkan 1.3 with the needed features and a graphics queue (that can present).
     NoDevice,
-    /// GPU memory could not be allocated.
+    /// GPU memory or a bindless slot could not be allocated. What exists stays usable (ADR 0180).
     Memory(String),
     /// A Vulkan call failed.
     Vk(vk::Result),
@@ -69,7 +69,12 @@ impl std::error::Error for Error {}
 
 impl From<vk::Result> for Error {
     fn from(r: vk::Result) -> Self {
-        Error::Vk(r)
+        match r {
+            vk::Result::ERROR_OUT_OF_DEVICE_MEMORY | vk::Result::ERROR_OUT_OF_HOST_MEMORY => {
+                Error::Memory(r.to_string())
+            }
+            r => Error::Vk(r),
+        }
     }
 }
 

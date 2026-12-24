@@ -4,9 +4,10 @@
 use ash::vk;
 
 use crate::memory::Image;
-use crate::{Context, MemoryLocation, Result};
+use crate::{Context, Error, MemoryLocation, Result};
 
-/// Size of the descriptor array: textures the scene can hold at once.
+/// Size of the descriptor array: textures the scene can hold at once, the last slot only for a flat one (the UI's glyph
+/// atlas), so that avatars cannot take it.
 pub const MAX_TEXTURES: u32 = 4096;
 
 /// The bindless texture array: its set layout, the one set, a shared sampler and the images in it.
@@ -122,7 +123,7 @@ impl Textures {
     ///
     /// # Panics
     ///
-    /// If `rgba` is not `width * height * 4` bytes, a side is 0 or over 16384, or the array is full.
+    /// If `rgba` is not `width * height * 4` bytes, or a side is 0 or over 16384.
     pub(crate) fn add(&mut self, ctx: &Context, width: u32, height: u32, rgba: &[u8], srgb: bool) -> Result<u32> {
         assert_eq!(
             rgba.len() as u64,
@@ -134,6 +135,7 @@ impl Textures {
         } else {
             vk::Format::R8G8B8A8_UNORM
         };
+        self.room(MAX_TEXTURES - 1)?;
         let mut levels = vec![rgba.to_vec()];
         levels.extend(civbb_core::mips::mips(rgba, width, height, srgb));
         let image = self.create(ctx, width, height, levels.len() as u32, format)?;
@@ -150,8 +152,7 @@ impl Textures {
     ///
     /// # Panics
     ///
-    /// If `rgba` is not `width * height * 4` bytes, a side is 0 or over 16384, the array is full or `index` is
-    /// not a slot.
+    /// If `rgba` is not `width * height * 4` bytes, a side is 0 or over 16384, or `index` is not a slot.
     pub(crate) unsafe fn put_flat(
         &mut self,
         ctx: &Context,
@@ -165,6 +166,9 @@ impl Textures {
             u64::from(width) * u64::from(height) * 4,
             "RGBA8 texel count"
         );
+        if index.is_none() {
+            self.room(MAX_TEXTURES)?;
+        }
         let image = self.create(ctx, width, height, 1, vk::Format::R8G8B8A8_UNORM)?;
         let uploaded = upload_levels(ctx, &image, width, height, &[rgba.to_vec()]);
         let Some(index) = index else {
@@ -210,7 +214,7 @@ impl Textures {
     /// # Panics
     ///
     /// If a level is not the size of its 4x4 blocks at 16 bytes each, there are no levels or more than the image
-    /// can have, a side is 0 or over 16384, or the array is full.
+    /// can have, or a side is 0 or over 16384.
     pub(crate) fn add_bc7(
         &mut self,
         ctx: &Context,
@@ -237,9 +241,18 @@ impl Textures {
         } else {
             vk::Format::BC7_UNORM_BLOCK
         };
+        self.room(MAX_TEXTURES - 1)?;
         let image = self.create(ctx, width, height, count, format)?;
         let uploaded = upload_levels(ctx, &image, width, height, levels);
         self.insert(ctx, image, uploaded)
+    }
+
+    /// Fails if `most` textures are loaded.
+    fn room(&self, most: u32) -> Result<()> {
+        if self.len() < most as usize {
+            return Ok(());
+        }
+        Err(Error::Memory(format!("all {most} texture slots are taken")))
     }
 
     /// Creates a sampled 2D image that transfers can write.
@@ -248,7 +261,6 @@ impl Textures {
             (1..=16384).contains(&width) && (1..=16384).contains(&height),
             "texture size {width}x{height}"
         );
-        assert!((self.len() as u32) < MAX_TEXTURES, "bindless texture array full");
         let info = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(format)

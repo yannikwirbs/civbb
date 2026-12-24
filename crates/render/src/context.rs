@@ -11,6 +11,7 @@ use ash::{ext::debug_utils, khr, vk};
 use gpu_allocator::vulkan::{Allocator, AllocatorCreateDesc};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+use crate::memory::Budget;
 use crate::{Error, Result};
 
 const VALIDATION_LAYER: &CStr = c"VK_LAYER_KHRONOS_validation";
@@ -146,6 +147,7 @@ impl Drop for Instance {
 pub struct Context {
     // Dropped before the device is destroyed.
     pub(crate) allocator: ManuallyDrop<Mutex<Allocator>>,
+    pub(crate) budget: Budget,
     device: ash::Device,
     physical: vk::PhysicalDevice,
     queue_family: u32,
@@ -243,6 +245,7 @@ impl Context {
         };
         Ok(Context {
             allocator: ManuallyDrop::new(Mutex::new(allocator)),
+            budget: Budget::default(),
             device,
             physical,
             queue_family,
