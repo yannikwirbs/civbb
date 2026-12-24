@@ -18,7 +18,7 @@ when an `audio` action of `CIVBB_behaviour` says so. Schema:
   - `rolloff`, the gain over the distance `d` in metres, with full gain up to `min_distance`: `logarithmic`
     (`min_distance / d`, no lower than at `max_distance`), `linear` (from 1 at `min_distance` to 0 at `max_distance`)
     or `curve` (`points` of `[d / max_distance, gain]` joined by straight lines).
-  - `doppler`: strength of the Doppler effect, 0 to 5.
+  - `doppler`: strength of the Doppler effect, 0 to 5, times `spatial_blend`: 1 shifts the pitch as in air (343 m/s).
 
 A platform may play less than a file asks for: avatars are capped in volume, distance and sounding sources, and users
 can switch their sounds off.

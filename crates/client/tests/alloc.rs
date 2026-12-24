@@ -164,7 +164,7 @@ fn sounds_do_not_allocate_after_warm_up() {
         rolloff: Rolloff::Logarithmic,
         min_distance: 1.0,
         max_distance: 10.0,
-        doppler: 0.0,
+        doppler: 1.0,
     };
     avatar.audio.sources = vec![source; 6];
     let clip = Arc::new(Clip::new(1, 0, 4800, [&[0xf8u8][..]; 5].into_iter()));

@@ -1,6 +1,7 @@
 //! Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 //! and for all, and a thread of its own decodes those into the mixer.
 
+mod doppler;
 pub(crate) mod sources;
 
 use std::collections::HashMap;
@@ -12,6 +13,7 @@ use civbb_audio::clip::{Clip, Player, Sound};
 use civbb_audio::mixer::{Control, SOURCES, Source};
 use civbb_audio::spatial::Place;
 use civbb_core::math::{dot, length, sub};
+use civbb_core::schedule::Dt;
 use civbb_format::audio::{AudioSource, Rolloff};
 use civbb_format::math::Vec3;
 
@@ -194,8 +196,8 @@ fn best(sounds: &mut Vec<Ranked>, most: usize) {
 pub(crate) fn sounds_system(
     sounds: Res<AvatarSounds>,
     (camera, headset, rules): (Res<Camera>, Option<Res<HeadsetPoses>>, Res<WorldRules>),
-    (hearing, player): (Res<Hearing>, Option<Res<player::Player>>),
-    islands: Query<(&Island, Option<&RemotePlayer>), With<Shows>>,
+    (hearing, player, dt): (Res<Hearing>, Option<Res<player::Player>>, Res<Dt>),
+    mut islands: Query<(&mut Island, Option<&RemotePlayer>), With<Shows>>,
     (mut one, mut all): (Local<Vec<Ranked>>, Local<Vec<Ranked>>),
     mut last: Local<Vec<u64>>,
 ) {
@@ -205,8 +207,12 @@ pub(crate) fn sounds_system(
     } else {
         0.0
     };
-    let own = (player.and_then(|p| p.island)).and_then(|e| islands.get(e).ok()?.0.head());
-    for (island, remote) in islands.iter().filter(|_| user > 0.0) {
+    let own = player.and_then(|p| p.island).and_then(|e| islands.get(e).ok());
+    // The player itself moves, not a camera that swings round it.
+    let listener = own.map_or(ear, |(island, _)| island.head().unwrap_or(island.origin.pos));
+    let own = own.and_then(|(island, _)| island.head());
+    for (mut island, remote) in islands.iter_mut().filter(|_| user > 0.0) {
+        island.listen(listener, dt.0);
         // A muted player's avatar is silent too. Raising a voice does not raise it.
         let user = user * remote.map_or(1.0, |r| hearing.gain(r.player).min(1.0));
         for (playing, pos) in island.sounds() {
@@ -255,7 +261,13 @@ pub(crate) fn sounds_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::Runtime;
+    use crate::package::{Handle, Package};
+    use crate::player::{Input, Player, View};
+    use civbb_audio::mixer::mixer;
     use civbb_audio::spatial::Falloff;
+    use civbb_core::math::Pose;
+    use civbb_format::hierarchy::HumanBone;
 
     #[test]
     fn a_source_fades_as_it_says_but_never_above_a_voice() {
@@ -311,6 +323,77 @@ mod tests {
             for d in [0.0, 1.0] {
                 assert!((0.0..=1.0).contains(&gain(&none, d, voices.gain(d))));
             }
+        }
+    }
+
+    /// The lean avatar with the built-in walk and a loop at full Doppler level on its hips, head and right hand.
+    fn musical() -> Handle {
+        let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+        let hierarchy = avatar.hierarchy.clone();
+        let humanoid = (avatar.avatar_mut().and_then(|a| a.humanoid.as_mut())).expect("a humanoid");
+        humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
+        let nodes = [HumanBone::Hips, HumanBone::Head, HumanBone::RightHand].map(|b| humanoid.node(b).expect("bone"));
+        let source = |node| AudioSource {
+            node,
+            clip: Some(0),
+            play_on_active: true,
+            looping: true,
+            volume: 1.0,
+            pitch: 1.0,
+            spatial_blend: 1.0,
+            rolloff: Rolloff::Logarithmic,
+            min_distance: 1.0,
+            max_distance: 10.0,
+            doppler: 1.0,
+        };
+        avatar.audio.sources = nodes.map(source).to_vec();
+        civbb_anim::defaults::apply(&mut avatar);
+        let clip = Arc::new(Clip::new(1, 0, 4800, std::iter::empty()));
+        Package::sounding(avatar, Vec::new(), vec![clip], None)
+    }
+
+    /// How far each source of the `k`th avatar is off its pitch, in cents.
+    fn shifts(runtime: &Runtime, k: usize) -> Vec<f32> {
+        let speeds = runtime.islands()[k].sounds().map(|(p, _)| 1200.0 * p.speed.log2());
+        speeds.collect()
+    }
+
+    #[test]
+    fn the_players_own_music_and_a_swinging_camera_do_not_wobble() {
+        let package = musical();
+        for view in [View::First, View::Third] {
+            let mut runtime = Runtime::default();
+            runtime.add_player();
+            runtime.add_sounds(AvatarSounds::new(mixer().0, 1.0).0);
+            let own = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+            let other = Pose {
+                pos: [3.0, 0.0, 0.0],
+                ..Pose::IDENTITY
+            };
+            runtime.spawn_package(&package, 1, false, other);
+            let mut player = runtime.world.resource_mut::<Player>();
+            (player.island, player.view) = (Some(own), view);
+            // Stands and looks about, 3 m from the other; then walks, runs, teleports and stops, still looking about.
+            let (mut most, mut others) = ([0.0f32; 3], 0.0f32);
+            for frame in 0..900 {
+                let mut input = runtime.world.resource_mut::<Input>();
+                input.look = [if frame / 30 % 2 == 0 { 0.1 } else { -0.1 }, 0.0];
+                input.forward = if (270..800).contains(&frame) { 1.0 } else { 0.0 };
+                input.run = frame > 500;
+                if frame == 650 {
+                    runtime.world.resource_mut::<Player>().pos = [-2.0, 0.0, 1.0];
+                }
+                runtime.step(1.0 / 90.0);
+                for (most, shift) in most.iter_mut().zip(shifts(&runtime, 0)) {
+                    *most = most.max(shift.abs());
+                }
+                if frame < 270 {
+                    others = shifts(&runtime, 1).into_iter().fold(others, |a, b| a.max(b.abs()));
+                }
+            }
+            eprintln!("{view:?}: own {most:.2?} cents, the other's {others:.2}");
+            assert!(most[0] < 3.0 && most[1] < 0.1 && most[2] < 6.0, "{most:?}");
+            assert!(others < 1.0, "{others}");
         }
     }
 }

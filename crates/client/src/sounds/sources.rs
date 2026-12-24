@@ -9,6 +9,8 @@ use civbb_audio::RATE;
 use civbb_audio::clip::{Clip, SPEEDS};
 use civbb_format::audio::{AudioClipIndex, AudioSource};
 
+use super::doppler::Doppler;
+
 /// For how long an ended clip is still handed on, in seconds: what is queued of it has to be heard.
 const TAIL: f64 = 0.25;
 
@@ -24,6 +26,8 @@ struct State {
     /// Its node was active in the last step.
     active: bool,
     play: Option<Play>,
+    /// Followed whether it plays or not, so that a sound of something that moves starts at the right pitch.
+    doppler: Doppler,
 }
 
 #[derive(Clone, Copy)]
@@ -34,6 +38,8 @@ struct Play {
     wait: f32,
     /// How far into the clip, in its frames.
     at: f64,
+    /// Seconds that what the listener hears of it is behind `at`, by the Doppler effect.
+    behind: f64,
 }
 
 /// A source with a sound to be heard.
@@ -45,6 +51,7 @@ pub(crate) struct Playing<'a> {
     /// The frame of the clip it is at.
     pub at: usize,
     pub volume: f32,
+    /// Its pitch, shifted by the Doppler effect; within [`SPEEDS`].
     pub speed: f32,
     pub looping: bool,
 }
@@ -64,7 +71,13 @@ impl State {
             id: NEXT.fetch_add(1, Relaxed),
             wait,
             at: 0.0,
+            behind: 0.0,
         });
+    }
+
+    fn speed(&self, source: &AudioSource) -> f32 {
+        let factor = self.doppler.factor(source.doppler * source.spatial_blend);
+        (self.pitch * factor).clamp(SPEEDS[0], SPEEDS[1])
     }
 
     fn advance(&mut self, clips: &[Arc<Clip>], dt: f32) {
@@ -78,7 +91,7 @@ impl State {
         play.at += f64::from(late) * f64::from(RATE) * pitch;
         if self.looping && samples > 0.0 {
             play.at = play.at.rem_euclid(samples);
-        } else if play.at < 0.0 || play.at > samples + TAIL * f64::from(RATE) * pitch {
+        } else if play.at < 0.0 || play.at > samples + (TAIL + play.behind.max(0.0)) * f64::from(RATE) * pitch {
             self.play = None;
         }
     }
@@ -119,6 +132,7 @@ impl Sources {
             looping: s.looping,
             active: false,
             play: None,
+            doppler: Doppler::default(),
         };
         Sources(sources.iter().map(state).collect())
     }
@@ -148,6 +162,22 @@ impl Sources {
         }
     }
 
+    /// `dt` seconds later each source is as far from the listener as `distances` say. The clips' places stay with the clock,
+    /// the same for everyone; only what this listener hears is behind it or ahead (ADR 0195).
+    pub(crate) fn listen(&mut self, sources: &[AudioSource], distances: impl Iterator<Item = f32>, dt: f32) {
+        for ((state, source), distance) in self.0.iter_mut().zip(sources).zip(distances) {
+            state.doppler.step(distance, dt);
+            let share = f64::from(state.speed(source) / state.pitch);
+            if let Some(play) = state
+                .play
+                .as_mut()
+                .filter(|p| p.wait <= 0.0 && state.pitch >= SPEEDS[0])
+            {
+                play.behind += f64::from(dt) * (1.0 - share);
+            }
+        }
+    }
+
     /// The sources that sound now.
     pub(crate) fn playing<'a>(
         &'a self,
@@ -163,7 +193,7 @@ impl Sources {
                 id: play.id,
                 at: play.at as usize,
                 volume: state.volume,
-                speed: state.pitch,
+                speed: state.speed(source),
                 looping: state.looping,
             })
         })

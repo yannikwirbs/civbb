@@ -123,6 +123,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
+- `src/sounds/doppler.rs`: How far the Doppler effect shifts a sound (ADR 0195): from how its distance to the listener changes from frame to frame,
 - `src/sounds/sources.rs`: What an avatar's audio sources are doing (design doc §13, ADR 0169): started, changed and stopped by the animator's audio
 - `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167), and where one who fell off the world comes back (ADR 0182): on
@@ -614,6 +615,7 @@ Internal deps: none
 - `docs/adr/0192-chains-move-where-they-are-drawn.md`: 0192: PhysBone chains move where they are drawn, below mirrored and uneven scales too
 - `docs/adr/0193-an-expressions-type-decides-what-is-sent.md`: 0193: An expression parameter's type decides what is sent, also where the animator's is another
 - `docs/adr/0194-a-layer-with-muscles-writes-the-whole-human-pose.md`: 0194: A layer with muscles writes the whole human pose
+- `docs/adr/0195-doppler-of-avatar-sounds.md`: 0195: Doppler of avatar sounds: from the smoothed change of distance to the player's head
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

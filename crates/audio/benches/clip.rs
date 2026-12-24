@@ -52,7 +52,8 @@ fn main() {
     for channels in [1, 2] {
         let clip = clip(channels);
         println!("{channels} channels, {} bytes per second of clip", clip.bytes() / 10);
-        for speed in [1.0, 1.1, 3.0] {
+        // The last goes up and down all the time, as nothing but a hostile Doppler effect does (ADR 0195).
+        for (speed, swing) in [(1.0, 0.0), (1.1, 0.0), (3.0, 0.0), (2.0, 1.0)] {
             let sound = Sound {
                 looping: true,
                 speed,
@@ -66,9 +67,10 @@ fn main() {
             let mut player = Player::new(&mut control, clip.clone(), 0, 1.0, sound).expect("room");
             let mut out = [0.0; BLOCK * CHANNELS];
             let took: Vec<f64> = (0..COUNT)
-                .map(|_| {
+                .map(|i| {
+                    let speed = speed + swing * (i as f32 * 0.3).sin();
                     let start = Instant::now();
-                    player.set(sound);
+                    player.set(Sound { speed, ..sound });
                     player.fill(BLOCK);
                     let took = start.elapsed().as_secs_f64() * 1e6;
                     mixer.render(&mut out);
@@ -77,7 +79,7 @@ fn main() {
                 .collect();
             let mean = took.iter().sum::<f64>() / COUNT as f64;
             println!(
-                "  speed {speed}: {mean:.0} / {:.0}",
+                "  speed {speed} +- {swing}: {mean:.0} / {:.0}",
                 took.iter().copied().fold(0.0, f64::max)
             );
         }
