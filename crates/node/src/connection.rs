@@ -1,7 +1,7 @@
 //! One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, Message, PlayerId, Refusal, ServerControl, frame, negotiate,
@@ -10,14 +10,14 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
 use crate::Clock;
 use crate::congestion::Trickling;
-use crate::instance::Event;
+use crate::instance::{CLOSE_SLOW, Event};
 use crate::manager::Manager;
 use crate::metrics::Meter;
 use crate::validate::{self, Bucket, Reason};
 
-/// Control messages queued for one client before it counts as too slow (`instance::CLOSE_SLOW`).
+/// Control messages queued for one client before it counts as too slow ([`CLOSE_SLOW`]).
 const CONTROL_QUEUE: usize = 256;
-/// How long a refused client gets to receive the refusal before the connection closes.
+/// How long a client gets to receive what is still queued for it, a refusal last, before the connection closes.
 const LINGER: Duration = Duration::from_secs(2);
 /// How long a connection may exist without being in an instance: before its join and after leaving.
 pub const JOIN: Duration = Duration::from_secs(5);
@@ -34,6 +34,9 @@ const CLOSE_REFUSED: u32 = 1;
 /// Milliseconds without a packet after which a connection is dropped and its player leaves. Clients ping every second
 /// (ADR 0148); with Quinn's default of 30 s a crashed player stood around that long.
 const SILENT_MS: u32 = 10_000;
+/// How long one control message may wait for the client to make room on its stream (ADR 0178): as long as for a packet. A
+/// line that stalls doesn't come near it, as the room lasts for hundreds of messages; who doesn't read does.
+const UNREAD: Duration = Duration::from_millis(SILENT_MS as u64);
 
 /// What a client may make the node hold (ADR 0149): one control stream, and small windows. Quinn's defaults allow 200
 /// streams of 1.25 MB each before the client has even joined. A client silent for [`SILENT_MS`] is gone.
@@ -74,15 +77,17 @@ impl Control {
 }
 
 /// Writes queued control messages until the queue closes, then finishes the stream and waits for the client to
-/// receive it.
-async fn write(mut send: quinn::SendStream, mut out: mpsc::Receiver<ServerControl>) {
+/// receive it. A client that doesn't read for [`UNREAD`] is disconnected.
+async fn write(conn: quinn::Connection, mut send: quinn::SendStream, mut out: mpsc::Receiver<ServerControl>) {
     while let Some(m) = out.recv().await {
-        if send.write_all(&frame::encode(&m)).await.is_err() {
-            return;
+        match tokio::time::timeout(UNREAD, send.write_all(&frame::encode(&m))).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => return,
+            Err(_) => return conn.close(CLOSE_SLOW.into(), b"control stream not read"),
         }
     }
     let _ = send.finish();
-    let _ = tokio::time::timeout(LINGER, send.stopped()).await;
+    let _ = send.stopped().await;
 }
 
 /// Being in an instance: as which player, its queue, and the seat taken on the node.
@@ -116,7 +121,7 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
         return;
     };
     let (out, queue) = mpsc::channel(CONTROL_QUEUE);
-    let writer = tokio::spawn(write(send, queue));
+    let writer = tokio::spawn(write(conn.clone(), send, queue));
     let mut control = Control { recv, buf: Vec::new() };
     let mut greeted = false;
     let mut joined: Option<Joined> = None;
@@ -126,6 +131,7 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
     let mut acks = Bucket::new(acks_per_second, acks_per_second);
     let mut avatars = Bucket::new(validate::AVATAR_BURST, validate::AVATARS_PER_SECOND);
     let mut pings = Bucket::new(validate::PING_BURST, validate::PINGS_PER_SECOND);
+    let mut joins = Bucket::new(validate::JOIN_BURST, validate::JOINS_PER_SECOND);
     let mut strikes = Bucket::new(validate::STRIKES, validate::STRIKES_PER_SECOND);
     // An avatar change over the rate waits here; a newer one replaces it.
     let mut avatar: Option<AvatarId> = None;
@@ -149,13 +155,22 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                         let _ = out.send(ServerControl::Refused { reason: Refusal::Full }).await;
                         continue;
                     };
+                    // Only joins that the others were told of count, so who waits for a free place may keep asking.
+                    if joins.ready() > Instant::now() {
+                        counters.count(Reason::Rate);
+                        let _ = out.send(ServerControl::Refused { reason: Refusal::Denied }).await;
+                        continue;
+                    }
                     let (reply, answer) = oneshot::channel();
                     let join = Event::Join { conn: conn.clone(), out: out.clone(), reply };
                     if events.send(join).await.is_err() {
                         break Some(Refusal::Closed);
                     }
                     match answer.await {
-                        Ok(Ok(player)) => joined = Some(Joined { player, events, _seat: seat }),
+                        Ok(Ok(player)) => {
+                            joins.take(1.0);
+                            joined = Some(Joined { player, events, _seat: seat });
+                        }
                         Ok(Err(reason)) => {
                             let _ = out.send(ServerControl::Refused { reason }).await;
                         }
@@ -236,13 +251,17 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
             },
         }
     };
-    if let Some(Joined { player, events, .. }) = joined {
+    // Taken, so that the seat is free from here on, however long the goodbye takes.
+    if let Some(Joined { player, events, .. }) = joined.take() {
         let _ = events.send(Event::Leave { player }).await;
     }
-    if let Some(reason) = refusal {
-        let _ = out.send(ServerControl::Refused { reason }).await;
-    }
-    drop(out);
-    let _ = writer.await;
+    let goodbye = async move {
+        if let Some(reason) = refusal {
+            let _ = out.send(ServerControl::Refused { reason }).await;
+        }
+        drop(out);
+        let _ = writer.await;
+    };
+    let _ = tokio::time::timeout(LINGER, goodbye).await;
     conn.close(CLOSE_REFUSED.into(), b"done");
 }

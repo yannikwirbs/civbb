@@ -17,7 +17,7 @@ use crate::metrics::Metrics;
 use crate::validate::{self, Bucket, Climb, Reason};
 use crate::voice;
 
-/// QUIC application close code for a player whose control queue overflowed.
+/// QUIC application close code for a client that doesn't take in its control messages.
 pub const CLOSE_SLOW: u32 = 2;
 
 /// What connection tasks tell an instance.
@@ -163,19 +163,22 @@ impl Player {
     }
 }
 
-/// Metres between two places; none for who has no place yet, who hears everyone as if near.
-fn distance(from: Option<[f32; 3]>, to: [f32; 3]) -> f32 {
-    from.map_or(0.0, |f| (0..3).map(|i| (f[i] - to[i]).powi(2)).sum::<f32>().sqrt())
+/// Metres between two places.
+fn distance(from: [f32; 3], to: [f32; 3]) -> f32 {
+    (0..3).map(|i| (from[i] - to[i]).powi(2)).sum::<f32>().sqrt()
 }
 
-/// Chooses whom each player hears among those talking at `now`. Who has sent no pose is nowhere and not heard.
+/// Chooses whom each player hears among those talking at `now`. Who has sent no pose is nowhere: not heard, and
+/// hears nobody (ADR 0178).
 fn listen(players: &mut BTreeMap<PlayerId, Player>, now: Instant) {
     let talking: Vec<_> = (players.iter())
         .filter(|(_, p)| p.talking(now))
         .filter_map(|(&id, p)| Some((id, p.place()?)))
         .collect();
     for (&id, p) in players.iter_mut() {
-        let ears = p.place();
+        let Some(ears) = p.place() else {
+            continue;
+        };
         let others = talking.iter().filter(|(speaker, _)| *speaker != id);
         voice::choose(
             &mut p.hears,
@@ -200,6 +203,7 @@ fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
         if let Some(seq) = p.applied.take() {
             p.send(ServerDatagram::Ack { seq }.encode());
         }
+        // Who has no place yet is sent every pose as if near.
         let ears = p.place();
         let mut room = p.conn.datagram_send_buffer_space().saturating_sub(voice::ROOM);
         for (sender, root, n, talking) in first.iter().chain(last) {
@@ -211,7 +215,7 @@ fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
                 continue;
             }
             let speaking = *talking && p.hears.contains(sender);
-            let rate = relay.rate.at(distance(ears, *root), speaking);
+            let rate = relay.rate.at(ears.map_or(0.0, |e| distance(e, *root)), speaking);
             if rate != relay.rate {
                 relay.rate = rate;
                 relay.next = rate.slot(tick, *sender, receiver);

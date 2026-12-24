@@ -105,7 +105,8 @@ A `Voice` datagram (ADR 0159) holds one Opus frame of 20 ms at 48 kHz, mono; `ti
 sample (see Time), `seq` counts the frames the speaker sent, wrapping. A silent player sends none, so time
 that passes without the count is a pause, and a gap in both is loss. The node never decodes a frame: it forwards each at
 once, with the speaker's id, to the players who hear the speaker, which are those for whom it is among the 12 nearest
-players talking within 25 m. It accepts 55 frames a second per player, 25 at once.
+players talking within 25 m. Who has sent no pose has no place: nobody hears it and it hears nobody (ADR 0178).
+The node accepts 55 frames a second per player, 25 at once.
 
 ## Session
 
@@ -117,7 +118,8 @@ players talking within 25 m. It accepts 55 frames a second per player, 25 at onc
 4. Client: `Join`. Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each
    player already in the instance with its avatar and its newest pose, the pose as a full update numbered as the
    first of the node's relay of that player to this client (the client applies and acknowledges it like a relayed
-   datagram); or `Refused`.
+   datagram); or `Refused`. A connection may join 3 times at once, then once per 4 s; past that the answer is
+   `Refused(Denied)`, and the client may ask again (ADR 0178).
 5. The node announces later joins (without a pose) and leaves with `PlayerJoined` and `PlayerLeft`, and relays each
    player's poses to the others as `ServerDatagram::Pose` with the sender's id (see Pose updates).
 6. After the join a client sends `ClientControl::Avatar` whenever it names or changes its avatar; the node keeps
@@ -125,3 +127,5 @@ players talking within 25 m. It accepts 55 frames a second per player, 25 at onc
 7. When an instance is closed, its players are sent `Refused(Closed)` and the connection closes.
 8. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
    closes.
+9. A client reads its control stream: the node closes the connection when a message waits 10 s for room on it, or when 256
+   messages wait (code 2).
