@@ -142,3 +142,5 @@ Add a line to the matching file whenever something costs more than one attempt.
 - `cargo test --test a --test b` stops after the first test program that fails: `--no-fail-fast` when checking that new tests fail on old
   code (#254).
 - A new ADR changes `CODEMAP.md`: run `cargo xtask codemap` before the gate, or it fails at the end.
+- A `FORMAT_VERSION` bump changes `report-lean.json`: rerun its test with `CIVBB_BLESS=1` and check that only the version differs.
+- Changing a `pub fn` of the client: its callers are also in `crates/pipeline/tests` (#269). Search all of `crates/` and `tools/`.

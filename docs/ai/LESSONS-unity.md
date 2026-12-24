@@ -149,3 +149,5 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
   module is enough. It rules out a version difference (#264).
 - `unity-batch.sh` can report exit 139 after the output file was written (a crash while quitting): check the file before running again.
 - The first Unity run in a fresh worktree took 4 minutes on a busy PC, with the log standing at "Compiling Scripts"; later ones 8 to 70 s (#265).
+- The exporter can be tested without the SDK in `tools/unity-truth`. Its assembly is not auto-referenced, so call it by reflection (#256).
+- `unity editors path` prints backslashes, which breaks shell globs: pipe it through `tr '\\' '/'`.
