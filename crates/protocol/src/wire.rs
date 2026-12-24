@@ -59,6 +59,13 @@ impl<'a> Reader<'a> {
         Ok(head)
     }
 
+    /// The next `N` bytes as an array.
+    pub fn array<const N: usize>(&mut self, what: &'static str) -> Result<[u8; N], Error> {
+        let mut array = [0; N];
+        array.copy_from_slice(self.bytes(N, what)?);
+        Ok(array)
+    }
+
     /// One byte.
     pub fn u8(&mut self, what: &'static str) -> Result<u8, Error> {
         Ok(self.bytes(1, what)?[0])

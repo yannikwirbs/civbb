@@ -1,12 +1,13 @@
 [package]
 name = "civbb-hub"
-description = "The hub: accounts with device keys, invite codes and friends over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201)."
+description = "The hub: accounts with device keys, friends, and instances on nodes that it signs join tokens for, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
+civbb-protocol.workspace = true
 # The HTTP API (ADR 0151); the node's admin API uses it too.
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 # Keyed hashes for challenges, hashes of tokens and codes; already in the tree.
@@ -16,7 +17,8 @@ ed25519-dalek = "2"
 # Random challenges, tokens, codes and ids; already in the tree.
 getrandom = "0.4"
 # `axum::serve` has no time limit for request heads and no limit on connections; both already in the tree through axum.
-hyper = { version = "1", features = ["http1", "server"] }
+# The client half asks the nodes' admin APIs.
+hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
 # SQLite (ADR 0151); `bundled` compiles it with the C compiler that other crates need anyway, so no system library.
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }

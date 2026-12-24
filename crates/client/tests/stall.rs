@@ -86,7 +86,7 @@ fn join(node: &Node, addr: SocketAddr) -> (Link, PlayerId) {
     let mut link = Link::connect(Connect {
         addr,
         certificate: node.certificate.as_ref().to_vec(),
-        instance: InstanceId(1),
+        place: InstanceId(1).into(),
     })
     .expect("network thread");
     let start = Instant::now();

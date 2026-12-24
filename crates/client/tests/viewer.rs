@@ -233,7 +233,7 @@ fn two_viewers_see_each_other_walk_and_blink_and_hear_a_third_player() {
     let connect = Connect {
         addr: node.addr,
         certificate: node.certificate.as_ref().to_vec(),
-        instance: InstanceId(1),
+        place: InstanceId(1).into(),
     };
     let mut talker = Link::connect(connect.clone()).expect("network thread");
     let start = Instant::now();

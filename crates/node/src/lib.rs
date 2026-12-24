@@ -8,6 +8,7 @@ pub mod admin;
 mod congestion;
 mod connection;
 pub mod dev;
+mod door;
 mod instance;
 mod interest;
 pub mod manager;
@@ -24,7 +25,9 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
 use civbb_protocol::InstanceId;
+use civbb_protocol::token::VerifyingKey;
 pub use connection::JOIN;
+use door::Door;
 pub use instance::PlayerInfo;
 use manager::{Limits, Manager};
 use quinn::rustls::pki_types::CertificateDer;
@@ -47,12 +50,15 @@ pub struct Config {
     /// The file its certificate and private key are kept in, made at the first start; a new certificate every time without
     /// one ([`dev::server_config`]).
     pub identity: Option<PathBuf>,
+    /// The hub whose join tokens it takes, by its public key: then nobody joins without one (ADR 0204). Without a hub everybody
+    /// joins who knows an instance's number.
+    pub hub: Option<VerifyingKey>,
     /// What the whole node takes on.
     pub limits: Limits,
 }
 
 impl Default for Config {
-    /// All interfaces, port 7777, no instance, a new certificate.
+    /// All interfaces, port 7777, no instance, a new certificate, no hub.
     fn default() -> Self {
         Config {
             listen: SocketAddr::from(([0, 0, 0, 0], 7777)),
@@ -60,6 +66,7 @@ impl Default for Config {
             max_players: MAX_PLAYERS,
             flight: false,
             identity: None,
+            hub: None,
             limits: Limits::default(),
         }
     }
@@ -69,7 +76,7 @@ impl Default for Config {
 pub struct Node {
     /// The address it listens on.
     pub addr: SocketAddr,
-    /// Its self-signed certificate, which clients trust explicitly until the hub issues certificates (M1.7).
+    /// Its self-signed certificate, which clients trust explicitly: the hub hands it out with a join token, or its host does.
     pub certificate: CertificateDer<'static>,
     /// Its instances: opening, closing and listing them.
     pub manager: Arc<Manager>,
@@ -95,7 +102,8 @@ impl Node {
         let endpoint = quinn::Endpoint::server(server, config.listen)?;
         let addr = endpoint.local_addr()?;
         let clock = Clock(Instant::now());
-        let manager = Arc::new(Manager::new(config.limits, config.max_players, config.flight));
+        let door = config.hub.map(|hub| Door::new(hub, &certificate, clock)).transpose()?;
+        let manager = Arc::new(Manager::new(config.limits, config.max_players, config.flight, door));
         for id in config.instances {
             (manager.open(id, None)).map_err(|e| io::Error::other(format!("instance {}: {e:?}", id.0)))?;
         }

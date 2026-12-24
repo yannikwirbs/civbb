@@ -21,6 +21,8 @@ use crate::rates::{self, Limit};
 use crate::server::Peer;
 use crate::{Hub, now};
 
+mod instances;
+
 /// The description of the API (OpenAPI 3.1), served as `/openapi.json`.
 pub const DESCRIPTION: &str = include_str!("../openapi.json");
 /// Bytes of a request's body at most.
@@ -43,6 +45,12 @@ fn routes() -> Vec<Route> {
         ("post", "/v1/friends", post(ask)),
         ("put", "/v1/friends/{id}", put(accept)),
         ("delete", "/v1/friends/{id}", delete(remove)),
+        ("get", "/v1/instances", get(instances::list)),
+        ("post", "/v1/instances", post(instances::open)),
+        ("delete", "/v1/instances/{id}", delete(instances::close)),
+        ("post", "/v1/instances/{id}/links", post(instances::link)),
+        ("post", "/v1/instances/{id}/tokens", post(instances::token)),
+        ("post", "/v1/guests", post(instances::enter)),
     ]
 }
 

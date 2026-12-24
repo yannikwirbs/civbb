@@ -10,6 +10,10 @@ use serde::Serialize;
 use crate::credentials;
 use crate::error::Error;
 
+mod instances;
+
+pub use instances::{Instance, LINK_LIFE, LINK_USES};
+
 const DAY: i64 = 24 * 60 * 60;
 /// Seconds a session lasts.
 pub const SESSION_LIFE: i64 = 60 * 60;
@@ -25,7 +29,8 @@ const ASKED: usize = 50;
 const ASKING: usize = 200;
 
 /// Step `n` brings a database from version `n` to `n + 1`. Steps that ran anywhere are never edited; new ones follow.
-const STEPS: &[&str] = &["
+const STEPS: &[&str] = &[
+    "
 CREATE TABLE accounts (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
@@ -74,7 +79,42 @@ CREATE TABLE friendships (
     CHECK (asked_by = low OR asked_by = high)
 );
 CREATE INDEX friendships_high ON friendships (high);
-"];
+",
+    "
+CREATE TABLE instances (
+    -- Its number on the node, as 16 digits of hex.
+    id TEXT NOT NULL PRIMARY KEY,
+    owner TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    -- The node's name in the hub's settings.
+    node TEXT NOT NULL,
+    -- NULL: as many as the node takes.
+    max_players BIGINT,
+    created BIGINT NOT NULL
+);
+CREATE INDEX instances_owner ON instances (owner);
+CREATE TABLE instance_links (
+    code_hash TEXT NOT NULL PRIMARY KEY,
+    instance TEXT NOT NULL REFERENCES instances (id) ON DELETE CASCADE,
+    made_by TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    created BIGINT NOT NULL,
+    expires BIGINT NOT NULL,
+    -- How many accounts it still lets in.
+    uses BIGINT NOT NULL,
+    CHECK (uses >= 0)
+);
+CREATE INDEX instance_links_instance ON instance_links (instance);
+CREATE INDEX instance_links_made_by ON instance_links (made_by);
+CREATE INDEX instance_links_expires ON instance_links (expires);
+-- Who came by a link and may come back without one.
+CREATE TABLE guests (
+    instance TEXT NOT NULL REFERENCES instances (id) ON DELETE CASCADE,
+    account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    created BIGINT NOT NULL,
+    PRIMARY KEY (instance, account)
+);
+CREATE INDEX guests_account ON guests (account);
+",
+];
 
 /// An account as others see it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -340,12 +380,12 @@ fn accept(tx: &Transaction, me: &str, other: &str, now: i64) -> Result<(), Error
 mod tests {
     use super::*;
 
-    fn empty() -> Db {
+    pub fn empty() -> Db {
         Db::open(Path::new(":memory:")).unwrap()
     }
 
     /// `n` accounts called `user0`, `user1`, and so on.
-    fn accounts(db: &mut Db, n: usize) -> Vec<Account> {
+    pub fn accounts(db: &mut Db, n: usize) -> Vec<Account> {
         let mut make = |i| {
             let code = db.invite(None, 10, 0).unwrap();
             db.register(&format!("user{i}"), &format!("key{i}"), &code, 0).unwrap()

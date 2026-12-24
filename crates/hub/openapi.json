@@ -4,7 +4,7 @@
     "title": "CIVBB hub",
     "version": "1",
     "license": { "name": "MIT OR Apache-2.0", "identifier": "MIT OR Apache-2.0" },
-    "description": "Accounts, sign-in and friends.\n\nA device owns an Ed25519 key pair and never sends the private half. To make an account or to sign in it asks for a challenge, signs the text named at the operation, and sends the signature. The lines of that text are joined by one line feed, without one at the end. `<host>` is the host of the address the client itself connects to, in lowercase, with the port unless it is 443; it must never come from the hub, or another hub could pass a signature on. A challenge counts once, within its time.\n\nBytes are lowercase hex. Bodies are at most 4096 bytes and hold no unknown fields. Every operation can also answer with the errors `rate` (429, with `Retry-After` in seconds), `slow` (408), `too_large` (413), `body` (400) and `internal` (500)."
+    "description": "Accounts, sign-in, friends, and instances with their invite links and join tokens.\n\nA device owns an Ed25519 key pair and never sends the private half. To make an account or to sign in it asks for a challenge, signs the text named at the operation, and sends the signature. The lines of that text are joined by one line feed, without one at the end. `<host>` is the host of the address the client itself connects to, in lowercase, with the port unless it is 443; it must never come from the hub, or another hub could pass a signature on. A challenge counts once, within its time.\n\nBytes are lowercase hex. Bodies are at most 4096 bytes and hold no unknown fields. Every operation can also answer with the errors `rate` (429, with `Retry-After` in seconds), `slow` (408), `too_large` (413), `body` (400) and `internal` (500)."
   },
   "paths": {
     "/openapi.json": {
@@ -118,6 +118,76 @@
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
+    },
+    "/v1/instances": {
+      "get": {
+        "summary": "Instances the caller may join, oldest first",
+        "description": "Those it opened, and those it is a guest of.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "All of them", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Instances" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "summary": "Open an instance",
+        "description": "It goes to the first of the hub's nodes that takes it and stays until its owner closes it. Errors: `too_many` (an account has three at most), `node_full`, `node_unreachable`.",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Open" } } } },
+        "responses": {
+          "201": { "description": "The new instance", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Instance" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "delete": {
+        "summary": "Close an instance of the caller",
+        "description": "Everybody in it is told and disconnected. Errors: `not_found` (also for somebody else's), `node_unreachable`.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "It is closed" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/links": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "post": {
+        "summary": "Make a link that invites to an instance of the caller",
+        "description": "The code is shown only here. People pass it on as the link `https://<host>/join#<code>`, which the client puts together: what stands behind `#` is sent to no server. Errors: `not_found` (also for somebody else's), `too_many` (20 links of an instance), `body` (a number out of its bounds).",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewLink" } } } },
+        "responses": {
+          "201": { "description": "A new link", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Link" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/guests": {
+      "post": {
+        "summary": "Use a link's code: become a guest of its instance",
+        "description": "A guest may join until the instance is closed, without the link. Within the link's time the same account can send the code again; that uses nothing up. Error: `link` (unknown, expired, or it has let in as many as it may).",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Enter" } } } },
+        "responses": {
+          "200": { "description": "The instance", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Instance" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/tokens": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "post": {
+        "summary": "Get a token to join an instance",
+        "description": "For its owner and its guests. The client connects to `address`, trusts only `certificate` and enters with the token (`ClientControl::Enter`, docs/spec/protocol.md) at once: it counts once and for `expires_in` seconds. Every further join, after a lost connection too, needs a new one. Errors: `not_found`, `node_full`, `node_unreachable`.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "201": { "description": "What it takes to join", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ticket" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
@@ -213,6 +283,65 @@
         "required": ["friends"],
         "properties": { "friends": { "type": "array", "items": { "$ref": "#/components/schemas/Friend" } } }
       },
+      "InstanceId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+      "Open": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "max_players": { "type": "integer", "minimum": 1, "description": "Players it holds at most; no more than the node's own maximum, which is the default" } }
+      },
+      "Instance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "owner", "node"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/InstanceId" },
+          "owner": { "$ref": "#/components/schemas/Account" },
+          "node": { "type": "string", "description": "What the hub calls the node it is on" }
+        }
+      },
+      "Instances": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["instances"],
+        "properties": { "instances": { "type": "array", "items": { "$ref": "#/components/schemas/Instance" } } }
+      },
+      "Uses": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Accounts it lets in" },
+      "NewLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["uses", "expires_in"],
+        "properties": {
+          "uses": { "$ref": "#/components/schemas/Uses" },
+          "expires_in": { "type": "integer", "minimum": 1, "maximum": 604800, "description": "Seconds from now" }
+        }
+      },
+      "Link": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "uses", "expires_in"],
+        "properties": {
+          "code": { "type": "string" },
+          "uses": { "$ref": "#/components/schemas/Uses" },
+          "expires_in": { "$ref": "#/components/schemas/Seconds" }
+        }
+      },
+      "Enter": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code"],
+        "properties": { "code": { "type": "string", "description": "Case, spaces and dashes do not matter" } }
+      },
+      "Ticket": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["token", "expires_in", "address", "certificate"],
+        "properties": {
+          "token": { "type": "string", "pattern": "^[0-9a-f]{304}$" },
+          "expires_in": { "$ref": "#/components/schemas/Seconds" },
+          "address": { "type": "string", "description": "Host and UDP port of the node" },
+          "certificate": { "type": "string", "pattern": "^([0-9a-f]{2})+$", "description": "The node's, DER; the client trusts no other" }
+        }
+      },
       "Error": {
         "type": "object",
         "additionalProperties": false,
@@ -220,7 +349,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "not_found", "yourself", "too_many", "internal"]
+            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "not_found", "yourself", "too_many", "link", "node_full", "node_unreachable", "internal"]
           }
         }
       }

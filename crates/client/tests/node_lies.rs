@@ -62,7 +62,7 @@ fn hear(lies: Lies) -> Vec<Event> {
     let mut link = Link::connect(Connect {
         addr,
         certificate: certificate.as_ref().to_vec(),
-        instance: InstanceId(1),
+        place: InstanceId(1).into(),
     })
     .expect("network thread");
     let (start, mut events) = (Instant::now(), Vec::new());

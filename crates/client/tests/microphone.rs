@@ -19,7 +19,7 @@ fn player(talk: Talk) -> Runtime {
     let mut link = Link::connect(Connect {
         addr: "127.0.0.1:9".parse().expect("address"),
         certificate: Vec::new(),
-        instance: InstanceId(1),
+        place: InstanceId(1).into(),
     })
     .expect("network thread");
     let voice = Voice::start(link.voice().expect("a line"), mixer().0, None, talk).expect("a thread");

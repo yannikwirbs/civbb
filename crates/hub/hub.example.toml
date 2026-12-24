@@ -11,3 +11,16 @@ listen = "127.0.0.1:7780"
 trusted_proxies = ["127.0.0.1", "::1"]
 # Invite codes an account may make in 30 days. `civbb-hub invite` makes any number.
 invites_per_account = 5
+
+# The nodes that host instances (default: none). A new instance goes to the first that takes it. Each needs in its own settings
+# `hub_key`, as `civbb-hub key` prints it, and an [admin] section. Any number of these:
+# [[nodes]]
+# What the hub calls it. Keep it: its instances are stored under the name.
+# name = "home"
+# Where players connect, from wherever they are.
+# address = "node.example.org:7777"
+# Its admin API. Plain HTTP: on this machine, or through a private network or tunnel.
+# admin = "127.0.0.1:7778"
+# The file with its admin token, and the one with its certificate that the node writes (`cert` in its settings).
+# token_file = "node.token"
+# certificate = "node.der"

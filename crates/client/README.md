@@ -26,7 +26,7 @@ it.
   without a device) and prints `civbb_format::cost::Measured` as JSON for `civbb build --measure`. Release builds
   only.
 - `net`: the network thread (`Link`, QUIC on its own Tokio runtime) and the `Network` resource, whose system sends
-  the player's pose at 30 Hz and applies what arrived; `view --connect <host:port> --cert <node.der>` joins a node
+  the player's pose at 30 Hz and applies what arrived; `view --connect <host:port> --cert <node.der>` (or `--ticket <file>`, from a hub, ADR 0204) joins a node
   (ADR 0140).
 - `voice`: the voice thread (ADR 0161): microphone to node, others to the mixer. `view --connect ... --voice push|open` also
   opens the microphone; T talks, or mutes an open one, as a controller's talk button does. Others are always heard.

@@ -9,6 +9,9 @@ listen = "0.0.0.0:7777"
 # identity = "node.pem"
 # Where to write the certificate alone, for clients to trust (default: nowhere).
 # cert = "node.der"
+# The public key of a hub, as `civbb-hub key` prints it (default: none). With it everybody needs a join token of that hub, into
+# the `instances` below too, for which it gives none; leave those empty. Without it the number of an instance is enough to join.
+# hub_key = ""
 # Instances opened at start (default: none with a config file).
 instances = [1]
 # Whether players may fly.

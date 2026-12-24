@@ -1,0 +1,184 @@
+//! The nodes that host the hub's instances, as its configuration names them, and what the hub asks of their admin APIs
+//! (ADRs 0157, 0204).
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use axum::body::{Body, to_bytes};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HOST};
+use axum::http::{Method, Request, StatusCode};
+use civbb_protocol::token::{Claims, LIFE, SigningKey};
+use civbb_protocol::{AccountId, InstanceId, NodeId, Token, hex};
+use hyper::client::conn::http1;
+use hyper_util::rt::TokioIo;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+
+use crate::credentials;
+use crate::error::Error;
+
+/// How long a node may take to answer: less than a request to the hub itself may.
+const WAIT: Duration = Duration::from_secs(3);
+/// Bytes of a node's answer at most.
+const ANSWER: usize = 64 * 1024;
+
+/// A node in the hub's configuration.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeConfig {
+    /// What the hub calls it, for good: its instances are stored under the name.
+    pub name: String,
+    /// Where players connect, as `host:port`.
+    pub address: String,
+    /// The address of its admin API.
+    pub admin: SocketAddr,
+    /// The file with its admin token.
+    pub token_file: PathBuf,
+    /// The file with its certificate (DER), which players are given to trust.
+    pub certificate: PathBuf,
+}
+
+/// A node and how to reach it.
+pub struct Node {
+    pub name: String,
+    /// Where players connect.
+    pub address: String,
+    /// What they trust it by (DER).
+    pub certificate: Vec<u8>,
+    admin: SocketAddr,
+    token: String,
+}
+
+/// What a node answers when an instance is open.
+#[derive(Deserialize)]
+struct Ready {
+    run: u64,
+    clock: u64,
+}
+
+impl Node {
+    /// Reads the files that `config` names.
+    pub fn new(config: &NodeConfig) -> Result<Node, Error> {
+        let wrong = |why: String| Error::Internal(format!("node {:?}: {why}", config.name));
+        let read = |path: &Path| std::fs::read(path).map_err(|e| wrong(format!("{}: {e}", path.display())));
+        let port = config.address.rsplit_once(':').map(|(_, port)| port.parse::<u16>());
+        if !matches!(port, Some(Ok(1..))) {
+            return Err(wrong(format!(
+                "address {:?}: host and port of where players connect",
+                config.address
+            )));
+        }
+        let token = String::from_utf8(read(&config.token_file)?);
+        let token = token.map_err(|_| wrong(format!("{}: not a token", config.token_file.display())))?;
+        Ok(Node {
+            name: config.name.clone(),
+            address: config.address.clone(),
+            certificate: read(&config.certificate)?,
+            admin: config.admin,
+            token: token.trim().to_owned(),
+        })
+    }
+
+    /// Has the instance open, whether or not it was, and returns the claims of a token for it: they name this run of the node and
+    /// an expiry on its clock.
+    pub async fn open(&self, key: &SigningKey, instance: InstanceId, max_players: Option<u32>) -> Result<Place, Error> {
+        let node = NodeId::of(&self.certificate);
+        let mut host = json!({
+            "hub_key": hex::encode(key.verifying_key().as_bytes()),
+            "node": hex::encode(&node.0),
+        });
+        if let Some(max_players) = max_players {
+            host["max_players"] = max_players.into();
+        }
+        let (status, answer) = self.ask(Method::PUT, instance, Some(host)).await?;
+        let wrong = |why: &str| Err(Error::Internal(format!("node {:?}: {why}", self.name)));
+        match status {
+            StatusCode::OK => match serde_json::from_slice(&answer) {
+                Ok(Ready { run, clock }) => Ok(Place {
+                    node,
+                    run,
+                    instance,
+                    clock,
+                }),
+                Err(e) => wrong(&format!("its answer: {e}")),
+            },
+            StatusCode::SERVICE_UNAVAILABLE => Err(Error::NodeFull),
+            StatusCode::UNAUTHORIZED => wrong("it does not take the token in token_file"),
+            StatusCode::CONFLICT if answer == b"hub_key" => wrong(
+                "it takes no join tokens of this hub: put what `civbb-hub key` prints into its settings as hub_key",
+            ),
+            StatusCode::CONFLICT if answer == b"certificate" => {
+                wrong("the file in `certificate` is not its certificate")
+            }
+            other => wrong(&format!("it answered {other}")),
+        }
+    }
+
+    /// Closes the instance, if it is open.
+    pub async fn close(&self, instance: InstanceId) -> Result<(), Error> {
+        match self.ask(Method::DELETE, instance, None).await?.0 {
+            StatusCode::NO_CONTENT | StatusCode::NOT_FOUND => Ok(()),
+            other => Err(Error::Internal(format!(
+                "node {:?}: closing: it answered {other}",
+                self.name
+            ))),
+        }
+    }
+
+    async fn ask(&self, method: Method, id: InstanceId, body: Option<Value>) -> Result<(StatusCode, Vec<u8>), Error> {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/instances/{}", id.0))
+            .header(HOST, self.admin.to_string())
+            .header(AUTHORIZATION, format!("Bearer {}", self.token))
+            .header(CONTENT_TYPE, "application/json")
+            .body(body.map_or(Body::empty(), |b| Body::from(b.to_string())))
+            .map_err(|e| Error::Internal(format!("node {:?}: {e}", self.name)))?;
+        let answer = async {
+            let stream = TcpStream::connect(self.admin).await?;
+            let (mut send, connection) = http1::handshake(TokioIo::new(stream)).await?;
+            let ask = async move {
+                let answer = send.send_request(request).await?;
+                let status = answer.status();
+                let body = to_bytes(Body::new(answer.into_body()), ANSWER).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>((status, body.to_vec()))
+            };
+            // The connection has to be driven for its answer, and ends once `send` is gone.
+            let (answer, _) = tokio::join!(ask, connection);
+            answer
+        };
+        let why = match tokio::time::timeout(WAIT, answer).await {
+            Ok(Ok(answer)) => return Ok(answer),
+            Ok(Err(e)) => e.to_string(),
+            Err(_) => "no answer in time".into(),
+        };
+        eprintln!("civbb-hub: node {:?} at {}: {why}", self.name, self.admin);
+        Err(Error::NodeUnreachable)
+    }
+}
+
+/// An open instance on a run of its node, for which tokens can be signed.
+pub struct Place {
+    node: NodeId,
+    run: u64,
+    instance: InstanceId,
+    /// The node's clock when it answered.
+    clock: u64,
+}
+
+impl Place {
+    /// A token that lets `account` in once.
+    pub fn token(&self, account: AccountId, key: &SigningKey) -> Result<Token, Error> {
+        let claims = Claims {
+            node: self.node,
+            run: self.run,
+            instance: self.instance,
+            account,
+            id: credentials::random()?,
+            expires: self.clock.saturating_add(LIFE.as_micros() as u64),
+        };
+        Ok(claims.sign(key))
+    }
+}

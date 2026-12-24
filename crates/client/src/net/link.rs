@@ -12,7 +12,7 @@ use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
     ALPN, AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl,
-    ServerDatagram, VERSION, frame,
+    ServerDatagram, Token, VERSION, frame,
 };
 use quinn::congestion::{Controller, ControllerFactory};
 use quinn::crypto::rustls::QuicClientConfig;
@@ -66,10 +66,25 @@ type Spoken = (u16, i64, Vec<u8>);
 pub struct Connect {
     /// The node's UDP address.
     pub addr: SocketAddr,
-    /// The node's certificate (DER), trusted explicitly until the hub issues certificates (M1.7).
+    /// The node's certificate (DER), the only one trusted.
     pub certificate: Vec<u8>,
-    /// The instance to join.
-    pub instance: InstanceId,
+    /// What to join.
+    pub place: Place,
+}
+
+/// What to join on a node.
+#[derive(Clone, Copy, Debug)]
+pub enum Place {
+    /// This instance, on a node without a hub.
+    Instance(InstanceId),
+    /// The instance that a hub's token is for (ADR 0204). It counts once: when the connection is lost, the link ends.
+    Token(Token),
+}
+
+impl From<InstanceId> for Place {
+    fn from(instance: InstanceId) -> Place {
+        Place::Instance(instance)
+    }
 }
 
 /// What the network thread reports to the simulation.
@@ -185,7 +200,7 @@ pub struct Link {
 }
 
 impl Link {
-    /// Starts the network thread, which connects to `to.addr` and joins `to.instance`.
+    /// Starts the network thread, which connects to `to.addr` and joins `to.place`.
     pub fn connect(to: Connect) -> std::io::Result<Link> {
         let (poses, poses_rx) = mpsc::channel(POSES);
         let (events_tx, events) = mpsc::channel(EVENTS);
@@ -203,6 +218,7 @@ impl Link {
             clock: clock.clone(),
             was: None,
             restarted: false,
+            spent: false,
         };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new().name("civbb-net".into()).spawn(move || {
@@ -430,6 +446,8 @@ struct Far {
     was: Option<PlayerId>,
     /// The node's clock started anew since then.
     restarted: bool,
+    /// The token has been sent, so it counts no more.
+    spent: bool,
 }
 
 /// Returns once the simulation dropped the link. The poses it sent before are for nobody.
@@ -453,6 +471,7 @@ async fn run(mut far: Far) {
         let why = match session(&mut far).await {
             Ok(()) => break "left".to_owned(),
             Err(End::Over(why)) => break why,
+            Err(End::Lost(why)) if far.spent => break format!("{why}; coming back takes a new token from the hub"),
             Err(End::Lost(why)) => why,
         };
         if began.elapsed() > STEADY {
@@ -505,7 +524,13 @@ async fn session(far: &mut Far) -> Result<(), End> {
             }
             other => return Err(End::Over(format!("node answered the ping with {other:?}"))),
         }
-        let join = ClientControl::Join { instance: to.instance };
+        let join = match to.place {
+            Place::Instance(instance) => ClientControl::Join { instance },
+            Place::Token(token) => {
+                far.spent = true;
+                ClientControl::Enter { token }
+            }
+        };
         match ask(&mut send, &mut control, &join, ("join", returning)).await? {
             ServerControl::Joined { you, .. } => {
                 // Numbers count up, so one that is not above the last is another count: the instance was opened anew.

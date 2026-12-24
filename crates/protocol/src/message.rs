@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::VERSION;
 use crate::pose::Update;
+use crate::token::Token;
 use crate::wire::{Error, Reader, put_blob, put_u16, put_u32, put_u64, put_varint};
 
 /// Longest client build string in a hello.
@@ -21,7 +22,7 @@ fn voice_frame(r: &mut Reader<'_>) -> Result<Vec<u8>, Error> {
     }
 }
 
-/// An instance on a node; the hub hands it out (M1.7), a node's config until then.
+/// An instance on a node; the hub names it, or a node's config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InstanceId(pub u64);
 
@@ -35,10 +36,7 @@ pub struct AvatarId(pub [u8; 32]);
 
 impl AvatarId {
     fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
-        let b = r.bytes(32, "avatar")?;
-        let mut id = [0; 32];
-        id.copy_from_slice(b);
-        Ok(AvatarId(id))
+        Ok(AvatarId(r.array("avatar")?))
     }
 }
 
@@ -85,6 +83,9 @@ pub enum Refusal {
     Protocol,
     /// The instance was closed.
     Closed,
+    /// The node lets in only who has a join token of its hub, and there was none or it doesn't count: expired, used, altered or
+    /// for another node. A new one may do.
+    Token,
 }
 
 /// What a player is told.
@@ -104,6 +105,7 @@ impl fmt::Display for Refusal {
             Refusal::Denied => f.write_str("the node does not let this client in"),
             Refusal::Protocol => f.write_str("the node did not understand this client"),
             Refusal::Closed => f.write_str("the instance was closed"),
+            Refusal::Token => f.write_str("the node wants a new join token from its hub"),
         }
     }
 }
@@ -121,6 +123,7 @@ impl Refusal {
             Refusal::Denied => out.push(4),
             Refusal::Protocol => out.push(5),
             Refusal::Closed => out.push(6),
+            Refusal::Token => out.push(7),
         }
     }
 
@@ -135,6 +138,7 @@ impl Refusal {
             4 => Refusal::Denied,
             5 => Refusal::Protocol,
             6 => Refusal::Closed,
+            7 => Refusal::Token,
             tag => return Err(Error::UnknownTag { what: "refusal", tag }),
         })
     }
@@ -153,7 +157,7 @@ pub enum ClientControl {
         /// The client's build, for logs.
         build: String,
     },
-    /// Join an instance on this node.
+    /// Join an instance on this node, if it belongs to no hub.
     Join {
         /// The instance.
         instance: InstanceId,
@@ -169,6 +173,11 @@ pub enum ClientControl {
     Ping {
         /// The client's own clock, echoed in the pong.
         time: u64,
+    },
+    /// Join the instance that a hub's token names (ADR 0204).
+    Enter {
+        /// The token, which counts once.
+        token: Token,
     },
 }
 
@@ -193,6 +202,10 @@ impl Message for ClientControl {
                 out.push(5);
                 put_u64(out, *time);
             }
+            ClientControl::Enter { token } => {
+                out.push(6);
+                out.extend_from_slice(&token.0);
+            }
         }
     }
 
@@ -211,6 +224,9 @@ impl Message for ClientControl {
             },
             5 => ClientControl::Ping {
                 time: r.u64("ping time")?,
+            },
+            6 => ClientControl::Enter {
+                token: Token(r.array("token")?),
             },
             tag => {
                 return Err(Error::UnknownTag {

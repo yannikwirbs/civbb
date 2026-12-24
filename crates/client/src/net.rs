@@ -7,6 +7,7 @@ pub mod clock;
 pub mod link;
 pub mod pose;
 pub mod remote;
+pub mod ticket;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ use civbb_format::math::Vec3;
 use civbb_protocol::{AvatarId, PlayerId};
 
 pub use buffer::Buffer;
-pub use link::{Connect, Event, Line, Link};
+pub use link::{Connect, Event, Line, Link, Place};
 
 use crate::controller::WorldMesh;
 use crate::face::FaceTracking;

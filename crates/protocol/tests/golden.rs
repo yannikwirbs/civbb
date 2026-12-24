@@ -4,9 +4,10 @@
 use civbb_protocol::frame::{self, MAX_FRAME};
 use civbb_protocol::message::{MAX_ACKS, MAX_BUILD, MAX_VOICE};
 use civbb_protocol::pose::{self, Eyes, Goal, MAX_PARAMS, Platform, Point, Pose, Update};
+use civbb_protocol::token::{Claims, SigningKey};
 use civbb_protocol::{
-    AvatarId, ClientControl, ClientDatagram, Error, InstanceId, Message, PlayerId, Refusal, ServerControl,
-    ServerDatagram, VERSION, negotiate,
+    AccountId, AvatarId, ClientControl, ClientDatagram, Error, InstanceId, Message, NodeId, PlayerId, Refusal,
+    ServerControl, ServerDatagram, VERSION, negotiate,
 };
 
 fn hex(s: &str) -> Vec<u8> {
@@ -18,6 +19,24 @@ fn hex(s: &str) -> Vec<u8> {
 }
 
 const AVATAR: AvatarId = AvatarId([0xa5; 32]);
+
+/// Signatures of Ed25519 follow from key and message, so a token's bytes are fixed too.
+fn token() -> civbb_protocol::Token {
+    let claims = Claims {
+        node: NodeId([0x11; 32]),
+        run: 0x0102_0304_0506_0708,
+        instance: InstanceId(7),
+        account: AccountId([0x22; 16]),
+        id: [0x33; 16],
+        expires: 60_000_000,
+    };
+    claims.sign(&SigningKey::from_bytes(&[0x44; 32]))
+}
+
+const ENTER: &str = "06 1111111111111111111111111111111111111111111111111111111111111111 0807060504030201 0700000000000000 \
+    22222222222222222222222222222222 33333333333333333333333333333333 0087930300000000 \
+    5862e2829bd7fe4158e257067ff50396ea9683e4da99784f0ea3865f4f66a026 \
+    b5364a2aaba2db6a671c74b1dff15b31546035b78e9b4ba86133ac2c2286d400";
 
 fn client_controls() -> Vec<(ClientControl, &'static str)> {
     vec![
@@ -45,6 +64,7 @@ fn client_controls() -> Vec<(ClientControl, &'static str)> {
             },
             "05 0807060504030201",
         ),
+        (ClientControl::Enter { token: token() }, ENTER),
     ]
 }
 
@@ -113,6 +133,7 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
             },
             "05 06",
         ),
+        (ServerControl::Refused { reason: Refusal::Token }, "05 07"),
         (
             ServerControl::Pong {
                 time: 0x0102_0304_0506_0708,
@@ -274,7 +295,7 @@ const WHOLE: &str = "01 0d0c0b0a 0500 00 ffff1f ff3f 01000000feffffff04030201 34
 
 /// Every version's wire, as [`wire`] sums it up. **A line that has been pushed is never edited:** other people run that
 /// version. When this test fails, raise `VERSION` in `src/lib.rs` and add a line.
-const WIRE: &[(u16, u64)] = &[(2, 0xa7eb_3ac9_e713_b213)];
+const WIRE: &[(u16, u64)] = &[(2, 0xa7eb_3ac9_e713_b213), (3, 0x36c6_0017_40a2_bdd6)];
 
 /// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
 /// that exist, the bounds, and what the pose's numbers mean.
@@ -433,10 +454,10 @@ fn non_canonical_and_unknown_bytes_fail() {
         })
     );
     assert_eq!(
-        ServerControl::decode(&hex("05 07")),
+        ServerControl::decode(&hex("05 08")),
         Err(Error::UnknownTag {
             what: "refusal",
-            tag: 7
+            tag: 8
         })
     );
     assert_eq!(ClientControl::decode(&hex("03 00")), Err(Error::Trailing(1)));
