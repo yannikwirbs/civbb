@@ -30,6 +30,7 @@ Internal deps: civbb-core, civbb-format
 - `src/muscle.rs`: Humanoid muscles: Unity's muscle table, and muscle values to human bones' local rotations (ADR 0014).
 - `src/tracking.rs`: Tracker input and calibration (design doc §7 and §17, ADRs 0113, 0144): device poses by role in tracking space,
 - `tests/action.rs`: Platform values (ADR 0096) and state actions (ADR 0011): names and types, entry operations, owner-only actions,
+- `tests/additive.rs`: Additive layer groups (ADR 0197) where the golden cases cannot look: the rest pose's height and material slots.
 - `tests/audio.rs`: Audio events of the animator (ADR 0162): when states enter and exit, as recorded in Unity, and which clip and
 - `tests/bind.rs`: Compile-time binding and clip sampling: slot sharing, defaults, unbound reports, rotation grouping, Euler order,
 - `tests/blend.rs`: Blend tree weights, hand-derived (ADR 0009): 1D, 2D simple directional, freeform cartesian and polar gradient
@@ -617,6 +618,7 @@ Internal deps: none
 - `docs/adr/0194-a-layer-with-muscles-writes-the-whole-human-pose.md`: 0194: A layer with muscles writes the whole human pose
 - `docs/adr/0195-doppler-of-avatar-sounds.md`: 0195: Doppler of avatar sounds: from the smoothed change of distance to the player's head
 - `docs/adr/0196-mtoon-0x-as-its-shader-shows-it.md`: 0196: MToon 0.x imports as its shader shows it, not as UniVRM migrates it; what has no place is reported
+- `docs/adr/0197-additive-layer-groups-add-their-values.md`: 0197: An additive layer group adds its values as they are
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

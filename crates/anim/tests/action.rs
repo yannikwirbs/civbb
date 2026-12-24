@@ -65,6 +65,7 @@ fn controller(entries: Vec<Entry>, layers: Vec<Layer>) -> Controller {
                 .map(|i| LayerGroup {
                     name: format!("g{i}"),
                     weight: 1.0,
+                    blending: LayerBlending::Override,
                 })
                 .collect(),
             layers,

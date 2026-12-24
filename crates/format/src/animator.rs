@@ -40,6 +40,9 @@ pub struct LayerGroup {
     pub name: String,
     /// Initial weight, 0 to 1.
     pub weight: f32,
+    /// How the group combines with the groups before it; absent means `override` (ADR 0197).
+    #[serde(default, skip_serializing_if = "LayerBlending::is_override")]
+    pub blending: LayerBlending,
 }
 
 /// One animator layer.
@@ -61,13 +64,20 @@ pub struct Layer {
     pub state_machine: StateMachine,
 }
 
-/// Layer blending modes.
+/// Blending modes of layers and layer groups.
 #[allow(missing_docs)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LayerBlending {
+    #[default]
     Override,
     Additive,
+}
+
+impl LayerBlending {
+    fn is_override(&self) -> bool {
+        *self == LayerBlending::Override
+    }
 }
 
 /// A layer mask: humanoid body parts plus an optional node allowlist.

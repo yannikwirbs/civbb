@@ -74,6 +74,11 @@ fn layers_that_are_not_plain_toggles_stay() {
     rest(&mut a);
     assert_eq!(collapsed(&a).1, 46);
 
+    // In an additive group (ADR 0197) toggles collapse as in any other.
+    let mut a = bloated();
+    a.animator.as_mut().unwrap().groups[0].blending = LayerBlending::Additive;
+    assert_eq!(collapsed(&a).1, 46);
+
     // Toggles that hold and toggles that don't stay apart: the first one decides.
     let mut a = bloated();
     let layer = &mut a.animator.as_mut().unwrap().layers[20];

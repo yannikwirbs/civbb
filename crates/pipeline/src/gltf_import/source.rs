@@ -5,7 +5,7 @@
 //! A malformed extension or a node index outside the scene fails the import; `validate` then checks the rest.
 
 use civbb_anim::muscle::unity_bone;
-use civbb_format::animator::{Animator, Clip, Motion};
+use civbb_format::animator::{Animator, Clip, LayerBlending, Motion};
 use civbb_format::audio::Audio;
 use civbb_format::constraint::{Constraint, ConstraintKind, WorldUp};
 use civbb_format::dynamics::{Contacts, Dynamics};
@@ -142,6 +142,13 @@ impl Importer<'_> {
             }
             let x: XAnimator = parse("X_animator", &v)?;
             let mut animator = x.animator;
+            // VRChat always adds its Additive playable layer; the dialect only names the groups (ADR 0197). Without
+            // layers, as in most exports, the group stays as it is, and so does the package.
+            for layer in &animator.layers {
+                if let Some(g) = (animator.groups.get_mut(layer.group as usize)).filter(|g| g.name == "Additive") {
+                    g.blending = LayerBlending::Additive;
+                }
+            }
             let base = u32::try_from(clip_base).map_err(|_| "X_animator: too many clips")?;
             for layer in &mut animator.layers {
                 for state in &mut layer.state_machine.states {

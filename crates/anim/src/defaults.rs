@@ -147,6 +147,7 @@ impl Merge<'_> {
             groups.push(LayerGroup {
                 name: name.into(),
                 weight,
+                blending: LayerBlending::Override,
             });
             groups.len() - 1
         }) as u32

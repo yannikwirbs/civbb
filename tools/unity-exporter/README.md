@@ -58,7 +58,7 @@ unity run corpus/local/unity-export-vrc --no-tail --log-file <log> -- -executeMe
 
 Without `-civbbLayers`, the descriptor's playable layers fill the groups `Base`, `Additive`, `Gesture`, `Action`,
 `FX` (ADR 0042). `-civbbLayers` overrides that with controllers named by asset path, in order (projects without the
-SDK).
+SDK). The importer adds a group named `Additive` to those before it (ADR 0197); all others replace.
 
 Each exits by itself (0, or 1 with `CIVBB failed:` in the log). Check the result with `civbb inspect <glb>`
 next to the Blender conversion in `corpus/local/glb/`.

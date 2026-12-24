@@ -238,6 +238,7 @@ fn a_layer_that_only_moves_an_arm_leaves_the_eyes_to_the_eye_look() {
                 .map(|g| LayerGroup {
                     name: format!("g{g}"),
                     weight: 1.0,
+                    blending: LayerBlending::Override,
                 })
                 .collect(),
             layers: (0..layers).map(layer).collect(),

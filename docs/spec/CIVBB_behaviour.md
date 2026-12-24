@@ -6,7 +6,8 @@ Root-level. The document's behaviour: a layered state machine (ADR 0085 point 4)
 ## Fields
 
 - `animator` (optional; absent when nothing plays):
-  - `groups`: layer groups, each weighted as a whole (`name`, initial `weight`).
+  - `groups`: layer groups, each weighted as a whole (`name`, initial `weight`, optional `blending`, by default
+    `override`).
   - `layers`: in evaluation order. A layer has a `group`, a `weight`, `blending` (`override` or `additive`), an
     optional `mask` (body parts and/or nodes) and a `state_machine`: `states`, `default_state`, `entry_transitions`
     and `any_state_transitions`, flattened (sub-state machines are inlined by the writer).
@@ -16,6 +17,10 @@ Root-level. The document's behaviour: a layered state machine (ADR 0085 point 4)
     an `unwritten` rule: while a state with `hold` plays, what nothing in its group writes keeps its last value; `rest`
     returns it to its rest value. A state without a motion freezes what its layer wrote last (`hold`) or writes nothing
     (`rest`). Each group is evaluated on its own and then laid over the groups before it (ADR 0185).
+  - A group with the `blending` `additive` adds what its layers wrote, times its weight, to the groups before it (ADR 0197): the
+    values as they are, not their difference from the rest pose or a clip's start. Rotations are multiplied on the right, a
+    body position moves along the axes of the body rotation below, a node or mesh is switched on by any value but 0
+    and never off, and a material slot is replaced above weight 0.5.
   - A transition goes to `{"type": "state", "state": n}` in the same layer or `{"type": "exit"}` (leave through the
     exit, then run the entry transitions again), when all its `conditions` hold (an entry compared by `mode` with a
     `threshold`) and its exit time, if any, has passed; it blends over `duration` and may be interrupted per

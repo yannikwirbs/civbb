@@ -1,0 +1,27 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #265): inside an additive input layers replace one another as in any controller, the whole human pose included, before the sum is added.",
+  "nodes": [{"name": "A", "position": [2, 0, 0]}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.4]]], ["~Head Nod Down-Up", [[0, -0.3]]], ["~Jaw Close", [[0, 0.6]]]]},
+    "Arm": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, 0.5], [1, 1.5]]]]},
+    "Head": {"length": 1, "looping": false, "curves": [["~Head Nod Down-Up", [[0, 0.1], [1, 0.5]]]]},
+    "X": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5]]]]},
+    "D": {"length": 1, "looping": false, "curves": [["A.x", [[0, 7], [1, 9]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Arm"}, "wd": true}], "group": 1},
+    {"name": "v", "states": [{"name": "s", "motion": {"clip": "Head"}, "wd": true}], "group": 1},
+    {"name": "x", "states": [{"name": "s", "motion": {"clip": "X"}, "wd": true}], "group": 1},
+    {"name": "d", "states": [{"name": "s", "motion": {"clip": "D"}, "wd": true}], "additive": true, "group": 1}
+  ],
+  "groups": [{}, {"additive": true}],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.16, "~Jaw Close": 0.6, "A.x": 7.2}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.12, "~Jaw Close": 0.6, "A.x": 7.4}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.08, "~Jaw Close": 0.6, "A.x": 7.6}},
+    {"expect": {"~Left Arm Down-Up": -0.4, "~Head Nod Down-Up": -0.04, "~Jaw Close": 0.6, "A.x": 7.8}}
+  ]
+}

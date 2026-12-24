@@ -594,6 +594,7 @@ fn masks_gate_muscles_by_body_part_and_the_pose_follows_the_muscles() {
         groups: vec![LayerGroup {
             name: "All".into(),
             weight: 1.0,
+            blending: LayerBlending::Override,
         }],
         layers: vec![layer(0, None), layer(1, Some(only_fingers))],
     });
@@ -693,6 +694,7 @@ fn write_defaults_off_never_holds_muscles() {
             groups: vec![LayerGroup {
                 name: "All".into(),
                 weight: 1.0,
+                blending: LayerBlending::Override,
             }],
             layers: vec![l],
         });

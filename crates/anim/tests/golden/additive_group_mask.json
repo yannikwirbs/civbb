@@ -1,0 +1,25 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #265): a mask in an additive input keeps what it does not pass from being added.",
+  "nodes": [{"name": "A", "position": [2, 0, 0]}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.4]]], ["~Head Nod Down-Up", [[0, -0.3]]]]},
+    "Up": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, 0.5], [1, 1.5]]], ["~Head Nod Down-Up", [[0, 0.1], [1, 0.5]]]]},
+    "M": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 6]]]]},
+    "N": {"length": 1, "looping": false, "curves": [["C.x", [[0, 1], [1, 2]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "z", "states": [{"name": "s", "motion": null, "wd": true}], "group": 1},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "mask": ["~LeftArm"], "group": 1},
+    {"name": "m", "states": [{"name": "s", "motion": {"clip": "M"}, "wd": true}], "mask": ["C"], "group": 1},
+    {"name": "n", "states": [{"name": "s", "motion": {"clip": "N"}, "wd": true}], "mask": ["C"], "group": 1}
+  ],
+  "groups": [{}, {"additive": true}],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"~Left Arm Down-Up": 0.2, "~Head Nod Down-Up": -0.3, "A.x": 2, "C.x": 1.1}},
+    {"expect": {"~Left Arm Down-Up": 0.3, "~Head Nod Down-Up": -0.3, "A.x": 2, "C.x": 1.2}},
+    {"expect": {"~Left Arm Down-Up": 0.4, "~Head Nod Down-Up": -0.3, "A.x": 2, "C.x": 1.3}}
+  ]
+}

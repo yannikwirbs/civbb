@@ -1,0 +1,20 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #265): a controller whose mixer input is additive adds its values as they are, relative neither to the rest pose nor to a clip's first frame.",
+  "nodes": [{"name": "A", "position": [2, 0, 0]}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["A.x", [[0, 3]]], ["A.qx", [[0, 0]]], ["A.qy", [[0, 0.3420201433256687]]], ["A.qz", [[0, 0]]], ["A.qw", [[0, 0.9396926207859084]]], ["A.sx", [[0, 3]]], ["A.sy", [[0, 1]]], ["A.sz", [[0, 1]]]]},
+    "Up": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5], [1, 6]]], ["A.qx", [[0, 0.25881904510252074], [1, 0.7071067811865476]]], ["A.qy", [[0, 0], [1, 0]]], ["A.qz", [[0, 0], [1, 0]]], ["A.qw", [[0, 0.9659258262890683], [1, 0.7071067811865476]]], ["A.sx", [[0, 2], [1, 3]]], ["A.sy", [[0, 1]]], ["A.sz", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "group": 1}
+  ],
+  "groups": [{}, {"additive": true, "weight": 1}],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 8.1, "A.qx": 0.28884, "A.qy": 0.32546, "A.qz": -0.10513, "A.qw": 0.8942, "A.sx": 5.1, "A.sy": 2}},
+    {"expect": {"A.x": 8.2, "A.qx": 0.33471, "A.qy": 0.31959, "A.qz": -0.12183, "A.qw": 0.87806, "A.sx": 5.2, "A.sy": 2}},
+    {"expect": {"A.x": 8.3, "A.qx": 0.38044, "A.qy": 0.31274, "A.qz": -0.13847, "A.qw": 0.85923, "A.sx": 5.3, "A.sy": 2}}
+  ]
+}

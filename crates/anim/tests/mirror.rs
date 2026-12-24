@@ -130,6 +130,7 @@ fn animator(motion: Motion, mirror: bool, mirror_param: Option<EntryIndex>) -> A
         groups: vec![LayerGroup {
             name: "All".into(),
             weight: 1.0,
+            blending: LayerBlending::Override,
         }],
         layers: vec![Layer {
             name: "l".into(),

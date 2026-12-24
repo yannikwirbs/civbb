@@ -127,6 +127,7 @@ fn avatar(layers: Vec<Layer>, clips: Vec<Clip>) -> Document {
         .map(|i| LayerGroup {
             name: format!("g{i}"),
             weight: 1.0,
+            blending: LayerBlending::Override,
         })
         .collect();
     let a = Document {

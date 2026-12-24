@@ -7,7 +7,7 @@ use crate::bind::{Slot, Target};
 use crate::controller::Controller;
 use crate::machine::{From, LayerRun, Playing};
 use crate::motion::{self, Leaf, Phase};
-use civbb_core::math::{conj, mul, qnormalize};
+use civbb_core::math::{conj, mul, qnormalize, rotate};
 
 const IDENTITY: Quat = [0.0, 0.0, 0.0, 1.0];
 
@@ -114,7 +114,7 @@ impl Mixer {
         }
         self.written.clear();
         let additive = c.animator.layers[li].blending == LayerBlending::Additive;
-        let defaults = &c.bound.bindings.defaults;
+        let defaults = c.rest(c.animator.layers[li].group as usize);
         let states = &c.animator.layers[li].state_machine.states;
         let progress = run.active.map_or(0.0, |a| a.progress.clamp(0.0, 1.0));
         let source = |f: &'_ From| match f {
@@ -183,7 +183,7 @@ impl Mixer {
                     off += hold * if self.leaves.is_empty() { 1.0 } else { total };
                     for k in 0..self.leaves.len() {
                         let leaf = self.leaves[k];
-                        self.leaf(c, leaf, ws * leaf.weight, hold * leaf.weight, additive);
+                        self.leaf(c, defaults, leaf, ws * leaf.weight, hold * leaf.weight, additive);
                     }
                 }
             }
@@ -265,9 +265,8 @@ impl Mixer {
 
     /// Adds one clip at weight `w`: its values relative to the default, or to its first frame (additive).
     /// `hold` is its weight if its state has Write Defaults off.
-    fn leaf(&mut self, c: &Controller, leaf: Leaf, w: f32, hold: f32, additive: bool) {
+    fn leaf(&mut self, c: &Controller, defaults: &[f32], leaf: Leaf, w: f32, hold: f32, additive: bool) {
         let clip = &c.bound.clips[leaf.clip as usize];
-        let defaults = &c.bound.bindings.defaults;
         clip.sample(leaf.time, &mut self.sample);
         if additive {
             clip.sample(0.0, &mut self.base);
@@ -360,6 +359,50 @@ pub(crate) fn stack(c: &Controller, weight: f32, from: &[f32], by: &[bool], pose
             pose[s..s + 4].copy_from_slice(&qnormalize(lerp(cur, align(quat(from, s), cur), weight)));
         } else {
             pose[s] += weight * (from[s] - pose[s]);
+        }
+    }
+}
+
+/// As [`stack`], for an additive group: adds its values as they are, relative to no reference pose (recorded, ADR 0197).
+pub(crate) fn stack_additive(
+    c: &Controller,
+    weight: f32,
+    from: &[f32],
+    by: &[bool],
+    pose: &mut [f32],
+    written: &mut [bool],
+) {
+    for s in (0..from.len()).filter(|&s| by[s] && c.rot[s] <= 1) {
+        let n = if c.rot[s] == 1 { 4 } else { 1 };
+        written[s..s + n].fill(true);
+        match c.bound.bindings.targets[s] {
+            _ if n == 4 => {
+                let [x, y, z, w] = align(quat(from, s), IDENTITY);
+                let turn = qnormalize([weight * x, weight * y, weight * z, w]);
+                let sum = qnormalize(mul(quat(pose, s), turn));
+                pose[s..s + 4].copy_from_slice(&sum);
+            }
+            // Any value but 0 switches on, at any weight.
+            Target::Active(_) | Target::RendererEnabled(_) => {
+                if from[s] != 0.0 {
+                    pose[s] = 1.0;
+                }
+            }
+            // The body moves along its own axes below; its three slots go together.
+            Target::Body(0) => {
+                let by = rotate(quat(pose, s + 3), std::array::from_fn(|k| weight * from[s + k]));
+                for k in 0..3 {
+                    pose[s + k] += by[k];
+                }
+            }
+            Target::Body(_) => {}
+            // A material replaces the one below.
+            Target::MaterialSlot(..) => {
+                if weight > 0.5 {
+                    pose[s] = from[s];
+                }
+            }
+            _ => pose[s] += weight * from[s],
         }
     }
 }
