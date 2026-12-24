@@ -128,3 +128,7 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
 - A bound animator target may have no reader at runtime (`RendererEnabled` had none, #256): test the effect, not the binding.
 - A cubic between two keys follows an sRGB-encoded curve badly once it is made linear: a smooth 0 to 1 is off by 0.29 in the middle.
   Keep the encoding and scale the keys, or add three keys between two (#239).
+- Vary the number of layers and controllers in a Unity probe: a controller with one layer takes another path, which #265 took for a rule
+  about first layers (#272).
+- A clip without curves behaves specially in an additive layer: for "another motion" use a clip with a curve on something else. In
+  `scratch/265/lib.py` a clip named "0" means no motion.
