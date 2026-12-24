@@ -656,6 +656,7 @@ Internal deps: none
 - `docs/adr/0201-hub-accounts-and-device-keys.md`: 0201: Hub accounts are device keys, sessions are random tokens, codes are hashed
 - `docs/adr/0204-join-tokens-on-the-nodes-clock.md`: 0204: Join tokens are 152 signed bytes that expire on the node's own clock
 - `docs/adr/0206-a-cheaper-sprint-loop.md`: 0206: Sprints refill before they merge, merge with one script, and never gate the same tree twice
+- `docs/adr/0207-the-pc-stays-awake-while-agents-work.md`: 0207: The PC stays awake while agents work
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

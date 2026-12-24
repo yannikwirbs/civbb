@@ -1,4 +1,5 @@
-"""Context size of the running Claude Code session: a status line, and a hook that says when to wrap up (ADR 0092).
+"""Context size of the running Claude Code session: a status line, and a hook that says when to wrap up (ADR 0092) and keeps
+the PC awake while agents work (ADR 0207).
 
 Reads the newest main-thread API usage from the end of the session transcript (input + cache read + cache write
 tokens: what the next call re-reads).
@@ -39,12 +40,21 @@ def context_tokens(transcript):
     return None
 
 
+def stay_awake():
+    """Restarts Windows' idle timer once, as a key press would. Nothing stays set, so the PC still sleeps after the work ends."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(1)  # ES_SYSTEM_REQUIRED without ES_CONTINUOUS
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         data = json.load(sys.stdin)
     except json.JSONDecodeError:
         data = {}
+    if mode == "hook":
+        stay_awake()  # subagents too
     if mode == "hook" and data.get("agent_id"):  # a subagent: the transcript is its coordinator's (ADR 0160)
         return
     n = context_tokens(data.get("transcript_path", ""))
