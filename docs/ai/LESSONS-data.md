@@ -21,3 +21,6 @@ Read before working on Booth archives, Blender conversions, GLB files, meshes or
   material, not from the imported base (#251).
 - MikkTSpace wants V up (`-v` for glTF); its sign is then glTF's `w` (#251).
 - Exported node scales are full of 0.99999 (up to 1e-4 off): compare axes with a tolerance (#253).
+- UniVRM's migration from 0.x to 1.0 is not what 0.x shows (the rim colour's space, the outline width's channel and colour space): check
+  `MToon.shader` and `MToonCore.cginc` (#266).
+- The Unity dialect fixture's UVs are all 0, so tangent tests on it need another UV accessor (#266).

@@ -74,4 +74,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0193: 0098's point 1 (a float may have an int range) and point 4 (the range follows the expression's type, not the entry's).
 - 0194: 0185's rule 8 for layers with muscles, and the first two of its known differences.
 - 0195 adds to 0169 (Doppler, which it left out) and 0165 (whose "no Doppler" now holds for voices only).
+- 0196 adds to 0186 (tangents for swapped-in normal maps) and 0173 (MToon's rim is `[HDR]` too).
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).

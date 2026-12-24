@@ -223,6 +223,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   map, only for vertices without a tangent, splitting vertices. MToon 0.x shift and toony are stored as 1.0's
   (`material::mtoon0_shade`), curves included; its main tiling applies to every texture but the matcap.
   `KHR_texture_transform` (no rotation, a warning) and `KHR_materials_emissive_strength` are read on every slot.
+- MToon 0.x (ADR 0196, #266): imported as its shader shows it, not as UniVRM migrates it. `_RimColor` and `_EmissionColor` are linear as
+  saved (`bound_hdr` holds what a curve makes of them). The outline width is R: `width_from_red` adds a grey copy where R and G differ.
+  `mtoon0_losses` reports UV animation, rim and shading grade textures; `moved_alone` an animated `_MainTex_ST`. Shift and toony
+  curves get each other's keys (`aligned`). Tangents are also made for normal maps that slot curves swap in. Open: #271.
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:
   stats after import and after each stage (`civbb_pipeline::compile` runs them), package size, and with
   `--measure` the output of `civbb-client measure` (run as a process from next to `civbb`; release only): `bench`
