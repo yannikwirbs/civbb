@@ -119,3 +119,6 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
   scale's axes along gravity the old solver passed (#254).
 - When recordings and a real avatar disagree, look at the avatar's `.controller` file, not only at our export: the exporter writes a
   layer without states as a state `(empty)`, which sent #263 and #264 after a rule that was never at work.
+- Probe recordings (#265): give nodes a rest value and clips a first frame other than 0, else "adds the value", "the difference from rest"
+  and "from the first frame" look the same. A Unity position curve on one axis writes the other two as 0: put probe clips on different
+  axes on different nodes. Record body poses over a turned body; over an identity rotation the position seems to add plainly.
