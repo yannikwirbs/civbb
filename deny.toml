@@ -1,0 +1,31 @@
+# Licences and known advisories of every dependency (design doc sections 16 and 20): `cargo deny check licenses advisories sources`.
+
+[graph]
+all-features = true
+
+[licenses]
+# A new entry here is a decision: the client's notices (ADR 0165, #234) must carry its text.
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+]
+# The node alone is AGPL.
+exceptions = [{ crate = "civbb-node", allow = ["AGPL-3.0-only"] }]
+
+[advisories]
+yanked = "deny"
+ignore = [
+  # curve25519-dalek 4.1's AVX-512 backend exists only in builds by a nightly compiler; rust-toolchain.toml pins a stable one.
+  "RUSTSEC-2026-0620",
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

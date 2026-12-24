@@ -1,0 +1,18 @@
+# Licences and advisories of the dependencies (`deny.toml`). Nightly too: an advisory appears without a push.
+name: deny
+on:
+  push:
+    branches: [main]
+    paths: ["**/Cargo.toml", "**/Cargo.lock", "Cargo.toml", "Cargo.lock", "deny.toml", ".github/workflows/deny.yml"]
+  schedule:
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+jobs:
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny check licenses advisories sources
