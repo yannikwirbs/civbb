@@ -67,5 +67,7 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0187 adds to 0161 (what the microphone goes through) and leaves 0158's normaliser to the listener.
 - 0188 adds to 0179 (a memory limit for a package's root) and replaces ciborium as the reader.
 - 0189: for drawing, 0015's scale by the X component and 0077's culling radius.
+- 0190: 0140's "a lost connection is not retried"; adds to 0167 (a returning player keeps its place) and 0172 point 5 (settings by
+  number are dropped when a node counts anew).
 - 0191 adds to 0161 (the encoder expects loss) and settles what 0176 left open.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).

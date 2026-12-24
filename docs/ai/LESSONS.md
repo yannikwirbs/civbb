@@ -135,3 +135,6 @@ Add a line to the matching file whenever something costs more than one attempt.
   `Cargo.toml` over the main checkout's; after a command moves to the background the next call starts there again (#224).
 - The gate doesn't build the release notices: after adding a dependency run `cargo xtask pack`, which fails when a crate carries no
   licence text (`sonora-aec3`, #224).
+- Test programs are in `target/debug/build/<crate>/<hash>/out/`, not `target/debug/deps` (#258).
+- Coordinating a sprint: a `cd` into a worktree can move the whole session there. Integrate in that worktree (cherry-pick, gate), then
+  `git -C <main> merge --ff-only` and `git -C <main> push`. While a client from `target/release` runs, `parity.sh` cannot rebuild it.
