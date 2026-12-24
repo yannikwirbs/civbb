@@ -125,3 +125,5 @@ run that takes minutes.
   loss, not the next frames. A fresh decoder that joins a tone midway does the same without any loss, so a lossless decode is
   no reference there; compare with the source (#231).
 - A new voice's guard (ADR 0176) is unsettled for its first 5 s: tests of a loss must place it later (#231).
+- A test client on bare quinn sends no pings: once a fix silences the node, it times out after 10 s and looks thrown out. Give
+  it `keep_alive_interval`, and put a timeout around its reads, or it then waits for ever (#244).

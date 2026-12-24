@@ -782,6 +782,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   Limits (ADR 0149): `connection::transport()` (one bidirectional stream, 64 KiB windows and datagram queues), `JOIN`
   (5 s outside an instance closes the connection), connections capped at capacity + 64; relays share one `Arc<Pose>`
   (`pose::Sender::share`).
+  Hostile clients (ADR 0178): joins 3 at once then one per 4 s per connection (`validate::JOIN_BURST`, only successful ones
+  count; past it `Refused(Denied)`, the connection stays); a control message that waits `connection::UNREAD` (10 s) for room on
+  the stream closes the connection (code 2); goodbye at most `LINGER` (2 s), the seat is freed before it; `instance::listen`:
+  no pose, hears nobody (poses still come as if near). Tests: `tests/hostile.rs`. No limit per address yet (#262).
   Congestion (ADR 0175): `congestion::Trickle`: Cubic plus two packets per 200 ms without an acknowledgement, 50 steps at
   most, so a line that lost everything is noticed to work again.
   Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,

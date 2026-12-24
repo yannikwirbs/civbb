@@ -41,3 +41,6 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
   `VC/Tools/MSVC/<version>/bin/Hostx64/x64` of the installed Visual Studio. `-s none` does not link on Windows.
 - Interpolating HRTF measurements: take a rigid sphere's delay out first (1.7 dB error); leaving it in gives 3.6 dB, finding
   each response's onset 2.8 dB. The openjoc `.ojhrtf` axes are x right, y ahead, z up, the left ear's samples first (#223).
+- Dependencies that read untrusted data have advisories too: `cargo deny check licenses advisories sources` (`deny.toml`, nightly
+  on GitHub, #259). Its first run found a decompression bomb in the zstd decoder behind every KTX2 texture. After an upgrade of
+  `basisu` compare every parity view with the run before (0.1.0 to 0.1.1: all 928 equal).
