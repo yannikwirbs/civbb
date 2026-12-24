@@ -123,3 +123,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   neither. The field-bit bytes pinned at the end of `protocol/tests/golden.rs` move with it (#235).
 - After `cargo update` the Windows gate says nothing about crates only Linux builds (winit's Wayland side: `ab_glyph`, `owned_ttf_parser`): a patch
   release there broke `ci` and `fuzz` on Ubuntu (#259). Compile such a pair in a scratch crate, and look at `tools/ci.sh` after the push.
+- A `foo/tests.rs` module fails the gate's `unwrap()` rule, which looks for `#[cfg(test)]` in the same file: move code out of a file
+  that is too long, not its tests (#246).
