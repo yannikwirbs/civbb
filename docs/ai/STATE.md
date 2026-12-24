@@ -231,7 +231,12 @@ What exists, by area. Read the section for the area you touch; update it when th
 - MToon 0.x (ADR 0196, #266): imported as its shader shows it, not as UniVRM migrates it. `_RimColor` and `_EmissionColor` are linear as
   saved (`bound_hdr` holds what a curve makes of them). The outline width is R: `width_from_red` adds a grey copy where R and G differ.
   `mtoon0_losses` reports UV animation, rim and shading grade textures; `moved_alone` an animated `_MainTex_ST`. Shift and toony
-  curves get each other's keys (`aligned`). Tangents are also made for normal maps that slot curves swap in. Open: #271.
+  curves get each other's keys (`aligned`). Tangents are also made for normal maps that slot curves swap in. Light on the rim and outline, rim lift, light
+  colour attenuation, ambient light by direction and 1.0's rim and shading shift textures are reported (`mtoon0_losses`, `mtoon1_losses`,
+  ADR 0202). lilToon's width mask goes through `width_from_red` too. V scale and offset curves get each other's keys. Images whose texels
+  the importer reads go through `gltf_import/material.rs::texels` (64 MiB decoded, checked from the header). Open: #281.
+- Emission curves (ADR 0203, #239): `unity_clip/hdr.rs` multiplies them by the factors in `Emitted` (colour, weight = Poiyomi strength or
+  lilToon alpha, gradient). They stay sRGB-encoded while the weight never changes, else they are linear with extra keys.
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:
   stats after import and after each stage (`civbb_pipeline::compile` runs them), package size, and with
   `--measure` the output of `civbb-client measure` (run as a process from next to `civbb`; release only): `bench`
@@ -508,8 +513,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   records through `Forward::add`'s upload pass. As recorded (ADR 0067): defaults from the renderer's material 0 (0
   when it lacks the field), components no curve animates are 0 (baked by the importer, ADR 0099), animated colours
   converted from gamma even when `[HDR]`; the default of a bound `[HDR]` emission is its saved value
-  converted too, baked by the importer into that renderer's material (ADR 0173, `bound_emission` in
-  `unity_material.rs`).
+  converted too, baked by the importer into that renderer's material (ADR 0173, `bound_hdr` in
+  `unity_clip/hdr.rs`).
 - `civbb-core`: shared math, `jobs` (ADR 0105, #140: an own fork-join `Pool`; `broadcast(job)` wakes every pool
   thread with one `notify_all`, runs the job on the caller too and waits only for threads that took it in time; pool
   threads spin 200 µs for the next job before sleeping; `islands(pool, ..)` broadcasts one closure that takes islands
@@ -949,7 +954,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   than `PLAYERS` 512 others or an impossible time (`Estimator::pong` is `None`) ends the connection; poses of players not
   announced are dropped. `Library::tidy` (each `remote::sync`) takes in finished loads and frees packages nothing else has held
   for `Library::keep` (5 min) through `package::free` on the I/O pool.
-- `protocol::VERSION` 2, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
+- `protocol::VERSION` 3, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
   known tags, bounds, steps); a changed wire needs a new version and a new line, pushed lines are never edited. `Hello` and
   `Refused(Version)` are frozen frames. `Refusal` has a `Display` for players. Node certificate: `Config::identity` /
   `--identity`, default `node.pem` in `%LOCALAPPDATA%\CIVBB` or `~/.local/share/civbb`, made once by `secret::kept` (also the
@@ -962,6 +967,14 @@ What exists, by area. Read the section for the area you touch; update it when th
   table; `accounts.age_status` unused (D6). `error.rs`: every refusal's status and code. A new route goes into `routes()` and
   `openapi.json`. Tests: `tests/api.rs`; `tests/client/mod.rs` checks answers against the description. `BODY` (4 KiB), `patience` and
   `server::AGE` apply to every route: #275's uploads and downloads need their own. Clients sign the host they connect to (#276).
+- Instances of a hub (#274, ADR 0204): `protocol::token` (`Claims::sign`, `Token::verify`, `LIFE` 60 s), `protocol::hex`; `VERSION` 3
+  (`ClientControl::Enter`, `Refusal::Token`). Node: `Config::hub` / `hub_key`; `door.rs` (`Door::admit`: signature, node, run, expiry on
+  `Clock`, once), `Manager::admit`; the account goes to `instance::Player` and `PlayerInfo`; `PUT /instances/{id}` (`admin::Host` to
+  `Ready { run, clock }`). Hub: `nodes.rs` (admin client, 3 s; `Place::token`), `keys.rs` (`join.key`), `db/instances.rs`,
+  `api/instances.rs`; `[[nodes]]` in `hub.toml`; `civbb-hub key`. `POST /v1/instances/{id}/tokens` opens the instance on the node if
+  needed and answers token, address, certificate. Client: `net::Place`, `net::ticket`, `view --ticket`; `Far::spent` ends the link after a
+  loss: no reconnect with a used token yet (#276). Tests: `node/tests/tokens.rs`, `client/tests/hub.rs` (uses the hub's test client by
+  `#[path]`). By hand: `crates/hub/examples/visit.rs`.
 
 ## Release
 
