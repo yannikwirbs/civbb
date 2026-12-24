@@ -935,11 +935,12 @@ impl Importer<'_> {
             });
         }
         if outline {
-            // lilToon outline width is in centimetres.
+            // `lilGetOutlineWidth`: centimetres times the mask's R channel.
+            let width_tex = self.unity_slot(x, "_OutlineWidthMask", ColorSpace::Linear);
             t.outline = Some(Outline {
                 width: p.f("_OutlineWidth", 0.08) * 0.01,
                 color: p.rgb("_OutlineColor", [0.6, 0.56, 0.73, 1.0]),
-                width_tex: self.unity_slot(x, "_OutlineWidthMask", ColorSpace::Linear),
+                width_tex: width_tex.map(|s| self.width_from_red(s)),
                 // The outline colour times `_OutlineTex` (lilToon's `LIL_GET_OUTLINE_TEX`).
                 tex: self.unity_slot(x, "_OutlineTex", srgb),
             });
