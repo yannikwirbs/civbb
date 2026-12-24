@@ -7,6 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# A node's id is the hash of its certificate; already in the tree.
+blake3 = "1"
+# Join tokens are signed with Ed25519 (ADR 0204); already in the tree through the packages' signatures.
+ed25519-dalek = "2"
 thiserror = "2"
 
 [lints]

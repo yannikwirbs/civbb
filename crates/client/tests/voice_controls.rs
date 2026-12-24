@@ -129,7 +129,7 @@ fn volumes_mute_and_earmuffs_are_heard_and_the_mouth_moves_on() {
         Link::connect(Connect {
             addr: node.addr,
             certificate: node.certificate.as_ref().to_vec(),
-            instance: InstanceId(1),
+            place: InstanceId(1).into(),
         })
         .expect("network thread")
     };
@@ -306,7 +306,7 @@ fn with_menu(talk: Talk) -> (Runtime, Framer, usize) {
     let mut link = Link::connect(Connect {
         addr: "127.0.0.1:9".parse().expect("address"),
         certificate: Vec::new(),
-        instance: InstanceId(1),
+        place: InstanceId(1).into(),
     })
     .expect("network thread");
     let (framer, frames) = frames();
@@ -509,7 +509,7 @@ fn what_is_played_here_is_not_sent_back() {
         let mut link = Link::connect(Connect {
             addr: "127.0.0.1:9".parse().expect("address"),
             certificate: Vec::new(),
-            instance: InstanceId(1),
+            place: InstanceId(1).into(),
         })
         .expect("network thread");
         let (mut framer, frames) = frames();

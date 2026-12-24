@@ -10,7 +10,7 @@ use civbb_audio::{RATE, mixer};
 use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
 use civbb_client::mirror::{Faced, Mirror};
-use civbb_client::net::Connect;
+use civbb_client::net::{Connect, ticket};
 use civbb_client::package::{self, Package, load_avatar, read as load_package};
 use civbb_client::station::Station;
 use civbb_client::tracking::Scripted;
@@ -32,7 +32,7 @@ const USAGE: &str = "usage:
                     [--tone] [--avatar-sounds 0..1]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
-                    [--connect <host:port> --cert <node.der> [--instance <id>] [--cache <dir>]
+                    [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>) [--cache <dir>]
                      [--voice push|open]]
   civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <public-key-file> [--images <dir>]
@@ -82,7 +82,9 @@ puts moving, turning (sideways), running (a full push) and the menu (the stick's
 (ADR 0131). The menu's Locomotion page sets all three. --connect joins instance --instance (default 1) of the node
 at that address, trusting only the certificate `civbb-node serve --cert` wrote, and sends the player's pose at 30
 Hz; the title shows the connection. A lost one is tried again until it is there or the node refuses, while the player
-keeps running (ADRs 0140, 0190).
+keeps running (ADRs 0140, 0190). --ticket joins an instance of a hub instead, with what the hub answers to
+`POST /v1/instances/{id}/tokens`: address, certificate and a token, which counts once, for a minute (ADR 0204; crates/hub/README.md
+shows how to get one). When such a connection is lost, start again with a new ticket.
 Once joined, the player is moved to a free place on a ring around the origin, facing the middle (ADR 0167).
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
 others in --cache, a directory of packages of any name, signed by a key in --key; the viewer copies its
@@ -217,6 +219,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut xr, mut tone) = (false, false);
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
+    let mut hub = None;
     let (mut talk, mut sounds) = (Talk::Off, 1.0);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -290,6 +293,7 @@ fn run_view(args: &[String]) -> ExitCode {
                 .map(|a| connect = Some(a)),
             "--instance" => it.next().and_then(|v| v.parse().ok()).map(|n| instance = n),
             "--cert" => it.next().map(|v| cert = Some(v.clone())),
+            "--ticket" => it.next().map(|v| hub = Some(v.clone())),
             "--cache" => it.next().map(|v| cache = Some(PathBuf::from(v))),
             "--voice" => (match it.next().map(String::as_str) {
                 Some("push") => Some(Talk::Push),
@@ -319,8 +323,12 @@ fn run_view(args: &[String]) -> ExitCode {
         eprintln!("civbb-client: --mirror needs --world\n{USAGE}");
         return ExitCode::from(2);
     }
-    if talk != Talk::Off && connect.is_none() {
-        eprintln!("civbb-client: --voice needs --connect\n{USAGE}");
+    if hub.is_some() && (connect.is_some() || cert.is_some()) {
+        eprintln!("civbb-client: --ticket says where to connect, without --connect and --cert\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    if talk != Talk::Off && connect.is_none() && hub.is_none() {
+        eprintln!("civbb-client: --voice needs --connect or --ticket\n{USAGE}");
         return ExitCode::from(2);
     }
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
@@ -356,12 +364,18 @@ fn run_view(args: &[String]) -> ExitCode {
         }
     };
     let connect = match (connect, cert) {
-        (None, _) => None,
+        (None, _) => match hub.as_deref().map(|t| ticket::read(Path::new(t))).transpose() {
+            Ok(connect) => connect,
+            Err(e) => {
+                eprintln!("civbb-client: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
         (Some(addr), Some(cert)) => match std::fs::read(&cert) {
             Ok(certificate) => Some(Connect {
                 addr,
                 certificate,
-                instance: InstanceId(instance),
+                place: InstanceId(instance).into(),
             }),
             Err(e) => {
                 eprintln!("civbb-client: {cert}: {e}");

@@ -1,0 +1,172 @@
+//! The routes of instances: opening and closing them, links that invite, and tokens to join (ADR 0204).
+
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use civbb_protocol::token::LIFE;
+use civbb_protocol::{AccountId, InstanceId, hex};
+use serde::{Deserialize, Serialize};
+
+use super::{Body, Me};
+use crate::credentials;
+use crate::db::{Instance, LINK_LIFE, LINK_USES};
+use crate::error::Error;
+use crate::nodes::Node;
+use crate::{Hub, now};
+
+/// The number on the node of the instance with this id.
+fn number(id: &str) -> Result<InstanceId, Error> {
+    let bytes = hex::array(id).ok_or(Error::NotFound)?;
+    Ok(InstanceId(u64::from_be_bytes(bytes)))
+}
+
+impl Hub {
+    /// The node of that name, if the configuration still has it.
+    fn node(&self, name: &str) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.name == name)
+    }
+
+    /// The instance `id`, if `me` may join it.
+    async fn instance(&self, me: &Me, id: &str) -> Result<Instance, Error> {
+        let (me, id) = (me.account.id.clone(), id.to_owned());
+        self.db(move |db| db.instance(&me, &id)).await
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Open {
+    max_players: Option<NonZeroU32>,
+}
+
+/// Opens an instance on the first node that takes it, in the order of the configuration.
+pub async fn open(
+    State(hub): State<Arc<Hub>>,
+    me: Me,
+    Body(new): Body<Open>,
+) -> Result<(StatusCode, Json<Instance>), Error> {
+    let max_players = new.max_players.map(NonZeroU32::get);
+    let mut refused = Error::NodeUnreachable;
+    for node in &hub.nodes {
+        let id = hex::encode(&credentials::random::<8>()?);
+        // Stored first: should this request end halfway, its owner sees the instance and can close it.
+        let (owner, key, name) = (me.account.id.clone(), id.clone(), node.name.clone());
+        hub.db(move |db| db.add_instance((&owner, &key), &name, max_players, now()))
+            .await?;
+        match node.open(&hub.join_key, number(&id)?, max_players).await {
+            Ok(_) => return Ok((StatusCode::CREATED, Json(hub.instance(&me, &id).await?))),
+            Err(e) => {
+                eprintln!("civbb-hub: node {:?} opened no instance: {e}", node.name);
+                hub.db(move |db| db.remove_instance(&id)).await?;
+                refused = e;
+            }
+        }
+    }
+    Err(refused)
+}
+
+#[derive(Serialize)]
+pub struct Instances {
+    instances: Vec<Instance>,
+}
+
+pub async fn list(State(hub): State<Arc<Hub>>, me: Me) -> Result<Json<Instances>, Error> {
+    let instances = hub.db(move |db| db.instances(&me.account.id)).await?;
+    Ok(Json(Instances { instances }))
+}
+
+pub async fn close(State(hub): State<Arc<Hub>>, me: Me, Path(id): Path<String>) -> Result<StatusCode, Error> {
+    let instance = hub.instance(&me, &id).await?;
+    if instance.owner != me.account {
+        return Err(Error::NotFound);
+    }
+    let (node, number) = (hub.node(&instance.node), number(&id)?);
+    if let Some(node) = node {
+        node.close(number).await?;
+    }
+    hub.db(move |db| db.remove_instance(&id)).await?;
+    // Somebody may have joined, and so opened it again, before it was forgotten.
+    if let Some(node) = node {
+        let _ = node.close(number).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewLink {
+    uses: u32,
+    expires_in: i64,
+}
+
+#[derive(Serialize)]
+pub struct Link {
+    code: String,
+    uses: u32,
+    expires_in: i64,
+}
+
+pub async fn link(
+    State(hub): State<Arc<Hub>>,
+    me: Me,
+    Path(id): Path<String>,
+    Body(NewLink { uses, expires_in }): Body<NewLink>,
+) -> Result<(StatusCode, Json<Link>), Error> {
+    if !(1..=LINK_USES).contains(&uses) || !(1..=LINK_LIFE).contains(&expires_in) {
+        return Err(Error::Body);
+    }
+    let code = hub
+        .db(move |db| db.link(&me.account.id, &id, uses, expires_in, now()))
+        .await?;
+    Ok((StatusCode::CREATED, Json(Link { code, uses, expires_in })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Enter {
+    code: String,
+}
+
+pub async fn enter(State(hub): State<Arc<Hub>>, me: Me, Body(link): Body<Enter>) -> Result<Json<Instance>, Error> {
+    Ok(Json(
+        hub.db(move |db| db.enter(&me.account.id, &link.code, now())).await?,
+    ))
+}
+
+/// All a client needs to join.
+#[derive(Serialize)]
+pub struct Ticket {
+    token: String,
+    expires_in: u64,
+    /// Where the node is.
+    address: String,
+    /// What to trust it by, DER as hex.
+    certificate: String,
+}
+
+pub async fn token(
+    State(hub): State<Arc<Hub>>,
+    me: Me,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<Ticket>), Error> {
+    let instance = hub.instance(&me, &id).await?;
+    let node = hub.node(&instance.node).ok_or(Error::NodeUnreachable)?;
+    // A node that started anew has forgotten its instances: this opens it again.
+    let place = node.open(&hub.join_key, number(&id)?, instance.max_players).await?;
+    // Closed meanwhile? Then nobody else would close what was just opened.
+    if let Err(e) = hub.instance(&me, &id).await {
+        let _ = node.close(number(&id)?).await;
+        return Err(e);
+    }
+    let account = hex::array(&me.account.id).ok_or_else(|| Error::Internal("an account's id is no id".into()))?;
+    let ticket = Ticket {
+        token: hex::encode(&place.token(AccountId(account), &hub.join_key)?.0),
+        expires_in: LIFE.as_secs(),
+        address: node.address.clone(),
+        certificate: hex::encode(&node.certificate),
+    };
+    Ok((StatusCode::CREATED, Json(ticket)))
+}

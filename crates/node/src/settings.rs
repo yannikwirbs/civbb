@@ -7,7 +7,8 @@ use std::str::FromStr;
 
 use civbb_node::manager::Limits;
 use civbb_node::{Config, MAX_PLAYERS};
-use civbb_protocol::InstanceId;
+use civbb_protocol::token::VerifyingKey;
+use civbb_protocol::{InstanceId, hex};
 use serde::Deserialize;
 
 /// The config file the managing commands read unless told otherwise.
@@ -25,6 +26,8 @@ pub struct Settings {
     pub identity: Option<PathBuf>,
     /// Where to write the certificate alone.
     pub cert: Option<PathBuf>,
+    /// The public key of the hub whose join tokens the node takes, as `civbb-hub key` prints it.
+    pub hub_key: Option<String>,
     /// Instances opened at start.
     pub instances: Vec<u64>,
     /// Whether players may fly.
@@ -78,6 +81,7 @@ impl Default for Settings {
             public_address: None,
             identity: identity(),
             cert: None,
+            hub_key: None,
             instances: Vec::new(),
             flight: false,
             limits: NodeLimits::default(),
@@ -106,19 +110,26 @@ impl Settings {
     }
 
     /// The node's part of the settings.
-    pub fn config(&self) -> Config {
-        Config {
+    pub fn config(&self) -> Result<Config, String> {
+        let hub = (self.hub_key.as_deref())
+            .map(|text| {
+                let key = hex::array(text).and_then(|k| VerifyingKey::from_bytes(&k).ok());
+                key.ok_or(format!("hub_key {text:?}: not the key that `civbb-hub key` prints"))
+            })
+            .transpose()?;
+        Ok(Config {
             listen: self.listen,
             instances: self.instances.iter().map(|&i| InstanceId(i)).collect(),
             max_players: self.limits.players_per_instance,
             flight: self.flight,
             identity: self.identity.clone(),
+            hub,
             limits: Limits {
                 instances: self.limits.instances,
                 players: self.limits.players,
                 egress: self.limits.egress_mbit.map(|m| m.saturating_mul(1_000_000 / 8)),
             },
-        }
+        })
     }
 }
 
@@ -224,5 +235,12 @@ mod tests {
             toml::from_str::<Settings>("[limits]\nplayer = 3").is_err(),
             "an unknown key"
         );
+        let hub = |key: &str| {
+            toml::from_str::<Settings>(&format!("hub_key = \"{key}\""))
+                .expect("valid")
+                .config()
+        };
+        assert!(hub("0123").is_err_and(|e| e.contains("hub_key")));
+        assert!(hub("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a").is_ok_and(|c| c.hub.is_some()));
     }
 }

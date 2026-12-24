@@ -38,6 +38,7 @@ impl Server {
             data: data.clone(),
             trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
             invites_per_account: 2,
+            nodes: Vec::new(),
             patience: Duration::from_secs(10),
         };
         change(&mut config);

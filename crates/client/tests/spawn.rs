@@ -51,7 +51,7 @@ fn link(node: &Node) -> Link {
     Link::connect(Connect {
         addr: node.addr,
         certificate: node.certificate.as_ref().to_vec(),
-        instance: InstanceId(1),
+        place: InstanceId(1).into(),
     })
     .expect("network thread")
 }

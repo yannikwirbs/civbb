@@ -1,11 +1,12 @@
 # civbb-hub
 
-The hub (design doc §12b; ADRs 0151, 0201): one process with an HTTP API on SQLite that knows accounts, their devices and
-their friends. Glue crate: no internal dependencies yet. Licence: MIT OR Apache-2.0; no code from `civbb-node`, which is AGPL.
+The hub (design doc §12b; ADRs 0151, 0201, 0204): one process with an HTTP API on SQLite that knows accounts, their devices and
+their friends, opens instances on nodes and signs the tokens to join them. Glue crate: depends on `civbb-protocol`. Licence: MIT OR Apache-2.0; no code from `civbb-node`, which is AGPL.
 
 - `server`: accepts connections, within limits on their number, age and slowness.
 - `api`: the routes under `/v1`, described by `openapi.json` (also served, as `/openapi.json`).
 - `credentials`: challenges, device signatures, session tokens, invite codes.
+- `nodes`: the configured nodes and what the hub asks of their admin APIs; `keys`: the key that signs join tokens.
 - `rates`: token buckets per address and per account, and whose address a request counts for.
 - `db`: the schema, its versions and every query.
 - `error`: every refusal, with its status and code.
@@ -29,4 +30,22 @@ hub.example.org {
 The proxy must write the client's address into `X-Forwarded-For` (Caddy does; in nginx `proxy_set_header X-Forwarded-For
 $proxy_add_x_forwarded_for`). Otherwise all clients share the proxy's rate limits.
 
-The database is `hub.db` in the data folder. To copy it, stop the hub first, or take `hub.db-wal` along.
+The database is `hub.db` in the data folder. To copy it, stop the hub first, or take `hub.db-wal` along. `join.key` beside it
+is secret: whoever has it can join every instance of the hub's nodes as anybody.
+
+## Nodes
+
+A node hosts the hub's instances once each knows the other:
+
+1. `civbb-hub key` prints the public key of the hub's join tokens. Put it into the node's `node.toml` as `hub_key`, with an
+   `[admin]` section, `cert = "node.der"` and no `instances` (`crates/node/node.example.toml`), and start the node.
+2. Name the node in `hub.toml` under `[[nodes]]` (`hub.example.toml`) and start the hub.
+
+From then on the node lets in only who has a token of this hub. To try it with two players on one PC, `examples/visit.rs`
+stands in for the client's front end (#276):
+
+```sh
+cargo run -p civbb-hub --example visit -- anna --invite <code of civbb-hub invite>  # an account, an instance and its link's code
+cargo run -p civbb-hub --example visit -- ben --invite <another code> --link <code of the link>
+civbb-client view --avatar lean --world --ticket out/anna.ticket                    # within a minute of the first line
+```

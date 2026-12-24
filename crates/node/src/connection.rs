@@ -147,7 +147,14 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                     }
                     Err(reason) => break Some(reason),
                 },
-                Ok(Some(ClientControl::Join { instance })) if greeted && joined.is_none() => {
+                Ok(Some(asked @ (ClientControl::Join { .. } | ClientControl::Enter { .. })))
+                    if greeted && joined.is_none() =>
+                {
+                    // The end of the connection, so that a bad token costs its sender a handshake for each check here.
+                    let (instance, account) = match manager.admit(&asked) {
+                        Ok(admitted) => admitted,
+                        Err(reason) => break Some(reason),
+                    };
                     let Some(events) = manager.events(instance) else {
                         let _ = out.send(ServerControl::Refused { reason: Refusal::NoInstance }).await;
                         continue;
@@ -163,7 +170,7 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                         continue;
                     }
                     let (reply, answer) = oneshot::channel();
-                    let join = Event::Join { conn: conn.clone(), out: out.clone(), reply };
+                    let join = Event::Join { conn: conn.clone(), account, out: out.clone(), reply };
                     if events.send(join).await.is_err() {
                         break Some(Refusal::Closed);
                     }

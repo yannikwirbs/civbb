@@ -31,6 +31,8 @@ pub enum Error {
     UnknownDevice,
     /// The invite code does not exist, is used, or has expired.
     Invite,
+    /// The code leads to no instance, has let in as many as it may, or has expired.
+    Link,
     /// The name is not 3 to 20 ASCII letters, digits and underscores.
     Name,
     /// Another account has the name.
@@ -41,8 +43,13 @@ pub enum Error {
     NotFound,
     /// Nobody is their own friend.
     Yourself,
-    /// One of the two accounts has as many friends or open questions, or the caller has made as many codes, as allowed.
+    /// One of the two accounts has as many friends or open questions, or the caller as many codes, instances or links, as
+    /// allowed.
     TooMany,
+    /// The node has no room for another instance.
+    NodeFull,
+    /// The node does not answer, or there is none.
+    NodeUnreachable,
     /// The hub's fault; the text is for its log only.
     Internal(String),
 }
@@ -61,12 +68,15 @@ impl Error {
             Error::Signature => (StatusCode::UNAUTHORIZED, "signature"),
             Error::UnknownDevice => (StatusCode::FORBIDDEN, "unknown_device"),
             Error::Invite => (StatusCode::FORBIDDEN, "invite"),
+            Error::Link => (StatusCode::FORBIDDEN, "link"),
             Error::Name => (StatusCode::BAD_REQUEST, "name"),
             Error::NameTaken => (StatusCode::CONFLICT, "name_taken"),
             Error::DeviceTaken => (StatusCode::CONFLICT, "device_taken"),
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Error::Yourself => (StatusCode::BAD_REQUEST, "yourself"),
             Error::TooMany => (StatusCode::CONFLICT, "too_many"),
+            Error::NodeFull => (StatusCode::SERVICE_UNAVAILABLE, "node_full"),
+            Error::NodeUnreachable => (StatusCode::BAD_GATEWAY, "node_unreachable"),
             Error::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }

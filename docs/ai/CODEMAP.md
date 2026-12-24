@@ -119,6 +119,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
 - `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
+- `src/net/ticket.rs`: What a hub answers to who may join an instance (ADR 0204): the node's address and certificate, and a token.
 - `src/net.rs`: The client's network side (design doc §12, ADR 0140): the [`Network`] resource, which holds the network thread's
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
@@ -147,6 +148,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
 - `tests/hostile/avatar.rs`: Avatars that try to stall or crash who shows them: one with some of everything, changes to it read from bytes, and a
 - `tests/hostile.rs`: Avatars from strangers: what passes validation runs without a panic (ADR 0179). The fuzz target `avatar_run` does the
+- `tests/hub.rs`: Hub, node and clients together (#274, ADR 0204): an instance opened over the hub's API, an account let in by a link, joins
 - `tests/jitter.rs`: The jitter buffer and the clock estimate (ADR 0148) under simulated delay, jitter and loss: playback stays near the
 - `tests/look.rs`: Automatic eyes on the frame schedule (ADR 0168): avatars blink and look at each other, leave the eyes alone while they
 - `tests/measure.rs`: `civbb-client measure` (ADR 0032): debug builds refuse, release builds print CPU times and, with a device, GPU
@@ -235,16 +237,21 @@ Internal deps: none
 
 ## `crates/hub` (civbb-hub)
 
-The hub: accounts with device keys, invite codes and friends over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201).
+The hub: accounts with device keys, friends, and instances on nodes that it signs join tokens for, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204).
 
-Internal deps: none
+Internal deps: civbb-protocol
 
+- `examples/visit.rs`: Stands in for the client's front end (#276) when trying a hub by hand: makes an account or signs in, opens an instance or
+- `src/api/instances.rs`: The routes of instances: opening and closing them, links that invite, and tokens to join (ADR 0204).
 - `src/api.rs`: The routes under `/v1` and what they do. `openapi.json` describes them for others; the tests hold the two together.
 - `src/credentials.rs`: What proves who somebody is (ADR 0201): challenges, signatures of device keys, session tokens, invite codes.
+- `src/db/instances.rs`: Instances, the links that invite to them, and the accounts that came by one (ADR 0204).
 - `src/db.rs`: The database: its schema and every query. Plain SQL that PostgreSQL would take too (ADR 0151): ids, hashes and keys are
 - `src/error.rs`: Every way a request can fail, with the status and the code the client gets.
-- `src/lib.rs`: The hub: accounts with device keys, invite codes and friends, over HTTP on SQLite (ADRs 0151, 0201).
-- `src/main.rs`: `civbb-hub`: runs the hub (`serve`) and makes invite codes for it (`invite`).
+- `src/keys.rs`: The key the hub signs join tokens with: a file of its own beside the database, made once and read by nobody else.
+- `src/lib.rs`: The hub: accounts with device keys, friends, and instances on nodes, over HTTP on SQLite (ADRs 0151, 0201, 0204).
+- `src/main.rs`: `civbb-hub`: runs the hub (`serve`), makes invite codes for it (`invite`) and shows its nodes whose tokens to take (`key`).
+- `src/nodes.rs`: The nodes that host the hub's instances, as its configuration names them, and what the hub asks of their admin APIs
 - `src/rates.rs`: How often an address or an account may ask: token buckets in memory, and whose address a request counts for.
 - `src/server.rs`: Accepts connections and speaks HTTP/1.1 on them, within limits on their number, age and slowness. `axum::serve` has none.
 - `src/settings.rs`: The binary's settings: the config file (`hub.example.toml` lists every key) and the command line's flags over it.
@@ -262,6 +269,7 @@ Internal deps: civbb-protocol
 - `src/congestion.rs`: How much may be on the way to a client (ADR 0175): Cubic's window, and a trickle beyond it while nothing is acknowledged,
 - `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 - `src/dev.rs`: Development TLS: the node's self-signed certificate, kept in a file or fresh, and the client config that trusts one.
+- `src/door.rs`: Who comes in on a node of a hub (ADR 0204): checks each join token alone, without asking the hub, and takes it once.
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 - `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 - `src/lib.rs`: The node (design doc §12, §12b; ADR 0138): one QUIC endpoint and many instances, each an actor task.
@@ -276,6 +284,7 @@ Internal deps: civbb-protocol
 - `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
+- `tests/tokens.rs`: A node of a hub (#274, ADR 0204): only a token that its hub signed for this node, this start of it and now lets anybody in,
 - `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
 - `tests/voice.rs`: Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it, and
 
@@ -349,9 +358,11 @@ Network messages between clients and nodes, their bounded wire encoding and vers
 Internal deps: none
 
 - `src/frame.rs`: Messages on a reliable stream: each one prefixed by its varint length, at most `MAX_FRAME` bytes.
+- `src/hex.rs`: Bytes as lowercase hex, the text form of keys, ids and join tokens between hub, node and client.
 - `src/lib.rs`: Network messages between clients and nodes (design doc §12, ADR 0137): bounded canonical encoding, framing, versions.
 - `src/message.rs`: The messages of the protocol, one enum per direction and channel, and their canonical encoding.
 - `src/pose.rs`: The avatar pose on the wire (ADR 0139): quantised IK targets, platform values and synced parameter bytes, sent
+- `src/token.rs`: Join tokens (ADR 0204): what a hub signs so that a node lets one account into one instance once, checked by the node alone.
 - `src/wire.rs`: The bounded little-endian reader and writer every message is built on: lengths are checked before anything is read or allocated.
 - `tests/golden.rs`: Pins the wire bytes of every message and, with [`WIRE`], the version they belong to (a change needs a new one, ADR 0181),
 - `tests/pose.rs`: The pose message (ADR 0139): quantisation within its steps, deltas against acknowledged states, fallback to full
@@ -643,6 +654,7 @@ Internal deps: none
 - `docs/adr/0199-whole-number-entries.md`: 0199: Entries with an int range hold whole numbers for the wearer too; halves round to even, driver copies round down
 - `docs/adr/0200-contacts-where-they-are-drawn.md`: 0200: Contacts are where they are drawn, below mirrored and uneven scales too
 - `docs/adr/0201-hub-accounts-and-device-keys.md`: 0201: Hub accounts are device keys, sessions are random tokens, codes are hashed
+- `docs/adr/0204-join-tokens-on-the-nodes-clock.md`: 0204: Join tokens are 152 signed bytes that expire on the node's own clock
 - `docs/adr/0206-a-cheaper-sprint-loop.md`: 0206: Sprints refill before they merge, merge with one script, and never gate the same tree twice
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

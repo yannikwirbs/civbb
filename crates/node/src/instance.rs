@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use civbb_protocol::pose::{self, Pose, Update};
-use civbb_protocol::{AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
+use civbb_protocol::{AccountId, AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::interest::{Rate, TICK};
@@ -26,6 +26,8 @@ pub enum Event {
     Join {
         /// The client's connection, for datagrams and closing.
         conn: quinn::Connection,
+        /// Who it is, on a node of a hub.
+        account: Option<AccountId>,
         /// Its control queue.
         out: mpsc::Sender<ServerControl>,
         /// Its id, or why not.
@@ -84,6 +86,8 @@ pub enum Event {
 pub struct PlayerInfo {
     /// Its id in the instance.
     pub player: PlayerId,
+    /// Its account, on a node of a hub.
+    pub account: Option<AccountId>,
     /// The address it connects from.
     pub address: SocketAddr,
     /// The round trip to it.
@@ -115,6 +119,8 @@ struct Relay {
 
 struct Player {
     conn: quinn::Connection,
+    /// Who it is, on a node of a hub.
+    account: Option<AccountId>,
     out: mpsc::Sender<ServerControl>,
     /// The player's own pose stream.
     poses: pose::Receiver,
@@ -276,7 +282,12 @@ pub async fn run(
             }
         };
         match event {
-            Event::Join { conn, out, reply } => {
+            Event::Join {
+                conn,
+                account,
+                out,
+                reply,
+            } => {
                 if players.len() >= max_players.min(usize::from(u16::MAX)) {
                     let _ = reply.send(Err(Refusal::Full));
                     continue;
@@ -289,6 +300,7 @@ pub async fn run(
                 next = next.wrapping_add(1);
                 let mut player = Player {
                     conn,
+                    account,
                     out,
                     poses: pose::Receiver::default(),
                     relays: HashMap::new(),
@@ -416,6 +428,7 @@ pub async fn run(
             Event::List { reply } => {
                 let list = players.iter().map(|(&player, p)| PlayerInfo {
                     player,
+                    account: p.account,
                     address: p.conn.remote_address(),
                     rtt: p.conn.rtt(),
                     avatar: p.avatar,

@@ -153,6 +153,12 @@ fn a_session_is_needed_and_ends() {
         ("DELETE", "/v1/friends/{id}"),
         ("POST", "/v1/invite-codes"),
         ("DELETE", "/v1/session"),
+        ("GET", "/v1/instances"),
+        ("POST", "/v1/instances"),
+        ("DELETE", "/v1/instances/{id}"),
+        ("POST", "/v1/instances/{id}/links"),
+        ("POST", "/v1/instances/{id}/tokens"),
+        ("POST", "/v1/guests"),
     ] {
         assert_eq!(
             hub.send(Request::new(method, path).id("x")),
@@ -214,6 +220,33 @@ fn malformed_and_oversized_requests_are_refused() {
     assert!(
         hub.raw(long.as_bytes()).starts_with("HTTP/1.1 431"),
         "a head without end"
+    );
+}
+
+#[test]
+fn a_link_has_bounds_and_an_instance_needs_a_node() {
+    let hub = Server::start(|_| ());
+    let (_, anna) = hub.signed_in("Anna");
+    let open = |body| hub.send(Request::new("POST", "/v1/instances").token(&anna).body(body));
+    assert_eq!(open(json!({})), (502, error("node_unreachable")), "none is configured");
+    assert_eq!(open(json!({ "max_players": 0 })), (400, error("body")));
+    let link = |uses: i64, expires_in: i64| {
+        let body = json!({ "uses": uses, "expires_in": expires_in });
+        let path = "/v1/instances/{id}/links";
+        hub.send(
+            Request::new("POST", path)
+                .token(&anna)
+                .id("0123456789abcdef")
+                .body(body),
+        )
+    };
+    for (uses, expires_in) in [(0, 60), (101, 60), (-1, 60), (1, 0), (1, 7 * 24 * 60 * 60 + 1)] {
+        assert_eq!(link(uses, expires_in), (400, error("body")), "{uses}, {expires_in}");
+    }
+    assert_eq!(
+        link(100, 7 * 24 * 60 * 60),
+        (404, error("not_found")),
+        "within the bounds"
     );
 }
 

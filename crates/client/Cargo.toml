@@ -38,6 +38,9 @@ windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", 
 [dev-dependencies]
 # A loopback node for the network thread's tests (ADR 0140); tests only, so the AGPL node is never in the client.
 civbb-node = { path = "../node" }
+# A hub whose tokens that node takes (#274), and the keys of accounts there; tests only.
+civbb-hub = { path = "../hub" }
+ed25519-dalek = "2"
 
 [features]
 default = ["parity"]

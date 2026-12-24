@@ -1,10 +1,11 @@
 //! The admin API (ADR 0157): HTTP with JSON on a local address, every request carrying the node's token. The CLI
-//! uses it, Prometheus scrapes it, and the hub will create instances through it (M1.7).
+//! uses it, Prometheus scrapes it, and a hub opens instances through it (ADR 0204).
 //!
 //! | Request | Answer |
 //! | --- | --- |
 //! | `GET /instances` | 200, `[Instance]` |
 //! | `POST /instances` with an [`Open`] | 201 and the `Instance`; 409 `exists`; 503 `full` |
+//! | `PUT /instances/{id}` with a [`Host`] | opens it unless it is open: 200 and [`Ready`]; 409 `hub_key` or `certificate`; 503 `full` |
 //! | `DELETE /instances/{id}` | 204; 404 |
 //! | `GET /instances/{id}/players` | 200, `[Player]`; 404 |
 //! | `GET /metrics` | 200, Prometheus text |
@@ -21,7 +22,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
-use civbb_protocol::InstanceId;
+use civbb_protocol::{InstanceId, hex};
 use serde::{Deserialize, Serialize};
 
 use crate::manager::{InstanceInfo, Manager, OpenError};
@@ -38,6 +39,29 @@ pub struct Open {
     /// Players it holds at most; the node's maximum if absent or larger.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_players: Option<usize>,
+}
+
+/// A hub's request to have an instance open. It says whom the hub believes to speak with, so that a mistake in either's settings
+/// shows here and not as players nobody lets in, or an instance open to all.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Host {
+    /// The public key of the hub's join tokens, as hex.
+    pub hub_key: String,
+    /// The [`civbb_protocol::NodeId`] of the certificate the hub hands out, as hex.
+    pub node: String,
+    /// As in [`Open`], if it is not open yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_players: Option<usize>,
+}
+
+/// What a hub needs to sign a token ([`civbb_protocol::token::Claims`]) for an instance that is open.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Ready {
+    /// This start of the node.
+    pub run: u64,
+    /// The node's clock now, in microseconds.
+    pub clock: u64,
 }
 
 /// An open instance.
@@ -58,6 +82,8 @@ pub struct Instance {
 pub struct Player {
     /// Its id in the instance.
     pub player: u16,
+    /// Its account as hex, on a node of a hub.
+    pub account: Option<String>,
     /// The address it connects from.
     pub address: SocketAddr,
     /// The round trip to it, in milliseconds.
@@ -97,7 +123,7 @@ pub async fn serve(
     });
     let app = Router::new()
         .route("/instances", get(instances).post(open))
-        .route("/instances/{id}", delete(close))
+        .route("/instances/{id}", delete(close).put(host))
         .route("/instances/{id}/players", get(players))
         .route("/metrics", get(metrics))
         // Around the fallback too: without the token nothing tells which paths exist.
@@ -138,6 +164,28 @@ async fn open(State(api): State<Arc<Api>>, Json(open): Json<Open>) -> Response {
     }
 }
 
+async fn host(State(api): State<Arc<Api>>, Path(id): Path<u64>, Json(host): Json<Host>) -> Response {
+    let Some(door) = (api.manager.door.as_ref()).filter(|d| host.hub_key == hex::encode(d.hub.as_bytes())) else {
+        return (StatusCode::CONFLICT, "hub_key").into_response();
+    };
+    if host.node != hex::encode(&door.node.0) {
+        return (StatusCode::CONFLICT, "certificate").into_response();
+    }
+    match api.manager.open(InstanceId(id), host.max_players) {
+        Err(OpenError::Full) => return (StatusCode::SERVICE_UNAVAILABLE, "full").into_response(),
+        Ok(i) => eprintln!(
+            "civbb-node: opened instance {id} for {} players, for the hub",
+            i.max_players
+        ),
+        Err(OpenError::Exists) => {}
+    }
+    Json(Ready {
+        run: door.run,
+        clock: door.clock.now(),
+    })
+    .into_response()
+}
+
 async fn close(State(api): State<Arc<Api>>, Path(id): Path<u64>) -> StatusCode {
     if api.manager.close(InstanceId(id)).await {
         eprintln!("civbb-node: closed instance {id}");
@@ -154,9 +202,10 @@ async fn players(State(api): State<Arc<Api>>, Path(id): Path<u64>) -> Response {
     let players: Vec<Player> = (players.into_iter())
         .map(|p| Player {
             player: p.player.0,
+            account: p.account.map(|a| hex::encode(&a.0)),
             address: p.address,
             rtt_ms: p.rtt.as_secs_f64() * 1000.0,
-            avatar: p.avatar.map(|a| a.0.iter().map(|b| format!("{b:02x}")).collect()),
+            avatar: p.avatar.map(|a| hex::encode(&a.0)),
         })
         .collect();
     Json(players).into_response()

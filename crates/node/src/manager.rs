@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use civbb_protocol::InstanceId;
+use civbb_protocol::{AccountId, ClientControl, InstanceId, Refusal};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
+use crate::door::Door;
 use crate::instance::{self, Event, PlayerInfo};
 use crate::metrics::Metrics;
 
@@ -72,13 +73,15 @@ pub struct Manager {
     /// Players per instance at most.
     pub(crate) max_players: usize,
     flight: bool,
+    /// Checks join tokens, on a node of a hub.
+    pub(crate) door: Option<Door>,
     /// The node closes: connections that end now are no leaves.
     pub(crate) closing: AtomicBool,
     pub(crate) metrics: Arc<Metrics>,
 }
 
 impl Manager {
-    pub(crate) fn new(mut limits: Limits, max_players: usize, flight: bool) -> Manager {
+    pub(crate) fn new(mut limits: Limits, max_players: usize, flight: bool, door: Option<Door>) -> Manager {
         limits.players = limits.players.min(Semaphore::MAX_PERMITS);
         Manager {
             instances: Mutex::default(),
@@ -86,6 +89,7 @@ impl Manager {
             limits,
             max_players,
             flight,
+            door,
             closing: AtomicBool::new(false),
             metrics: Arc::default(),
         }
@@ -169,6 +173,19 @@ impl Manager {
     pub fn metrics(&self) -> String {
         self.metrics
             .text(self.lock().len(), self.limits.players - self.seats.available_permits())
+    }
+
+    /// Which instance a client may join that asks with `asked`, and as which account on a node of a hub.
+    pub(crate) fn admit(&self, asked: &ClientControl) -> Result<(InstanceId, Option<AccountId>), Refusal> {
+        match (asked, &self.door) {
+            (ClientControl::Join { instance }, None) => Ok((*instance, None)),
+            (ClientControl::Enter { token }, Some(door)) => {
+                let (instance, account) = door.admit(token).ok_or(Refusal::Token)?;
+                Ok((instance, Some(account)))
+            }
+            (_, Some(_)) => Err(Refusal::Token),
+            (_, None) => Err(Refusal::Denied),
+        }
     }
 
     /// The queue of an instance's actor.

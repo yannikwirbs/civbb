@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 2
+# CIVBB network protocol, version 3
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -30,6 +30,7 @@ Every encoding is canonical: a message has exactly one byte form.
 | 3 | `Leave` | |
 | 4 | `Avatar` | `avatar: avatar` |
 | 5 | `Ping` | `time: u64` |
+| 6 | `Enter` | `token`: 152 bytes, see Join tokens |
 
 `ServerControl` (node to client, control stream):
 
@@ -46,12 +47,33 @@ Every encoding is canonical: a message has exactly one byte form.
 `avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
 bits above bit 1 fail the message.
 
-`Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`, 6 `Closed`.
+`Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`, 6 `Closed`,
+7 `Token`.
 
 `ClientDatagram`: tag 1 `Pose { time: u32, update: Update }`, tag 2 `Ack { acks: varint count (at most 256) of
 (player: u16, seq: u16) }`, tag 3 `Voice { seq: u16, time: u32, frame: bytes(160) }`. `ServerDatagram`: tag 1 `Pose { player: u16, time: u32, update: Update }`, tag 2
 `Ack { seq: u16 }`, tag 3 `Voice { player: u16, seq: u16, time: u32, frame: bytes(160) }`. An empty voice frame fails the
 message.
+
+## Join tokens
+
+A node may belong to a hub (ADR 0204): it has the hub's public key, and lets in only who sends `Enter` with a token of that hub
+instead of `Join`. A token is 152 bytes:
+
+| Bytes | Field | |
+| --- | --- | --- |
+| 32 | node | the BLAKE3 hash of the node's certificate (DER) |
+| 8 | run | `u64`, random, new at each start of the node |
+| 8 | instance | `u64` |
+| 16 | account | the account's id at the hub |
+| 16 | id | random |
+| 8 | expires | `u64`, the node's clock in microseconds (see Time) |
+| 64 | signature | Ed25519 by the hub over the text `civbb join token v1`, a line feed, and the 88 bytes before |
+
+The node takes a token whose signature is right (strictly, RFC 8032 without small-order keys), which names it and its run, which
+expires later than now and at most 60 s from now, and whose id it has not seen. The token is used up then, even when the instance is
+full or gone. Every other token, and a `Join`, is answered with `Refused(Token)` and the connection closes. A node without a hub
+answers `Enter` with `Refused(Denied)` and closes. Clients pass tokens on without reading them.
 
 ## Time
 
@@ -116,7 +138,7 @@ The node accepts 55 frames a second per player, 25 at once.
    version), else `Refused(Version)` and the connection closes.
 3. Client: `Ping` (any time after the `Welcome`; the client pings once before joining, so its clock is synced, then
    once a second). Node: `Pong`.
-4. Client: `Join`. Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each
+4. Client: `Join`, or `Enter` on a node of a hub. Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each
    player already in the instance with its avatar and its newest pose, the pose as a full update numbered as the
    first of the node's relay of that player to this client (the client applies and acknowledges it like a relayed
    datagram); or `Refused`. A connection may join 3 times at once, then once per 4 s; past that the answer is

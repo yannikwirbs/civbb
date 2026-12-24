@@ -1,0 +1,334 @@
+//! Hub, node and clients together (#274, ADR 0204): an instance opened over the hub's API, an account let in by a link, joins
+//! with the hub's tokens, and every other way in refused; nodes that are full, away, restarted or set up wrongly.
+
+use std::net::{SocketAddr, TcpListener};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use civbb_client::net::{Connect, Event, Link, Place, ticket};
+use civbb_hub::NodeConfig;
+use civbb_node::manager::Limits;
+use civbb_node::{Config, Node, admin};
+use civbb_protocol::token::{Claims, SigningKey, VerifyingKey};
+use civbb_protocol::{Token, hex};
+use hub::{Request, Server, text};
+use serde_json::{Value, json};
+
+#[path = "../../hub/tests/client/mod.rs"]
+#[allow(dead_code, reason = "the hub's own tests use the rest")]
+mod hub;
+
+const WAIT: Duration = Duration::from_secs(20);
+const ADMIN: &str = "0123456789abcdef0123456789abcdef";
+
+/// A PC with a node for a hub: the addresses, the certificate and the files stay when the node starts anew.
+struct Home {
+    dir: PathBuf,
+    listen: SocketAddr,
+    admin: SocketAddr,
+    /// The hub's public key, in its settings.
+    hub: String,
+    running: Option<(tokio::runtime::Runtime, Node)>,
+}
+
+impl Home {
+    /// Starts a node of the hub with this key that takes `instances`.
+    fn new(name: &str, hub: &str, instances: usize) -> Home {
+        let dir = std::env::temp_dir().join(format!("civbb-home-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let free = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr());
+        let mut home = Home {
+            dir,
+            listen: "127.0.0.1:0".parse().expect("an address"),
+            admin: free.expect("a free port"),
+            hub: hub.into(),
+            running: None,
+        };
+        home.start(instances);
+        let certificate = home.running.as_ref().expect("started").1.certificate.clone();
+        std::fs::write(home.dir.join("node.der"), certificate).expect("written");
+        std::fs::write(home.dir.join("node.token"), format!("{ADMIN}\n")).expect("written");
+        home
+    }
+
+    fn start(&mut self, instances: usize) {
+        let runtime = tokio::runtime::Runtime::new().expect("tokio");
+        let node = runtime.block_on(async {
+            let key = hex::array(&self.hub).and_then(|k| VerifyingKey::from_bytes(&k).ok());
+            let start = Instant::now();
+            let node = loop {
+                let config = Config {
+                    listen: self.listen,
+                    identity: Some(self.dir.join("node.pem")),
+                    hub: Some(key.expect("a key")),
+                    limits: Limits {
+                        instances,
+                        ..Limits::default()
+                    },
+                    ..Config::default()
+                };
+                match Node::start(config) {
+                    Ok(node) => break node,
+                    // The one before still says goodbye on its socket.
+                    Err(e) => assert!(start.elapsed() < WAIT, "{e}"),
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            let listener = tokio::net::TcpListener::bind(self.admin).await.expect("the admin port");
+            tokio::spawn(admin::serve(
+                listener,
+                node.manager.clone(),
+                ADMIN.into(),
+                String::new(),
+            ));
+            node
+        });
+        self.listen = node.addr;
+        self.running = Some((runtime, node));
+    }
+
+    fn stop(&mut self) {
+        if let Some((_runtime, node)) = self.running.take() {
+            node.close();
+        }
+    }
+
+    fn open(&self) -> usize {
+        self.running.as_ref().expect("running").1.manager.instances().len()
+    }
+
+    /// What the hub's settings say about it.
+    fn settings(&self, name: &str) -> NodeConfig {
+        NodeConfig {
+            name: name.into(),
+            address: self.listen.to_string(),
+            admin: self.admin,
+            token_file: self.dir.join("node.token"),
+            certificate: self.dir.join("node.der"),
+        }
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// A hub with nodes that take so many instances each.
+fn start(test: &str, instances: &[usize]) -> (Server, Vec<Home>) {
+    let mut homes = Vec::new();
+    let hub = Server::start(|config| {
+        let key = civbb_hub::key(&config.data).expect("a key");
+        for (i, &n) in instances.iter().enumerate() {
+            homes.push(Home::new(&format!("{test}-{i}"), &key, n));
+            config.nodes.push(homes[i].settings(&format!("node {i}")));
+        }
+    });
+    (hub, homes)
+}
+
+fn open(hub: &Server, token: &str) -> (u16, Value) {
+    hub.send(
+        Request::new("POST", "/v1/instances")
+            .token(token)
+            .body(json!({ "max_players": 9 })),
+    )
+}
+
+fn opened(hub: &Server, token: &str) -> String {
+    let (status, instance) = open(hub, token);
+    assert_eq!(status, 201, "{instance}");
+    text(&instance["id"])
+}
+
+/// What the hub answers to who wants to join.
+fn ask(hub: &Server, token: &str, id: &str) -> (u16, Value) {
+    hub.send(Request::new("POST", "/v1/instances/{id}/tokens").token(token).id(id))
+}
+
+fn ticket(hub: &Server, token: &str, id: &str) -> Connect {
+    let (status, answer) = ask(hub, token, id);
+    assert_eq!(status, 201, "{answer}");
+    ticket::parse(&answer.to_string()).expect("a ticket")
+}
+
+fn token(to: &Connect) -> Token {
+    match to.place {
+        Place::Token(token) => token,
+        Place::Instance(_) => panic!("no token"),
+    }
+}
+
+fn wait_for(link: &mut Link, until: impl Fn(&Event) -> bool) -> Event {
+    let start = Instant::now();
+    loop {
+        match link.poll() {
+            Some(e) if until(&e) => return e,
+            Some(Event::Ended(why)) => panic!("ended: {why}"),
+            _ => assert!(start.elapsed() < WAIT, "nothing in time"),
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn joined(to: Connect) -> Link {
+    let mut link = Link::connect(to).expect("a network thread");
+    wait_for(&mut link, |e| matches!(e, Event::Joined { .. }));
+    link
+}
+
+fn ended(link: &mut Link) -> String {
+    match wait_for(link, |e| matches!(e, Event::Ended(_))) {
+        Event::Ended(why) => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn error(code: &str) -> Value {
+    json!({ "error": code })
+}
+
+#[test]
+fn two_accounts_join_with_tokens_and_every_other_token_is_refused() {
+    let (hub, homes) = start("tokens", &[2, 2]);
+    let (_, anna) = hub.signed_in("Anna");
+    let (_, ben) = hub.signed_in("Ben");
+    let id = opened(&hub, &anna);
+
+    // To Ben the instance does not exist until a link brings him in.
+    assert_eq!(ask(&hub, &ben, &id), (404, error("not_found")));
+    let link = Request::new("POST", "/v1/instances/{id}/links").token(&anna).id(&id);
+    let (status, link) = hub.send(link.body(json!({ "uses": 1, "expires_in": 60 })));
+    assert_eq!(status, 201, "{link}");
+    let enter = |code: &str| {
+        let body = json!({ "code": code });
+        hub.send(Request::new("POST", "/v1/guests").token(&ben).body(body))
+    };
+    assert_eq!(enter("0000-0000-0000-0000"), (403, error("link")));
+    let (status, instance) = enter(&text(&link["code"]));
+    assert_eq!((status, &instance["owner"]["name"]), (200, &json!("Anna")));
+    let list = hub.send(Request::new("GET", "/v1/instances").token(&ben)).1;
+    assert_eq!(list["instances"], json!([instance]));
+
+    let (first, second) = (ticket(&hub, &anna, &id), ticket(&hub, &ben, &id));
+    let mut a = joined(first.clone());
+    let mut b = joined(second.clone());
+    wait_for(&mut a, |e| matches!(e, Event::PlayerJoined { .. }));
+    wait_for(&mut b, |e| matches!(e, Event::PlayerJoined { .. }));
+
+    // The hub's own key, from its file, for tokens that the hub would not sign.
+    let key = std::fs::read_to_string(hub.data.join("join.key")).expect("the key's file");
+    let key = SigningKey::from_bytes(&hex::array(&key).expect("a key"));
+    let claims = |to: &Connect| token(to).verify(&key.verifying_key()).expect("the hub's");
+    let with = |token: Token| Connect {
+        place: Place::Token(token),
+        ..first.clone()
+    };
+    let fresh = ticket(&hub, &anna, &id);
+    let mut altered = token(&fresh);
+    altered.0[50] ^= 1;
+    let expired = Claims {
+        expires: 1,
+        ..claims(&ticket(&hub, &anna, &id))
+    };
+    let elsewhere = Connect {
+        addr: homes[1].listen,
+        certificate: std::fs::read(homes[1].dir.join("node.der")).expect("a certificate"),
+        ..ticket(&hub, &anna, &id)
+    };
+    let number = claims(&fresh).instance;
+    for (what, to) in [
+        ("used", second),
+        ("altered", with(altered)),
+        ("expired", with(expired.sign(&key))),
+        ("for the other node", elsewhere),
+        (
+            "none at all",
+            Connect {
+                place: number.into(),
+                ..first.clone()
+            },
+        ),
+    ] {
+        let why = ended(&mut Link::connect(to).expect("a network thread"));
+        assert!(why.contains("new join token"), "{what}: {why}");
+    }
+    drop(joined(fresh));
+
+    // Only the owner closes it. Who is in it is told, and nobody comes back.
+    let close = |token| hub.send(Request::new("DELETE", "/v1/instances/{id}").token(token).id(&id));
+    assert_eq!(close(&ben), (404, error("not_found")));
+    assert_eq!(close(&anna).0, 204);
+    for link in [&mut a, &mut b] {
+        let why = ended(link);
+        assert!(why.contains("closed"), "{why}");
+    }
+    assert_eq!(ask(&hub, &ben, &id), (404, error("not_found")));
+    assert_eq!(homes[0].open(), 0);
+}
+
+#[test]
+fn a_node_that_starts_anew_takes_no_old_token_and_gets_its_instances_back() {
+    let (hub, mut homes) = start("restart", &[2]);
+    let (_, anna) = hub.signed_in("Anna");
+    let id = opened(&hub, &anna);
+    let mut inside = joined(ticket(&hub, &anna, &id));
+    let unused = ticket(&hub, &anna, &id);
+    homes[0].stop();
+    // Its token is used up, so trying again would be in vain.
+    let why = ended(&mut inside);
+    assert!(why.contains("new token"), "{why}");
+    assert_eq!(ask(&hub, &anna, &id), (502, error("node_unreachable")));
+
+    homes[0].start(2);
+    assert_eq!(homes[0].open(), 0);
+    let why = ended(&mut Link::connect(unused).expect("a network thread"));
+    assert!(why.contains("new join token"), "{why}");
+    joined(ticket(&hub, &anna, &id));
+    let instances = homes[0].running.as_ref().expect("running").1.manager.instances();
+    assert_eq!((instances.len(), instances[0].max_players), (1, 9));
+}
+
+#[test]
+fn why_no_node_takes_an_instance_reaches_the_caller() {
+    let (hub, mut homes) = start("full", &[1, 1]);
+    let (_, anna) = hub.signed_in("Anna");
+    let (_, ben) = hub.signed_in("Ben");
+    let ids = [opened(&hub, &anna), opened(&hub, &anna)];
+    assert_eq!(
+        (homes[0].open(), homes[1].open()),
+        (1, 1),
+        "the next node when the first is full"
+    );
+    assert_eq!(open(&hub, &anna), (503, error("node_full")));
+    // An open instance is joined on a full node as well.
+    assert_eq!(ask(&hub, &anna, &ids[0]).0, 201);
+
+    // Of the refused ones nothing is left that would count.
+    let close = |id| {
+        hub.send(Request::new("DELETE", "/v1/instances/{id}").token(&anna).id(id))
+            .0
+    };
+    assert_eq!((close(&ids[0]), close(&ids[1])), (204, 204));
+    opened(&hub, &ben);
+    opened(&hub, &ben);
+    homes.iter_mut().for_each(Home::stop);
+    assert_eq!(open(&hub, &anna), (502, error("node_unreachable")));
+    let list = hub.send(Request::new("GET", "/v1/instances").token(&anna)).1;
+    assert_eq!(list["instances"], json!([]));
+}
+
+#[test]
+fn a_node_that_takes_another_hubs_tokens_gets_no_instance() {
+    let mut homes = Vec::new();
+    let hub = Server::start(|config| {
+        let other = SigningKey::from_bytes(&[9; 32]).verifying_key();
+        homes.push(Home::new("wrong", &hex::encode(other.as_bytes()), 2));
+        config.nodes.push(homes[0].settings("node"));
+    });
+    let (_, anna) = hub.signed_in("Anna");
+    assert_eq!(open(&hub, &anna), (500, error("internal")));
+    assert_eq!(homes[0].open(), 0);
+}

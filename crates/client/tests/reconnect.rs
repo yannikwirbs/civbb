@@ -86,7 +86,7 @@ fn connect(node: &Node, addr: SocketAddr) -> Link {
     Link::connect(Connect {
         addr,
         certificate: node.certificate.as_ref().to_vec(),
-        instance: InstanceId(1),
+        place: InstanceId(1).into(),
     })
     .expect("network thread")
 }
@@ -342,7 +342,7 @@ fn a_refusal_ends_it() {
     let other = Connect {
         addr: node.addr,
         certificate: certificate.as_ref().to_vec(),
-        instance: InstanceId(1),
+        place: InstanceId(1).into(),
     };
     let other = next(&mut Link::connect(other).expect("network thread"));
     assert!(matches!(other, Event::Ended(_)), "{other:?}");

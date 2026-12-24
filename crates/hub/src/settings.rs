@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
 
-use civbb_hub::Config;
+use civbb_hub::{Config, NodeConfig};
 use serde::Deserialize;
 
 /// Everything a config file may say.
@@ -22,6 +22,8 @@ pub struct Settings {
     pub trusted_proxies: Vec<IpAddr>,
     /// Invite codes an account may make in 30 days.
     pub invites_per_account: u32,
+    /// The nodes that host instances.
+    pub nodes: Vec<NodeConfig>,
 }
 
 impl Default for Settings {
@@ -32,6 +34,7 @@ impl Default for Settings {
             data: data(),
             trusted_proxies: vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()],
             invites_per_account: 5,
+            nodes: Vec::new(),
         }
     }
 }
@@ -52,6 +55,7 @@ fn data() -> Option<PathBuf> {
 pub enum Command {
     Serve(SocketAddr, Config),
     Invite { data: PathBuf, days: u32 },
+    Key { data: PathBuf },
 }
 
 /// Reads the command line; `None` if it names no command there is.
@@ -59,9 +63,10 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
     let Some((command, rest)) = args.split_first() else {
         return Ok(None);
     };
-    let serve = match command.as_str() {
-        "serve" => true,
-        "invite" => false,
+    let (serve, invite) = match command.as_str() {
+        "serve" => (true, false),
+        "invite" => (false, true),
+        "key" => (false, false),
         _ => return Ok(None),
     };
     let mut s = Settings::default();
@@ -79,13 +84,16 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
             "--data" => s.data = Some(value?.into()),
             "--listen" if serve => s.listen = parse(flag, value?)?,
             "--host" if serve => s.host = Some(value?.clone()),
-            "--days" if !serve => days = parse(flag, value?)?,
+            "--days" if invite => days = parse(flag, value?)?,
             other => return Err(format!("unknown argument {other}")),
         }
     }
     let data = s.data.ok_or("no home folder for the data: name one with --data")?;
-    if !serve {
+    if invite {
         return Ok(Some(Command::Invite { data, days }));
+    }
+    if !serve {
+        return Ok(Some(Command::Key { data }));
     }
     if s.host.is_none() && s.listen.ip().is_unspecified() {
         return Err(format!(
@@ -98,6 +106,7 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
         data,
         trusted_proxies: s.trusted_proxies,
         invites_per_account: s.invites_per_account,
+        nodes: s.nodes,
         patience: Duration::from_secs(10),
     };
     Ok(Some(Command::Serve(s.listen, config)))
@@ -138,6 +147,19 @@ mod tests {
     }
 
     #[test]
+    fn the_example_node_is_a_valid_one() {
+        let example = include_str!("../hub.example.toml");
+        let (_, node) = example.split_once("# [[nodes]]").unwrap();
+        // The comments that are settings, without those that explain them.
+        let keys = node
+            .lines()
+            .filter_map(|l| l.strip_prefix("# ").filter(|l| l.contains(" = ")));
+        let node = "[[nodes]]\n".to_owned() + &keys.collect::<Vec<_>>().join("\n");
+        let s: Settings = toml::from_str(&node).unwrap();
+        assert_eq!((s.nodes.len(), s.nodes[0].admin.port()), (1, 7778));
+    }
+
+    #[test]
     fn mistakes_are_named() {
         assert!(read("server").unwrap().is_none());
         for (line, why) in [
@@ -145,6 +167,7 @@ mod tests {
             ("serve --listen nowhere", "--listen nowhere"),
             ("serve --listen 0.0.0.0:80", "needs a host"),
             ("serve --days 3", "unknown argument --days"),
+            ("key --days 3", "unknown argument --days"),
             ("invite --host a.b", "unknown argument --host"),
             ("invite --config /no/such/file", "/no/such/file"),
         ] {

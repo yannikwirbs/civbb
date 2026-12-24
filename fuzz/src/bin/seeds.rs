@@ -87,6 +87,8 @@ fn main() {
         ClientDatagram::Voice { seq: 1, time: 1_000_000, frame: vec![0x78; 80] }.encode(),
         ClientControl::Hello { version: 1, build: "dev".into() }.encode(),
         ClientControl::Join { instance: InstanceId(7) }.encode(),
+        ClientControl::Enter { token: civbb_protocol::Token([0x5a; civbb_protocol::Token::LEN]) }.encode(),
+        ServerControl::Refused { reason: Refusal::Token }.encode(),
         ServerControl::Joined { instance: InstanceId(7), you: PlayerId(1) }.encode(),
         ServerControl::Refused { reason: Refusal::Version { oldest: 1, newest: 1 } }.encode(),
         civbb_protocol::frame::encode(&ClientControl::Leave),

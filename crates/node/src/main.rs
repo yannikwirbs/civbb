@@ -64,8 +64,9 @@ fn run(args: &[String]) -> Result<(), Error> {
             let path = format!("/instances/{}/players", id()?);
             for p in json::<Vec<Player>>(&ask(&call.admin, "GET", &path, None)?)? {
                 let avatar = p.avatar.as_deref().unwrap_or("none");
+                let account = p.account.map_or(String::new(), |a| format!(", account {a}"));
                 println!(
-                    "player {}: {}, {:.1} ms, avatar {avatar}",
+                    "player {}: {}, {:.1} ms, avatar {avatar}{account}",
                     p.player, p.address, p.rtt_ms
                 );
             }
@@ -115,7 +116,7 @@ fn token(path: &Path) -> io::Result<String> {
     let text = secret::kept(path, || {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
-        Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+        Ok(civbb_protocol::hex::encode(&bytes))
     })?;
     match text.trim() {
         short if short.len() < 32 => Err(io::Error::other("a token needs at least 32 characters")),
@@ -131,7 +132,7 @@ fn serve(settings: Settings) -> Result<(), Error> {
     }
     runtime.enable_all().build()?.block_on(async {
         let ids = settings.instances.clone();
-        let node = Node::start(settings.config())?;
+        let node = Node::start(settings.config()?)?;
         if let Some(path) = &settings.cert {
             fs::write(path, node.certificate.as_ref()).map_err(|e| format!("writing {}: {e}", path.display()))?;
         }
