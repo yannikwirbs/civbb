@@ -15,7 +15,7 @@ use civbb_format::math::Vec3;
 use serde::Deserialize;
 
 use super::Importer;
-use super::material::mtoon0_shade;
+use super::material::{mtoon0_shade, texels};
 
 /// One material's `X_toon_material`.
 #[derive(Debug, Deserialize)]
@@ -427,7 +427,7 @@ impl Importer<'_> {
                 let p = Props(&x);
                 let name = self.materials[i].name.clone();
                 let has = |k: &str| x.textures.get(k).is_some_and(|t| t.index.is_some());
-                self.mtoon0_losses(&name, |k, d| p.f(k, d), has, p.hdr_rgb("_RimColor", BLACK));
+                self.mtoon0_losses(&name, |k, d| p.f(k, d), has, |k| p.hdr_rgb(k, BLACK));
             }
         }
         Ok(())
@@ -529,7 +529,7 @@ impl Importer<'_> {
         let image = self.doc.textures().nth(index)?.source().index();
         let decoded = self
             .image_bytes(image)
-            .and_then(|(bytes, format)| crate::texture::decode(&bytes, format));
+            .and_then(|(bytes, format)| texels(&bytes, format));
         let img = match decoded {
             Ok(img) => img,
             Err(e) => {

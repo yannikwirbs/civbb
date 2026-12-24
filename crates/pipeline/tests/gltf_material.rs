@@ -179,6 +179,75 @@ fn mtoon0_losses_are_reported() {
     );
     let none = warnings(json!({"_UvAnimScrollX": 0.0, "_ShadingGradeRate": 0.0}), json!({}));
     assert!(none.is_empty(), "{none:?}");
+
+    // How the rim, the outline and the ambient light take the light.
+    let mut lit = json!({"_ShadingGradeRate": 0.0, "_RimLift": 0.2, "_RimLightingMix": 0.5, "_OutlineWidthMode": 1,
+        "_OutlineWidth": 0.5, "_OutlineColorMode": 1, "_LightColorAttenuation": 0.1, "_IndirectLightIntensity": 0.5});
+    let coloured = json!({"_RimColor": [0.1, 0.0, 0.0, 1.0], "_OutlineColor": [0.1, 0.0, 0.0, 1.0]});
+    let all = warnings(lit.clone(), coloured.clone());
+    assert_eq!(
+        all,
+        [
+            "material `Skin`: MToon rim texture (_RimTexture) dropped",
+            "material `Skin`: MToon rim lift (_RimLift) dropped",
+            "material `Skin`: MToon light on the rim (_RimLightingMix) dropped",
+            "material `Skin`: MToon light on the outline (_OutlineLightingMix) dropped",
+            "material `Skin`: MToon light colour attenuation (_LightColorAttenuation) dropped",
+            "material `Skin`: MToon ambient light by direction (_IndirectLightIntensity) dropped",
+        ]
+    );
+    // A black rim and a black or unlit outline show no loss, nor do the light's defaults.
+    lit["_LightColorAttenuation"] = json!(0.0);
+    lit["_IndirectLightIntensity"] = json!(0.1);
+    let none = warnings(lit.clone(), json!({}));
+    assert!(none.is_empty(), "{none:?}");
+    for unlit in ["_OutlineColorMode", "_OutlineLightingMix", "_OutlineWidthMode"] {
+        let mut floats = lit.clone();
+        floats[unlit] = json!(0.0);
+        let left = warnings(floats, coloured.clone());
+        assert!(!left.iter().any(|w| w.contains("outline")), "{unlit}: {left:?}");
+    }
+}
+
+/// The same of MToon 1.0, where the matcap is part of the rim.
+#[test]
+fn mtoon1_losses_are_reported() {
+    let warnings = |mtoon: Value| {
+        let material = json!({"name": "Skin", "extensions": {"VRMC_materials_mtoon": mtoon}});
+        let vrm = json!({"VRMC_vrm": {"specVersion": "1.0", "humanoid": {"humanBones": {}}}});
+        let mut w = load(material, vrm).warnings;
+        w.retain(|w| w.contains("MToon"));
+        w
+    };
+    let texture = json!({"index": 0});
+    let all = warnings(json!({
+        "shadingShiftTexture": texture, "parametricRimColorFactor": [0.1, 0.0, 0.0], "parametricRimLiftFactor": 0.2,
+        "rimMultiplyTexture": texture, "outlineWidthMode": "worldCoordinates", "outlineWidthFactor": 0.01,
+        "outlineColorFactor": [0.1, 0.0, 0.0], "giEqualizationFactor": 0.5,
+    }));
+    assert_eq!(
+        all,
+        [
+            "material `Skin`: MToon shading shift texture (shadingShiftTexture) dropped",
+            "material `Skin`: MToon rim texture (rimMultiplyTexture) dropped",
+            "material `Skin`: MToon rim lift (parametricRimLiftFactor) dropped",
+            "material `Skin`: MToon light on the rim and matcap (rimLightingMixFactor) dropped",
+            "material `Skin`: MToon light on the outline (outlineLightingMixFactor) dropped",
+            "material `Skin`: MToon ambient light by direction (giEqualizationFactor) dropped",
+        ]
+    );
+    let matcap =
+        warnings(json!({"matcapTexture": texture, "rimMultiplyTexture": texture, "rimLightingMixFactor": 0.0}));
+    assert_eq!(
+        matcap,
+        ["material `Skin`: MToon rim texture (rimMultiplyTexture) dropped"]
+    );
+    // Nothing that shows: no rim, no outline, a texture without weight, the ambient light's default.
+    let none = warnings(json!({
+        "shadingShiftTexture": {"index": 0, "scale": 0.0}, "rimMultiplyTexture": texture, "parametricRimLiftFactor": 0.2,
+        "outlineColorFactor": [0.1, 0.0, 0.0],
+    }));
+    assert!(none.is_empty(), "{none:?}");
 }
 
 fn tiled(scale: f32) -> Value {

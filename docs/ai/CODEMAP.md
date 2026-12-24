@@ -654,6 +654,7 @@ Internal deps: none
 - `docs/adr/0199-whole-number-entries.md`: 0199: Entries with an int range hold whole numbers for the wearer too; halves round to even, driver copies round down
 - `docs/adr/0200-contacts-where-they-are-drawn.md`: 0200: Contacts are where they are drawn, below mirrored and uneven scales too
 - `docs/adr/0201-hub-accounts-and-device-keys.md`: 0201: Hub accounts are device keys, sessions are random tokens, codes are hashed
+- `docs/adr/0202-mtoon-light-losses-and-textures-read-at-import.md`: 0202: MToon's light settings are reported as losses; a texture read at import may take 64 MiB
 - `docs/adr/0204-join-tokens-on-the-nodes-clock.md`: 0204: Join tokens are 152 signed bytes that expire on the node's own clock
 - `docs/adr/0206-a-cheaper-sprint-loop.md`: 0206: Sprints refill before they merge, merge with one script, and never gate the same tree twice
 - `docs/adr/0207-the-pc-stays-awake-while-agents-work.md`: 0207: The PC stays awake while agents work
