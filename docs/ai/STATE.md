@@ -702,6 +702,15 @@ What exists, by area. Read the section for the area you touch; update it when th
   solver and contacts must not `clamp` with computed bounds. All chains of an avatar share 16,384 particles; a contact over more
   than 27 grid cells is compared with every other. `crates/client/tests/hostile/avatar.rs` is the avatar with some of
   everything, shared by the gate test and the fuzz target `avatar_run`. An avatar at the caps still costs up to 74 ms a frame.
+- Room to move (#248): growing (`=`, Bigger, another avatar) only where `WorldMesh::grown` finds room: pushed off walls, refused under
+  a ceiling (in a seat: at its exit), else eye height and scale stay; the menu sets `Input::resize`. A seat ends the floor pose
+  and flight and neither starts in one (`player_system`); whoever gets up stands. Below the world (ADR 0182):
+  `spawn::return_system` (`PosesIn`, before `vr_system`) puts a player `spawn::FALL` 20 m below `WorldMesh::lowest` at
+  `spawn::place`, offline as player 0, else at the origin. Dynamics have no teleport handling.
+- The VR body and head steering follow `vr::facing` (#248): the look's yaw, with the head's up axis weighing in the steeper it
+  looks, so past the vertical (to about 150°) nobody turns round and on the side the level look counts. `Steer::Hand` uses
+  `heading`, the plain pointing direction. `Vr::lift` holds the lift and the `Vr::height` it was measured with, and is measured
+  again when that changes.
 
 ## Audio (`civbb-audio`)
 
@@ -861,6 +870,24 @@ What exists, by area. Read the section for the area you touch; update it when th
   `package::read_named`, `package::generated_id` for corpus documents. The viewer calls `Network::set_avatar` with
   the player package's id. Tests: `tests/remote.rs` (unpack, recorded messages drive an island, two runtimes over a
   loopback node see each other walk, placeholder, leave).
+- `Network::receive` applies the waiting events (#248): each frame, and from `Viewer::pause` while the headset is off. A full event
+  queue makes joins and leaves wait and stops the network thread, voices included. A lying node (#249, `tests/node_lies.rs`): more
+  than `PLAYERS` 512 others or an impossible time (`Estimator::pong` is `None`) ends the connection; poses of players not
+  announced are dropped. `Library::tidy` (each `remote::sync`) takes in finished loads and frees packages nothing else has held
+  for `Library::keep` (5 min) through `package::free` on the I/O pool.
+- `protocol::VERSION` 2, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
+  known tags, bounds, steps); a changed wire needs a new version and a new line, pushed lines are never edited. `Hello` and
+  `Refused(Version)` are frozen frames. `Refusal` has a `Display` for players. Node certificate: `Config::identity` /
+  `--identity`, default `node.pem` in `%LOCALAPPDATA%\CIVBB` or `~/.local/share/civbb`, made once by `secret::kept` (also the
+  admin token); `None` = a new one per start (tests). `view --cache` finds packages by `Package::peek_id`, whatever their names.
+
+## Release
+
+- `cargo xtask pack` (`tools/xtask/src/pack.rs`, texts and scripts in `tools/xtask/pack/`, ADR 0181) writes
+  `target/pack/civbb-<commit>.zip`: both programs, OpenXR loader (built from the sources in `openxr-sys`), `host.cmd`, `join.cmd`,
+  guide, licences. Built in `target/pack-build` with a static C runtime and remapped paths; `notices.rs` collects licence texts and
+  fails on a crate without one. `CIVBB_OPTIONS` and `CIVBB_NODE_OPTIONS` add arguments to `join.cmd` and `host.cmd`. Push before
+  handing it out: it names the commit as the node's source. Nightly on GitHub: `release.yml` (also the `profile` feature).
 
 ## Test data
 

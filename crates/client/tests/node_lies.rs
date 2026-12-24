@@ -16,7 +16,7 @@ struct Lies {
 fn hear(lies: Lies) -> Vec<Event> {
     let rt = tokio::runtime::Runtime::new().expect("tokio");
     let _guard = rt.enter();
-    let (certificate, config) = civbb_node::dev::server_config().expect("a certificate");
+    let (certificate, config) = civbb_node::dev::server_config(None).expect("a certificate");
     let endpoint = quinn::Endpoint::server(config, "127.0.0.1:0".parse().expect("address")).expect("a socket");
     let addr = endpoint.local_addr().expect("bound");
     rt.spawn(async move {
