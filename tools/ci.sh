@@ -2,6 +2,8 @@
 # GitHub Actions result of a pushed commit: one line per workflow run; for a failed job, only its error lines.
 # Only runs a push or pull request started, plus the newest scheduled one: nightly runs pile up on an idle HEAD and
 # would push the ones that matter off the list.
+# A Markdown-only push starts no `ci` run: then the newest one on main is shown too, or a red one would stay unseen. Red
+# nightly runs of the last three days are listed even when a later night was green.
 # Never blocks unless --wait is given (then run it in the background). Default commit: HEAD.
 # Usage: tools/ci.sh [--wait] [commit]
 set -u
@@ -26,7 +28,19 @@ if [ -n "$wait" ]; then
   runs=$(list)
 fi
 rc=0
-while read -r id name status conclusion; do
+ran=$sha
+if ! echo "$runs" | grep -q ' ci '; then
+  older=$(gh run list --repo $repo --workflow ci.yml --branch main --event push --limit 1 \
+    --json databaseId,headSha,status,conclusion --jq '.[] | "\(.databaseId) ci \(.status) \(.conclusion) \(.headSha)"')
+  runs="$runs
+$older"
+fi
+gh run list --repo $repo --workflow fuzz.yml --event schedule --limit 10 --json databaseId,createdAt,headSha,conclusion \
+  --jq '.[] | select(.conclusion == "failure" and (.createdAt | fromdate) > now - 3 * 86400)
+    | "ci: nightly fuzz of \(.createdAt[:10]) failed on \(.headSha[:7]) (gh run view \(.databaseId) --log-failed)"'
+while read -r id name status conclusion of; do
+  [ -n "$id" ] || continue
+  sha=${of:-$ran}
   if [ "$status" != completed ]; then
     echo "ci: ${sha:0:7} $name $status"
     continue

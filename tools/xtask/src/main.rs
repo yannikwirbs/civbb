@@ -127,17 +127,7 @@ fn relevant(text: &str) -> String {
         "test result: FAILED.",
         "error: test run failed",
     ];
-    // CI sets `CARGO_TERM_COLOR=always`: drop ANSI colour codes (`ESC [ ... m`) so the prefixes match.
-    let mut plain = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            chars.by_ref().find(|c| c.is_ascii_alphabetic());
-        } else {
-            plain.push(c);
-        }
-    }
-    plain
+    without_colour(text)
         .lines()
         .filter(|l| {
             let t = l.trim();
@@ -149,10 +139,25 @@ fn relevant(text: &str) -> String {
         .join("\n")
 }
 
-/// Totals of libtest's `test result:` lines and nextest's `Summary` line, e.g. `812 passed, 3 ignored`.
-fn test_totals(text: &str) -> String {
+/// `text` without ANSI colour codes (`ESC [ ... m`), which CI's `CARGO_TERM_COLOR=always` puts even into captured output.
+fn without_colour(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            chars.by_ref().find(|c| c.is_ascii_alphabetic());
+        } else {
+            plain.push(c);
+        }
+    }
+    plain
+}
+
+/// Tests passed and ignored, from libtest's `test result:` lines and nextest's `Summary` line.
+fn test_totals(text: &str) -> (u32, u32) {
     let (mut passed, mut ignored) = (0, 0);
-    let summaries = text
+    let plain = without_colour(text);
+    let summaries = plain
         .lines()
         .filter(|l| l.starts_with("test result:") || l.contains(" tests run: "));
     for line in summaries {
@@ -166,7 +171,7 @@ fn test_totals(text: &str) -> String {
             }
         }
     }
-    format!("{passed} passed, {ignored} ignored")
+    (passed, ignored)
 }
 
 /// Runs the tests of `packages` (the workspace when empty): with cargo-nextest when it is installed, which runs
@@ -240,11 +245,10 @@ fn test() -> Result<(), String> {
         return Ok(());
     }
     hit.sort_unstable();
-    let out = run_tests(&hit)?;
+    let (passed, ignored) = test_totals(&run_tests(&hit)?);
     eprintln!(
-        "xtask: test passed ({}: {}) in {:.0} s",
+        "xtask: test passed ({}: {passed} passed, {ignored} ignored) in {:.0} s",
         hit.join(" "),
-        test_totals(&out),
         start.elapsed().as_secs_f32()
     );
     Ok(())
@@ -257,14 +261,16 @@ fn ci() -> Result<(), String> {
         "cargo",
         &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
     )?;
-    let tests = run_tests(&[])?;
+    let (passed, ignored) = test_totals(&run_tests(&[])?);
+    if passed == 0 {
+        return Err("no test ran, or their summary was not understood".into());
+    }
     arch()?;
     rules()?;
     codemap(true)?;
     shaders(true)?;
     eprintln!(
-        "xtask: ci passed (fmt, clippy, tests: {}, arch, rules, codemap, shaders) in {:.0} s",
-        test_totals(&tests),
+        "xtask: ci passed (fmt, clippy, tests: {passed} passed, {ignored} ignored, arch, rules, codemap, shaders) in {:.0} s",
         start.elapsed().as_secs_f32()
     );
     Ok(())
@@ -597,4 +603,17 @@ fn shaders(check: bool) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn totals_are_read_through_colour_codes() {
+        let nextest = "\u{1b}[32;1m     Summary\u{1b}[0m [  9.5s] \u{1b}[1m812\u{1b}[0m tests run: \u{1b}[1m812\u{1b}[0m \
+                       \u{1b}[32;1mpassed\u{1b}[0m, \u{1b}[1m3\u{1b}[0m \u{1b}[33;1mskipped\u{1b}[0m\n";
+        let doc = "test result: \u{1b}[32mok\u{1b}[0m. 2 passed; 0 failed; 1 ignored; 0 measured\n";
+        assert_eq!(test_totals(&(nextest.to_owned() + doc)), (814, 4));
+    }
 }
