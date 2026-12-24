@@ -799,8 +799,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   `sounds.rs` (`sounds_system` in `Extract` picks 4 per avatar and 16 in all by gain at the ear; `Band` plays them on
   thread `civbb-sounds`, tests step it by hand). `AvatarSounds::volume` is the user's, 0 off; `view --avatar-sounds`.
   Mixer sources: 24 for avatars (`MIXED`), 40 for voices. `Control` is cloneable. `Spec::spatial` is 0 to 1.
-  `Package::sounding` and `Model::with_clips` carry the clips; without them an avatar is silent. Not built: doppler (#237),
-  curves on AudioSource fields (#238). Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test
+  `Package::sounding` and `Model::with_clips` carry the clips; without them an avatar is silent. Not built: curves on AudioSource
+  fields (#238). Doppler (ADR 0195): `sounds/doppler.rs` (median of 5 frames, smoothed over 0.1 s, at most half up or down), one per source in
+  `Sources`, fed by `Island::listen` from `sounds_system`; the listener is the player's head bone, not the camera. The clip's place stays
+  with the clock; `Play::behind` keeps an ended clip until its end is heard. `Player` glides to a new speed over a packet;
+  `Resampler::retune` ignores cutoffs within 2 %. Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test
   sounds -- --ignored --nocapture` (absolute paths).
 
 ## Network (`protocol`, `node`)

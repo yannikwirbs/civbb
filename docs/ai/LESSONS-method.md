@@ -137,3 +137,7 @@ run that takes minutes.
   anyone talks (#203).
 - The lean avatar has no muscle frames, so `defaults::apply` does nothing to it: derive them as the importers do
   (`civbb_anim::frames::derive`) (#258).
+- Speeds from per-frame positions: a median of a few frames removes teleports and late frames of any size without a threshold;
+  low-pass after it (#237). A linear walk can't test a jitter buffer, interpolation and extrapolation are exact on it: add a sway.
+- A race too rare to repeat in the test that met it: find the smallest part that can cause it and give that many more of what
+  races (60 clients instead of 2 showed a closing node's leaves in 1 of 9 runs), then count failures before and after the fix (#203).
