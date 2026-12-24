@@ -7,6 +7,7 @@ on `civbb-format` and `civbb-core` (whose `math` it uses).
   evaluated from their graded curves), the layout the solver loops over.
 - `solver`: per-avatar `State`: steps every chain against the animated pose and writes the simulated local
   rotations back; grab, release and pose; the `_IsGrabbed`, `_IsPosed`, `_Angle`, `_Stretch` and `_Squish` values.
+- `world`: where the solver sees the nodes, mirrored and uneven scales included (ADR 0192).
 - `contact`: compiled senders and receivers, and `step`, the cross-avatar pass (design doc §5 step 6): one grid
   broadphase over every avatar's contacts on this client, updating each receiver's value for the next frame's
   animator parameters.

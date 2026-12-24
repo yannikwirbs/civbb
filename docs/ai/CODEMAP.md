@@ -191,6 +191,7 @@ Internal deps: civbb-core, civbb-format
 - `src/lib.rs`: Bone dynamics: PhysBone chains as the VRChat SDK steps them, with grab and pose, and contacts (design doc §7,
 - `src/rig.rs`: Compiles an avatar's chains into one flat particle list, parents first, with per-particle parameters (ADR 0049).
 - `src/solver.rs`: Steps an avatar's chains against the animated pose and writes the simulated rotations back into the local pose:
+- `src/world.rs`: Where the solver sees an avatar's nodes: a [`Pose`] each, and below mirrored or uneven scales the shape it lacks, so
 - `tests/contact.rs`: Contact conformance, hand-derived from ADR 0017: receiver types, tags, self and others, permits, local-only,
 - `tests/solver.rs`: Chain solver behaviour in closed form or by property (ADR 0049; the SDK replay is `vrc_physbone.rs`): rest,
 - `tests/vrc_contact.rs`: Contacts (ADR 0017, 0047): every case recorded from the VRChat SDK's own contact runtime
@@ -609,6 +610,7 @@ Internal deps: none
 - `docs/adr/0189-every-axis-of-a-nodes-scale-is-drawn.md`: 0189: Every axis of a node's scale is drawn; the bones are still moved with one
 - `docs/adr/0190-a-lost-connection-is-made-again.md`: 0190: A lost connection is made again by the client
 - `docs/adr/0191-the-encoder-expects-loss.md`: 0191: The voice encoder always expects 5 % of its packets to be lost
+- `docs/adr/0192-chains-move-where-they-are-drawn.md`: 0192: PhysBone chains move where they are drawn, below mirrored and uneven scales too
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

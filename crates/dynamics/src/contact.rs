@@ -128,22 +128,21 @@ type SenderId = (u64, u32);
 /// One avatar's contact state: last positions, who touches each receiver, and the receivers' values.
 #[derive(Clone, Debug, Default)]
 pub struct ContactState {
-    senders: Vec<Vec3>,
-    receivers: Vec<Vec3>,
+    /// Each sender's centre in the last pass; `None` if it was not there.
+    senders: Vec<Option<Vec3>>,
+    receivers: Vec<Option<Vec3>>,
     touching: Vec<Vec<SenderId>>,
     values: Vec<f32>,
-    started: bool,
 }
 
 impl ContactState {
     /// A state for `rig`, with every receiver at 0.
     pub fn new(rig: &ContactRig) -> Self {
         Self {
-            senders: vec![[0.0; 3]; rig.senders.len()],
-            receivers: vec![[0.0; 3]; rig.receivers.len()],
+            senders: vec![None; rig.senders.len()],
+            receivers: vec![None; rig.receivers.len()],
             touching: vec![Vec::new(); rig.receivers.len()],
             values: vec![0.0; rig.receivers.len()],
-            started: false,
         }
     }
 
@@ -180,11 +179,11 @@ enum Body {
     Box { centre: Vec3, rot: Quat, half: Vec3 },
 }
 
-/// A volume placed in the world, with its centre's velocity.
+/// A volume placed in the world, with its centre's velocity; `None` in its first pass, or its first after it was off.
 #[derive(Clone, Copy, Debug)]
 struct Placed {
     body: Body,
-    velocity: Vec3,
+    velocity: Option<Vec3>,
 }
 
 impl Placed {
@@ -213,7 +212,7 @@ impl Placed {
 const AXES: [Vec3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// Places `v` on its node, or `None` when the contact does not exist on this client this frame.
-fn place(v: &Volume, p: &Participant, last: Vec3, dt: f32) -> Option<(Placed, Vec3)> {
+fn place(v: &Volume, p: &Participant, last: Option<Vec3>, dt: f32) -> Option<(Placed, Vec3)> {
     if !p.active[v.component as usize] || (v.local_only && !p.local) {
         return None;
     }
@@ -240,11 +239,7 @@ fn place(v: &Volume, p: &Participant, last: Vec3, dt: f32) -> Option<(Placed, Ve
             half: edges.map(|s| (s * size).min(MAX_HEIGHT) * 0.5),
         },
     };
-    let velocity = if p.state.started && dt > 0.0 {
-        scale(sub(centre, last), 1.0 / dt)
-    } else {
-        [0.0; 3]
-    };
+    let velocity = last.filter(|_| dt > 0.0).map(|last| scale(sub(centre, last), 1.0 / dt));
     Some((Placed { body, velocity }, centre))
 }
 
@@ -283,9 +278,10 @@ pub fn step_with(scratch: &mut Scratch, avatars: &mut [Participant], permits: im
     senders.clear();
     for (slot, p) in avatars.iter_mut().enumerate() {
         for (i, s) in p.rig.senders.iter().enumerate() {
-            if let Some((s, centre)) = place(s, p, p.state.senders[i], dt) {
+            let placed = place(s, p, p.state.senders[i], dt);
+            p.state.senders[i] = placed.map(|(_, centre)| centre);
+            if let Some((s, _)) = placed {
                 senders.push((slot, i as u32, s));
-                p.state.senders[i] = centre;
             }
         }
     }
@@ -304,12 +300,12 @@ pub fn step_with(scratch: &mut Scratch, avatars: &mut [Participant], permits: im
         for (i, r) in rig.receivers.iter().enumerate() {
             let placed = place(&r.volume, &avatars[slot], avatars[slot].state.receivers[i], dt);
             let state = &mut *avatars[slot].state;
-            let Some((rp, centre)) = placed else {
+            state.receivers[i] = placed.map(|(_, centre)| centre);
+            let Some((rp, _)) = placed else {
                 state.touching[i].clear();
                 state.values[i] = 0.0;
                 continue;
             };
-            state.receivers[i] = centre;
             candidates.clear();
             if let Some(reached) = rp.cells() {
                 for cell in reached {
@@ -347,7 +343,9 @@ pub fn step_with(scratch: &mut Scratch, avatars: &mut [Participant], permits: im
                 value = value.max(match r.kind {
                     ReceiverKind::Constant => 1.0,
                     ReceiverKind::OnEnter => {
-                        let fast = length(sub(sp.velocity, rp.velocity)) >= r.min_velocity;
+                        // What was not there before has not moved towards the other.
+                        let speed = (sp.velocity.zip(rp.velocity)).map_or(0.0, |(s, r)| length(sub(s, r)));
+                        let fast = speed >= r.min_velocity;
                         f32::from(u8::from(fast && entered))
                     }
                     // A sender counts from its second frame of contact, as in the VRChat SDK (ADR 0047).
@@ -360,7 +358,6 @@ pub fn step_with(scratch: &mut Scratch, avatars: &mut [Participant], permits: im
             state.touching[i].extend_from_slice(now);
             state.values[i] = value;
         }
-        avatars[slot].state.started = true;
     }
 }
 
