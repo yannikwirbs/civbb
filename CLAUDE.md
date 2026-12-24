@@ -15,21 +15,10 @@ CIVBB is a social VR platform on a custom Rust + Vulkan engine. The product spec
 - Knowledge for the next session goes into STATUS.md's Next, issue comments (work in progress) or STATE.md, never only into chat.
 - Don't wait idle: run long jobs (parity, Unity, release builds, studies) in the background and do other work meanwhile. Don't watch GitHub CI after pushing; the next session checks it.
 
-## Sprint workers (ADR 0160)
+## Sprints (ADRs 0160, 0206)
 
-`/sprint` starts a coordinator that gives independent issues to subagents. If your prompt says you are a sprint worker,
-these rules replace the session start, the end-of-session steps and "straight to `main`":
-
-- Work only in your worktree and on your issue. Read LESSONS.md, the issue, and the STATE.md section and topic lessons of
-  its area. No subagents of your own.
-- Commit to your branch, gate green before each commit, `Closes #N` in the last one. Never push, never touch `main`, other
-  worktrees or the main checkout.
-- Don't edit STATUS.md, SESSIONS.md, STATE.md, `LESSONS*.md` or `docs/adr/README.md`; put the text for them in your report.
-  Regenerate CODEMAP.md as the gate asks. Use only the ADR number you were given; ask for another.
-- `corpus/local` is missing in a worktree, so tests on local avatars skip. No load tests, parity or benchmarks: name the
-  ones the coordinator must run.
-- Report: branch and commits, what was decided, what is unfinished or untested, text for STATE.md and lessons, what the
-  owner should try by hand.
+`/sprint` starts a coordinator that gives independent issues to `sprint-worker` agents, whose rules are in
+`.claude/agents/sprint-worker.md`. A worker follows them where they differ from this file.
 
 ## Working loop
 
@@ -49,7 +38,8 @@ Use these helpers, not raw command lines: each prints one line on success and on
 
 - Build: `cargo build --workspace` (dev profile: workspace crates at opt-level 1, dependencies at 2). `--release` only for timings.
 - Quick test: `cargo xtask test` (crates changed since `HEAD` and their dependents). One test file: `cargo test -p <crate> --test <file> --quiet`.
-- Full gate before every commit: `cargo fmt --all && cargo xtask ci`. `.githooks/pre-push` runs it on push (once per clone: `git config core.hooksPath .githooks`).
+- Full gate before every commit: `cargo fmt --all && cargo xtask ci`. `.githooks/pre-push` runs it on push,
+  except for exactly the tree it last passed on (ADR 0206; once per clone: `git config core.hooksPath .githooks`).
 - Unity: `tools/unity-batch.sh <project> <Class.Method> [args]` (the method must exit itself; `Muscles.Record` still needs `unity run`).
 - Parity against Unity: `tools/parity.sh [--against <old dir>] <out dir> [name regex]` (all exports ~25 min: background it). Numbers are printed unrounded.
 - GitHub: `tools/issue.sh show|queue|new`, `tools/ci.sh [commit]` (failed jobs' error lines only).

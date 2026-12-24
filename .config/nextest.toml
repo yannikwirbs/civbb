@@ -1,3 +1,8 @@
+# A test that hangs is ended after 3 minutes and fails; the slowest honest one takes about 10 s, more under load (ADR 0206).
+# Plain `cargo test` has no such limit.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 3 }
+
 # Each test of a stalling line runs devices, lines and a node in the class of real audio callbacks, which Windows admits a
 # limited number of threads to (LESSONS-method.md). All at once they would judge the overload, not the line (#240).
 [test-groups]

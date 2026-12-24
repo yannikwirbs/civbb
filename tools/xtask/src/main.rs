@@ -1,6 +1,7 @@
-//! Repo automation: `cargo xtask ci | test | arch | codemap [--check] | shaders [--check] | pack`.
+//! Repo automation: `cargo xtask ci | pre-push | test | arch | codemap [--check] | shaders [--check] | pack`.
 //!
 //! - `ci`: the full local gate (fmt, clippy, tests, arch rules, fresh code map and shaders). Run before every commit.
+//! - `pre-push`: `ci` for the git hook, skipped for exactly the tree it last passed on (`passed.rs`, ADR 0206).
 //! - `test`: tests only the crates changed since `HEAD` and the crates that depend on them; the quick check.
 //! - `arch`: enforces the crate dependency rules from design doc §21.
 //! - `rules`: source rules clippy can't express: no Rust file over 1,000 lines, no `unwrap` outside tests.
@@ -16,6 +17,7 @@ use std::process::{Command, ExitCode};
 
 mod notices;
 mod pack;
+mod passed;
 
 /// Crates with no internal dependencies at all.
 const LEAF: &[&str] = &["civbb-format", "civbb-protocol", "civbb-wit"];
@@ -47,6 +49,7 @@ fn main() -> ExitCode {
     let check = args.iter().any(|a| a == "--check");
     let result = match args.first().map(String::as_str) {
         Some("ci") => ci(),
+        Some("pre-push") => passed::pre_push(),
         Some("test") => test(),
         Some("arch") => arch(),
         Some("rules") => rules(),
@@ -54,7 +57,9 @@ fn main() -> ExitCode {
         Some("shaders") => shaders(check),
         Some("schema") => schema(),
         Some("pack") => pack::pack(),
-        _ => Err("usage: cargo xtask <ci|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack>".into()),
+        _ => Err(
+            "usage: cargo xtask <ci|pre-push|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack>".into(),
+        ),
     };
     match result {
         Ok(()) => {
@@ -261,22 +266,37 @@ fn test() -> Result<(), String> {
 
 fn ci() -> Result<(), String> {
     let start = std::time::Instant::now();
+    let before = passed::state()?;
+    let mut times = Vec::new();
+    let mut step = |name: &str, from: std::time::Instant| {
+        times.push(format!("{name} {:.0}", from.elapsed().as_secs_f32()));
+        std::time::Instant::now()
+    };
     quiet("cargo", &["fmt", "--all", "--", "--check"])?;
+    let at = step("fmt", start);
     quiet(
         "cargo",
         &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
     )?;
+    let at = step("clippy", at);
+    // Apart from the run, so that compiling and testing have times of their own.
+    quiet("cargo", &["test", "--workspace", "--no-run", "--quiet"])?;
+    let at = step("build", at);
     let (passed, ignored) = test_totals(&run_tests(&[])?);
     if passed == 0 {
         return Err("no test ran, or their summary was not understood".into());
     }
+    let at = step("tests", at);
     arch()?;
     rules()?;
     codemap(true)?;
     shaders(true)?;
+    step("rest", at);
+    passed::note(before)?;
     eprintln!(
-        "xtask: ci passed (fmt, clippy, tests: {passed} passed, {ignored} ignored, arch, rules, codemap, shaders) in {:.0} s",
-        start.elapsed().as_secs_f32()
+        "xtask: ci passed (fmt, clippy, tests: {passed} passed, {ignored} ignored, arch, rules, codemap, shaders) in {:.0} s ({})",
+        start.elapsed().as_secs_f32(),
+        times.join(", ")
     );
     Ok(())
 }

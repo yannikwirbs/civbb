@@ -433,9 +433,10 @@ Repo automation: CI gate, architecture rules, code map.
 
 Internal deps: none
 
-- `src/main.rs`: Repo automation: `cargo xtask ci | test | arch | codemap [--check] | shaders [--check] | pack`.
+- `src/main.rs`: Repo automation: `cargo xtask ci | pre-push | test | arch | codemap [--check] | shaders [--check] | pack`.
 - `src/notices.rs`: The third-party notices that go with the released programs (#234, ADR 0181): the licence texts of every crate built into
 - `src/pack.rs`: `cargo xtask pack`: the zip that people without build tools start CIVBB from (#257, ADR 0181): client, node, OpenXR
+- `src/passed.rs`: Which tree the gate passed on, so that the pre-push hook doesn't run it again for exactly that one (ADR 0206).
 
 ## Docs
 
@@ -642,12 +643,17 @@ Internal deps: none
 - `docs/adr/0199-whole-number-entries.md`: 0199: Entries with an int range hold whole numbers for the wearer too; halves round to even, driver copies round down
 - `docs/adr/0200-contacts-where-they-are-drawn.md`: 0200: Contacts are where they are drawn, below mirrored and uneven scales too
 - `docs/adr/0201-hub-accounts-and-device-keys.md`: 0201: Hub accounts are device keys, sessions are random tokens, codes are hashed
+- `docs/adr/0206-a-cheaper-sprint-loop.md`: 0206: Sprints refill before they merge, merge with one script, and never gate the same tree twice
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
+- `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
 - `docs/ai/LESSONS-method.md`: Lessons: method
+- `docs/ai/LESSONS-net.md`: Lessons: protocol, node, client network and audio
 - `docs/ai/LESSONS-parsers.md`: Lessons: parsers and fuzzing
+- `docs/ai/LESSONS-release.md`: Lessons: dependencies, packing and scripts for users
 - `docs/ai/LESSONS-render.md`: Lessons: renderer and viewer
+- `docs/ai/LESSONS-sprint.md`: Lessons: coordinating sprints, disks and build folders
 - `docs/ai/LESSONS-textures.md`: Lessons: textures
 - `docs/ai/LESSONS-unity.md`: Lessons: Unity
 - `docs/ai/LESSONS.md`: Lessons

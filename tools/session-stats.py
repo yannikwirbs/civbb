@@ -8,7 +8,7 @@ prefixes.
     python tools/session-stats.py --since 2026-11-20   # only sessions started on or after that day
     python tools/session-stats.py --json out.json      # also write every per-session and per-call number
 
-Prices per token are fitted from the transcripts' own `cost-state` records (least squares), so the dollar figures
+Prices per token and model are fitted from the transcripts' own `cost-state` records (least squares), so the dollar figures
 match what Claude Code reported; tokens are the API's usage counts, not estimates.
 """
 import argparse
@@ -24,6 +24,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS_AI = "docs/ai/"
+# Price of input, cache read, 5 min and 1 h cache write, relative to input.
+RATIO = (1.0, 0.1, 1.25, 2.0)
+# A cache of a worker lives this long.
+CACHE_LIFE = 300
 # Bash command classes, first match wins. Order: specific before generic.
 CLASSES = [
     ("xtask ci", r"cargo xtask ci\b"),
@@ -112,43 +116,29 @@ def git_commits():
 
 
 def fit_prices(sessions):
-    """Least-squares $/token per usage kind from cost-state model usage (per session and model)."""
-    rows = []
-    for s in sessions:
-        for model, u in (s.get("model_usage") or {}).items():
-            rows.append(([u.get("inputTokens", 0), u.get("outputTokens", 0), u.get("cacheReadInputTokens", 0),
-                          u.get("cacheCreationEphemeral5mInputTokens", 0),
-                          u.get("cacheCreationEphemeral1hInputTokens", 0)], u.get("costUSD", 0.0), model))
+    """$/token per usage kind (input, output, cache read, cache write 5 min, 1 h) and model, from cost-state model usage.
+
+    Cache prices are fixed multiples of the input price (RATIO), so two unknowns are fitted. Five unknowns made cache reads
+    negative: they grow together."""
     prices = {}
-    for model in sorted(set(r[2] for r in rows)):
-        xs = [r[0] for r in rows if r[2] == model]
-        ys = [r[1] for r in rows if r[2] == model]
-        n = 5
-        # Drop columns that are all zero so the normal equations stay solvable.
-        cols = [j for j in range(n) if any(x[j] for x in xs)]
-        a = [[sum(x[i] * x[j] for x in xs) for j in cols] for i in cols]
-        b = [sum(x[i] * y for x, y in zip(xs, ys)) for i in cols]
-        sol = solve(a, b)
-        p = [0.0] * n
-        for k, j in enumerate(cols):
-            p[j] = sol[k] if sol else 0.0
-        prices[model] = p
+    for model in sorted({m for s in sessions for m in (s.get("model_usage") or {})}):
+        aa = ab = bb = ay = by = 0.0
+        for s in sessions:
+            u = (s.get("model_usage") or {}).get(model)
+            if not u:
+                continue
+            x = sum(q * u.get(k, 0) for q, k in zip(RATIO, (
+                "inputTokens", "cacheReadInputTokens", "cacheCreationEphemeral5mInputTokens",
+                "cacheCreationEphemeral1hInputTokens")))
+            z, y = u.get("outputTokens", 0), u.get("costUSD", 0.0)
+            aa, ab, bb, ay, by = aa + x * x, ab + x * z, bb + z * z, ay + x * y, by + z * y
+        det = aa * bb - ab * ab
+        pin, pout = ((ay * bb - by * ab) / det, (by * aa - ay * ab) / det) if det > 1e-9 * aa * bb else (0.0, 0.0)
+        if pin <= 0 or pout <= 0:  # one session, or all alike: output costs five times the input
+            pin = (ay + 5 * by) / max(aa + 10 * ab + 25 * bb, 1e-30)
+            pout = 5 * pin
+        prices[model] = [pin * RATIO[0], pout, pin * RATIO[1], pin * RATIO[2], pin * RATIO[3]]
     return prices
-
-
-def solve(a, b):
-    n = len(b)
-    m = [row[:] + [b[i]] for i, row in enumerate(a)]
-    for c in range(n):
-        piv = max(range(c, n), key=lambda r: abs(m[r][c]))
-        if abs(m[piv][c]) < 1e-30:
-            return None
-        m[c], m[piv] = m[piv], m[c]
-        for r in range(n):
-            if r != c:
-                f = m[r][c] / m[c][c]
-                m[r] = [x - f * y for x, y in zip(m[r], m[c])]
-    return [m[i][n] / m[i][i] for i in range(n)]
 
 
 def analyse_file(recs):
@@ -213,6 +203,43 @@ def analyse_file(recs):
                 first=first_ts, last=last_ts)
 
 
+def sprint_rows(sessions, price, W):
+    """What the loop audit of 2026-12-24 (ADR 0206) measures: each subagent, slot gaps, gate times, calls per merge."""
+    W("\nsubagents (first call and docs/ai in k tokens or KB; expired = calls that wrote the whole context again after a pause):\n")
+    gates = collections.defaultdict(list)
+    for s in sessions:
+        spans = []
+        for sub in s["subs"]:
+            calls = sorted(sub["calls"].values(), key=lambda c: c["t"])
+            if not calls:
+                continue
+            ctx = [c["inp"] + c["cr"] + c["cw"] for c in calls]
+            expired = [y for x, y, k in zip(calls, calls[1:], ctx[1:])
+                       if y["t"] - x["t"] > CACHE_LIFE and y["cw"] > 0.5 * k]
+            docs = sum(t.get("out_chars", 0) for t in sub["tools"].values() if DOCS_AI in tool_target(t).replace("\\", "/"))
+            first = calls[0]["t"]  # its transcript may begin with older records
+            spans.append((first, sub["last"]))
+            W(f"  {s['id'][:8]} {datetime.fromtimestamp(first):%m-%d %H:%M} {(sub['last'] - first) / 60:>5.0f} min "
+              f"calls {len(calls):>3}  first {ctx[0] / 1e3:>4.1f}k  peak {max(ctx) / 1e3:>4.0f}k  docs/ai {docs / 1e3:>3.0f} KB  "
+              f"expired {len(expired)} ({sum(c['cw'] for c in expired) / 1e6:.2f} M)  ${sum(map(price, calls)):.2f}\n")
+        for tools in [s["main"]["tools"]] + [sub["tools"] for sub in s["subs"]]:
+            for t in tools.values():
+                # Only gates waited for: a background call returns at once.
+                if t["name"] == "Bash" and "xtask ci" in tool_target(t) and not t.get("bg") and t.get("dt", 0) > 5:
+                    gates[datetime.fromtimestamp(t["t"]).strftime("%m-%d")].append(t["dt"])
+        # A gap: from a subagent's end to the next start, while the session still started more.
+        starts = sorted(a for a, _ in spans)
+        gaps = [min(a for a in starts if a > end) - end for _, end in spans if any(a > end for a in starts)]
+        merges = sum(len(re.findall(r"git (?:-C \S+ )?cherry-pick (?!--)|tools/merge\.sh ", tool_target(t)))
+                     for t in s["main"]["tools"].values() if t["name"] == "Bash")
+        if gaps:
+            W(f"  {s['id'][:8]} slot gaps, median {sorted(gaps)[len(gaps) // 2] / 60:.1f} min of {len(gaps)}; "
+              f"coordinator calls {len(s['main']['calls'])}, merges {merges}\n")
+    W("foreground calls with the gate in them, by day (count, median s):\n")
+    for day, v in sorted(gates.items()):
+        W(f"  {day} {len(v):>4} {sorted(v)[len(v) // 2]:>6.0f}\n")
+
+
 def tool_target(tc):
     i = tc["input"]
     if tc["name"] == "Bash" or tc["name"] == "PowerShell":
@@ -254,8 +281,12 @@ def main():
     sessions.sort(key=lambda s: s["start"])
     prices = fit_prices(sessions)
 
+    # Where one price must stand for many calls (carried output, what-ifs): the model most calls used.
+    models = collections.Counter(c["model"] for s in sessions for c in s["main"]["calls"].values() if c["model"] in prices)
+    common = prices[models.most_common(1)[0][0]] if models else [0] * 5
+
     def price(c):
-        p = prices.get(c["model"]) or prices.get("claude-opus-5-5") or [0] * 5
+        p = prices.get(c["model"]) or common
         cw5 = c["cw5"] if (c["cw5"] or c["cw1h"]) else c["cw"]
         return p[0] * c["inp"] + p[1] * c["out"] + p[2] * c["cr"] + p[3] * cw5 + p[4] * c["cw1h"]
 
@@ -322,8 +353,8 @@ def main():
                 rp[2].add(s["id"][:8])
         # Carry cost of a tool output: its tokens are re-read (cache) by every later main-thread call
         # until the context drops (compaction/clear). chars/4 approximates tokens.
-        p_cr = (prices.get("claude-opus-5-5") or [0, 0, 0, 0, 0])[2]
-        p_cw = (prices.get("claude-opus-5-5") or [0, 0, 0, 0, 0])[4] or (prices.get("claude-opus-5-5") or [0] * 4)[3]
+        p_cr = common[2]
+        p_cw = common[4] or common[3]
         call_t = [c["t"] for c in main_calls]
         drop_t = [main_calls[i + 1]["t"] for i, (x, y) in enumerate(zip(ctx, ctx[1:])) if y < x * 0.5 and x > 50000]
         for t in main_tools:
@@ -370,13 +401,13 @@ def main():
     W(f"\ntotal fitted ${tusd:.0f} (reported ${sum(r['usd_reported'] for r in per_session):.0f}), "
       f"issues closed {tclosed}, $ per closed issue {tusd / max(tclosed, 1):.1f}, "
       f"agent hours {sum(r['agent_min'] for r in per_session) / 60:.1f}\n")
-    cr_usd = sum(r["cr"] for r in per_session) * prices.get("claude-opus-5-5", [0] * 5)[2]
-    out_usd = sum(r["out"] for r in per_session) * prices.get("claude-opus-5-5", [0] * 5)[1]
-    cw_usd = sum(r["cw"] for r in per_session) * max(prices.get("claude-opus-5-5", [0] * 5)[3:5])
+    cr_usd = sum(r["cr"] for r in per_session) * common[2]
+    out_usd = sum(r["out"] for r in per_session) * common[1]
+    cw_usd = sum(r["cw"] for r in per_session) * max(common[3:5])
     W(f"main-thread cost split (approx): cache read ${cr_usd:.0f}, cache write ${cw_usd:.0f}, "
       f"output ${out_usd:.0f}; subagents ${sum(r['usd_sub'] for r in per_session):.0f}\n")
 
-    p_opus = prices.get("claude-opus-5-5", [0] * 5)
+    p_opus = common
     W(f"thinking tokens {sum(r['think'] for r in per_session) / 1e6:.2f} M of "
       f"{sum(r['out'] for r in per_session) / 1e6:.2f} M output; base context at the first call "
       f"{sum(r['first_ctx'] for r in per_session) / max(len(per_session), 1) / 1e3:.0f} k tokens (mean)\n")
@@ -407,6 +438,8 @@ def main():
         W(f"  limit {limit / 1e3:.0f} k: restarts {restarts}, cache-read ${actual:.0f} -> ${cost:.0f}, "
           f"plus restarts ${restarts * restart_usd:.0f}: saves ${actual - new:.0f} "
           f"({(actual - new) / max(tusd, 1) * 100:.0f} % of all)\n")
+
+    sprint_rows(sessions, price, W)
 
     main_tools = [t for t in all_tools if not t["side"] and "out_chars" in t]
     W("\nbash read/search and python by sub-kind: calls, output KB, carry $, wall min, errors\n")

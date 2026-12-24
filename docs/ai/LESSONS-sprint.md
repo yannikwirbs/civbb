@@ -1,0 +1,14 @@
+# Lessons: coordinating sprints, disks and build folders
+
+Read by the coordinator of a sprint.
+
+- Cargo never removes old build output: `target/debug` reached 148 GB in two months. When the disk gets tight, check that
+  no build runs and delete `target/debug` only (`scratch` and loose files in `target` are earlier sessions' notes).
+- Slow builds with an idle CPU: look at each disk, not `PhysicalDisk(_Total)`, which averages it away
+  (`Get-Counter '\PhysicalDisk(*)\% Idle Time'`). The repository's drive is a SATA SSD that parallel builds saturate at
+  about 100 MB/s (2026-12-23: the same gate took 73 s alone, 330 and 578 s beside other builds).
+- Two sprint branches can merge without a conflict and still not compile (both added a `place_system` to `frame.rs`, #218,
+  #223): `cargo check` after the cherry-pick, before the gate.
+- Coordinating a sprint: a `cd` into a worktree can move the whole session there. Integrate in that worktree (cherry-pick, gate), then
+  `git -C <main> merge --ff-only` and `git -C <main> push`. While a client from `target/release` runs, `parity.sh` cannot rebuild it.
+- Look into a worktree's `scratch/` before clearing it: sprint slots are reused, and it may hold an earlier worker's files (#237).
