@@ -603,3 +603,24 @@ fn tsf_is_an_unlit_matcap_times_the_texture() {
     assert!(t.base_color_tex.is_none(), "no texture without _TEX_ON");
     assert_eq!(outline_width(t), 0.0);
 }
+
+/// lilToon multiplies the outline width by its mask's R channel (`lilGetOutlineWidth`), the renderer by G: a mask where they
+/// differ gets a grey copy of R, a grey one stays as it is.
+#[test]
+fn liltoon_outline_width_is_the_red_channel() {
+    let width = |texel: [u8; 3]| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        let image = image::RgbImage::from_pixel(1, 1, image::Rgb(texel));
+        image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let x = json!({"shader": "", "shader_guid": LTS_TRANS_O, "textures": {"_OutlineWidthMask": tex([1.0, 1.0, 0.0, 0.0])}});
+        let i = import(&gltf_png(x, png.get_ref()), &Limits::default(), |_| None).unwrap();
+        let slot = toon(&i.avatar.materials[0]).outline.unwrap().width_tex.unwrap();
+        let blob = &i.blobs[&i.avatar.textures[slot.texture as usize].blob];
+        (
+            image::load_from_memory(blob).unwrap().into_rgb8().into_raw(),
+            i.avatar.textures.len(),
+        )
+    };
+    assert_eq!(width([200, 0, 90]), (vec![200; 3], 2));
+    assert_eq!(width([200, 200, 90]), (vec![200, 200, 90], 1));
+}
