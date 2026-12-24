@@ -76,4 +76,6 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0195 adds to 0169 (Doppler, which it left out) and 0165 (whose "no Doppler" now holds for voices only).
 - 0196 adds to 0186 (tangents for swapped-in normal maps) and 0173 (MToon's rim is `[HDR]` too).
 - 0197: 0185's rule 1 for additive groups (their values are added, not laid over).
+- 0199: 0011's conversion to an int, and 0193's last consequence.
+- 0200: 0192's last consequence, and for contacts 0189's point 2.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).

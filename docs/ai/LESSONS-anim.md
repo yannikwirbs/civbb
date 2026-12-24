@@ -122,3 +122,6 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
 - Probe recordings (#265): give nodes a rest value and clips a first frame other than 0, else "adds the value", "the difference from rest"
   and "from the first frame" look the same. A Unity position curve on one axis writes the other two as 0: put probe clips on different
   axes on different nodes. Record body poses over a turned body; over an identity rotation the position seems to add plainly.
+- VRChat's documentation has a rule per path: mismatched types round like `Mathf.Round`, a parameter driver's Copy rounds down. Read
+  both *Animator Parameters* and *State Behaviors*. `curl` on creators.vrchat.com gets a 403; WebFetch works, and State Behaviors is
+  also raw in GitHub `vrchat-community/creator-docs`.

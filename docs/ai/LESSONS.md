@@ -141,3 +141,4 @@ Add a line to the matching file whenever something costs more than one attempt.
 - Look into a worktree's `scratch/` before clearing it: sprint slots are reused, and it may hold an earlier worker's files (#237).
 - `cargo test --test a --test b` stops after the first test program that fails: `--no-fail-fast` when checking that new tests fail on old
   code (#254).
+- A new ADR changes `CODEMAP.md`: run `cargo xtask codemap` before the gate, or it fails at the end.
