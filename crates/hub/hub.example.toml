@@ -1,0 +1,13 @@
+# The hub's settings (`civbb-hub serve --config hub.toml`). Values shown are the defaults unless noted.
+
+# The TCP address of the API. Plain HTTP: keep it on a local address, behind a proxy that does TLS (README.md).
+listen = "127.0.0.1:7780"
+# The host, and the port unless it is 443, of the address clients use, as in https://hub.example.org. Clients sign it when
+# they sign in, so it must be exactly what they connect to (default: `listen`).
+# host = "hub.example.org"
+# The folder with the database (default: hub in %LOCALAPPDATA%\CIVBB, on other systems in ~/.local/share/civbb).
+# data = "hub"
+# Addresses of proxies whose `X-Forwarded-For` header is believed: its last entry is then the client that rates count for.
+trusted_proxies = ["127.0.0.1", "::1"]
+# Invite codes an account may make in 30 days. `civbb-hub invite` makes any number.
+invites_per_account = 5

@@ -233,6 +233,24 @@ Internal deps: none
 - `src/validate.rs`: Structural validation and hard caps for untrusted avatars. After [`validate`] passes, every index is in range.
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
 
+## `crates/hub` (civbb-hub)
+
+The hub: accounts with device keys, invite codes and friends over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201).
+
+Internal deps: none
+
+- `src/api.rs`: The routes under `/v1` and what they do. `openapi.json` describes them for others; the tests hold the two together.
+- `src/credentials.rs`: What proves who somebody is (ADR 0201): challenges, signatures of device keys, session tokens, invite codes.
+- `src/db.rs`: The database: its schema and every query. Plain SQL that PostgreSQL would take too (ADR 0151): ids, hashes and keys are
+- `src/error.rs`: Every way a request can fail, with the status and the code the client gets.
+- `src/lib.rs`: The hub: accounts with device keys, invite codes and friends, over HTTP on SQLite (ADRs 0151, 0201).
+- `src/main.rs`: `civbb-hub`: runs the hub (`serve`) and makes invite codes for it (`invite`).
+- `src/rates.rs`: How often an address or an account may ask: token buckets in memory, and whose address a request counts for.
+- `src/server.rs`: Accepts connections and speaks HTTP/1.1 on them, within limits on their number, age and slowness. `axum::serve` has none.
+- `src/settings.rs`: The binary's settings: the config file (`hub.example.toml` lists every key) and the command line's flags over it.
+- `tests/api.rs`: The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
+- `tests/client/mod.rs`: A client for the hub's tests: raw HTTP over loopback, a device key, and a check of every answer against `openapi.json`.
+
 ## `crates/node` (civbb-node)
 
 The node: one process hosting many instances, relaying their players' traffic over QUIC (design doc §12, §12b; ADR 0138).
@@ -621,6 +639,7 @@ Internal deps: none
 - `docs/adr/0197-additive-layer-groups-add-their-values.md`: 0197: An additive layer group adds its values as they are
 - `docs/adr/0199-whole-number-entries.md`: 0199: Entries with an int range hold whole numbers for the wearer too; halves round to even, driver copies round down
 - `docs/adr/0200-contacts-where-they-are-drawn.md`: 0200: Contacts are where they are drawn, below mirrored and uneven scales too
+- `docs/adr/0201-hub-accounts-and-device-keys.md`: 0201: Hub accounts are device keys, sessions are random tokens, codes are hashed
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

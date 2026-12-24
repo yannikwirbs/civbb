@@ -31,7 +31,7 @@ const ENGINE: &[&str] = &[
     "civbb-script-host",
 ];
 /// Glue crates: binaries that wire systems together; nothing may depend on them.
-const GLUE: &[&str] = &["civbb-client", "civbb-node", "civbb-pipeline"];
+const GLUE: &[&str] = &["civbb-client", "civbb-hub", "civbb-node", "civbb-pipeline"];
 /// Crates exempt from classification.
 const TOOLS: &[&str] = &["xtask", "civbb-corpus"];
 

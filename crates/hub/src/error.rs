@@ -1,0 +1,111 @@
+//! Every way a request can fail, with the status and the code the client gets.
+
+use axum::Json;
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::json;
+
+/// Why a request was not done. `openapi.json` lists the codes.
+#[derive(Debug)]
+pub enum Error {
+    /// The body is not the JSON that the route takes.
+    Body,
+    /// The body is larger than `api::BODY`.
+    TooLarge,
+    /// The request took too long to arrive or to answer.
+    Slow,
+    /// Too many requests; the next one has a chance after this many seconds.
+    Rate(u64),
+    /// There is no such route.
+    Route,
+    /// The route does not take this method.
+    Method,
+    /// No session, or one that has ended.
+    Session,
+    /// The challenge is not from this hub, too old, or used.
+    Challenge,
+    /// The signature does not fit the key and what was to be signed.
+    Signature,
+    /// The key signed correctly but belongs to no account.
+    UnknownDevice,
+    /// The invite code does not exist, is used, or has expired.
+    Invite,
+    /// The name is not 3 to 20 ASCII letters, digits and underscores.
+    Name,
+    /// Another account has the name.
+    NameTaken,
+    /// The key belongs to an account already.
+    DeviceTaken,
+    /// No such account, or nothing between it and the caller.
+    NotFound,
+    /// Nobody is their own friend.
+    Yourself,
+    /// One of the two accounts has as many friends or open questions, or the caller has made as many codes, as allowed.
+    TooMany,
+    /// The hub's fault; the text is for its log only.
+    Internal(String),
+}
+
+impl Error {
+    fn parts(&self) -> (StatusCode, &'static str) {
+        match self {
+            Error::Body => (StatusCode::BAD_REQUEST, "body"),
+            Error::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "too_large"),
+            Error::Slow => (StatusCode::REQUEST_TIMEOUT, "slow"),
+            Error::Rate(_) => (StatusCode::TOO_MANY_REQUESTS, "rate"),
+            Error::Route => (StatusCode::NOT_FOUND, "route"),
+            Error::Method => (StatusCode::METHOD_NOT_ALLOWED, "method"),
+            Error::Session => (StatusCode::UNAUTHORIZED, "session"),
+            Error::Challenge => (StatusCode::UNAUTHORIZED, "challenge"),
+            Error::Signature => (StatusCode::UNAUTHORIZED, "signature"),
+            Error::UnknownDevice => (StatusCode::FORBIDDEN, "unknown_device"),
+            Error::Invite => (StatusCode::FORBIDDEN, "invite"),
+            Error::Name => (StatusCode::BAD_REQUEST, "name"),
+            Error::NameTaken => (StatusCode::CONFLICT, "name_taken"),
+            Error::DeviceTaken => (StatusCode::CONFLICT, "device_taken"),
+            Error::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+            Error::Yourself => (StatusCode::BAD_REQUEST, "yourself"),
+            Error::TooMany => (StatusCode::CONFLICT, "too_many"),
+            Error::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Internal(why) => f.write_str(why),
+            other => f.write_str(other.parts().1),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        if let Error::Internal(why) = &self {
+            eprintln!("civbb-hub: {why}");
+        }
+        let (status, code) = self.parts();
+        let mut response = (status, Json(json!({ "error": code }))).into_response();
+        if let Error::Rate(seconds) = self {
+            response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(seconds));
+        }
+        response
+    }
+}
+
+/// SQLite's messages name tables and columns, never the values bound to a statement.
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Error::Internal(format!("database: {e}"))
+    }
+}
+
+impl From<getrandom::Error> for Error {
+    fn from(e: getrandom::Error) -> Self {
+        Error::Internal(format!("random bytes: {e}"))
+    }
+}
