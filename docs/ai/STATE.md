@@ -212,6 +212,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   round differently); the rest of its math is `civbb_core::math`. Validation (`civbb_format::validate`) checks one
   avatar part per method, animator checks in `validate/animator.rs`; PhysBone collider radius and height must be
   finite.
+- Tangents (ADR 0186): `gltf_import/tangents.rs`, last in the import: MikkTSpace (`bevy_mikktspace`) for submeshes with a normal
+  map, only for vertices without a tangent, splitting vertices. MToon 0.x shift and toony are stored as 1.0's
+  (`material::mtoon0_shade`), curves included; its main tiling applies to every texture but the matcap.
+  `KHR_texture_transform` (no rotation, a warning) and `KHR_materials_emissive_strength` are read on every slot.
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:
   stats after import and after each stage (`civbb_pipeline::compile` runs them), package size, and with
   `--measure` the output of `civbb-client measure` (run as a process from next to `civbb`; release only): `bench`
@@ -227,7 +231,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   - Order in `civbb build`: `prune`, `atlas`, `merge`, `lod`, `collapse`, `compress`.
   - `prune` (ADR 0026): zero-weight skin joints, unreferenced nodes (ancestors and chain descendants kept) and
     shapes nothing drives (clips, face binds, Unified Expressions and ARKit names, non-zero rest weight).
-  - `merge` (ADR 0027): meshes under the same `Active`-animated nodes (same first-person mode and vertex streams)
+  - `merge` (ADR 0027): meshes under the same `Active`-animated nodes (same first-person mode and UV sets; missing tangents become `NO_TANGENT`)
     become one skinned mesh, rigid ones skinned to their node; same-material opaque/cutout submeshes join. Meshes
     with renderer or material curves, blended submeshes, shared nodes or colliding shape names stay apart. Draws per
     copy: Yumeka 23 to 7 (20 skinned meshes to 1), AliciaSolid 20 to 13, HAOLAN 15 to 9. Bloated only loses one
@@ -303,6 +307,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Renderer and viewer
 
+- A tangent of `[0, 0, 0, 1]` means none: the normal map is left out there, and where the tangent lies along the normal (ADR 0186).
+  Test helpers of `render/tests/draw.rs`: `tests/common/mod.rs`.
 - Toon outlines (ADR 0034): inverted hulls, a second indirect draw per outlined toon submesh (`Shader::Outline`,
   front faces culled), width in metres times the width texture's G channel sampled in the vertex shader, unlit
   outline colour times the outline texture. Material records are 164 words (toon: light model and bounds, matcap blend, tint and mask, rim
