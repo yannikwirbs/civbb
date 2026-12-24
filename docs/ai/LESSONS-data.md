@@ -17,3 +17,6 @@ Read before working on Booth archives, Blender conversions, GLB files, meshes or
   count welded edges must skip them: their zero-length edge looks like an open border, and simplifiers drop them (#74).
 - The glTF importer renames duplicate sibling names (`Body`, `Body (1)`), so imported Unity paths are unique: a test
   that adds a duplicate node to check "first node wins" sees the renamed one instead.
+- UniVRM marks MToon 1.0 materials `KHR_materials_unlit` too, for viewers without MToon: read normal map and emission from the glTF
+  material, not from the imported base (#251).
+- MikkTSpace wants V up (`-v` for glTF); its sign is then glTF's `w` (#251).

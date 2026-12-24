@@ -49,3 +49,5 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
   clip, contacts times cells). Build the worst avatar within the caps and time a frame (#245).
 - A fuzz input that lists changes to a base document (8 bytes each) stays valid far more often than flipped CBOR bytes. Keep the
   base small: meshes of 24 vertices took ASan runs from 7 to 29 a second. cargo-fuzz with ASan does run on this PC (#245).
+- `bevy_mikktspace` (like the C original) recurses around a vertex and is quadratic in fans, degenerate triangles and welding: a
+  large fan overflows the stack. Filter and cap the triangles before the call, as `tangents.rs` does (#251).
