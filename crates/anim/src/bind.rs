@@ -54,6 +54,12 @@ pub enum Target {
     Body(u8),
 }
 
+/// Whether an animated flag is on: Unity switches a node, renderer or constraint off only at values this near 0, so a
+/// layer at a small weight switches it on and one short of its full weight not off (recorded, ADR 0205).
+pub fn on(value: f32) -> bool {
+    value.abs() > 0.001
+}
+
 /// Every slot of an avatar: what it drives and its default (the Write Defaults value).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bindings {

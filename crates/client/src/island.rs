@@ -7,7 +7,7 @@ use civbb_anim::eyes::{self, Eyes, Gaze};
 use civbb_anim::ik::{Solver, Targets};
 use civbb_anim::material;
 use civbb_anim::mouth;
-use civbb_anim::{Constraints, Controller, Instance, Slot, Target};
+use civbb_anim::{Constraints, Controller, Instance, Slot, Target, on};
 use civbb_audio::clip::Clip;
 use civbb_audio::lips::Mouth;
 use civbb_core::math::{Pose, evenly_scaled, length, sub, transform_point, world_matrices_into, world_poses_into};
@@ -614,7 +614,7 @@ impl Island {
             if let Some(a) = animator.as_ref() {
                 for &(mesh, slot) in &m.switched {
                     let node = m.meshes[mesh as usize].0;
-                    drawn[mesh as usize] = a.pose()[slot as usize] >= 0.5 && active[node as usize];
+                    drawn[mesh as usize] = on(a.pose()[slot as usize]) && active[node as usize];
                 }
             }
         });

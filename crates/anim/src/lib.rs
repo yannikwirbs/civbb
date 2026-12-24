@@ -20,7 +20,7 @@ pub mod mouth;
 pub mod muscle;
 pub mod tracking;
 
-pub use bind::{Bindings, Bound, Slot, Target, Unbound, bind};
+pub use bind::{Bindings, Bound, Slot, Target, Unbound, bind, on};
 pub use clip::BoundClip;
 pub use constraint::Constraints;
 pub use controller::{Controller, Instance};

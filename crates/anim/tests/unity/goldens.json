@@ -530,6 +530,32 @@
       {"reversed_loop.x": 0.5000001, "reversed_offset_loop.x": 0.250000119, "offset_loop.x": 0.7499999, "backwards_loop.x": 0.5000001, "both_loop.x": 0.499999881, "switching_loop.x": 0.3, "reversed_time_loop.x": 0.700000048, "offset_time_loop.x": 0.549999952, "reversed_once.x": 0, "reversed_offset_once.x": 0, "offset_once.x": 1, "backwards_once.x": 0, "both_once.x": 1, "switching_once.x": 0.3, "reversed_time_once.x": 0, "offset_time_once.x": 1, "switching_reversed.x": 0.7, "stopped_reversed.x": 1, "half_speed.x": 0.25000006, "offset_below.x": 0.499999881, "offset_above.x": 0.5, "offset_param.x": 0.5, "offset_param_below.x": 0.499999881},
       {"reversed_loop.x": 0.350000143, "reversed_offset_loop.x": 0.100000143, "offset_loop.x": 0.899999857, "backwards_loop.x": 0.350000143, "both_loop.x": 0.649999857, "switching_loop.x": 0.450000018, "reversed_time_loop.x": 0.700000048, "offset_time_loop.x": 0.549999952, "reversed_once.x": 0, "reversed_offset_once.x": 0, "offset_once.x": 1, "backwards_once.x": 0, "both_once.x": 1, "switching_once.x": 0.450000018, "reversed_time_once.x": 0, "offset_time_once.x": 1, "switching_reversed.x": 0.549999952, "stopped_reversed.x": 1, "half_speed.x": 0.175000072, "offset_below.x": 0.649999857, "offset_above.x": 0.649999857, "offset_param.x": 0.649999857, "offset_param_below.x": 0.649999857}
     ],
+    "switch_fade": [
+      {"A.active": 0, "T": "p"},
+      {"A.active": 0, "T": "p"},
+      {"A.active": 0, "T": "p"},
+      {"A.active": 1, "T": "p"},
+      {"A.active": 1, "T": "p"},
+      {"A.active": 1, "T": "p"},
+      {"A.active": 1, "T": "q"},
+      {"A.active": 1, "T": "q"},
+      {"A.active": 1, "T": "q"},
+      {"A.active": 1, "T": "q"},
+      {"A.active": 1, "T": "q"},
+      {"A.active": 1, "T": "q"},
+      {"A.active": 0, "T": "p"}
+    ],
+    "switch_large_weight": [
+      {"A.active": 1, "B.active": 1, "C.active": 0, "A.enabled": 1, "B.enabled": 1},
+      {"A.active": 1, "B.active": 1, "C.active": 0, "A.enabled": 1, "B.enabled": 1}
+    ],
+    "switch_small_weight": [
+      {"A.active": 1, "B.active": 1, "C.active": 0, "A.enabled": 1, "B.enabled": 1},
+      {"A.active": 1, "B.active": 1, "C.active": 0, "A.enabled": 1, "B.enabled": 1}
+    ],
+    "switch_threshold": [
+      {"A.active": 0, "B.active": 1, "C.active": 1}
+    ],
     "tree_time_scales": [
       {"back.x": 0.85, "back_twice.x": 0.7, "back_once.x": 0.85, "back_offset.x": 0.6, "back_state_offset.x": 0.549999952, "back_back.x": 0.4, "state_back.x": 0.6, "back_time.x": 0.8, "still.x": 0.0015, "slow.x": 0.00075, "offset_once.x": 0.15, "offset_below.x": 0.9, "offset_above.x": 0.399999976, "nested_both.x": 0.75, "nested_outer.x": 0.25, "nested_twice.x": 0.75, "mix_back_a.x": 0.1, "mix_back_b.x": 0.4, "mix_still_a.x": 0.00148514856, "mix_still_b.x": 0.00148514856},
       {"back.x": 0.7, "back_twice.x": 0.399999976, "back_once.x": 0.7, "back_offset.x": 0.45, "back_state_offset.x": 0.399999976, "back_back.x": 0.55, "state_back.x": 0.45, "back_time.x": 0.8, "still.x": 0.003, "slow.x": 0.0015, "offset_once.x": 0.3, "offset_below.x": 0.0500000119, "offset_above.x": 0.549999952, "nested_both.x": 0.6, "nested_outer.x": 0.4, "nested_twice.x": 0.6, "mix_back_a.x": 0.2, "mix_back_b.x": 0.3, "mix_still_a.x": 0.00297029712, "mix_still_b.x": 0.00297029712},

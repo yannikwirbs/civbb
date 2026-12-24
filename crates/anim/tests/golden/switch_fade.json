@@ -1,0 +1,28 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): a node is on from the start of a fade towards on, and until the end of one towards off.",
+  "nodes": [{"name": "A"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {
+    "Off": {"length": 1, "looping": false, "curves": [["A.active", [[0, 0]]]]},
+    "On": {"length": 1, "looping": false, "curves": [["A.active", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "T", "states": [{"name": "p", "motion": {"clip": "Off"}, "wd": true, "transitions": [{"to": "q", "if": ["go"], "duration": 0.4}]}, {"name": "q", "motion": {"clip": "On"}, "wd": true, "transitions": [{"to": "p", "if_not": ["go"], "duration": 0.4}]}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.active": 0, "T": "p"}},
+    {"expect": {"A.active": 0, "T": "p"}},
+    {"set": {"go": 1}, "expect": {"A.active": 0, "T": "p"}},
+    {"expect": {"A.active": 1, "T": "p"}},
+    {"expect": {"A.active": 1, "T": "p"}},
+    {"expect": {"A.active": 1, "T": "p"}},
+    {"expect": {"A.active": 1, "T": "q"}},
+    {"expect": {"A.active": 1, "T": "q"}},
+    {"set": {"go": 0}, "expect": {"A.active": 1, "T": "q"}},
+    {"expect": {"A.active": 1, "T": "q"}},
+    {"expect": {"A.active": 1, "T": "q"}},
+    {"expect": {"A.active": 1, "T": "q"}},
+    {"expect": {"A.active": 0, "T": "p"}}
+  ]
+}

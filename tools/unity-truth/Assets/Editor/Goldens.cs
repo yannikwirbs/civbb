@@ -6,7 +6,8 @@
 //! a parameter as a clip animates it, read from the controller of group 0 (`@<parameter>@<group>`: of another), and
 //! `~<muscle>` a humanoid muscle of the test skeleton of `Muscles.cs`, `~RootT.x|y|z` and `~RootQ.x|y|z|w` the body pose. In a mask,
 //! `~<part>` is a part of the human body; a mask that names none passes them all. `<node>.qx|qy|qz|qw` is a node's
-//! rotation, `<node>.sx|sy|sz` its scale, and `groups` optionally lists each controller's input of the layer mixer (`additive`, `weight`).
+//! rotation, `<node>.sx|sy|sz` its scale, `<node>.enabled` whether its renderer is on, and `groups` optionally lists each controller's
+//! input of the layer mixer (`additive`, `weight`).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -126,6 +127,8 @@ public static class Goldens
                     clip.SetCurve("", typeof(Animator), target.Substring(1), new AnimationCurve(frames));
                 else if (colon >= 0)
                     clip.SetCurve(path, typeof(MeshRenderer), "material." + prop, new AnimationCurve(frames));
+                else if (prop == "enabled")
+                    clip.SetCurve(path, typeof(MeshRenderer), "m_Enabled", new AnimationCurve(frames));
                 else if (prop == "active")
                     clip.SetCurve(path, typeof(GameObject), "m_IsActive", new AnimationCurve(frames));
                 else if (prop[0] == 'q')
@@ -324,6 +327,7 @@ public static class Goldens
                 var go = nodes[key.Substring(0, dot)];
                 var prop = key.Substring(dot + 1);
                 float value = prop == "active" ? (go.activeSelf ? 1f : 0f)
+                    : prop == "enabled" ? (go.GetComponent<MeshRenderer>().enabled ? 1f : 0f)
                     : prop[0] == 'q' ? go.transform.localRotation["xyzw".IndexOf(prop[1])]
                     : prop[0] == 's' ? go.transform.localScale["xyz".IndexOf(prop[1])] : go.transform.localPosition["xyz".IndexOf(prop)];
                 parts.Add(Str(key) + ": " + value.ToString("R", CultureInfo.InvariantCulture));

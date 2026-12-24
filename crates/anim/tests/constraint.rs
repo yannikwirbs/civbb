@@ -303,7 +303,8 @@ fn animated_values_are_per_island_and_fall_back_to_the_stored_ones() {
         (&[], [0.0, 2.0, 0.0]),
         (&[(ConstraintField::Weight, 0.5)], [0.0, 1.0, 0.0]),
         (&[(ConstraintField::Active, 0.0)], [1.0, 0.0, 0.0]),
-        (&[(ConstraintField::Active, 0.4)], [1.0, 0.0, 0.0]),
+        // Any value but 0 is on (ADR 0205).
+        (&[(ConstraintField::Active, 0.4)], [0.0, 2.0, 0.0]),
         (
             &[
                 (ConstraintField::SourceWeight { source: 0 }, 0.0),

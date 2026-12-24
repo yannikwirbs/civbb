@@ -1,0 +1,22 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): short of its full weight a layer switches nothing off; what lacks 0.001 counts as all.",
+  "nodes": [{"name": "A", "materials": [{"_Color": [1, 1, 1, 1]}]}, {"name": "B", "materials": [{"_Color": [1, 1, 1, 1]}]}, {"name": "C"}],
+  "params": [],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["A.active", [[0, 1]]], ["B.active", [[0, 0]]], ["C.active", [[0, 0]]], ["A.enabled", [[0, 1]]], ["B.enabled", [[0, 0]]]]},
+    "Up": {"length": 1, "looping": false, "curves": [["A.active", [[0, 0]]], ["B.active", [[0, 1]]], ["C.active", [[0, 0]]], ["A.enabled", [[0, 0]]], ["B.enabled", [[0, 1]]]]},
+    "Up2": {"length": 1, "looping": false, "curves": [["C.active", [[0, 0]]]]},
+    "Low2": {"length": 1, "looping": false, "curves": [["C.active", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "c", "states": [{"name": "s", "motion": {"clip": "Low2"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "weight": 0.9},
+    {"name": "v", "states": [{"name": "s", "motion": {"clip": "Up2"}, "wd": true}], "weight": 0.9995}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.active": 1, "B.active": 1, "C.active": 0, "A.enabled": 1, "B.enabled": 1}},
+    {"expect": {"A.active": 1, "B.active": 1, "C.active": 0, "A.enabled": 1, "B.enabled": 1}}
+  ]
+}

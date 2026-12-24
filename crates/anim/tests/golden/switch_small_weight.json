@@ -1,0 +1,18 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): a layer at a small weight already switches a node or renderer on, and does not switch one off.",
+  "nodes": [{"name": "A", "materials": [{"_Color": [1, 1, 1, 1]}]}, {"name": "B", "materials": [{"_Color": [1, 1, 1, 1]}]}, {"name": "C"}],
+  "params": [],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["A.active", [[0, 1]]], ["B.active", [[0, 0]]], ["C.active", [[0, 0]]], ["A.enabled", [[0, 1]]], ["B.enabled", [[0, 0]]]]},
+    "Up": {"length": 1, "looping": false, "curves": [["A.active", [[0, 0]]], ["B.active", [[0, 1]]], ["C.active", [[0, 0]]], ["A.enabled", [[0, 0]]], ["B.enabled", [[0, 1]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "weight": 0.1}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.active": 1, "B.active": 1, "C.active": 0, "A.enabled": 1, "B.enabled": 1}},
+    {"expect": {"A.active": 1, "B.active": 1, "C.active": 0, "A.enabled": 1, "B.enabled": 1}}
+  ]
+}
