@@ -56,6 +56,7 @@ Internal deps: civbb-format
 
 - `benches/callback.rs`: What the audio callback costs per 10 ms (#223, ADR 0165): voices that are only mixed, heard from a place, and heard from
 - `benches/clip.rs`: What decoding avatars' sounds costs the thread that does it (ADR 0169), per clip playing and 10 ms of sound:
+- `benches/process.rs`: What the microphone's processing costs per 20 ms on the voice thread (#224, ADR 0187), part by part, while both sides talk
 - `build.rs`: Makes the table of ear responses `src/spatial.rs` includes (ADR 0165): from the measurements of a dummy head in the
 - `src/capture.rs`: What a microphone gives, cut into frames for Opus (ADR 0161): one channel at 48 kHz, each frame with the time it was
 - `src/clip.rs`: Clips (ADR 0169): their Opus packets as they came, decoded packet by packet while they play, and never louder than a
@@ -67,6 +68,7 @@ Internal deps: civbb-format
 - `src/mixer.rs`: The mixer (ADR 0158): [`Mixer::render`] runs in the audio callback and never allocates, frees, locks or waits;
 - `src/opus.rs`: Opus for voices (ADR 0161): mono 20 ms frames at 48 kHz, nothing for silence, and a decoder that takes any bytes, also
 - `src/playout.rs`: The jitter buffer of one speaker (ADR 0161): holds its packets until their time on the server clock plus a delay that
+- `src/process.rs`: What the microphone's sound goes through before Opus (design doc §13, ADR 0187): the echo of what is played here is taken
 - `src/resample.rs`: A windowed-sinc resampler for one channel (ADR 0161): brings a microphone to 48 kHz and plays a voice a little faster
 - `src/spatial.rs`: Where a source is heard from (design doc §13, ADR 0165): each ear's response to its direction, measured on a dummy head,
 - `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, guard against blasts (ADR 0176), what its mouth
@@ -76,9 +78,11 @@ Internal deps: civbb-format
 - `tests/device.rs`: The output thread (ADR 0158), with a device or without: sources drain in real time and dropping it ends it. The
 - `tests/guard.rs`: A voice after lost frames (ADR 0176): a gliding tone, which Opus brings back many times too loud, stays about as loud as it
 - `tests/lips.rs`: Lip sync (ADR 0172) on a generated voice: a buzz through the resonances of a mouth, and hissing. Each sound gets its
+- `tests/made/mod.rs`: A generated voice for tests of what the microphone goes through (ADR 0187): syllables of vowels that glide into each other,
 - `tests/mixer.rs`: The mixer stepped by hand, without a device (ADR 0158): sums and gains, what a source does at its end, the
 - `tests/opus.rs`: Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
 - `tests/playout.rs`: The jitter buffer of a voice (ADR 0161) under simulated networks: the delay is what the network needs and no more, lost
+- `tests/process.rs`: What the microphone goes through (ADR 0187), on generated sounds: noise and echo are taken out by a stated number of dB
 - `tests/spatial.rs`: Where sources are heard from (#223, ADR 0165), stepped by hand: which ear hears a sound first and louder, how it fades
 - `tests/speaker.rs`: A voice from packets to the mixer (ADR 0161), stepped by hand: it plays without a gap, as far behind as the jitter buffer
 
@@ -594,6 +598,7 @@ Internal deps: none
 - `docs/adr/0184-what-additive-layers-add-to.md`: 0184: What an additive layer adds to when no layer below writes the slot
 - `docs/adr/0185-write-defaults-as-unity-evaluates-them.md`: 0185: Write Defaults as Unity evaluates them: controllers on their own, layers that hold, freeze and pass through
 - `docs/adr/0186-tangents-for-normal-maps.md`: 0186: The importer computes missing tangents with MikkTSpace; the renderer leaves a normal map out where there is none
+- `docs/adr/0187-what-the-microphone-goes-through.md`: 0187: What the microphone goes through: echo cancellation, noise suppression, automatic gain
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

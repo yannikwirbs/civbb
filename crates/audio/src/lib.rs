@@ -12,6 +12,7 @@ pub mod lips;
 pub mod mixer;
 pub mod opus;
 pub mod playout;
+pub mod process;
 pub mod resample;
 pub mod spatial;
 pub mod speaker;

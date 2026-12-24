@@ -1,11 +1,12 @@
 //! The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
-//! player's volume and mute, and which microphone and speakers are used.
+//! player's volume and mute, which microphone and speakers are used, and what is done to the microphone's sound (ADR 0187).
 
 use std::thread::JoinHandle;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use civbb_audio::device::Device;
+use civbb_audio::process::Parts;
 use civbb_format::expressions::{Control, ControlKind, Menu};
 use civbb_format::state::EntryIndex;
 use civbb_protocol::PlayerId;
@@ -28,7 +29,10 @@ const EARMUFFS: EntryIndex = 4;
 const MODE: EntryIndex = 5;
 const MICROPHONE: EntryIndex = 6;
 const SPEAKERS: EntryIndex = 7;
-const OTHERS: EntryIndex = 8;
+const ECHO: EntryIndex = 8;
+const NOISE: EntryIndex = 9;
+const GAIN: EntryIndex = 10;
+const OTHERS: EntryIndex = 11;
 
 /// The talk modes as the page numbers them, from 1.
 const MODES: [(Talk, &str); 3] = [
@@ -163,10 +167,13 @@ impl Page {
         if talk.is_some() {
             let modes = MODES.iter().zip(1..).map(|((_, name), i)| toggle(name, MODE, i));
             let microphones = devices(MICROPHONE, &self.inputs);
-            page.push(sub(
-                "Microphone",
-                modes.chain([sub("Which one", microphones)]).collect(),
-            ));
+            let parts = [
+                sub("Which one", microphones),
+                toggle("Echo cancellation", ECHO, 1),
+                toggle("Noise suppression", NOISE, 1),
+                toggle("Automatic gain", GAIN, 1),
+            ];
+            page.push(sub("Microphone", modes.chain(parts).collect()));
         }
         if controls.devices.is_some() {
             page.push(sub("Speakers", devices(SPEAKERS, &self.outputs)));
@@ -197,6 +204,7 @@ impl Page {
             Some(d) => list.iter().position(|l| l.id == d.id).map_or(0.0, |i| i as f32 + 2.0),
         };
         let voice = controls.voice.as_ref();
+        let parts = voice.map_or(Parts::NONE, |v| v.parts());
         let mode = voice.and_then(|v| MODES.iter().position(|m| m.0 == v.talk()));
         params.extend([
             flag(self.talk),
@@ -207,6 +215,9 @@ impl Page {
             mode.map_or(0.0, |i| i as f32 + 1.0),
             chosen(voice.and_then(|v| v.device()), &self.inputs),
             chosen(controls.devices.as_ref().and_then(|d| d.chosen()), &self.outputs),
+            flag(parts.echo),
+            flag(parts.noise),
+            flag(parts.gain),
         ]);
         for other in &self.others {
             let other = hearing.other(other.player);
@@ -237,6 +248,17 @@ impl Page {
             MICROPHONE => {
                 if let (Some(voice), Some(device)) = (&mut controls.voice, device(&self.inputs)) {
                     voice.choose(device);
+                }
+            }
+            ECHO | NOISE | GAIN => {
+                if let Some(voice) = &mut controls.voice {
+                    let mut parts = voice.parts();
+                    match entry {
+                        ECHO => parts.echo = on,
+                        NOISE => parts.noise = on,
+                        _ => parts.gain = on,
+                    }
+                    voice.process(parts);
                 }
             }
             SPEAKERS => {

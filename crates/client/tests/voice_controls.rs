@@ -3,7 +3,7 @@
 //!
 //! Like in `tests/voice.rs`, the threads that stand in for devices and the node's PC run in the class of audio callbacks.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
@@ -11,7 +11,8 @@ use civbb_anim::action::part_index;
 use civbb_audio::capture::{Framer, frames};
 use civbb_audio::device::{Device, prioritise};
 use civbb_audio::lips::Mouth;
-use civbb_audio::mixer::mixer;
+use civbb_audio::mixer::{Spec, mixer};
+use civbb_audio::process::Parts;
 use civbb_audio::{CHANNELS, RATE};
 use civbb_client::frame::Runtime;
 use civbb_client::hearing::{Devices, Hearing};
@@ -395,7 +396,7 @@ fn the_voice_page_picks_devices_and_talk_modes() {
         runtime.step(0.01);
         point(&mut runtime, 3, 2, true);
     }
-    walk(&mut runtime, &[page, (7, 1), (4, 3)]);
+    walk(&mut runtime, &[page, (7, 1), (7, 3)]);
     std::thread::sleep(Duration::from_millis(100));
     runtime.step(0.01);
     point(&mut runtime, 2, 1, true);
@@ -407,8 +408,31 @@ fn the_voice_page_picks_devices_and_talk_modes() {
     point(&mut runtime, 2, 0, true);
     assert_eq!(chosen(&runtime).1, None);
 
+    // The parts of the microphone's processing, one by one; given frames start without.
+    let parts = |runtime: &Runtime| runtime.world.resource::<Voice>().parts();
+    assert_eq!(parts(&runtime), Parts::NONE);
+    walk(&mut runtime, &[page, (7, 1), (7, 4)]);
+    assert_eq!(
+        parts(&runtime),
+        Parts {
+            echo: true,
+            ..Parts::NONE
+        }
+    );
+    walk(&mut runtime, &[page, (7, 1), (7, 5)]);
+    walk(&mut runtime, &[page, (7, 1), (7, 6)]);
+    assert_eq!(parts(&runtime), Parts::default());
+    walk(&mut runtime, &[page, (7, 1), (7, 4)]);
+    assert_eq!(
+        parts(&runtime),
+        Parts {
+            echo: false,
+            ..Parts::default()
+        }
+    );
+
     // Push to talk: the page's last control talks while it is held, and closing the menu lets go.
-    walk(&mut runtime, &[page, (7, 1), (4, 1)]);
+    walk(&mut runtime, &[page, (7, 1), (7, 1)]);
     let on = |runtime: &Runtime| runtime.world.resource::<Voice>().microphone();
     assert_eq!(on(&runtime), Some(false));
     let held = |runtime: &mut Runtime| {
@@ -427,17 +451,25 @@ fn the_voice_page_picks_devices_and_talk_modes() {
     held(&mut runtime);
     assert_eq!(held(&mut runtime), Some(false));
     // Off: nothing is sent and the page has no such control.
-    walk(&mut runtime, &[page, (7, 1), (4, 0)]);
+    walk(&mut runtime, &[page, (7, 1), (7, 0)]);
     assert_eq!(on(&runtime), None);
     walk(&mut runtime, &[page, (6, 5)]);
     assert!(runtime.world.resource::<Hearing>().earmuffs);
 }
 
-/// The player's own avatar says what is sent, and nothing while it is muted.
+/// The player's own avatar says what is sent, and nothing while it is muted, with the microphone's sound as it is or
+/// processed.
 #[test]
 fn the_own_mouth_follows_the_microphone() {
     prioritise();
+    for parts in [Parts::NONE, Parts::default()] {
+        own_mouth(parts);
+    }
+}
+
+fn own_mouth(parts: Parts) {
     let (mut runtime, mut framer, _) = with_menu(Talk::Open);
+    runtime.world.resource_mut::<Voice>().process(parts);
     let said = vowel(RATE as usize);
     let mut now = 0;
     let mut until = |runtime: &mut Runtime, done: &dyn Fn(&Runtime) -> bool| {
@@ -459,6 +491,52 @@ fn the_own_mouth_follows_the_microphone() {
     until(&mut runtime, &|r| mouth(r, 0) == (Viseme::Sil, 0.0, 0.0));
     runtime.world.resource_mut::<Voice>().mute(false);
     until(&mut runtime, &open);
+}
+
+/// What the client itself plays and the microphone picks up 60 ms later is not sent, unless echo cancellation is off.
+#[test]
+fn what_is_played_here_is_not_sent_back() {
+    prioritise();
+    let level = |parts: Parts| {
+        let mut link = Link::connect(Connect {
+            addr: "127.0.0.1:9".parse().expect("address"),
+            certificate: Vec::new(),
+            instance: InstanceId(1),
+        })
+        .expect("network thread");
+        let (mut framer, frames) = frames();
+        let (mut control, mut mixer) = mixer();
+        let spec = Spec {
+            stereo: false,
+            normalise: true,
+            spatial: 0.0,
+            capacity: BLOCK,
+        };
+        let mut source = control.add(spec, 1.0).expect("room for a source");
+        let mut voice =
+            Voice::start(link.voice().expect("a line"), control, Some(frames), Talk::Open).expect("a thread");
+        voice.process(parts);
+        let (said, mut air) = (vowel(RATE as usize * 6), VecDeque::from(vec![[0.0; BLOCK]; 6]));
+        let (start, mut levels) = (Instant::now(), Vec::new());
+        for (i, block) in said.chunks(BLOCK).enumerate() {
+            let now = start + PERIOD * i as u32;
+            std::thread::sleep(now.saturating_duration_since(Instant::now()));
+            source.push(block);
+            let mut out = [0.0; BLOCK * CHANNELS];
+            mixer.render(&mut out);
+            air.push_back(std::array::from_fn(|k| out[k * CHANNELS] * 0.5));
+            framer.push(&air.pop_front().expect("on its way"), now);
+            if i >= 400 {
+                levels.push(voice.mouth().level);
+            }
+        }
+        levels.iter().sum::<f32>() / levels.len() as f32
+    };
+    let all = Parts::default();
+    let [off, on] = [Parts { echo: false, ..all }, all].map(level);
+    eprintln!("the echo's level as sent: {off} without, {on} with");
+    assert!(off > 0.15, "{off}");
+    assert!(on < off / 10.0, "{on} of {off}");
 }
 
 /// Where the avatar says that its user's mouth is tracked, or its animator takes the mouth, the visemes' shapes stay out;

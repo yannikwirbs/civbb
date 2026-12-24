@@ -18,6 +18,8 @@ pub struct Captured {
     pub at: Instant,
     /// The samples.
     pub samples: [f32; FRAME],
+    /// How many devices were opened up to the one it is from.
+    pub device: u32,
 }
 
 /// The writing end.
@@ -29,6 +31,7 @@ pub struct Framer {
     at: Instant,
     samples: [f32; FRAME],
     filled: usize,
+    device: u32,
     out: Producer<Captured>,
 }
 
@@ -52,6 +55,7 @@ pub fn frames() -> (Framer, Frames) {
         at: Instant::now(),
         samples: [0.0; FRAME],
         filled: 0,
+        device: 0,
         out,
     };
     (framer, Frames(frames))
@@ -64,12 +68,14 @@ impl Framer {
         self.step = f64::from(rate.max(1)) / f64::from(RATE);
         self.resampler = (rate != RATE).then(|| Resampler::new(self.step));
         self.filled = 0;
+        self.device += 1;
     }
 
     /// Takes interleaved samples, the first of them recorded at `at`.
     pub fn push(&mut self, interleaved: &[f32], at: Instant) {
         let mut done = 0u32;
         let (samples, filled, start, out) = (&mut self.samples, &mut self.filled, &mut self.at, &mut self.out);
+        let device = self.device;
         let mut add = |s: f32| {
             if *filled == 0 {
                 *start = at + Duration::from_secs(done.into()) / RATE;
@@ -82,6 +88,7 @@ impl Framer {
                 let _ = out.push(Captured {
                     at: *start,
                     samples: *samples,
+                    device,
                 });
             }
         };

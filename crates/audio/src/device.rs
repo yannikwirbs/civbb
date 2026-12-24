@@ -309,6 +309,9 @@ fn play(
         sample_rate: RATE,
         buffer_size: BufferSize::Default,
     };
+    if let Some(mixer) = &mut lent.item {
+        mixer.set_device();
+    }
     let mut first = true;
     let playing = device
         .build_output_stream(
