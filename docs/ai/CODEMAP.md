@@ -619,6 +619,7 @@ Internal deps: none
 - `docs/adr/0195-doppler-of-avatar-sounds.md`: 0195: Doppler of avatar sounds: from the smoothed change of distance to the player's head
 - `docs/adr/0196-mtoon-0x-as-its-shader-shows-it.md`: 0196: MToon 0.x imports as its shader shows it, not as UniVRM migrates it; what has no place is reported
 - `docs/adr/0197-additive-layer-groups-add-their-values.md`: 0197: An additive layer group adds its values as they are
+- `docs/adr/0199-whole-number-entries.md`: 0199: Entries with an int range hold whole numbers for the wearer too; halves round to even, driver copies round down
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

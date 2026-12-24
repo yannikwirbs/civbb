@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use civbb_anim::action::{PoseSources, coerce, part_index};
+use civbb_anim::action::{PoseSources, coerce, held, part_index};
 use civbb_anim::eyes::{self, Eyes, Gaze};
 use civbb_anim::ik::{Solver, Targets};
 use civbb_anim::material;
@@ -66,7 +66,7 @@ pub struct Model {
     clips: Vec<Arc<Clip>>,
 }
 
-/// A state entry a system writes, with its kind to coerce the value to.
+/// A state entry a system writes, with the type it holds to coerce the value to.
 type Written = (EntryIndex, EntryKind);
 
 /// A renderer whose material properties the animator drives: each island shows its own copy of its materials
@@ -92,7 +92,7 @@ impl Model {
             .iter()
             .map(|r| {
                 let (c, p) = (controller.as_ref()?, r.parameter?);
-                Some((p, c.state.entries[p as usize].kind))
+                Some((p, held(&c.state.entries[p as usize])))
             })
             .collect();
         let chain_outputs = (avatar.dynamics.chains.iter().enumerate())
@@ -101,7 +101,7 @@ impl Model {
                 let outputs = ch
                     .outputs
                     .entries()
-                    .map(|e| e.map(|e| (e, c.state.entries[e as usize].kind)));
+                    .map(|e| e.map(|e| (e, held(&c.state.entries[e as usize]))));
                 outputs.iter().any(Option::is_some).then_some((i, outputs))
             })
             .collect();
@@ -296,7 +296,7 @@ impl Island {
         if let (Some(c), Some(i)) = (&self.model.controller, &mut self.animator)
             && let (Some(e), Some(p)) = (c.state.entries.get(entry as usize), i.params.get_mut(entry as usize))
         {
-            *p = coerce(e.kind, value);
+            *p = coerce(held(e), value);
         }
     }
 

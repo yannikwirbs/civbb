@@ -7,13 +7,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use civbb_client::frame::Runtime;
+use civbb_client::frame::{self, Runtime};
 use civbb_client::net::remote::{Library, RemotePlayer, drive, unpack};
 use civbb_client::net::{Connect, Link, Network, Status, pose};
 use civbb_client::package::{self, Handle, Package};
 use civbb_client::player::{Input, Player};
 use civbb_client::tracking::Scripted;
+use civbb_client::{Island, Model};
 use civbb_core::math::Pose as Origin;
+use civbb_format::animator::{Action, EntryOp};
+use civbb_format::dynamics::{ContactShape, ReceiverKind};
 use civbb_format::state::{Entry, EntryKind, Platform, Range, SyncMode};
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::{Receiver, Sender, Update};
@@ -87,6 +90,90 @@ fn synced_parameters_unpack_as_they_were_packed() {
     let mut got = Vec::new();
     unpack(&entries, &bytes[..1], |i, _| got.push(i));
     assert_eq!(got, [0, 2]);
+}
+
+/// The wearer keeps what the others get, whoever writes a fraction to an entry of whole numbers (ADR 0199).
+#[test]
+fn whole_number_entries_are_the_same_for_the_wearer_and_the_others() {
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    let first = avatar.state.entries.len() as u32;
+    let mut entry = |kind, min, max| {
+        avatar.state.entries.push(Entry {
+            range: Some(Range::Int { min, max }),
+            sync: SyncMode::Owner,
+            ..Entry::new(format!("whole {}", avatar.state.entries.len()), kind, 0.0)
+        });
+        avatar.state.entries.len() as u32 - 1
+    };
+    let (float, int) = (EntryKind::Float, EntryKind::Int);
+    let set = [
+        (entry(float, 0, 255), 2.5, 2.0),
+        (entry(int, 0, 255), 2.5, 2.0),
+        (entry(float, 0, 255), 3.5, 4.0),
+        (entry(float, 0, 1), 0.3, 1.0),
+    ];
+    let copied = [(entry(float, 0, 255), 3.0), (entry(int, 0, 255), 3.0)];
+    let [touched, random] = [entry(float, 0, 255), entry(float, 0, 255)];
+    avatar.state.entries.push(Entry::new("source", float, 3.7));
+    let src = avatar.state.entries.len() as u32 - 1;
+
+    // A sender 0.03 m from the middle of a receiver of 0.1 m: proximity 0.7.
+    let receiver = &mut avatar.contacts.receivers[0];
+    (receiver.allow_self, receiver.kind) = (true, ReceiverKind::Proximity);
+    receiver.parameter = Some(touched);
+    receiver.volume.shape = ContactShape::Sphere { radius: 0.1 };
+    let sender = &mut avatar.contacts.senders[0].volume;
+    *sender = receiver.volume.clone();
+    sender.shape = ContactShape::Sphere { radius: 0.0 };
+    sender.position[1] += 0.03;
+
+    let mut ops: Vec<EntryOp> = (set.iter())
+        .map(|&(param, value, _)| EntryOp::Set { param, value })
+        .collect();
+    ops.extend(copied.map(|(dst, _)| EntryOp::Copy { src, dst, remap: None }));
+    ops.push(EntryOp::Random {
+        param: random,
+        min: 5.0,
+        max: 9.0,
+        chance: 0.0,
+    });
+    let layers = &mut avatar.animator.as_mut().expect("lean has an animator").layers;
+    let mut layer = layers[0].clone();
+    layer.state_machine.any_state_transitions.clear();
+    layer.state_machine.states.truncate(1);
+    let state = &mut layer.state_machine.states[0];
+    (state.motion, state.transitions) = (None, Vec::new());
+    state.actions = vec![Action::Entries { owner_only: true, ops }];
+    layer.state_machine.default_state = 0;
+    layer.state_machine.entry_transitions.clear();
+    layers.push(layer);
+    civbb_format::validate::validate(&avatar, &Default::default(), |_| true).expect("a valid avatar");
+
+    let model = Arc::new(Model::new(&avatar));
+    let mut wearer = vec![Island::new(model.clone(), 0, true, Origin::IDENTITY)];
+    let mut other = Island::new(model, 1, false, Origin::IDENTITY);
+    for _ in 0..4 {
+        frame::step(&mut wearer, |_, _| true, DT);
+    }
+    let proximity = wearer[0].contact_values()[0];
+    assert!((proximity - 0.7).abs() < 0.01, "{proximity}");
+    let entries = &avatar.state.entries;
+    let bytes = pose::pack(entries, wearer[0].params());
+    unpack(entries, &bytes, |i, v| other.set_param(i, v));
+    let (worn, seen) = (wearer[0].params(), other.params());
+    for i in first..src {
+        assert_eq!(worn[i as usize], seen[i as usize], "{}", entries[i as usize].name);
+    }
+    let want = set
+        .map(|(i, _, v)| (i, v))
+        .into_iter()
+        .chain(copied)
+        .chain([(touched, 1.0)]);
+    for (i, v) in want {
+        assert_eq!(worn[i as usize], v, "{}", entries[i as usize].name);
+    }
+    let drawn = worn[random as usize];
+    assert!((5.0..=9.0).contains(&drawn) && drawn.fract() == 0.0, "{drawn}");
 }
 
 #[test]
