@@ -1,6 +1,8 @@
 //! Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
 //! and no packet, however broken, panics or gets out of bounds.
 
+mod made;
+
 use std::f32::consts::TAU;
 
 use civbb_audio::RATE;
@@ -114,4 +116,33 @@ fn broken_packets_do_no_harm() {
         })
         .sum();
     assert!(heard / good.len() as f32 > 1e-4, "{heard}");
+}
+
+#[test]
+fn a_voice_recovers_from_losses_at_a_pinned_bitrate() {
+    let (mut bytes, mut frames, mut wrong, mut right) = (0, 0, 0.0, 0.0);
+    for (pitch, seed) in [(100.0, 1), (130.0, 2), (180.0, 3), (220.0, 4), (260.0, 5), (115.0, 6)] {
+        let sound = made::voice(20, pitch, seed);
+        let mut encoder = Encoder::default();
+        let (mut all, mut lossy) = (Decoder::default(), Decoder::default());
+        for (i, frame) in sound.as_chunks().0.iter().enumerate() {
+            let packet = encoder.encode(frame);
+            let (mut whole, mut out) = ([0.0; FRAME], [0.0; FRAME]);
+            all.decode(packet, &mut whole);
+            // Two in a hundred are lost; the eight after each say how fast the voice is itself again.
+            lossy.decode(packet.filter(|_| i % 50 != 0), &mut out);
+            if (1..=8).contains(&(i % 50)) {
+                right += power(&whole);
+                wrong += power(&std::array::from_fn::<_, FRAME, _>(|k| out[k] - whole[k]));
+            }
+            bytes += packet.map_or(0, <[u8]>::len);
+            frames += 1;
+        }
+    }
+    let rate = bytes as f32 * 8.0 * 50.0 / frames as f32;
+    let off = 10.0 * (right / wrong).log10();
+    eprintln!("{rate} bit/s, after a loss {off} dB between the voice and what is wrong");
+    // Told to expect no loss: 23,400 bit/s.
+    assert!((23_000.0..25_000.0).contains(&rate), "{rate} bit/s");
+    assert!(off > 8.5, "{off} dB");
 }

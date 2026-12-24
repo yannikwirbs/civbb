@@ -13,6 +13,9 @@ pub const FRAME: usize = 960;
 pub const MAX_PACKET: usize = 160;
 /// Bits per second while talking (design doc §13: 24 to 32 kbit/s).
 const BITRATE: u32 = 28_000;
+/// The share of packets the encoder is told to expect lost, in percent, so that a frame leans less on those before it and the
+/// voice recovers sooner after a loss (ADR 0191). Any value from 2 to 20 does the same.
+const EXPECTED_LOSS: u8 = 5;
 /// The longest packet that says "silence goes on" instead of holding sound (RFC 6716 §2.1.9).
 const SILENCE: usize = 2;
 /// How much more power than the silence before it a single frame needs to count as the start of speech: 6 dB.
@@ -37,6 +40,7 @@ impl Default for Encoder {
             .bitrate(Bitrate::Bits(BITRATE))
             .signal(Signal::Voice)
             .dtx(true)
+            .packet_loss_perc(EXPECTED_LOSS)
             .build()
             .expect("Opus takes these constants");
         Encoder {
