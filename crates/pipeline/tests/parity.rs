@@ -83,7 +83,10 @@ fn a_wrong_skin_colour_is_red() {
     };
     toon.base_color = [0.2, 0.4, 1.0, 1.0];
     let Some(p) = parity(&source, &compiled) else { return };
-    assert!(p.states.iter().all(|s| s.light == Light::Red), "{:?}", p.states);
+    // The outfit covers the skin until it is off.
+    let bare = p.states.iter().find(|s| s.name == "Outfit_0=0").unwrap();
+    assert_eq!(bare.light, Light::Red, "{:?}", p.states);
+    assert_eq!(p.light, Light::Red);
 }
 
 #[test]

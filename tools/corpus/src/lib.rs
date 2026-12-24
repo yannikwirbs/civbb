@@ -293,7 +293,7 @@ impl MeshBuilder {
                 let i0 = first + r * sides + s;
                 let i1 = first + r * sides + (s + 1) % sides;
                 let (i2, i3) = (i0 + sides, i1 + sides);
-                m.indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3]);
+                m.indices.extend_from_slice(&[i0, i1, i2, i1, i3, i2]);
             }
         }
     }
@@ -790,6 +790,23 @@ mod tests {
         for spec in [lean(), bloated()] {
             let a = generate(&spec);
             validate(&a, &Caps::default(), |_| true).unwrap_or_else(|e| panic!("{}: {e:?}", spec.name));
+        }
+    }
+
+    /// Fronts are counter-clockwise, on the side the normals point to.
+    #[test]
+    fn triangles_face_the_way_their_normals_do() {
+        for spec in [lean(), bloated()] {
+            for m in &generate(&spec).meshes {
+                for &[a, b, c] in m.indices.as_chunks::<3>().0 {
+                    let [a, b, c] = [a, b, c].map(|i| i as usize);
+                    let p = &m.positions;
+                    let front = cross(sub(p[b], p[a]), sub(p[c], p[a]));
+                    let normal = add(add(m.normals[a], m.normals[b]), m.normals[c]);
+                    let dot: f32 = front.iter().zip(normal).map(|(x, y)| x * y).sum();
+                    assert!(dot > 0.0, "{} {}: triangle {a} {b} {c}", spec.name, m.name);
+                }
+            }
         }
     }
 

@@ -96,10 +96,6 @@ mod tests {
             color_space: ColorSpace::Srgb,
             blob: BlobId([1; 32]),
         }];
-        // The corpus winds its triangles clockwise: turned round, outlines are around the mesh and not over it.
-        for t in avatar.meshes.iter_mut().flat_map(|m| m.indices.chunks_mut(3)) {
-            t.swap(1, 2);
-        }
         let count = avatar.materials.len();
         for (i, m) in avatar.materials.iter_mut().enumerate() {
             let MaterialModel::Toon(t) = &mut m.model else { continue };
