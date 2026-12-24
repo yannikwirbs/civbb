@@ -74,6 +74,9 @@ struct ClipSpec {
 #[serde(deny_unknown_fields)]
 struct LayerSpec {
     name: String,
+    /// The controller it is in; they are stacked as playable layers are.
+    #[serde(default)]
+    group: u32,
     #[serde(default = "one")]
     weight: f32,
     #[serde(default)]
@@ -89,6 +92,13 @@ struct StateSpec {
     name: String,
     motion: Option<MotionSpec>,
     wd: bool,
+    #[serde(default = "one")]
+    speed: f32,
+    speed_param: Option<String>,
+    #[serde(default)]
+    cycle_offset: f32,
+    cycle_offset_param: Option<String>,
+    time_param: Option<String>,
     #[serde(default)]
     transitions: Vec<TransitionSpec>,
 }
@@ -101,6 +111,33 @@ enum MotionSpec {
     Simple1d(String, Vec<(f32, String)>),
     /// `[parameter, clip]` children.
     Direct(Vec<(String, String)>),
+    /// Any tree, with every child's own fields.
+    Tree(TreeSpec),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TreeSpec {
+    /// Unity's `BlendTreeType`.
+    kind: String,
+    #[serde(default)]
+    params: Vec<String>,
+    children: Vec<ChildSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChildSpec {
+    motion: MotionSpec,
+    #[serde(default)]
+    threshold: f32,
+    #[serde(default)]
+    position: [f32; 2],
+    param: Option<String>,
+    #[serde(default = "one")]
+    time_scale: f32,
+    #[serde(default)]
+    cycle_offset: f32,
 }
 
 #[derive(Deserialize)]
@@ -113,6 +150,11 @@ struct TransitionSpec {
     if_not: Vec<String>,
     #[serde(default)]
     duration: f32,
+    /// The duration is in seconds, not in the source state's normalised time.
+    #[serde(default = "yes")]
+    fixed: bool,
+    #[serde(default)]
+    offset: f32,
     exit_time: Option<f32>,
     /// Which transitions may interrupt this one (Unity's names); absent is `None`.
     interruption: Option<InterruptionSource>,
@@ -184,6 +226,28 @@ impl Case {
                     .map(|(p, c)| child(Motion::Clip { clip: self.clip(c) }, 0.0, Some(self.param(p))))
                     .collect(),
             ),
+            MotionSpec::Tree(t) => {
+                let p = |i: usize| self.param(&t.params[i]);
+                let kind = match t.kind.as_str() {
+                    "Simple1D" => BlendTreeKind::Simple1D { param: p(0) },
+                    "SimpleDirectional2D" => BlendTreeKind::SimpleDirectional2D { x: p(0), y: p(1) },
+                    "Direct" => BlendTreeKind::Direct,
+                    kind => panic!("unsupported tree {kind}"),
+                };
+                let children = (t.children.iter())
+                    .map(|c| ChildMotion {
+                        position: c.position,
+                        time_scale: c.time_scale,
+                        cycle_offset: c.cycle_offset,
+                        ..child(
+                            self.motion(&c.motion),
+                            c.threshold,
+                            c.param.as_deref().map(|p| self.param(p)),
+                        )
+                    })
+                    .collect();
+                tree(kind, children)
+            }
         }
     }
 
@@ -229,11 +293,11 @@ impl Case {
                     .map(|s| State {
                         name: s.name.clone(),
                         motion: s.motion.as_ref().map(|m| self.motion(m)),
-                        speed: 1.0,
-                        speed_param: None,
-                        cycle_offset: 0.0,
-                        cycle_offset_param: None,
-                        time_param: None,
+                        speed: s.speed,
+                        speed_param: s.speed_param.as_deref().map(|p| self.param(p)),
+                        cycle_offset: s.cycle_offset,
+                        cycle_offset_param: s.cycle_offset_param.as_deref().map(|p| self.param(p)),
+                        time_param: s.time_param.as_deref().map(|p| self.param(p)),
                         unwritten: if s.wd { Unwritten::Rest } else { Unwritten::Hold },
                         mirror: false,
                         mirror_param: None,
@@ -243,7 +307,7 @@ impl Case {
                     .collect();
                 Layer {
                     name: l.name.clone(),
-                    group: 0,
+                    group: l.group,
                     weight: l.weight,
                     blending: if l.additive {
                         LayerBlending::Additive
@@ -304,10 +368,12 @@ impl Case {
                     .collect(),
             },
             animator: Some(Animator {
-                groups: vec![LayerGroup {
-                    name: "All".into(),
-                    weight: 1.0,
-                }],
+                groups: (0..=self.layers.iter().map(|l| l.group).max().unwrap_or(0))
+                    .map(|g| LayerGroup {
+                        name: format!("G{g}"),
+                        weight: 1.0,
+                    })
+                    .collect(),
                 layers,
             }),
             clips,
@@ -329,9 +395,9 @@ impl Case {
             conditions,
             has_exit_time: t.exit_time.is_some(),
             exit_time: t.exit_time.unwrap_or(0.0),
-            fixed_duration: true,
+            fixed_duration: t.fixed,
             duration: t.duration,
-            offset: 0.0,
+            offset: t.offset,
             interruption: t.interruption.unwrap_or(InterruptionSource::None),
             ordered_interruption: t.ordered,
             can_transition_to_self: false,
@@ -613,7 +679,7 @@ fn run(path: &Path, unity: &Value) {
                     .iter()
                     .position(|l| l.name == *key)
                     .unwrap_or_else(|| panic!("no layer {key}"));
-                let got = &case.layers[li].states[inst.layer(li).unwrap().current as usize].name;
+                let got = &case.layers[li].states[inst.layer(li).unwrap().leaving as usize].name;
                 assert_eq!(got, state, "{name}: frame {f}: layer {key}");
             } else {
                 let want = want.as_f64().unwrap_or_else(|| panic!("{name}: bad expectation {key}")) as f32;

@@ -73,7 +73,9 @@ public static class Goldens
                 go.AddComponent<MeshRenderer>().sharedMaterials = specs.Select(o => MaterialOf(D(o))).ToArray();
             }
         }
-        var ctrl = new AnimatorController();
+        // One controller per layer group, all with every parameter, stacked by a layer mixer as playable layers are.
+        int groups = 1 + L(c["layers"]).Max(l => Get(D(l), "group") is object g ? (int)N(g) : 0);
+        var ctrls = Enumerable.Range(0, groups).Select(_ => new AnimatorController()).ToArray();
         var kinds = new Dictionary<string, string>();
         foreach (Dictionary<string, object> p in L(c["params"]))
         {
@@ -83,10 +85,11 @@ public static class Goldens
             var type = kind == "bool" ? AnimatorControllerParameterType.Bool : kind == "int" ? AnimatorControllerParameterType.Int
                 : kind == "trigger" ? AnimatorControllerParameterType.Trigger : AnimatorControllerParameterType.Float;
             float def = Get(p, "default") == null ? 0f : N(p["default"]);
-            ctrl.AddParameter(new AnimatorControllerParameter
-            {
-                name = name, type = type, defaultBool = def != 0f, defaultFloat = def, defaultInt = (int)def,
-            });
+            foreach (var ctrl in ctrls)
+                ctrl.AddParameter(new AnimatorControllerParameter
+                {
+                    name = name, type = type, defaultBool = def != 0f, defaultFloat = def, defaultInt = (int)def,
+                });
         }
         var clips = new Dictionary<string, AnimationClip>();
         foreach (var kv in D(c["clips"]))
@@ -128,6 +131,25 @@ public static class Goldens
             if (d.ContainsKey("clip"))
                 return clips[(string)d["clip"]];
             var tree = new BlendTree { useAutomaticThresholds = false };
+            if (d.ContainsKey("tree"))
+            {
+                // The general form: every child with its own fields, nested motions included.
+                var spec = D(d["tree"]);
+                var by = L(Get(spec, "params")).Cast<string>().ToList();
+                tree.blendType = (BlendTreeType)Enum.Parse(typeof(BlendTreeType), (string)spec["kind"]);
+                if (by.Count > 0) tree.blendParameter = by[0];
+                if (by.Count > 1) tree.blendParameterY = by[1];
+                tree.children = L(spec["children"]).Select(D).Select(ch => new ChildMotion
+                {
+                    motion = MotionOf(ch["motion"]),
+                    threshold = Get(ch, "threshold") == null ? 0f : N(ch["threshold"]),
+                    position = Get(ch, "position") == null ? Vector2.zero : new Vector2(N(L(ch["position"])[0]), N(L(ch["position"])[1])),
+                    directBlendParameter = Get(ch, "param") as string ?? "",
+                    timeScale = Get(ch, "time_scale") == null ? 1f : N(ch["time_scale"]),
+                    cycleOffset = Get(ch, "cycle_offset") == null ? 0f : N(ch["cycle_offset"]),
+                }).ToArray();
+                return tree;
+            }
             if (d.ContainsKey("simple1d"))
             {
                 var spec = L(d["simple1d"]);
@@ -143,6 +165,7 @@ public static class Goldens
             return tree;
         }
         var layerNames = new List<string>();
+        var layerAt = new List<(int, int)>();
         var stateNames = new List<List<string>>();
         foreach (Dictionary<string, object> l in L(c["layers"]))
         {
@@ -154,6 +177,14 @@ public static class Goldens
                 var state = sm.AddState((string)st["name"]);
                 state.writeDefaultValues = (bool)st["wd"];
                 state.motion = Get(st, "motion") == null ? null : MotionOf(st["motion"]);
+                state.speed = Get(st, "speed") == null ? 1f : N(st["speed"]);
+                state.cycleOffset = Get(st, "cycle_offset") == null ? 0f : N(st["cycle_offset"]);
+                state.cycleOffsetParameterActive = Get(st, "cycle_offset_param") != null;
+                if (state.cycleOffsetParameterActive) state.cycleOffsetParameter = (string)st["cycle_offset_param"];
+                state.speedParameterActive = Get(st, "speed_param") != null;
+                if (state.speedParameterActive) state.speedParameter = (string)st["speed_param"];
+                state.timeParameterActive = Get(st, "time_param") != null;
+                if (state.timeParameterActive) state.timeParameter = (string)st["time_param"];
                 states[state.name] = state;
                 names.Add(state.name);
             }
@@ -169,9 +200,9 @@ public static class Goldens
                         tr.AddCondition(kinds[(string)p] == "float" ? AnimatorConditionMode.Less : AnimatorConditionMode.IfNot, kinds[(string)p] == "float" ? 0.5f : 0f, (string)p);
                     tr.hasExitTime = Get(t, "exit_time") != null;
                     tr.exitTime = tr.hasExitTime ? N(t["exit_time"]) : 0f;
-                    tr.hasFixedDuration = true;
+                    tr.hasFixedDuration = !(Get(t, "fixed") is bool fixedDuration) || fixedDuration;
                     tr.duration = Get(t, "duration") == null ? 0f : N(t["duration"]);
-                    tr.offset = 0f;
+                    tr.offset = Get(t, "offset") == null ? 0f : N(t["offset"]);
                     tr.interruptionSource = Get(t, "interruption") == null ? TransitionInterruptionSource.None
                         : (TransitionInterruptionSource)Enum.Parse(typeof(TransitionInterruptionSource), ((string)t["interruption"]).Replace("_", ""), true);
                     tr.orderedInterruption = !(Get(t, "ordered") is bool o) || o;
@@ -190,7 +221,9 @@ public static class Goldens
                     mask.SetTransformActive(i, true);
                 }
             }
-            ctrl.AddLayer(new AnimatorControllerLayer
+            int group = Get(l, "group") is object gi ? (int)N(gi) : 0;
+            layerAt.Add((group, ctrls[group].layers.Length));
+            ctrls[group].AddLayer(new AnimatorControllerLayer
             {
                 avatarMask = mask,
                 name = (string)l["name"],
@@ -204,8 +237,19 @@ public static class Goldens
         var animator = root.AddComponent<Animator>();
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         var graph = PlayableGraph.Create();
-        var playable = AnimatorControllerPlayable.Create(graph, ctrl);
-        AnimationPlayableOutput.Create(graph, "o", animator).SetSourcePlayable(playable);
+        var playables = ctrls.Select(ctrl => AnimatorControllerPlayable.Create(graph, ctrl)).ToArray();
+        var output = AnimationPlayableOutput.Create(graph, "o", animator);
+        if (groups == 1)
+        {
+            output.SetSourcePlayable(playables[0]);
+        }
+        else
+        {
+            var mixer = AnimationLayerMixerPlayable.Create(graph, groups);
+            for (int i = 0; i < groups; i++)
+                mixer.ConnectInput(i, playables[i], 0, 1f);
+            output.SetSourcePlayable(mixer);
+        }
         float dt = N(c["dt"]);
         var s = new StringBuilder("[");
         int f = 0;
@@ -214,7 +258,7 @@ public static class Goldens
             foreach (var kv in D(Get(frame, "set")))
             {
                 float v = N(kv.Value);
-                switch (kinds[kv.Key])
+                foreach (var playable in playables) switch (kinds[kv.Key])
                 {
                     case "bool": playable.SetBool(kv.Key, v != 0f); break;
                     case "int": playable.SetInteger(kv.Key, (int)v); break;
@@ -235,7 +279,7 @@ public static class Goldens
                 int li = layerNames.IndexOf(key);
                 if (li >= 0)
                 {
-                    int hash = playable.GetCurrentAnimatorStateInfo(li).shortNameHash;
+                    int hash = playables[layerAt[li].Item1].GetCurrentAnimatorStateInfo(layerAt[li].Item2).shortNameHash;
                     parts.Add(Str(key) + ": " + Str(stateNames[li].FirstOrDefault(n => Animator.StringToHash(n) == hash) ?? "?"));
                     continue;
                 }

@@ -6,7 +6,7 @@ use civbb_format::math::Quat;
 use crate::bind::Slot;
 use crate::controller::{Controller, writes_defaults};
 use crate::machine::{From, LayerRun, Playing};
-use crate::motion::{self, Leaf};
+use crate::motion::{self, Leaf, Phase};
 use civbb_core::math::{conj, mul, qnormalize};
 
 const IDENTITY: Quat = [0.0, 0.0, 0.0, 1.0];
@@ -98,14 +98,7 @@ impl Mixer {
                     let state = &states[p.state as usize];
                     self.leaves.clear();
                     if let Some(m) = &state.motion {
-                        motion::leaves(
-                            m,
-                            &c.bound.clips,
-                            params,
-                            normalized(state, &p, params),
-                            state.mirror_param.map_or(state.mirror, |i| params[i as usize] != 0.0),
-                            &mut self.leaves,
-                        );
+                        motion::leaves(m, &c.bound.clips, params, phase(state, &p, params), &mut self.leaves);
                     }
                     let total: f32 = self.leaves.iter().map(|l| l.weight).sum();
                     off += hold * if self.leaves.is_empty() { 1.0 } else { total };
@@ -237,12 +230,17 @@ enum Src {
     Snapshot,
 }
 
-/// Normalised sample time of a playing state, cycle offset included.
-fn normalized(state: &State, p: &Playing, params: &[f32]) -> f32 {
-    p.time
-        + state
-            .cycle_offset_param
+/// Where a playing state samples its motion. A negative speed turns the motion round, a negative speed parameter
+/// turns time round; the state's cycle offset is kept in 0 to 1 (recorded, ADR 0183).
+fn phase(state: &State, p: &Playing, params: &[f32]) -> Phase {
+    Phase {
+        time: p.time,
+        offset: (state.cycle_offset_param)
             .map_or(state.cycle_offset, |o| params[o as usize])
+            .clamp(0.0, 1.0),
+        reversed: state.speed < 0.0,
+        mirror: state.mirror_param.map_or(state.mirror, |i| params[i as usize] != 0.0),
+    }
 }
 
 fn quat(buf: &[f32], s: usize) -> Quat {

@@ -124,12 +124,12 @@ pub struct State {
     /// What the state plays; `None` is an empty state.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motion: Option<Motion>,
-    /// Playback speed multiplier.
+    /// Playback speed multiplier; a negative one plays the motion from its end to its start.
     pub speed: f32,
-    /// Parameter multiplied into `speed`.
+    /// Parameter multiplied into `speed`; a negative value runs the state's time backwards.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speed_param: Option<EntryIndex>,
-    /// Normalised start offset.
+    /// Normalised start offset of looping clips, kept in 0 to 1.
     pub cycle_offset: f32,
     /// Parameter replacing `cycle_offset`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -226,9 +226,9 @@ pub struct ChildMotion {
     /// Weight parameter for `Direct` trees.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub direct_param: Option<EntryIndex>,
-    /// Speed multiplier.
+    /// Speed multiplier of a clip, backwards when negative; 0 counts as 0.01, and a child that is a tree ignores it.
     pub time_scale: f32,
-    /// Normalised time offset.
+    /// Normalised time offset of a looping clip; a child that is a tree ignores it.
     pub cycle_offset: f32,
     /// Mirrors the child's humanoid muscles; combines with its state's and parents' mirrors by exclusive or.
     #[serde(default)]
@@ -247,7 +247,7 @@ pub struct Transition {
     pub has_exit_time: bool,
     /// Normalised source time at which the transition may fire.
     pub exit_time: f32,
-    /// `duration` in seconds when true, else normalised to the source state length.
+    /// `duration` in seconds when true, else in the normalised time of the state being left.
     pub fixed_duration: bool,
     /// Cross-fade duration.
     pub duration: f32,
