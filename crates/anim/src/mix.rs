@@ -382,12 +382,6 @@ pub(crate) fn stack_additive(
                 let sum = qnormalize(mul(quat(pose, s), turn));
                 pose[s..s + 4].copy_from_slice(&sum);
             }
-            // Any value but 0 switches on, at any weight.
-            Target::Active(_) | Target::RendererEnabled(_) => {
-                if from[s] != 0.0 {
-                    pose[s] = 1.0;
-                }
-            }
             // The body moves along its own axes below; its three slots go together.
             Target::Body(0) => {
                 let by = rotate(quat(pose, s + 3), std::array::from_fn(|k| weight * from[s + k]));

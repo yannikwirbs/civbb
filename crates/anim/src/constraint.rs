@@ -8,6 +8,7 @@ use civbb_format::constraint::{Constraint, ConstraintField, ConstraintKind, Worl
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Transform, Vec3};
 
+use crate::bind::on;
 use civbb_core::math::{
     add, conj, cross, dot, euler_to_quat, from_to, mul, nlerp, qnormalize, quat_to_euler, rotate, scale, slerp, sub,
     unit,
@@ -168,7 +169,7 @@ impl Constraints {
     }
 
     /// Sets an animated field of constraint `i` ([`Document::constraints`] order) for one island (ADR 0040). Flags are
-    /// on at 0.5 or more.
+    /// on as [`on`] says.
     pub fn set(&self, scratch: &mut Scratch, i: u32, field: ConstraintField, value: f32) {
         self.ready(scratch);
         let Some(&k) = self.index.get(i as usize) else {
@@ -177,13 +178,13 @@ impl Constraints {
         let l = &mut scratch.live[k];
         match field {
             ConstraintField::Weight => l.weight = value,
-            ConstraintField::Active => l.active = value >= 0.5,
+            ConstraintField::Active => l.active = on(value),
             ConstraintField::SourceWeight { source: s } => {
                 if let Some(w) = l.sources.get_mut(s as usize) {
                     *w = value;
                 }
             }
-            ConstraintField::Freeze => l.freeze = value >= 0.5,
+            ConstraintField::Freeze => l.freeze = on(value),
         }
     }
 

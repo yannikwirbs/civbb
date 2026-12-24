@@ -13,7 +13,7 @@ use civbb_format::state::{EntryIndex, Platform, StateTable};
 use crate::action::{
     AudioEvent, NO_PICK, PoseSources, Rng, at_rest, audio_enter, audio_exit, coerce, drive, held, part_index,
 };
-use crate::bind::{Bound, Slot, Target, bind};
+use crate::bind::{Bound, Slot, Target, bind, on};
 use crate::constraint::{Constraints, Scratch};
 use crate::machine::{Ctx, LayerRun, interrupts};
 use crate::mix::{Memory, Mixer, Under, stack, stack_additive};
@@ -362,7 +362,7 @@ impl Instance {
     }
 
     /// Writes the pose's node targets into `locals` (every node's local transform) and `active` (every node's own
-    /// active flag; a value of 0.5 or more is active), then the [`Instance::human_pose`] rotations over them. Nodes
+    /// active flag, see [`on`]), then the [`Instance::human_pose`] rotations over them. Nodes
     /// and components no slot targets keep what they hold.
     pub fn write_nodes(&self, c: &Controller, locals: &mut [Transform], active: &mut [bool]) {
         for (s, t) in c.bound.bindings.targets.iter().enumerate() {
@@ -371,7 +371,7 @@ impl Instance {
                 Target::Position(n, k) => locals[n as usize].translation[k as usize] = v,
                 Target::Rotation(n, k) => locals[n as usize].rotation[k as usize] = v,
                 Target::Scale(n, k) => locals[n as usize].scale[k as usize] = v,
-                Target::Active(n) => active[n as usize] = v >= 0.5,
+                Target::Active(n) => active[n as usize] = on(v),
                 _ => {}
             }
         }

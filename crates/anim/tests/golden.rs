@@ -1,7 +1,7 @@
 //! Golden-file conformance: runs every `tests/golden/*.json` case frame by frame and compares the pose.
 //!
 //! A case is a small controller (nodes, parameters, clips, layers) plus frames: parameter changes, then expected
-//! values (`"<node>.x|y|z|qx|qy|qz|qw|sx|sy|sz|active"`, a material's property as its shader receives it in Unity's units
+//! values (`"<node>.x|y|z|qx|qy|qz|qw|sx|sy|sz|active"`, its renderer's `"<node>.enabled"`, a material's property as its shader receives it in Unity's units
 //! `"<node>:<material>:<property>"`, `null` when the material lacks it) and current states (`"<layer>": "<state>"`).
 //! `"@<entry>"` is an animated float entry and `"~<muscle>"` a muscle or a body pose component, as curve targets
 //! and as keys.
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use civbb_anim::material::{self, to_linear, to_srgb};
-use civbb_anim::{Controller, Instance, Target, muscle};
+use civbb_anim::{Controller, Instance, Target, muscle, on};
 use civbb_format::animator::Target as CurveTarget;
 use civbb_format::animator::*;
 use civbb_format::blob::BlobId;
@@ -656,12 +656,17 @@ fn node_index(nodes: &[NodeSpec], name: &str) -> u32 {
     i.unwrap_or_else(|| panic!("no node {name}")) as u32 + 1
 }
 
-/// `"<node>.<x|y|z|active>"` or `"<node>:<material property>"` (a mesh per node with materials, in node order).
+/// The mesh of the node named `name`: one per node with materials, in node order.
+fn mesh_index(nodes: &[NodeSpec], name: &str) -> u32 {
+    let n = node_index(nodes, name) as usize - 1;
+    nodes[..n].iter().filter(|n| !n.materials.is_empty()).count() as u32
+}
+
+/// `"<node>.<x|y|z|active>"` or `"<node>:<material property>"` .
 fn curve(nodes: &[NodeSpec], target: &str, keys: &[(f32, f32)]) -> Curve {
     let target = match target.split_once(':') {
         Some((name, prop)) => {
-            let n = node_index(nodes, name) as usize - 1;
-            let mesh = nodes[..n].iter().filter(|n| !n.materials.is_empty()).count() as u32;
+            let mesh = mesh_index(nodes, name);
             let (field, component) = unity_property(prop);
             assert!(
                 prop != "_MainTex_ST.y",
@@ -688,6 +693,13 @@ fn curve(nodes: &[NodeSpec], target: &str, keys: &[(f32, f32)]) -> Curve {
             let (name, prop) = target
                 .rsplit_once('.')
                 .unwrap_or_else(|| panic!("bad curve target {target}"));
+            if prop == "enabled" {
+                let target = CurveTarget::Mesh {
+                    mesh: mesh_index(nodes, name),
+                    property: MeshProperty::Visible,
+                };
+                return curve_keys(target, keys);
+            }
             let property = match prop {
                 "x" => NodeProperty::Translation { component: 0 },
                 "y" => NodeProperty::Translation { component: 1 },
@@ -746,6 +758,7 @@ fn value(c: &Controller, a: &Document, i: &Instance, key: &str) -> f32 {
         "y" => Target::Position(node, 1),
         "z" => Target::Position(node, 2),
         "active" => Target::Active(node),
+        "enabled" => Target::RendererEnabled(a.meshes.iter().position(|m| m.node == node).unwrap() as u32),
         _ => match (&prop[..1], "xyzw".find(&prop[1..])) {
             ("q", Some(k)) => Target::Rotation(node, k as u8),
             ("s", Some(k)) => Target::Scale(node, k as u8),
@@ -753,11 +766,12 @@ fn value(c: &Controller, a: &Document, i: &Instance, key: &str) -> f32 {
         },
     };
     match c.bound.bindings.targets.iter().position(|t| *t == target) {
-        // As `Instance::write_nodes` reads it.
-        Some(s) if prop == "active" => f32::from(u8::from(i.pose()[s] >= 0.5)),
+        // As `Instance::write_nodes` and the client's islands read them.
+        Some(s) if ["active", "enabled"].contains(&prop) => f32::from(u8::from(on(i.pose()[s]))),
         Some(s) => i.pose()[s],
         None => match target {
             Target::Active(n) => f32::from(u8::from(a.hierarchy.nodes[n as usize].active)),
+            Target::RendererEnabled(m) => f32::from(u8::from(!a.meshes[m as usize].hidden)),
             Target::Position(n, k) => a.hierarchy.nodes[n as usize].rest.translation[k as usize],
             Target::Rotation(n, k) => a.hierarchy.nodes[n as usize].rest.rotation[k as usize],
             Target::Scale(n, k) => a.hierarchy.nodes[n as usize].rest.scale[k as usize],

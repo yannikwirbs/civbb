@@ -1,0 +1,15 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): values within 0.001 of 0 are off, all others on, negative ones too.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [],
+  "clips": {
+    "X": {"length": 1, "looping": false, "curves": [["A.active", [[0, 0.0005]]], ["B.active", [[0, 0.002]]], ["C.active", [[0, -0.5]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "X"}, "wd": true}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.active": 0, "B.active": 1, "C.active": 1}}
+  ]
+}
