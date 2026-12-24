@@ -20,6 +20,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
 use civbb_protocol::InstanceId;
@@ -133,8 +134,10 @@ impl Node {
         self.clock
     }
 
-    /// Closes every connection and stops accepting.
+    /// Closes every connection and stops accepting. Nobody is told that the others leave, though the connections close one
+    /// after the other: clients let them stand still until the node is back (ADR 0190).
     pub fn close(&self) {
+        self.manager.closing.store(true, Relaxed);
         self.endpoint.close(0u32.into(), b"node closing");
     }
 }

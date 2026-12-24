@@ -2,7 +2,7 @@
 //! limits that refuse either.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use civbb_protocol::InstanceId;
@@ -72,6 +72,8 @@ pub struct Manager {
     /// Players per instance at most.
     pub(crate) max_players: usize,
     flight: bool,
+    /// The node closes: connections that end now are no leaves.
+    pub(crate) closing: AtomicBool,
     pub(crate) metrics: Arc<Metrics>,
 }
 
@@ -84,6 +86,7 @@ impl Manager {
             limits,
             max_players,
             flight,
+            closing: AtomicBool::new(false),
             metrics: Arc::default(),
         }
     }
