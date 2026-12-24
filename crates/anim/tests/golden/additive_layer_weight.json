@@ -1,0 +1,22 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): the weight of an additive layer turns a rotation by normalize(w * xyz, w).",
+  "nodes": [{"name": "A"}, {"name": "B"}],
+  "params": [],
+  "clips": {
+    "Low": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.4]]], ["A.x", [[0, 3]]], ["B.x", [[0, 3]]], ["A.qx", [[0, 0]]], ["A.qy", [[0, 0.34202]]], ["A.qz", [[0, 0]]], ["A.qw", [[0, 0.939693]]], ["B.qx", [[0, 0]]], ["B.qy", [[0, 0.34202]]], ["B.qz", [[0, 0]]], ["B.qw", [[0, 0.939693]]], ["~RootT.x", [[0, 0.2]]], ["~RootT.y", [[0, 0.9]]], ["~RootT.z", [[0, 0.1]]], ["~RootQ.x", [[0, 0]]], ["~RootQ.y", [[0, 0.5]]], ["~RootQ.z", [[0, 0]]], ["~RootQ.w", [[0, 0.866025]]]]},
+    "Up": {"length": 2, "looping": false, "curves": [["A.x", [[0, 5], [1, 7], [2, 6]]], ["A.qx", [[0.0, 0.173648], [2.0, 0.996195]]], ["A.qy", [[0.0, 0], [2.0, 0]]], ["A.qz", [[0.0, 0], [2.0, 0]]], ["A.qw", [[0.0, 0.984808], [2.0, 0.087156]]], ["~Left Arm Down-Up", [[0, 0.5], [2, 1.5]]], ["~RootT.x", [[0, 0.1], [2, 1]]], ["~RootT.y", [[0, 0.9], [2, 1.4]]], ["~RootT.z", [[0, 0.2], [2, 0]]], ["~RootQ.x", [[0, 0], [2, 0]]], ["~RootQ.y", [[0, 0.099833], [2, 0.644218]]], ["~RootQ.z", [[0, 0], [2, 0]]], ["~RootQ.w", [[0, 0.995004], [2, 0.764842]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "Low"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Up"}, "wd": true}], "additive": true, "weight": 0.4}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 3.08, "A.qx": 0.01885, "A.qy": 0.34195, "A.qz": -0.00686, "A.qw": 0.9395, "~Left Arm Down-Up": -0.38, "~RootT.x": 0.20892, "~RootT.y": 0.91, "~RootT.z": 0.08386, "~RootQ.x": 0, "~RootQ.y": 0.50983, "~RootQ.z": 0, "~RootQ.w": 0.86027}},
+    {"expect": {"A.x": 3.16, "A.qx": 0.03918, "A.qy": 0.34172, "A.qz": -0.01426, "A.qw": 0.93888, "~Left Arm Down-Up": -0.36, "~RootT.x": 0.21784, "~RootT.y": 0.92, "~RootT.z": 0.06772, "~RootQ.x": 0, "~RootQ.y": 0.51977, "~RootQ.z": 0, "~RootQ.w": 0.85431}},
+    {"expect": {"A.x": 3.24, "A.qx": 0.06114, "A.qy": 0.3413, "A.qz": -0.02225, "A.qw": 0.9377, "~Left Arm Down-Up": -0.34, "~RootT.x": 0.22676, "~RootT.y": 0.93, "~RootT.z": 0.05159, "~RootQ.x": 0, "~RootQ.y": 0.52981, "~RootQ.z": 0, "~RootQ.w": 0.84812}},
+    {"expect": {"A.x": 3.32, "A.qx": 0.0849, "A.qy": 0.34062, "A.qz": -0.0309, "A.qw": 0.93585, "~Left Arm Down-Up": -0.32, "~RootT.x": 0.23568, "~RootT.y": 0.94, "~RootT.z": 0.03545, "~RootQ.x": 0, "~RootQ.y": 0.53994, "~RootQ.z": 0, "~RootQ.w": 0.8417}},
+    {"expect": {"A.x": 3.4, "A.qx": 0.11064, "A.qy": 0.33964, "A.qz": -0.04027, "A.qw": 0.93316, "~Left Arm Down-Up": -0.3, "~RootT.x": 0.2446, "~RootT.y": 0.95, "~RootT.z": 0.01931, "~RootQ.x": 0, "~RootQ.y": 0.55017, "~RootQ.z": 0, "~RootQ.w": 0.83505}},
+    {"expect": {"A.x": 3.48, "A.qx": 0.13853, "A.qy": 0.33828, "A.qz": -0.05042, "A.qw": 0.92942, "~Left Arm Down-Up": -0.28, "~RootT.x": 0.25352, "~RootT.y": 0.96, "~RootT.z": 0.00317, "~RootQ.x": 0, "~RootQ.y": 0.56049, "~RootQ.z": 0, "~RootQ.w": 0.82816}}
+  ]
+}

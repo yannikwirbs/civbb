@@ -177,6 +177,7 @@ impl Importer<'_> {
                 length: 1.0 / 60.0,
                 looping: false,
                 root: None,
+                reference_time: 0.0,
                 curves,
             });
             // Beyond the synced budget expressions still work, just locally. A weight is 0..1 in 8 bits (ADR 0098).

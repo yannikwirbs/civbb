@@ -26,6 +26,7 @@ impl V {
             let p = || format!("clips[{ci}]");
             self.string(&clip.name, p);
             self.ensure(clip.length.is_finite() && clip.length >= 0.0, p, "invalid length");
+            self.finite(&[clip.reference_time], || format!("clips[{ci}].reference_time"));
             if let Some(r) = &clip.root {
                 self.finite(&[r.orientation_offset, r.level], || format!("clips[{ci}].root"));
             }

@@ -193,6 +193,7 @@ public static class ExporterCase
         var clip = Asset(other, Body());
         var settings = AnimationUtility.GetAnimationClipSettings(clip);
         (settings.mirror, settings.cycleOffset) = (true, 0.5f);
+        (settings.hasAdditiveReferencePose, settings.additiveReferencePoseClip, settings.additiveReferencePoseTime) = (true, clip, 0.25f);
         AnimationUtility.SetAnimationClipSettings(clip, settings);
         Layer(other, "Mirrored", clip);
         other.AddLayer("Synced");
@@ -200,6 +201,10 @@ public static class ExporterCase
         layers[1].defaultWeight = 0;
         layers[2].syncedLayerIndex = 1;
         other.layers = layers;
+        var from = Asset(other, Body());
+        from.name = "From another";
+        AnimationUtility.SetAdditiveReferencePose(from, clip, 0.5f);
+        Layer(other, "From another", from);
     }
 
     static string Lines(IEnumerable<string> items) => "\n    " + string.Join(",\n    ", items) + "\n  ";

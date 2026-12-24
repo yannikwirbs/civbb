@@ -61,6 +61,7 @@ fn clip(curves: Vec<Curve>) -> Clip {
         length: 1.0,
         looping: false,
         root: None,
+        reference_time: 0.0,
         curves,
     }
 }

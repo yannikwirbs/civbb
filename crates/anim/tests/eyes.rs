@@ -205,6 +205,7 @@ fn clip(property: HumanoidProperty, value: f32) -> Clip {
         length: 1.0,
         looping: true,
         root: None,
+        reference_time: 0.0,
         curves: vec![Curve {
             target: CurveTarget::Humanoid { property },
             keys: vec![Key {

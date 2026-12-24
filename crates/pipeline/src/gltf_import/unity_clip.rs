@@ -31,6 +31,8 @@ pub(super) struct XClip {
     looping: bool,
     #[serde(default)]
     root: Option<RootSettings>,
+    #[serde(default)]
+    reference_time: f32,
     curves: Vec<XCurve>,
 }
 
@@ -124,6 +126,7 @@ pub(super) fn lower(clips: Vec<XClip>, s: &Scope) -> (Vec<Clip>, Vec<String>, Ve
             length: c.length,
             looping: c.looping,
             root: c.root,
+            reference_time: c.reference_time,
             curves: (c.curves.into_iter())
                 .filter_map(|x| match target(x.binding, s, &by_path) {
                     Ok((target, unit)) => Some(Curve {

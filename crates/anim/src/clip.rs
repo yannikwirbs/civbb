@@ -16,6 +16,8 @@ pub struct BoundClip {
     pub length: f32,
     /// Loop time.
     pub looping: bool,
+    /// Where an additive layer takes the values it subtracts, in seconds.
+    pub reference: f32,
     /// One curve per animated scalar slot, quaternion components included.
     pub curves: Vec<BoundCurve>,
     /// First slots of quaternions written by `curves`; normalised after sampling.

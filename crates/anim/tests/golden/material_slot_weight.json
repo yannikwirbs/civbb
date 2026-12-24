@@ -1,0 +1,18 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): up to half its weight a layer shows neither its material nor the one below, but the renderer's own.",
+  "nodes": [{"name": "Mat", "materials": [{"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}]}],
+  "params": [],
+  "clips": {
+    "One": {"length": 1, "looping": false, "curves": [["Mat.slot", [[0, 1]]]]},
+    "Three": {"length": 1, "looping": false, "curves": [["Mat.slot", [[0, 3]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "One"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Three"}, "wd": true}], "weight": 0.5}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"Mat.slot": 0}},
+    {"expect": {"Mat.slot": 0}}
+  ]
+}

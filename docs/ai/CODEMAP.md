@@ -658,6 +658,7 @@ Internal deps: none
 - `docs/adr/0202-mtoon-light-losses-and-textures-read-at-import.md`: 0202: MToon's light settings are reported as losses; a texture read at import may take 64 MiB
 - `docs/adr/0203-emission-curves-under-the-importers-factors.md`: 0203: The importer multiplies emission curves by the factors it stores with the colour
 - `docs/adr/0204-join-tokens-on-the-nodes-clock.md`: 0204: Join tokens are 152 signed bytes that expire on the node's own clock
+- `docs/adr/0205-reference-poses-switches-and-materials-in-layers.md`: 0205: Reference poses, switches and materials in animator layers
 - `docs/adr/0206-a-cheaper-sprint-loop.md`: 0206: Sprints refill before they merge, merge with one script, and never gate the same tree twice
 - `docs/adr/0207-the-pc-stays-awake-while-agents-work.md`: 0207: The PC stays awake while agents work
 - `docs/adr/README.md`: Architecture decision records

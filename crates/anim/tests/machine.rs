@@ -32,6 +32,7 @@ fn keyed_clip(keys: &[(f32, f32)], length: f32, looping: bool, target: Target) -
         length,
         looping,
         root: None,
+        reference_time: 0.0,
         curves: vec![Curve {
             target,
             keys: (0..keys.len())

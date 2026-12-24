@@ -375,6 +375,7 @@ fn source_extensions_map_nodes_and_clips() {
         length: 0.0,
         looping: false,
         root: None,
+        reference_time: 0.0,
         curves: Vec::new(),
     };
     let constraint = Constraint {

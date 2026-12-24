@@ -1,0 +1,17 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): the clips of a direct tree add up above a weight of 1, and the default, which fills up what is missing below it, takes nothing off.",
+  "nodes": [{"name": "A", "position": [2, 0, 0]}, {"name": "B"}, {"name": "C", "position": [2, 0, 0]}],
+  "params": [{"name": "a", "kind": "float", "default": 1}, {"name": "b", "kind": "float", "default": 0.75}],
+  "clips": {
+    "X": {"length": 1, "looping": false, "curves": [["A.x", [[0, 5]]], ["B.active", [[0, 0]]], ["C.x", [[0, 1]]]]},
+    "Y": {"length": 1, "looping": false, "curves": [["A.x", [[0, 9]]], ["B.active", [[0, 0]]]]}
+  },
+  "layers": [
+    {"name": "u", "states": [{"name": "s", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "X"}, "param": "a"}, {"motion": {"clip": "Y"}, "param": "b"}]}}, "wd": true}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"A.x": 11.75, "B.active": 0, "C.x": 1}},
+    {"expect": {"A.x": 11.75, "B.active": 0, "C.x": 1}}
+  ]
+}

@@ -180,6 +180,7 @@ fn avatar() -> Imported {
                 length: 1.0,
                 looping: false,
                 root: None,
+                reference_time: 0.0,
                 curves: vec![Curve {
                     target: Target::Mesh {
                         mesh: 1,

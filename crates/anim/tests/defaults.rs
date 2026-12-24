@@ -174,6 +174,7 @@ fn empty_proxy_clips_are_filled_and_others_kept() {
         length: 0.0,
         looping: false,
         root: None,
+        reference_time: 0.0,
         curves: Vec::new(),
     };
     doc.clips.push(empty("proxy_hands_fist"));

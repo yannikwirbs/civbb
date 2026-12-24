@@ -1,0 +1,20 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #272): an additive layer replaces a material, by no reference pose.",
+  "nodes": [{"name": "Mat", "materials": [{"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}, {"_Color": [1, 1, 1, 1]}]}],
+  "params": [],
+  "clips": {
+    "One": {"length": 1, "looping": false, "curves": [["Mat.slot", [[0, 1]]]]},
+    "Step": {"length": 1, "looping": false, "curves": [["Mat.slot", [[0, 2], [0.25, 3]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "One"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": {"clip": "Step"}, "wd": true}], "additive": true, "weight": 0.7}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"Mat.slot": 2}},
+    {"expect": {"Mat.slot": 2}},
+    {"expect": {"Mat.slot": 3}},
+    {"expect": {"Mat.slot": 3}}
+  ]
+}

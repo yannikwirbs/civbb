@@ -1,7 +1,8 @@
 //! Golden-file conformance: runs every `tests/golden/*.json` case frame by frame and compares the pose.
 //!
 //! A case is a small controller (nodes, parameters, clips, layers) plus frames: parameter changes, then expected
-//! values (`"<node>.x|y|z|qx|qy|qz|qw|sx|sy|sz|active"`, its renderer's `"<node>.enabled"`, a material's property as its shader receives it in Unity's units
+//! values (`"<node>.x|y|z|qx|qy|qz|qw|sx|sy|sz|active"`, its renderer's `"<node>.enabled"` and
+//! the material its first slot shows, `"<node>.slot"`, an index into all materials of the case, a material's property as its shader receives it in Unity's units
 //! `"<node>:<material>:<property>"`, `null` when the material lacks it) and current states (`"<layer>": "<state>"`).
 //! `"@<entry>"` is an animated float entry and `"~<muscle>"` a muscle or a body pose component, as curve targets
 //! and as keys.
@@ -90,6 +91,9 @@ struct ClipSpec {
     length: f32,
     #[serde(default)]
     looping: bool,
+    /// The time of the additive reference pose in Unity's clip settings; none is the first frame.
+    #[serde(default)]
+    reference: f32,
     /// `[path.property, [[time, value], ...]]`, linear keys.
     curves: Vec<(String, Vec<(f32, f32)>)>,
 }
@@ -311,6 +315,7 @@ impl Case {
                 length: c.length,
                 looping: c.looping,
                 root: None,
+                reference_time: c.reference,
                 curves: (c.curves.iter())
                     .map(
                         |(target, keys)| match (target.strip_prefix('@'), target.strip_prefix('~')) {
@@ -693,12 +698,19 @@ fn curve(nodes: &[NodeSpec], target: &str, keys: &[(f32, f32)]) -> Curve {
             let (name, prop) = target
                 .rsplit_once('.')
                 .unwrap_or_else(|| panic!("bad curve target {target}"));
-            if prop == "enabled" {
-                let target = CurveTarget::Mesh {
-                    mesh: mesh_index(nodes, name),
-                    property: MeshProperty::Visible,
+            if ["enabled", "slot"].contains(&prop) {
+                let property = if prop == "slot" {
+                    MeshProperty::MaterialSlot { submesh: 0 }
+                } else {
+                    MeshProperty::Visible
                 };
-                return curve_keys(target, keys);
+                let mesh = mesh_index(nodes, name);
+                let mut c = curve_keys(CurveTarget::Mesh { mesh, property }, keys);
+                // A material holds until the next key.
+                if prop == "slot" {
+                    c.keys.iter_mut().for_each(|k| k.out_tangent = f32::INFINITY);
+                }
+                return c;
             }
             let property = match prop {
                 "x" => NodeProperty::Translation { component: 0 },
@@ -759,6 +771,7 @@ fn value(c: &Controller, a: &Document, i: &Instance, key: &str) -> f32 {
         "z" => Target::Position(node, 2),
         "active" => Target::Active(node),
         "enabled" => Target::RendererEnabled(a.meshes.iter().position(|m| m.node == node).unwrap() as u32),
+        "slot" => Target::MaterialSlot(a.meshes.iter().position(|m| m.node == node).unwrap() as u32, 0),
         _ => match (&prop[..1], "xyzw".find(&prop[1..])) {
             ("q", Some(k)) => Target::Rotation(node, k as u8),
             ("s", Some(k)) => Target::Scale(node, k as u8),

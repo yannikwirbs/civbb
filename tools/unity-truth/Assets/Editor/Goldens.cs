@@ -7,7 +7,8 @@
 //! `~<muscle>` a humanoid muscle of the test skeleton of `Muscles.cs`, `~RootT.x|y|z` and `~RootQ.x|y|z|w` the body pose. In a mask,
 //! `~<part>` is a part of the human body; a mask that names none passes them all. `<node>.qx|qy|qz|qw` is a node's
 //! rotation, `<node>.sx|sy|sz` its scale, `<node>.enabled` whether its renderer is on, and `groups` optionally lists each controller's
-//! input of the layer mixer (`additive`, `weight`).
+//! input of the layer mixer (`additive`, `weight`). `<node>.slot` is the material its renderer's first slot shows, counted in
+//! the node's own list, and a clip's `reference` the time of its additive reference pose.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -61,6 +62,7 @@ public static class Goldens
     {
         var root = new GameObject("Root");
         var nodes = new Dictionary<string, GameObject>();
+        var palettes = new Dictionary<string, Material[]>();
         foreach (Dictionary<string, object> n in L(c["nodes"]))
         {
             var go = new GameObject((string)n["name"]);
@@ -77,7 +79,7 @@ public static class Goldens
                 for (int i = 0; i < specs.Count; i++)
                     mesh.SetTriangles(new[] { 3 * i, 3 * i + 1, 3 * i + 2 }, i);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                go.AddComponent<MeshRenderer>().sharedMaterials = specs.Select(o => MaterialOf(D(o))).ToArray();
+                go.AddComponent<MeshRenderer>().sharedMaterials = palettes[go.name] = specs.Select(o => MaterialOf(D(o))).ToArray();
             }
         }
         Avatar avatar = null;
@@ -129,6 +131,9 @@ public static class Goldens
                     clip.SetCurve(path, typeof(MeshRenderer), "material." + prop, new AnimationCurve(frames));
                 else if (prop == "enabled")
                     clip.SetCurve(path, typeof(MeshRenderer), "m_Enabled", new AnimationCurve(frames));
+                else if (prop == "slot")
+                    AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve(path, typeof(MeshRenderer), "m_Materials.Array.data[0]"),
+                        keys.Select(k => new ObjectReferenceKeyframe { time = k.Item1, value = palettes[path][(int)k.Item2] }).ToArray());
                 else if (prop == "active")
                     clip.SetCurve(path, typeof(GameObject), "m_IsActive", new AnimationCurve(frames));
                 else if (prop[0] == 'q')
@@ -143,6 +148,8 @@ public static class Goldens
             // The body pose as keyed, not taken out as root motion.
             settings.loopBlendOrientation = settings.loopBlendPositionY = settings.loopBlendPositionXZ = true;
             settings.keepOriginalOrientation = settings.keepOriginalPositionY = settings.keepOriginalPositionXZ = true;
+            settings.hasAdditiveReferencePose = Get(spec, "reference") != null;
+            if (settings.hasAdditiveReferencePose) (settings.additiveReferencePoseClip, settings.additiveReferencePoseTime) = (clip, N(spec["reference"]));
             AnimationUtility.SetAnimationClipSettings(clip, settings);
             clips[kv.Key] = clip;
         }
@@ -328,6 +335,7 @@ public static class Goldens
                 var prop = key.Substring(dot + 1);
                 float value = prop == "active" ? (go.activeSelf ? 1f : 0f)
                     : prop == "enabled" ? (go.GetComponent<MeshRenderer>().enabled ? 1f : 0f)
+                    : prop == "slot" ? Array.IndexOf(palettes[go.name], go.GetComponent<MeshRenderer>().sharedMaterials[0])
                     : prop[0] == 'q' ? go.transform.localRotation["xyzw".IndexOf(prop[1])]
                     : prop[0] == 's' ? go.transform.localScale["xyz".IndexOf(prop[1])] : go.transform.localPosition["xyz".IndexOf(prop)];
                 parts.Add(Str(key) + ": " + value.ToString("R", CultureInfo.InvariantCulture));

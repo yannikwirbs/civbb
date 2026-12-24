@@ -107,6 +107,7 @@ fn clip(curves: &[(&str, f32)]) -> Clip {
         length: 1.0,
         looping: true,
         root: None,
+        reference_time: 0.0,
         curves: curves
             .iter()
             .map(|(m, v)| Curve {

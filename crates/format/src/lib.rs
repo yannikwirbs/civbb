@@ -170,6 +170,7 @@ pub(crate) mod testutil {
                 length: 1.0 / 60.0,
                 looping: false,
                 root: None,
+                reference_time: 0.0,
                 curves: vec![Curve {
                     target: Target::Mesh {
                         mesh: 0,
