@@ -160,6 +160,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
+- `tests/viewer.rs`: The client as it is put together (#258): two viewers without a window join a node, with avatars loaded from packages. Each
 - `tests/voice.rs`: Voice from microphone to speaker (#222, ADR 0161) without devices: a tone goes through two clients and a loopback node
 - `tests/voice_controls.rs`: What the player sets for voices (#225, ADR 0172): volumes, mute and earmuffs measured in the mixer while the other's
 - `tests/vr.rs`: The VR player on the frame schedule (ADR 0125), driven by simulated headset input: the left stick walks where the
