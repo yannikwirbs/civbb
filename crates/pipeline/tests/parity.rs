@@ -66,7 +66,7 @@ fn compiled_states_match_the_import() {
     let (source, compiled) = compiled(&civbb_corpus::bloated());
     let names = |a: &Document| {
         let mut names = Vec::new();
-        parity::states(&[a], &parity::toggles(a), |_, name, _| names.push(name.to_owned()));
+        parity::states(&[a], &[], &parity::toggles(a), |_, name, _| names.push(name.to_owned()));
         names
     };
     let params = |a: &Document| a.state.entries.len();

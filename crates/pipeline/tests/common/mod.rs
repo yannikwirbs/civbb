@@ -26,7 +26,7 @@ pub fn states(avatars: &[&Document], mut check: impl FnMut(usize, &[Island])) {
         );
     }
     let params = civbb_client::parity::toggles(avatars[0]);
-    civbb_client::parity::states(avatars, &params, |state, _, islands| check(state, islands));
+    civbb_client::parity::states(avatars, &[], &params, |state, _, islands| check(state, islands));
 }
 
 /// Steps both avatars through the same states and compares what they show.
