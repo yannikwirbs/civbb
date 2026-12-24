@@ -44,3 +44,8 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
 - Dependencies that read untrusted data have advisories too: `cargo deny check licenses advisories sources` (`deny.toml`, nightly
   on GitHub, #259). Its first run found a decompression bomb in the zstd decoder behind every KTX2 texture. After an upgrade of
   `basisu` compare every parity view with the run before (0.1.0 to 0.1.1: all 928 equal).
+- `f32::clamp` panics in release too when a bound is NaN or min > max. With bounds computed from content use `.max(lo).min(hi)` (#245).
+- A cap per list does not bound the cost of lists that refer to each other (chains over the same bones, tree children playing one
+  clip, contacts times cells). Build the worst avatar within the caps and time a frame (#245).
+- A fuzz input that lists changes to a base document (8 bytes each) stays valid far more often than flipped CBOR bytes. Keep the
+  base small: meshes of 24 vertices took ASan runs from 7 to 29 a second. cargo-fuzz with ASan does run on this PC (#245).
