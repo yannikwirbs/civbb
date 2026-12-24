@@ -27,3 +27,4 @@ Read before working on atlasing, mips, KTX2 or the Basis Universal encoder. Add 
   behaviour); the fuzz workspace still has them, so a fuzz crash at `bc7_fast.rs:48` is this known wrap.
 - `compress_cached` drops every blob no texture holds: add other blobs (audio clips) after it. Editing the pipeline's
   `texture.rs` invalidates the whole texture cache (ADR 0097).
+- Any edit of `pipeline/src/texture.rs` empties the texture cache: put import-only decoding elsewhere (#271).

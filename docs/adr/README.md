@@ -80,4 +80,9 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0199: 0011's conversion to an int, and 0193's last consequence.
 - 0200: 0192's last consequence, and for contacts 0189's point 2.
 - 0201: design doc §14's identity server, for Phase 1; adds to 0151 (accounts, sessions, TLS by a proxy).
+- 0202 adds to 0196 and supersedes the last clause of 0099's point 3.
+- 0203: 0173's second consequence.
+- 0204: design doc §12's PASETO and, until community nodes, §12b's choice of a node; settles 0157's point 4 (how the hub reaches a
+  node); 0190 does not hold for joins with a token.
+- 0206: 0160's merge steps, shared docs and agent type; adds to 0093 (time limit, step times, no second gate on one tree) and 0164.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).
