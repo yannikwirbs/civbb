@@ -238,10 +238,11 @@ Internal deps: civbb-protocol
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
 - `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
 - `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.
+- `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
 - `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
-- `tests/voice.rs`: Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it;
+- `tests/voice.rs`: Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it, and
 
 ## `crates/pipeline` (civbb-pipeline)
 
@@ -571,6 +572,7 @@ Internal deps: none
 - `docs/adr/0175-a-trickle-past-the-congestion-window.md`: 0175: A trickle past the congestion window while nothing is acknowledged
 - `docs/adr/0176-a-guard-after-lost-voice-frames.md`: 0176: After a loss a voice gets no louder than it was: a guard between decoder and normaliser
 - `docs/adr/0177-the-users-own-eyes-in-the-pose.md`: 0177: The user's own eyes in the pose
+- `docs/adr/0178-what-one-hostile-client-can-do-to-the-others.md`: 0178: Joins have a rate, who does not read is disconnected, and who has no place hears nobody
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

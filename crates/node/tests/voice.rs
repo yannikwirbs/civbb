@@ -1,5 +1,5 @@
-//! Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it;
-//! floods and frames out of bounds are dropped and counted; who is heard moves at the full rate; and a receiver too slow
+//! Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it, and
+//! nobody before it has a place; floods and frames out of bounds are dropped and counted; who is heard moves at the full rate; and a receiver too slow
 //! for everything loses poses, not voice.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -137,6 +137,24 @@ async fn listeners_get_exactly_the_nearest_speakers() {
     let heard = settled(here.heard().await);
     let want: BTreeSet<_> = ids(&speakers[..11]).into_iter().chain([speakers[13].id]).collect();
     assert_eq!(heard.keys().copied().collect::<BTreeSet<_>>(), want);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn who_has_no_place_hears_nobody_until_the_first_pose() {
+    let node = node();
+    let (c, id) = Client::join(&node).await;
+    let mut listener = Someone {
+        c,
+        id,
+        poses: pose::Sender::default(),
+    };
+    let speakers = [someone(&node, 0.0).await, someone(&node, 1000.0).await];
+    talk(speakers.iter(), 0..25);
+    assert_eq!(listener.heard().await, BTreeMap::new());
+    listener.go(1.0).await;
+    talk(speakers.iter(), 25..50);
+    let heard = listener.heard().await;
+    assert_eq!(heard.keys().copied().collect::<Vec<_>>(), [speakers[0].id]);
 }
 
 #[tokio::test]
