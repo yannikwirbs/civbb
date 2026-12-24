@@ -8,7 +8,8 @@ pub mod link;
 pub mod pose;
 pub mod remote;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use civbb_core::math::sub;
@@ -22,12 +23,16 @@ pub use link::{Connect, Event, Line, Link};
 use crate::controller::WorldMesh;
 use crate::face::FaceTracking;
 use crate::frame::Shows;
+use crate::hearing::Hearing;
 use crate::island::Island;
 use crate::player::{Input, Player};
 use crate::spawn;
 
 /// Seconds between the player's poses: 30 Hz (design doc §12 State sync).
 pub const INTERVAL: f32 = 1.0 / 30.0;
+
+/// How long the others still stand where they were once the connection is lost. A first attempt or two fall into it.
+const HOLD: Duration = Duration::from_secs(5);
 
 /// Where the connection is.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,7 +41,9 @@ pub enum Status {
     Joining,
     /// In the instance as this player.
     Joined(PlayerId),
-    /// Over, and why; the local player keeps running.
+    /// Lost, and why, or not made yet: the network thread tries again (ADR 0190).
+    Lost(String),
+    /// Over for good, and why; the local player keeps running.
     Ended(String),
 }
 
@@ -64,6 +71,13 @@ pub struct Network {
     pub moved: Option<Vec3>,
     /// Everyone who was there at the join is in `players`.
     present: bool,
+    /// When the connection was lost, until everyone who is there now is known.
+    lost: Option<Instant>,
+    /// Those of `players` known from before, whom the node has not named since.
+    held: BTreeSet<PlayerId>,
+    /// The [`Link::numbering`] that `players` go by, and whether it changed since a system last looked.
+    numbering: u32,
+    renumbered: bool,
     /// The player was given its place; no pose is sent before.
     placed: bool,
     /// Seconds since the last pose was due.
@@ -80,6 +94,10 @@ impl Network {
             sent: 0,
             moved: None,
             present: false,
+            lost: None,
+            held: BTreeSet::new(),
+            numbering: 0,
+            renumbered: false,
             placed: false,
             since: 0.0,
         }
@@ -90,6 +108,7 @@ impl Network {
         match &self.status {
             Status::Joining => "joining".into(),
             Status::Joined(you) => format!("player {} of {}", you.0, self.players.len() + 1),
+            Status::Lost(why) => format!("reconnecting ({why})"),
             Status::Ended(why) => format!("disconnected: {why}"),
         }
     }
@@ -110,6 +129,16 @@ impl Network {
         while let Some(event) = self.link.poll() {
             self.apply(event);
         }
+        if self.lost.is_some_and(|at| at.elapsed() > HOLD) {
+            self.let_go();
+        }
+    }
+
+    /// Forgets the players whom the node has not named since the connection was lost.
+    fn let_go(&mut self) {
+        for player in std::mem::take(&mut self.held) {
+            self.players.remove(&player);
+        }
     }
 
     fn apply(&mut self, event: Event) {
@@ -117,14 +146,21 @@ impl Network {
             Event::Joined { you } => {
                 eprintln!("civbb-client: network: joined as player {}", you.0);
                 self.status = Status::Joined(you);
+                self.present = false;
+                let numbering = self.link.numbering();
+                if std::mem::replace(&mut self.numbering, numbering) != numbering {
+                    self.renumbered = true;
+                    self.let_go();
+                }
             }
-            Event::Present => self.present = true,
+            Event::Present => {
+                (self.present, self.lost) = (true, None);
+                self.let_go();
+            }
             Event::PlayerJoined { player, avatar } => {
-                let remote = Remote {
-                    avatar,
-                    ..Remote::default()
-                };
-                self.players.insert(player, remote);
+                // Whoever is known from before goes on from where it stands.
+                self.held.remove(&player);
+                self.players.entry(player).or_default().avatar = avatar;
             }
             Event::Avatar { player, avatar } => {
                 if let Some(remote) = self.players.get_mut(&player) {
@@ -144,6 +180,15 @@ impl Network {
                     remote.buffer.push(time, arrival, pose);
                 }
             }
+            Event::Lost(why) => {
+                let status = Status::Lost(why);
+                if self.status != status {
+                    self.status = status;
+                    eprintln!("civbb-client: network: {}", self.summary());
+                }
+                self.lost.get_or_insert_with(Instant::now);
+                self.held = self.players.keys().copied().collect();
+            }
             Event::Ended(why) => {
                 eprintln!("civbb-client: network: {why}");
                 self.status = Status::Ended(why);
@@ -154,7 +199,8 @@ impl Network {
 }
 
 /// The system of `PosesIn` between the headset's and the player's: once the player has joined, everyone there is known
-/// and its island is shown, moves it to its place in the instance ([`spawn::place`]), wherever it went before.
+/// and its island is shown, moves it to its place in the instance ([`spawn::place`]), wherever it went before. Whoever comes back
+/// after a lost connection stays where it is.
 pub(crate) fn place_system(
     mut net: ResMut<Network>,
     mut player: ResMut<Player>,
@@ -192,9 +238,15 @@ pub(crate) fn network_system(
     dt: Res<Dt>,
     mut net: ResMut<Network>,
     (player, input, face): (Res<Player>, Res<Input>, Option<Res<FaceTracking>>),
+    hearing: Option<ResMut<Hearing>>,
     islands: Query<(&Island, &Shows)>,
 ) {
     net.receive();
+    if std::mem::take(&mut net.renumbered)
+        && let Some(mut hearing) = hearing
+    {
+        hearing.forget();
+    }
     if !net.placed || !matches!(net.status, Status::Joined(_)) {
         return;
     }

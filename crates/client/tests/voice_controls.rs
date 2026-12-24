@@ -370,6 +370,14 @@ fn the_voice_page_sets_what_is_heard_and_how() {
     let sounds = runtime.world.resource::<AvatarSounds>().volume;
     assert!((sounds - 0.375).abs() < 1e-3, "{sounds}");
 
+    // The node numbers its players anew while the page of one is open: whoever has the number next is somebody else.
+    walk(&mut runtime, &[page, (7, 0), (2, 0)]);
+    runtime.world.resource_mut::<Hearing>().forget();
+    point(&mut runtime, 2, 0, true);
+    let hearing = runtime.world.resource::<Hearing>();
+    assert!(!hearing.other(PlayerId(5)).muted);
+    assert_eq!(hearing.other(PlayerId(3)).volume, 1.0);
+
     // Muting and unmuting oneself.
     for open in [false, true] {
         walk(&mut runtime, &[page, (7, 6)]);

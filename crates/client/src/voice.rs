@@ -380,6 +380,7 @@ fn run(mut line: Line, mut control: Control, shared: &Shared) {
     };
     let (mut processor, mut played, mut devices) = (Processor::default(), Vec::new(), (0, 0));
     let mut captured = Instant::now();
+    let mut numbering = line.numbering();
     while !shared.stop.load(Relaxed) {
         std::thread::sleep(WAKE);
         if let Ok(mut new) = shared.frames.try_lock()
@@ -418,6 +419,11 @@ fn run(mut line: Line, mut control: Control, shared: &Shared) {
         }
         if captured.elapsed() > QUIET {
             own(Mouth::REST);
+        }
+        let now = line.numbering();
+        if std::mem::replace(&mut numbering, now) != now {
+            // The node counts its players and its time anew: these are others.
+            speakers.clear();
         }
         while let Some(h) = line.poll() {
             let new = !speakers.contains_key(&h.player);
@@ -474,7 +480,52 @@ fn run(mut line: Line, mut control: Control, shared: &Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::link::Heard;
+    use civbb_audio::mixer::mixer;
+    use civbb_audio::opus::FRAME;
+    use civbb_audio::{CHANNELS, RATE};
     use civbb_core::math::{Pose, length};
+    use std::f32::consts::TAU;
+
+    /// The node started anew (ADR 0190): its clock is far behind, and somebody else has the number of who talked before.
+    #[test]
+    fn a_player_is_heard_whose_number_another_had_before_the_node_started_anew() {
+        let (line, put, clock) = Line::loose();
+        let (control, mut mixer) = mixer();
+        let voice = Voice::start(line, control, None, Talk::Off).expect("a thread");
+        let (mut encoder, mut phase, mut seq, frame) = (Encoder::default(), 0.0f32, 0u16, Duration::from_millis(20));
+        for hour in [2, 1] {
+            clock.set(hour * 3_600_000_000);
+            if hour == 1 {
+                // What was said before has ended.
+                std::thread::sleep(frame * 10);
+                clock.renumber();
+            }
+            let (start, mut talked) = (Instant::now(), 0);
+            for k in 1..=75u32 {
+                let sound = std::array::from_fn::<f32, FRAME, _>(|i| {
+                    let t = (usize::from(seq) * FRAME + i) as f32 / RATE as f32;
+                    phase = (phase + (150.0 - 50.0 * (3.0 * TAU * t).cos()) / RATE as f32).fract();
+                    0.16 * (1..=12).map(|k| (TAU * phase * k as f32).sin() / k as f32).sum::<f32>()
+                });
+                if let Some(packet) = encoder.encode(&sound) {
+                    let (player, arrival) = (PlayerId(1), clock.now());
+                    let _ = put.try_send(Heard {
+                        player,
+                        seq,
+                        time: arrival,
+                        arrival,
+                        frame: packet.to_vec(),
+                    });
+                }
+                seq += 1;
+                mixer.render(&mut [0.0; FRAME * CHANNELS]);
+                talked += u32::from(k > 25 && voice.speaking(PlayerId(1)).is_some_and(|s| s.talking));
+                std::thread::sleep((start + frame * k).saturating_duration_since(Instant::now()));
+            }
+            assert!(talked > 25, "heard in {talked} of 50 frames at hour {hour}");
+        }
+    }
 
     #[test]
     fn the_listener_is_the_camera_or_the_headset() {

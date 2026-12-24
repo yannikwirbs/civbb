@@ -1,6 +1,6 @@
 //! The network thread against a loopback node (ADR 0140): synced parameters pack in table order, a walking player's
-//! pose reaches another client at 30 Hz with the frame time of the same runtime without a network, refusals and a
-//! closed node end the connection while the player keeps running, the avatar a player names and its pose reach a late
+//! pose reaches another client at 30 Hz with the frame time of the same runtime without a network, a refusal ends the
+//! connection and a closed node is tried again while the player keeps running, the avatar a player names and its pose reach a late
 //! joiner, and leaving is announced.
 
 use std::time::{Duration, Instant};
@@ -221,7 +221,7 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
 }
 
 #[test]
-fn refusals_and_a_closed_node_end_the_connection_while_the_player_keeps_running() {
+fn a_refusal_ends_the_connection_and_a_closed_node_is_tried_again_while_the_player_keeps_running() {
     let rt = tokio::runtime::Runtime::new().expect("tokio");
     let node = node(&rt);
     let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
@@ -229,7 +229,7 @@ fn refusals_and_a_closed_node_end_the_connection_while_the_player_keeps_running(
         let start = Instant::now();
         loop {
             runtime.step(DT);
-            if let Status::Ended(why) = status(runtime) {
+            if let Status::Ended(why) | Status::Lost(why) = status(runtime) {
                 return why;
             }
             assert!(start.elapsed() < WAIT, "ended in time: {:?}", status(runtime));
@@ -253,7 +253,7 @@ fn refusals_and_a_closed_node_end_the_connection_while_the_player_keeps_running(
     }
     node.close();
     ended(&mut runtime);
-    assert!(runtime.world.resource::<Network>().players.is_empty());
+    assert!(matches!(status(&runtime), Status::Lost(_)), "{:?}", status(&runtime));
 }
 
 /// While no frame runs (the headset is off), the viewer only takes the events: voices go on, whoever leaves meanwhile (#248).

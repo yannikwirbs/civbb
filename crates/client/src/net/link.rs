@@ -3,6 +3,7 @@
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{BuildHasher, RandomState};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,13 +11,14 @@ use std::time::{Duration, Instant};
 use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
-    ALPN, AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, ServerControl, ServerDatagram,
-    VERSION, frame,
+    ALPN, AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl,
+    ServerDatagram, VERSION, frame,
 };
 use quinn::congestion::{Controller, ControllerFactory};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::rustls::pki_types::CertificateDer;
 use quinn::rustls::{self, RootCertStore};
+use quinn::{ConnectionError, ReadError, SendDatagramError, TransportErrorCode, WriteError};
 use tokio::sync::{mpsc, watch};
 
 use super::clock::{self, Clock, Estimator};
@@ -37,6 +39,13 @@ const PLAYERS: usize = 512;
 const CLOCK: &str = "the node sent an impossible time";
 /// How long connecting, the hello and the join may take together.
 const CONNECT: Duration = Duration::from_secs(10);
+/// The waits before connecting again after a connection was lost ([`pause`]): the first, and the longest they grow to.
+const PAUSES: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(15)];
+/// After a connection that lasted this long the waits begin at the first again.
+const STEADY: Duration = Duration::from_secs(30);
+/// Microseconds the node's clock may be behind what this client expects of it after a time without it. Clocks drift apart by
+/// less in hours; the clock of a node that started anew is behind by as long as the old one ran.
+const DRIFT: i64 = 1_000_000;
 /// The name the node's development certificate is issued to (`civbb_node::dev::SERVER_NAME`).
 const SERVER_NAME: &str = "localhost";
 /// Time between pings once joined (ADR 0148).
@@ -101,7 +110,10 @@ pub enum Event {
         /// The full pose, its update applied.
         pose: Box<Pose>,
     },
-    /// The connection is over: refused, lost or left. Nothing follows.
+    /// The connection was lost, and why, or could not be made. It is tried again until [`Event::Joined`] or
+    /// [`Event::Ended`] follows.
+    Lost(String),
+    /// The connection is over for good: refused or left, or the node broke the protocol. Nothing follows.
     Ended(String),
 }
 
@@ -143,6 +155,24 @@ impl Line {
     pub fn server_time(&self) -> i64 {
         self.clock.now()
     }
+
+    /// [`Link::numbering`].
+    pub fn numbering(&self) -> u32 {
+        self.clock.numbering()
+    }
+
+    /// A line without a network thread, where what others say is put in and the clock is the test's.
+    #[cfg(test)]
+    pub(crate) fn loose() -> (Line, mpsc::Sender<Heard>, Arc<Clock>) {
+        let ((spoken, _), (put, heard)) = (mpsc::channel(SPOKEN), mpsc::channel(HEARD));
+        let clock = Arc::new(Clock::default());
+        let line = Line {
+            spoken,
+            heard,
+            clock: clock.clone(),
+        };
+        (line, put, clock)
+    }
 }
 
 /// The simulation's end of the network thread. Dropping it leaves the instance and ends the thread.
@@ -163,17 +193,21 @@ impl Link {
         let (spoken, spoken_rx) = mpsc::channel(SPOKEN);
         let (heard_tx, heard) = mpsc::channel(HEARD);
         let clock = Arc::new(Clock::default());
-        let shared = clock.clone();
+        let far = Far {
+            to,
+            poses: poses_rx,
+            avatar: avatar_rx,
+            events: events_tx,
+            spoken: spoken_rx,
+            heard: heard_tx,
+            clock: clock.clone(),
+            was: None,
+            restarted: false,
+        };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new().name("civbb-net".into()).spawn(move || {
             prioritise();
-            runtime.block_on(async move {
-                let reason = match session(to, poses_rx, avatar_rx, &events_tx, (spoken_rx, heard_tx), &shared).await {
-                    Ok(()) => "left".to_owned(),
-                    Err(e) => e,
-                };
-                let _ = events_tx.send(Event::Ended(reason)).await;
-            });
+            runtime.block_on(run(far));
         })?;
         Ok(Link {
             poses,
@@ -202,6 +236,12 @@ impl Link {
     /// The server clock now, in microseconds: synced before [`Event::Joined`], refined by a ping a second.
     pub fn server_time(&self) -> i64 {
         self.clock.now()
+    }
+
+    /// Counts up when the node numbers its players anew, before the [`Event::Joined`] with the first new number: whoever had a
+    /// number before may not be who has it now.
+    pub fn numbering(&self) -> u32 {
+        self.clock.numbering()
     }
 
     /// Names the avatar the player wears, now or once joined; only the newest one is sent if several wait.
@@ -282,6 +322,55 @@ impl Controller for Steady {
     }
 }
 
+/// Why a session ended, if the player did not leave.
+#[derive(Debug)]
+enum End {
+    /// The connection was lost or could not be made; the next one may hold.
+    Lost(String),
+    /// The next one would end the same way: the node refused, broke the protocol or is not the one expected.
+    Over(String),
+}
+
+impl From<ConnectionError> for End {
+    fn from(e: ConnectionError) -> Self {
+        // TLS found, on either side, that the certificate is another or that the protocol is not spoken here.
+        let tls = |code: TransportErrorCode| (0x100..0x200).contains(&u64::from(code));
+        match &e {
+            ConnectionError::VersionMismatch => End::Over(e.to_string()),
+            ConnectionError::TransportError(t) if tls(t.code) => End::Over(e.to_string()),
+            ConnectionError::ConnectionClosed(c) if tls(c.error_code) => End::Over(e.to_string()),
+            _ => End::Lost(e.to_string()),
+        }
+    }
+}
+
+impl From<ReadError> for End {
+    fn from(e: ReadError) -> Self {
+        match e {
+            ReadError::ConnectionLost(e) => e.into(),
+            e => End::Lost(e.to_string()),
+        }
+    }
+}
+
+impl From<WriteError> for End {
+    fn from(e: WriteError) -> Self {
+        match e {
+            WriteError::ConnectionLost(e) => e.into(),
+            e => End::Lost(e.to_string()),
+        }
+    }
+}
+
+impl From<SendDatagramError> for End {
+    fn from(e: SendDatagramError) -> Self {
+        match e {
+            SendDatagramError::ConnectionLost(e) => e.into(),
+            e => End::Lost(e.to_string()),
+        }
+    }
+}
+
 /// The control stream's receiving half and the bytes read past the last whole frame.
 struct Control {
     recv: quinn::RecvStream,
@@ -290,85 +379,194 @@ struct Control {
 
 impl Control {
     /// The next message. Cancel-safe: a partial frame stays in `buf` and quinn's `read` loses nothing.
-    async fn next(&mut self) -> Result<ServerControl, String> {
+    async fn next(&mut self) -> Result<ServerControl, End> {
         loop {
-            if let Some((m, used)) = frame::decode(&self.buf).map_err(|e| format!("node sent {e}"))? {
+            if let Some((m, used)) = frame::decode(&self.buf).map_err(|e| End::Over(format!("node sent {e}")))? {
                 self.buf.drain(..used);
                 return Ok(m);
             }
             let mut chunk = [0u8; 1024];
-            match self.recv.read(&mut chunk).await {
-                Ok(Some(n)) => self.buf.extend_from_slice(&chunk[..n]),
-                Ok(None) => return Err("the node ended the control stream".into()),
-                Err(e) => return Err(e.to_string()),
+            match self.recv.read(&mut chunk).await? {
+                Some(n) => self.buf.extend_from_slice(&chunk[..n]),
+                None => return Err(End::Lost("the node ended the control stream".into())),
             }
         }
     }
 }
 
-/// Sends `m` on the control stream and returns the answer; a refusal is the error.
+/// Sends `m` on the control stream and returns the answer; a refusal is the error. One who is `returning` tries again where
+/// the node has no room, or gave up on a client that took too long.
 async fn ask(
     send: &mut quinn::SendStream,
     control: &mut Control,
     m: &ClientControl,
-    step: &str,
-) -> Result<ServerControl, String> {
-    send.write_all(&frame::encode(m)).await.map_err(|e| e.to_string())?;
+    (step, returning): (&str, bool),
+) -> Result<ServerControl, End> {
+    send.write_all(&frame::encode(m)).await?;
     match control.next().await? {
-        ServerControl::Refused { reason } => Err(format!("{step} refused: {reason}")),
+        ServerControl::Refused { reason } => {
+            let why = format!("{step} refused: {reason}");
+            let passes = matches!(reason, Refusal::Full | Refusal::Protocol);
+            Err(if returning && passes {
+                End::Lost(why)
+            } else {
+                End::Over(why)
+            })
+        }
         answer => Ok(answer),
     }
 }
 
+/// The network thread's side of the [`Link`], and what it keeps from one connection to the next.
+struct Far {
+    to: Connect,
+    poses: mpsc::Receiver<(i64, Pose)>,
+    avatar: watch::Receiver<Option<AvatarId>>,
+    events: mpsc::Sender<Event>,
+    spoken: mpsc::Receiver<Spoken>,
+    heard: mpsc::Sender<Heard>,
+    clock: Arc<Clock>,
+    /// Who the player was last.
+    was: Option<PlayerId>,
+    /// The node's clock started anew since then.
+    restarted: bool,
+}
+
+/// Returns once the simulation dropped the link. The poses it sent before are for nobody.
+async fn dropped(poses: &mut mpsc::Receiver<(i64, Pose)>) {
+    while poses.recv().await.is_some() {}
+}
+
+/// The wait after `failed` waits in a row that led to no lasting connection: twice as long each time, within [`PAUSES`], less up
+/// to half of it as `random` says, so that not everybody comes back to a node in the same moment.
+fn pause(failed: u32, random: u64) -> Duration {
+    let [first, longest] = PAUSES;
+    let whole = first.saturating_mul(1 << failed.min(16)).min(longest);
+    whole.mul_f64(1.0 - (random % 1024) as f64 / 2048.0)
+}
+
+/// Connects again and again until the player leaves or a session ends for good.
+async fn run(mut far: Far) {
+    let mut failed = 0;
+    let why = loop {
+        let began = Instant::now();
+        let why = match session(&mut far).await {
+            Ok(()) => break "left".to_owned(),
+            Err(End::Over(why)) => break why,
+            Err(End::Lost(why)) => why,
+        };
+        if began.elapsed() > STEADY {
+            failed = 0;
+        }
+        let _ = far.events.send(Event::Lost(why)).await;
+        // The standard library seeds each hasher differently.
+        let random = RandomState::new().hash_one(failed);
+        tokio::select! {
+            () = tokio::time::sleep(pause(failed, random)) => failed += 1,
+            () = dropped(&mut far.poses) => break "left".to_owned(),
+        }
+    };
+    let _ = far.events.send(Event::Ended(why)).await;
+}
+
 /// Connects, says hello, syncs the clock, joins, then relays poses both ways until the [`Link`] is dropped or the
 /// connection ends.
-async fn session(
-    to: Connect,
-    mut poses: mpsc::Receiver<(i64, Pose)>,
-    mut avatar: watch::Receiver<Option<AvatarId>>,
-    events: &mpsc::Sender<Event>,
-    (mut spoken, heard): (mpsc::Receiver<Spoken>, mpsc::Sender<Heard>),
-    clock: &Clock,
-) -> Result<(), String> {
+async fn session(far: &mut Far) -> Result<(), End> {
+    let (to, clock, returning) = (&far.to, &far.clock, far.was.is_some());
     let mut estimator = Estimator::default();
     let local: SocketAddr = match to.addr {
         SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
         SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
     };
-    let mut endpoint = quinn::Endpoint::client(local).map_err(|e| e.to_string())?;
-    endpoint.set_default_client_config(client_config(&to.certificate)?);
+    let mut endpoint = quinn::Endpoint::client(local).map_err(|e| End::Lost(e.to_string()))?;
+    endpoint.set_default_client_config(client_config(&to.certificate).map_err(End::Over)?);
     let joining = async {
-        let conn =
-            (endpoint.connect(to.addr, SERVER_NAME).map_err(|e| e.to_string())?.await).map_err(|e| e.to_string())?;
-        let (mut send, recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
+        let connecting = (endpoint.connect(to.addr, SERVER_NAME)).map_err(|e| End::Over(e.to_string()))?;
+        let conn = connecting.await?;
+        let (mut send, recv) = conn.open_bi().await?;
         let mut control = Control { recv, buf: Vec::new() };
         let hello = ClientControl::Hello {
             version: VERSION,
             build: env!("CARGO_PKG_VERSION").into(),
         };
-        match ask(&mut send, &mut control, &hello, "hello").await? {
+        match ask(&mut send, &mut control, &hello, ("hello", returning)).await? {
             ServerControl::Welcome { .. } => {}
-            other => return Err(format!("node answered the hello with {other:?}")),
+            other => return Err(End::Over(format!("node answered the hello with {other:?}"))),
         }
         // The clock is synced before the join, so every pose this client sends or receives has a server time.
         let sent = clock.local() as u64;
         let ping = ClientControl::Ping { time: sent };
-        match ask(&mut send, &mut control, &ping, "ping").await? {
-            ServerControl::Pong { server, .. } => clock.set(estimator.pong(sent, server, clock.local()).ok_or(CLOCK)?),
-            other => return Err(format!("node answered the ping with {other:?}")),
+        match ask(&mut send, &mut control, &ping, ("ping", returning)).await? {
+            ServerControl::Pong { server, .. } => {
+                let offset = estimator.pong(sent, server, clock.local());
+                let expected = clock.now();
+                clock.set(offset.ok_or_else(|| End::Over(CLOCK.into()))?);
+                far.restarted |= expected - clock.now() > DRIFT;
+            }
+            other => return Err(End::Over(format!("node answered the ping with {other:?}"))),
         }
         let join = ClientControl::Join { instance: to.instance };
-        match ask(&mut send, &mut control, &join, "join").await? {
+        match ask(&mut send, &mut control, &join, ("join", returning)).await? {
             ServerControl::Joined { you, .. } => {
-                let _ = events.send(Event::Joined { you }).await;
+                // Numbers count up, so one that is not above the last is another count: the instance was opened anew.
+                if far.was.is_some_and(|was| far.restarted || you <= was) {
+                    clock.renumber();
+                }
+                (far.was, far.restarted) = (Some(you), false);
+                let _ = far.events.send(Event::Joined { you }).await;
             }
-            other => return Err(format!("node answered the join with {other:?}")),
+            other => return Err(End::Over(format!("node answered the join with {other:?}"))),
         }
-        Ok::<_, String>((conn, send, control))
+        Ok((conn, send, control))
     };
-    let (conn, mut send, mut control) = (tokio::time::timeout(CONNECT, joining).await)
-        .map_err(|_| format!("no join within {} s", CONNECT.as_secs()))??;
+    let (conn, mut send, mut control) = tokio::select! {
+        joined = tokio::time::timeout(CONNECT, joining) => {
+            joined.map_err(|_| End::Lost(format!("no join within {} s", CONNECT.as_secs())))??
+        }
+        () = dropped(&mut far.poses) => return Ok(()),
+    };
+    match relay(far, &conn, &mut send, &mut control, estimator).await {
+        Ok(()) => {
+            let _ = send.write_all(&frame::encode(&ClientControl::Leave)).await;
+            let _ = send.finish();
+            conn.close(0u32.into(), b"left");
+            endpoint.wait_idle().await;
+            Ok(())
+        }
+        Err(End::Lost(why)) => {
+            conn.close(0u32.into(), b"lost");
+            // The node says why it closes the connection first, which may be here and not read yet.
+            loop {
+                match control.next().await {
+                    Ok(ServerControl::Refused { reason }) => return Err(End::Over(format!("refused: {reason}"))),
+                    Ok(_) => {}
+                    Err(_) => return Err(End::Lost(why)),
+                }
+            }
+        }
+        over => over,
+    }
+}
 
+/// Relays poses, voices and what the node announces both ways, from the join until the connection ends or, `Ok`, the [`Link`]
+/// is dropped.
+async fn relay(
+    far: &mut Far,
+    conn: &quinn::Connection,
+    send: &mut quinn::SendStream,
+    control: &mut Control,
+    mut estimator: Estimator,
+) -> Result<(), End> {
+    let Far {
+        poses,
+        avatar,
+        events,
+        spoken,
+        heard,
+        clock,
+        ..
+    } = far;
+    let (events, clock) = (&*events, &**clock);
     let mut sender = pose::Sender::default();
     let mut receivers: HashMap<PlayerId, pose::Receiver> = HashMap::new();
     // What was said before the join was for nobody, and its times are from before the clock was synced.
@@ -386,11 +584,6 @@ async fn session(
         tokio::select! {
             pose = poses.recv() => {
                 let Some((time, pose)) = pose else {
-                    // The simulation dropped the link: leave and close.
-                    let _ = send.write_all(&frame::encode(&ClientControl::Leave)).await;
-                    let _ = send.finish();
-                    conn.close(0u32.into(), b"left");
-                    endpoint.wait_idle().await;
                     return Ok(());
                 };
                 let update = sender.update(&pose);
@@ -399,7 +592,7 @@ async fn session(
                     update: update.into(),
                 }
                 .encode();
-                conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
+                conn.send_datagram(datagram.into())?;
             }
             Some((seq, time, frame)) = spoken.recv() => {
                 let datagram = ClientDatagram::Voice {
@@ -408,33 +601,33 @@ async fn session(
                     frame,
                 }
                 .encode();
-                conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
+                conn.send_datagram(datagram.into())?;
             }
             _ = ack.tick(), if !acks.is_empty() => {
                 let mut newest: Vec<_> = std::mem::take(&mut acks).into_iter().collect();
                 while !newest.is_empty() {
                     let rest = newest.split_off(newest.len().min(MAX_ACKS));
                     let datagram = ClientDatagram::Ack { acks: newest }.encode();
-                    conn.send_datagram(datagram.into()).map_err(|e| e.to_string())?;
+                    conn.send_datagram(datagram.into())?;
                     newest = rest;
                 }
             }
             _ = pings.tick() => {
                 let m = frame::encode(&ClientControl::Ping { time: clock.local() as u64 });
-                send.write_all(&m).await.map_err(|e| e.to_string())?;
+                send.write_all(&m).await?;
             }
             Ok(()) = avatar.changed() => {
                 let named = *avatar.borrow_and_update();
                 if let Some(avatar) = named {
                     let m = frame::encode(&ClientControl::Avatar { avatar });
-                    send.write_all(&m).await.map_err(|e| e.to_string())?;
+                    send.write_all(&m).await?;
                 }
             }
             m = control.next() => match m? {
                 ServerControl::PlayerJoined { player, avatar, pose } => {
                     receivers.entry(player).or_default();
                     if receivers.len() > PLAYERS {
-                        return Err("the node announced too many players".into());
+                        return Err(End::Over("the node announced too many players".into()));
                     }
                     let _ = events.send(Event::PlayerJoined { player, avatar }).await;
                     // The join snapshot's pose is the first update of the node's relay: applied and acknowledged
@@ -452,17 +645,17 @@ async fn session(
                     let _ = events.send(Event::PlayerLeft(player)).await;
                 }
                 ServerControl::Pong { time, server } => {
-                    clock.set(estimator.pong(time, server, clock.local()).ok_or(CLOCK)?);
+                    let offset = estimator.pong(time, server, clock.local());
+                    clock.set(offset.ok_or_else(|| End::Over(CLOCK.into()))?);
                     if !std::mem::replace(&mut present, true) {
                         let _ = events.send(Event::Present).await;
                     }
                 }
-                ServerControl::Refused { reason } => return Err(format!("refused: {reason}")),
-                other => return Err(format!("node sent {other:?} after the join")),
+                ServerControl::Refused { reason } => return Err(End::Over(format!("refused: {reason}"))),
+                other => return Err(End::Over(format!("node sent {other:?} after the join"))),
             },
             d = conn.read_datagram() => {
-                let d = d.map_err(|e| e.to_string())?;
-                match ServerDatagram::decode(&d) {
+                match ServerDatagram::decode(&d?) {
                     Ok(ServerDatagram::Ack { seq }) => sender.ack(seq),
                     Ok(ServerDatagram::Pose { player, time, update }) => {
                         receive(&mut receivers, &mut acks, events, player, (time, clock), &update);
@@ -511,4 +704,19 @@ fn receive(
         arrival,
         pose,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_grow_to_a_limit_and_differ() {
+        let ms = |failed, random| pause(failed, random).as_millis();
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5, 99].map(|failed| ms(failed, 0)),
+            [1000, 2000, 4000, 8000, 15000, 15000, 15000]
+        );
+        assert_eq!((ms(0, 512), ms(0, 1023)), (750, 500));
+    }
 }
