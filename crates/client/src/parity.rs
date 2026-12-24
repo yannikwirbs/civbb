@@ -190,23 +190,34 @@ pub fn toggles(avatar: &Document) -> Vec<(String, f32)> {
 
 /// Steps one island per avatar through the same states: rest, then each of `params` set (by entry name, VRChat's for
 /// a platform value; [`toggles`] of the first avatar, or a hand-off's states) on top of the state before, [`FRAMES_PER_STATE`] frames each.
+/// `start` is set before the first frame: the values a hand-off's reference started at, which may not be ours any more.
 /// Calls `check` with the state number, its name (`rest`, `Hat=1`) and the islands after each.
-pub fn states(avatars: &[&Document], params: &[(String, f32)], mut check: impl FnMut(usize, &str, &[Island])) {
+pub fn states(
+    avatars: &[&Document],
+    start: &[(String, f32)],
+    params: &[(String, f32)],
+    mut check: impl FnMut(usize, &str, &[Island]),
+) {
+    let set = |island: &mut Island, (p, v): &(String, f32)| {
+        let i = island.model().controller().and_then(|c| {
+            let platform = || Platform::from_vrchat_name(p).and_then(|x| c.param(x.name()));
+            c.param(p).or_else(platform)
+        });
+        if let (Some(i), Some(animator)) = (i, island.animator_mut()) {
+            animator.params[i as usize] = *v;
+        }
+    };
     let mut islands: Vec<Island> = avatars
         .iter()
         .map(|a| Island::new(Arc::new(Model::new(a)), 1, true, Pose::IDENTITY))
         .collect();
+    for island in &mut islands {
+        start.iter().for_each(|s| set(island, s));
+    }
     for state in 0..=params.len() {
         for island in &mut islands {
             if state > 0 {
-                let (p, v) = &params[state - 1];
-                let i = island.model().controller().and_then(|c| {
-                    let platform = || Platform::from_vrchat_name(p).and_then(|x| c.param(x.name()));
-                    c.param(p).or_else(platform)
-                });
-                if let (Some(i), Some(animator)) = (i, island.animator_mut()) {
-                    animator.params[i as usize] = *v;
-                }
+                set(island, &params[state - 1]);
             }
             for _ in 0..FRAMES_PER_STATE {
                 frame::step(std::slice::from_mut(island), |_, _| true, DT);
@@ -346,7 +357,19 @@ pub fn run(reference: Reference, test: Side, images: Option<&Path>) -> Result<Pa
             .map(|s| (s.parameter.clone(), s.value))
             .collect(),
     };
-    states(&avatars, &params, |state, name, islands| {
+    // From the values it started at: `rig` wrote them with the rules of its day (#269).
+    let begin: Vec<(String, f32)> = match &reference {
+        Reference::Package(_) => Vec::new(),
+        Reference::Unity { handoff, .. } => (handoff.parameters.iter()).map(|p| (p.name.clone(), p.value)).collect(),
+    };
+    if !begin.is_empty() {
+        for (p, ours) in start(test.avatar) {
+            if let Some((_, v)) = begin.iter().find(|(q, v)| *q == p && *v != ours) {
+                eprintln!("civbb-client: {p} starts at {ours}, in the reference at {v}");
+            }
+        }
+    }
+    states(&avatars, &begin, &params, |state, name, islands| {
         if failed.is_some() {
             return;
         }
