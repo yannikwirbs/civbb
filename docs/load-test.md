@@ -61,3 +61,17 @@ speakers a player was disconnected ("timed out"); not reproduced in the next thr
 
 Per server, before voice: at 0.4 to 0.6 cores a ten-core machine has the CPU for about 17 to 26 full instances, but one
 Gbit/s of uplink fills after 7 (crowds) to 11 (spread out). Bandwidth is the limit, not CPU.
+
+### 2026-12-25, after join tokens (#274, ADR 0204)
+
+`--seconds 8`; the node without a hub.
+
+| Players | Poses/s per pair | Packets/s out | Out MB/s | In MB/s | CPU cores | Latency ms p50 / p95 / p99 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20 | 27.2 | 1,228 | 0.94 | 0.17 | 0.05 | 9.4 / 18.3 / 31.6 |
+| 40 | 22.5 | 3,012 | 3.09 | 0.43 | 0.09 | 10.1 / 29.7 / 33.0 |
+| 80 | 18.9 | 9,928 | 10.49 | 1.22 | 0.36 | 12.3 / 31.3 / 33.7 |
+| 80, one crowd | 30.0 | 15,340 | 16.54 | 1.54 | 0.45 | 9.8 / 17.2 / 18.7 |
+| 80, 8 speakers | 19.8 | 39,757 | 15.58 | 2.15 | 0.81 | voice 0.30 / 1.27 / 3.07 |
+
+As on 2026-12-22, with no player lost.
