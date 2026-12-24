@@ -548,8 +548,11 @@ impl Viewer {
         self.runtime.world.insert_resource(HeadsetPoses(poses));
     }
 
-    /// No frames for a while: the microphone is not sent (ADR 0170).
-    pub(crate) fn pause(&self) {
+    /// No frames for a while, called over and over: the microphone is not sent (ADR 0170), the others stay heard.
+    pub(crate) fn pause(&mut self) {
+        if let Some(mut net) = self.runtime.world.get_resource_mut::<Network>() {
+            net.receive();
+        }
         if let Some(voice) = self.runtime.world.get_resource::<Voice>() {
             voice.pause();
         }

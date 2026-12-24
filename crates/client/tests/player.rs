@@ -294,3 +294,107 @@ fn flight_toggles_only_where_the_world_allows_it() {
         assert!(!runtime.world.resource::<Player>().flying);
     }
 }
+
+/// Taking a seat ends the floor pose and flight, and neither starts in one (#248).
+#[test]
+fn a_seat_ends_the_floor_pose_and_flight() {
+    use civbb_anim::defaults::POSE;
+    use civbb_client::player::WorldRules;
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    (avatar.state.entries).push(Entry::new(POSE, civbb_format::state::EntryKind::Int, 0.0));
+    let entry = avatar.state.find(POSE).expect("declared") as usize;
+    let package = Package::new(avatar, Vec::new());
+    for fly in [false, true] {
+        let mut runtime = Runtime::default();
+        runtime.add_player();
+        runtime.world.insert_resource(WorldRules {
+            flight: true,
+            ..Default::default()
+        });
+        runtime.world.spawn(Station {
+            seat: [0.5, 0.4, 0.5],
+            yaw: 0.0,
+            exit: [0.5, 0.0, 1.5],
+            seated: true,
+        });
+        let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+        runtime.world.resource_mut::<Player>().island = Some(e);
+        let ask = |runtime: &mut Runtime| {
+            let mut input = runtime.world.resource_mut::<Input>();
+            (input.pose, input.fly) = (!fly, fly);
+        };
+        let state = |runtime: &Runtime| {
+            let p = runtime.world.resource::<Player>();
+            (p.station.is_some(), p.floor_pose.is_some(), p.flying)
+        };
+        ask(&mut runtime);
+        runtime.step(DT);
+        assert_eq!(state(&runtime), (false, !fly, fly));
+        runtime.world.resource_mut::<Input>().interact = true;
+        runtime.step(DT);
+        assert_eq!(state(&runtime), (true, false, false));
+        assert_eq!(runtime.islands()[0].params()[entry], 0.0);
+        ask(&mut runtime);
+        runtime.step(DT);
+        assert_eq!(state(&runtime), (true, false, false));
+        runtime.world.resource_mut::<Input>().jump = true;
+        runtime.step(DT);
+        assert_eq!(state(&runtime), (false, false, false));
+    }
+}
+
+/// Bigger stops where the room ends (#248): the player stays between floor and ceiling, beside a wall it is pushed off, and
+/// in a seat it grows only as far as it can get up.
+#[test]
+fn growing_stops_under_a_ceiling_but_not_at_a_wall() {
+    use civbb_client::controller::{HEIGHT, RADIUS, WorldMesh};
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let mut room = WorldMesh::plane();
+    let [a, b] = [room.triangles[0], room.triangles[1]];
+    let high = |[x, _, z]: [f32; 3]| [x, 2.5, z];
+    room.triangles.extend([a.map(high), b.map(high)]);
+    let mut walled = WorldMesh::plane();
+    // The plane turned upright: a wall along z at x 0.
+    let upright = |[x, _, z]: [f32; 3]| [0.0, x, z];
+    walled.triangles.extend([a.map(upright), b.map(upright)]);
+    for (world, seated, most) in [(room.clone(), false, 2.5), (room, true, 2.5), (walled, false, 100.0)] {
+        let mut runtime = Runtime::default();
+        runtime.world.insert_resource(world);
+        runtime.add_player();
+        let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+        let mut player = runtime.world.resource_mut::<Player>();
+        (player.island, player.pos) = (Some(e), [RADIUS, 0.0, 0.0]);
+        if seated {
+            player.sit(Station {
+                seat: [1.0, 0.4, 0.0],
+                yaw: 0.0,
+                exit: [2.0, 0.0, 0.0],
+                seated: true,
+            });
+        }
+        for _ in 0..12 {
+            runtime.world.resource_mut::<Input>().resize = Some(1.1);
+            for _ in 0..10 {
+                runtime.step(DT);
+            }
+        }
+        if seated {
+            runtime.world.resource_mut::<Input>().jump = true;
+            (0..10).for_each(|_| _ = runtime.step(DT));
+        }
+        let p = *runtime.world.resource::<Player>();
+        let tall = HEIGHT * p.scale;
+        assert!(
+            p.grounded && p.pos[1].abs() < 0.02 && tall < most,
+            "{tall} m high at {:?}",
+            p.pos
+        );
+        assert!(tall > 0.9 * most.min(HEIGHT * 1.1f32.powi(12)), "{tall} m high");
+        let eyes = package.avatar.avatar().expect("an avatar").viewpoint[1] * p.scale;
+        assert!((p.eye_height.expect("chosen") - eyes).abs() < 1e-3);
+        // Smaller always goes.
+        runtime.world.resource_mut::<Input>().resize = Some(1.0 / 1.1);
+        runtime.step(DT);
+        assert!(runtime.world.resource::<Player>().scale < p.scale);
+    }
+}

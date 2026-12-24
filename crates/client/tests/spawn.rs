@@ -1,17 +1,20 @@
 //! Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 //! another, others in the place of those who left, and several at once overlap nowhere; nobody is seen anywhere but in
-//! its place; the places are on free ground, enough for a full instance; a headset's room and a seat don't matter.
+//! its place; the places are on free ground, enough for a full instance; a headset's room and a seat don't matter. Whoever
+//! falls off the world comes back to such a place (#248, ADR 0182).
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::prelude::With;
 use civbb_client::controller::{HEIGHT, WorldMesh};
 use civbb_client::frame::Runtime;
+use civbb_client::island::Island;
 use civbb_client::net::remote::{Library, RemotePlayer};
 use civbb_client::net::{Connect, Event, Link, Network, Status};
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{Input, Player};
-use civbb_client::spawn::{CLEAR, place};
+use civbb_client::spawn::{CLEAR, FALL, place};
 use civbb_client::station::Station;
 use civbb_client::vr::{HeadsetPoses, Vr};
 use civbb_core::math::{Pose as Origin, length, sub};
@@ -245,4 +248,72 @@ fn the_test_world_has_free_places_for_a_full_instance_whatever_the_ids() {
     assert!(length(sub(first, other)) >= 2.0 * CLEAR, "{first:?} {other:?}");
     // No ground, no place.
     assert_eq!(place(&WorldMesh::default(), PlayerId(0), &[], 1.0), None);
+}
+
+/// Steps `clients` by the clock, as their poses' times are, until `done`.
+fn play(clients: &mut [Runtime], mut done: impl FnMut(&mut [Runtime]) -> bool) {
+    let start = Instant::now();
+    let mut last = start;
+    while !done(clients) {
+        assert!(
+            start.elapsed() < WAIT,
+            "{:?}",
+            clients.iter().map(player).collect::<Vec<_>>()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        let dt = last.elapsed().as_secs_f32();
+        last = Instant::now();
+        clients.iter_mut().for_each(|r| _ = r.step(dt));
+    }
+}
+
+/// Whoever falls off the world comes back to a free place (ADR 0182, #248); the others see it arrive there, not fly there,
+/// and the node takes every pose, whichever way it fell twice in a row.
+#[test]
+fn whoever_falls_off_the_world_arrives_at_a_free_place() {
+    // Alone and offline.
+    let package = lean();
+    let mut runtime = Runtime::default();
+    runtime.world.insert_resource(world());
+    runtime.add_player();
+    let e = runtime.spawn_package(&package, 0, true, Origin::IDENTITY);
+    let edge = [15.5, 0.0, -10.0];
+    let mut p = runtime.world.resource_mut::<Player>();
+    (p.island, p.pos) = (Some(e), edge);
+    let mut lowest = 0.0f32;
+    for _ in 0..(3.0 / DT) as u32 {
+        runtime.step(DT);
+        lowest = lowest.min(player(&runtime).pos[1]);
+    }
+    let (want, yaw) = place(&world(), PlayerId(0), &[], 1.0).expect("a place");
+    let p = player(&runtime);
+    assert!(length(sub(p.pos, want)) < 0.02 && p.grounded && p.yaw == yaw, "{p:?}");
+    assert!((-FALL - 1.0..=-FALL).contains(&lowest), "{lowest}");
+
+    // Before others.
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = node(&rt);
+    let mut clients = [client(&node, &package), client(&node, &package)];
+    clients[1].add_remotes(Library::new(package.clone(), None));
+    settle(&mut clients);
+    for _ in 0..2 {
+        clients[0].world.resource_mut::<Player>().pos = edge;
+        // Both, or the other one has not heard of the fall yet.
+        let (mut fell, mut back) = (false, false);
+        play(&mut clients, |clients| {
+            let q = &mut clients[1].world;
+            let mut q = q.query_filtered::<&Island, With<RemotePlayer>>();
+            let Some(seen) = q.iter(&clients[1].world).next().map(|i| i.origin.pos) else {
+                return false;
+            };
+            let at = player(&clients[0]).pos;
+            fell |= seen[1] < -5.0;
+            back = fell && length(sub(seen, at)) < 0.02;
+            let falling = (seen[0] - edge[0]).hypot(seen[2] - edge[2]) < 0.1;
+            assert!(!fell || falling || back, "seen at {seen:?} on the way to {at:?}");
+            back
+        });
+        apart(&clients);
+    }
+    assert_eq!(node.dropped(), Default::default());
 }

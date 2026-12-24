@@ -6,7 +6,7 @@
 //! seated mode lifts a seated user to standing height, one-handed mode moves, turns and runs on one stick, and the
 //! vignette closes for stick motion only.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, TAU};
 
 use civbb_client::comfort::Comfort;
 use civbb_client::controller::{RADIUS, WorldMesh};
@@ -18,7 +18,7 @@ use civbb_client::player::{Input, Player, Posture, RUN, WALK, WorldRules};
 use civbb_client::station::Station;
 use civbb_client::tracking::Trackers;
 use civbb_client::vr::{self, HeadsetPoses, Steer, Vr};
-use civbb_core::math::{Pose, length, rotate, sub};
+use civbb_core::math::{Pose, length, mul, rotate, sub};
 use civbb_format::state::{Entry, Platform};
 use civbb_xr::{Fingers, Poses, xr};
 
@@ -515,4 +515,81 @@ fn flying_the_stick_follows_the_heads_pitch_and_walking_stays_level() {
     let went = walk(&mut runtime, poses);
     let climb = went[1].atan2(went[0].hypot(went[2]));
     assert!(went[1] > 0.5 && (climb - up).abs() < 0.02, "{went:?}");
+}
+
+/// A head at the play space's centre, looking `up` degrees up and turned a quarter to the left first, tilted by `roll`
+/// degrees.
+fn looking(up: f32, roll: f32) -> Poses {
+    let turn = |axis: usize, degrees: f32| {
+        let (s, c) = (degrees.to_radians() / 2.0).sin_cos();
+        let mut q = [0.0, 0.0, 0.0, c];
+        q[axis] = s;
+        q
+    };
+    let [x, y, z, w] = mul(mul(turn(1, 90.0), turn(0, up)), turn(2, roll));
+    let mut head = pose([0.0, EYES, 0.0], 0.0);
+    head.orientation = xr::Quaternionf { x, y, z, w };
+    Poses {
+        head: Some(head),
+        ..Poses::default()
+    }
+}
+
+/// Lying down, bending down far or looking behind oneself over the head turns nobody round (#248), and the stick still
+/// walks ahead. The head faces a quarter to the left, so the body stands 45 degrees to the left of where it began.
+#[test]
+fn looking_past_straight_up_or_down_does_not_turn_the_body() {
+    for roll in [0.0, 10.0] {
+        for sign in [1.0, -1.0] {
+            let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+            let yaw = |runtime: &Runtime| runtime.world.resource::<Player>().yaw;
+            for up in 0..=135 {
+                frame(&mut runtime, looking(sign * up as f32, roll));
+                let off = (yaw(&runtime) - FRAC_PI_4).abs().to_degrees();
+                assert!(
+                    off < 1.0 + 2.0 * roll,
+                    "{off} degrees off at {up} up, sign {sign}, roll {roll}"
+                );
+            }
+            // The head's noise around the vertical.
+            let before = yaw(&runtime);
+            for i in 0..90 {
+                let noise = if i % 2 == 0 { 0.1 } else { -0.1 };
+                frame(&mut runtime, looking(sign * (90.0 + noise), roll + noise));
+            }
+            assert!((yaw(&runtime) - before).abs() < 0.1, "{before} {}", yaw(&runtime));
+        }
+    }
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+    let went = walk(&mut runtime, looking(-110.0, 0.0));
+    assert!(went[0] > 0.9 * WALK && went[2].abs() < 0.1, "{went:?}");
+    // Lying on the side, the look is level and says it all, whichever side of upright the noise puts the head on.
+    for roll in [89.0, 91.0, -89.0, -91.0] {
+        let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+        frame(&mut runtime, looking(0.0, roll));
+        let yaw = runtime.world.resource::<Player>().yaw;
+        assert!((yaw - FRAC_PI_4).abs() < 1e-3, "{yaw} at {roll}");
+    }
+}
+
+/// "My height" pressed in seated mode by someone who sits: the view stays at the avatar's eyes (#248).
+#[test]
+fn setting_the_height_in_seated_mode_keeps_the_eyes() {
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+    frame(&mut runtime, standing());
+    let tall = eye(&runtime, &standing());
+    let mut sitting = standing();
+    sitting.head = Some(pose([0.0, EYES - 0.5, 0.0], 0.0));
+    runtime.world.resource_mut::<Vr>().seated = true;
+    frame(&mut runtime, sitting);
+    for height in [EYES - 0.5, EYES] {
+        // As the menu's button does.
+        runtime.world.resource_mut::<Vr>().height = Some(height);
+        frame(&mut runtime, sitting);
+        assert!(
+            close(eye(&runtime, &sitting), tall, 1e-4),
+            "{:?}",
+            eye(&runtime, &sitting)
+        );
+    }
 }

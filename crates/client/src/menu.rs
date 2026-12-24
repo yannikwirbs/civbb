@@ -392,10 +392,8 @@ pub(crate) fn menu_system(
             // Sizes (ADR 0144): the avatar's eye height as the desktop's keys change it, the user's standing eye
             // height from the head now.
             Some(5) => match v as u8 {
-                1 | 2 => {
-                    let own = shows.0.avatar.avatar().map_or(0.0, |a| a.viewpoint[1]);
-                    player.rescale(Some(if v == 1.0 { RESIZE } else { 1.0 / RESIZE }), own);
-                }
+                1 => controls.input.resize = Some(RESIZE),
+                2 => controls.input.resize = Some(1.0 / RESIZE),
                 3 => {
                     let head = headset.as_ref().and_then(|h| h.0.head);
                     vr.iter_mut()

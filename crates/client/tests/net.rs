@@ -255,3 +255,45 @@ fn refusals_and_a_closed_node_end_the_connection_while_the_player_keeps_running(
     ended(&mut runtime);
     assert!(runtime.world.resource::<Network>().players.is_empty());
 }
+
+/// While no frame runs (the headset is off), the viewer only takes the events: voices go on, whoever leaves meanwhile (#248).
+#[test]
+fn voices_go_on_while_no_frame_runs() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = node(&rt);
+    let mut idle = link(&node, 1);
+    wait_for(&mut idle, |e| matches!(e, Event::Joined { .. }));
+    // The node forwards voices to those whose place it knows.
+    idle.send(civbb_protocol::pose::Pose::default());
+    let mut line = idle.voice().expect("a line");
+    let mut idle = Network::new(idle);
+    let mut others: Vec<Link> = (0..12).map(|_| link(&node, 1)).collect();
+    for o in &mut others {
+        wait_for(o, |e| matches!(e, Event::Joined { .. }));
+    }
+    let talker = others[0].voice().expect("a line");
+    let (frame, start) = (Duration::from_millis(20), Instant::now());
+    // 480 poses a second are more than the queue holds after 2.2 s; somebody leaves after 3 s.
+    let mut heard = [0; 5];
+    for seq in 0..250u16 {
+        idle.receive();
+        for (k, o) in others.iter_mut().enumerate() {
+            while o.poll().is_some() {}
+            if !(usize::from(seq) + k).is_multiple_of(5) {
+                let mut pose = civbb_protocol::pose::Pose::default();
+                pose.root[0] = i32::from(seq % 50);
+                o.send(pose);
+            }
+        }
+        talker.send(seq, talker.server_time(), vec![0x78; 60]);
+        if seq == 150 {
+            others.pop();
+        }
+        while line.poll().is_some() {
+            heard[usize::from(seq) / 50] += 1;
+        }
+        std::thread::sleep((start + frame * u32::from(seq + 1)).saturating_duration_since(Instant::now()));
+    }
+    assert!(heard[4] > 40, "heard per second: {heard:?}");
+    assert_eq!(idle.players.len(), 11);
+}

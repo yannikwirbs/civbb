@@ -40,7 +40,7 @@ const MODES: [(Talk, &str); 3] = [
 /// What the page sets.
 #[derive(SystemParam)]
 pub(crate) struct Controls<'w> {
-    input: ResMut<'w, Input>,
+    pub input: ResMut<'w, Input>,
     hearing: Option<ResMut<'w, Hearing>>,
     voice: Option<ResMut<'w, Voice>>,
     sounds: Option<ResMut<'w, AvatarSounds>>,
