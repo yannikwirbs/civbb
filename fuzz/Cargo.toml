@@ -10,15 +10,19 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
+civbb-anim = { path = "../crates/anim" }
 civbb-audio = { path = "../crates/audio" }
 civbb-client = { path = "../crates/client", default-features = false }
+civbb-core = { path = "../crates/core" }
 civbb-corpus = { path = "../tools/corpus" }
 civbb-format = { path = "../crates/format" }
 civbb-pipeline = { path = "../crates/pipeline" }
 civbb-protocol = { path = "../crates/protocol" }
+civbb-render = { path = "../crates/render" }
 ed25519-dalek = "2"
 image = { version = "0.25", default-features = false }
 libfuzzer-sys = "0.4"
+serde_json = "1.0.154"
 
 # Its own workspace: it needs nightly and libFuzzer, so the main gate never builds it.
 [workspace]
@@ -33,6 +37,13 @@ bench = false
 [[bin]]
 name = "avatar_validate"
 path = "fuzz_targets/avatar_validate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "avatar_run"
+path = "fuzz_targets/avatar_run.rs"
 test = false
 doc = false
 bench = false

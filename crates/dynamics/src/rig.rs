@@ -17,6 +17,10 @@ fn limit_rotation(deg: Vec3) -> Quat {
 /// Particles per chain at most, as PhysBones limit one component to 256 transforms; deeper nodes are not simulated.
 pub const MAX_PARTICLES: usize = 256;
 
+/// Particles of all chains at most, twice the nodes an avatar may have: chains may overlap, so each could reach them all
+/// (ADR 0179). Of chains beyond it only the root is left, which never moves.
+pub const MAX_TOTAL: usize = 16_384;
+
 /// Marks a particle without a parent (a chain root).
 pub const NO_PARENT: u32 = u32::MAX;
 
@@ -139,9 +143,10 @@ impl Rig {
     fn add(&mut self, c: &Chain, children: &[Vec<NodeIndex>], frame: Option<NodeIndex>) {
         // Preorder from the root, skipping ignored subtrees: (node, parent particle within the chain, depth).
         let mut order: Vec<(Option<NodeIndex>, u32, u32)> = Vec::new();
+        let most = MAX_PARTICLES.min(MAX_TOTAL.saturating_sub(self.node.len())).max(1);
         let mut stack = vec![(c.root, NO_PARENT, 0)];
         while let Some((n, parent, depth)) = stack.pop() {
-            if order.len() == MAX_PARTICLES {
+            if order.len() == most {
                 break;
             }
             let me = order.len() as u32;
@@ -155,7 +160,7 @@ impl Rig {
         let has_child = |i: usize, order: &[(Option<NodeIndex>, u32, u32)]| order.iter().any(|o| o.1 == i as u32);
         if c.endpoint != [0.0; 3] {
             for i in 0..order.len() {
-                if !has_child(i, &order) && order.len() < MAX_PARTICLES {
+                if !has_child(i, &order) && order.len() < most {
                     order.push((None, i as u32, order[i].2 + 1));
                 }
             }
@@ -235,5 +240,6 @@ pub fn eval(g: &Graded, d: f32) -> f32 {
             }
         }
     };
-    g.value * factor
+    // 0 times an overflow is no number, which would panic in the limits.
+    Some(g.value * factor).filter(|v| v.is_finite()).unwrap_or(0.0)
 }

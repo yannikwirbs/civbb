@@ -1,7 +1,8 @@
 # civbb-fuzz
 
 cargo-fuzz targets for the parsers of untrusted input (design doc §16): `package_decode`, `avatar_validate`
-(with the audio clip container),
+(with the audio clip container), `avatar_run` (what validation lets through, run by a client's systems for a few frames;
+`crates/client/tests/hostile.rs` does the same for a second in the gate),
 `gltf_import` (which also covers VRM), `compile` (the compiler stages after import, except texture
 encoding; they must leave a valid avatar), `ktx2_transcode` (the client's KTX2 to BC7 transcoding), `protocol_decode` (every network message and
 stream framing; decoded messages must re-encode to the same bytes), `voice_decode` (a speaker's packets through the jitter

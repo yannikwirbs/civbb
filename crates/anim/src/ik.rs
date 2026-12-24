@@ -263,7 +263,8 @@ impl Solver {
         if upper <= f32::EPSILON || lower <= f32::EPSILON {
             return;
         }
-        let d = length(sub(target, a)).clamp((upper - lower).abs(), upper + lower);
+        // Not `clamp`, which panics if a length overflowed.
+        let d = length(sub(target, a)).max((upper - lower).abs()).min(upper + lower);
         let off_line = |v: &Vec3| length(across(*v, dir)) > STRAIGHT * upper;
         let hint = (hint.map(|h| sub(h, a)).filter(off_line))
             .or_else(|| unit(sub(c, a)).map(|ac| across(sub(b, a), ac)).filter(off_line))

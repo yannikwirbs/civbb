@@ -6,7 +6,8 @@ use crate::avatar::Avatar;
 use crate::document::Document;
 use crate::expressions::{ControlKind, Expressions, Menu};
 use crate::face::{EyeDriver, Face, ShapeBind, VisemeBinds};
-use crate::hierarchy::{BoneNode, Humanoid};
+use crate::hierarchy::{BoneNode, HumanBone, Humanoid};
+use crate::math::is_unit;
 use crate::mesh::Mesh;
 use crate::meta::Meta;
 
@@ -34,6 +35,11 @@ impl V {
     }
 
     pub(super) fn humanoid(&mut self, h: &Humanoid, nodes: usize) {
+        let most = HumanBone::ALL.len();
+        if h.bones.len() > most || h.muscle_frames.len() > most {
+            // Before the loops, which look each frame's bone up in the list.
+            return self.fail(|| "humanoid".into(), format!("more than {most} bones or muscle frames"));
+        }
         let mut seen = HashSet::new();
         for &BoneNode { bone, node } in &h.bones {
             self.index(node as usize, nodes, || format!("humanoid.{bone:?}"), "node");
@@ -54,9 +60,8 @@ impl V {
             self.ensure(framed.insert(f.bone), p, "bone framed twice");
             let all = [f.pre.as_slice(), &f.post, &f.sign, &f.min, &f.max, &[f.twist]].concat();
             self.finite(&all, p);
-            let unit = |q: &[f32; 4]| (q.iter().map(|c| c * c).sum::<f32>() - 1.0).abs() < 1e-3;
             self.ensure(
-                unit(&f.pre) && unit(&f.post),
+                is_unit(&f.pre) && is_unit(&f.post),
                 p,
                 "pre and post must be unit quaternions",
             );
@@ -97,6 +102,7 @@ impl V {
                 }
             }
         }
+        self.cap(binds.len(), self.caps.face_binds, "face.binds");
         for (i, b) in binds.into_iter().enumerate() {
             let p = || format!("face.binds[{i}]");
             match meshes.get(b.mesh as usize) {

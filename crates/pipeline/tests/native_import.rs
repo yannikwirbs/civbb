@@ -208,6 +208,30 @@ fn hostile_native_extensions_are_rejected() {
     );
 }
 
+/// The format takes unit rotations only; Unity normalises what a file holds, so the importer does too. A good one keeps its
+/// bits.
+#[test]
+fn rotations_are_normalised() {
+    let imported = |rotation: [f32; 4]| {
+        let gltf = triangle(&|d| {
+            let volume = json!({"node": 0, "component": null, "shape": {"type": "sphere", "radius": 0.1},
+                "position": [0, 0, 0], "rotation": rotation});
+            let sender = json!({"volume": volume, "tags": [], "local_only": false});
+            d["nodes"][1]["rotation"] = json!(rotation);
+            d["extensions"] = json!({"CIVBB_contacts": {"version": 1, "senders": [sender], "receivers": []}});
+        });
+        let a = import(&gltf, &Limits::default(), no_files).expect("imports").avatar;
+        [
+            a.hierarchy.nodes[1].rest.rotation,
+            a.contacts.senders[0].volume.rotation,
+        ]
+    };
+    assert_eq!(imported([0.0, 3.0, 0.0, 4.0]), [[0.0, 0.6, 0.0, 0.8]; 2]);
+    assert_eq!(imported([0.0; 4]), [[0.0, 0.0, 0.0, 1.0]; 2]);
+    let good = [0.0, 0.600_01, 0.0, 0.8];
+    assert_eq!(imported(good), [good; 2]);
+}
+
 /// Clips come from buffer views, two of the same bytes sharing a blob, and sources follow their nodes; a view that
 /// does not exist, lies outside its buffer or holds no WAV file fails the import, as do too many clips.
 #[test]
