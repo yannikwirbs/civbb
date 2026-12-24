@@ -9,13 +9,14 @@ publish.workspace = true
 [dependencies]
 base64 = "0.23.1"
 basisu_c_sys = { version = "0.9.1", features = ["encoder", "extra"] }
+bevy_mikktspace = { version = "1.0.0", features = ["corrected-edge-sorting", "corrected-vertex-welding"] }
 civbb-anim.workspace = true
 civbb-core.workspace = true
 civbb-format.workspace = true
 getrandom = "0.2"
 hound = "3.5.1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-gltf = { version = "1.4.1", default-features = false, features = ["names", "extras", "extensions", "KHR_materials_unlit", "KHR_texture_transform"] }
+gltf = { version = "1.4.1", default-features = false, features = ["names", "extras", "extensions", "KHR_materials_emissive_strength", "KHR_materials_unlit", "KHR_texture_transform"] }
 meshopt = "0.7.0"
 ropus.workspace = true
 serde = { version = "1", features = ["derive"] }

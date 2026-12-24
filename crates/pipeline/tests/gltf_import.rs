@@ -770,7 +770,7 @@ fn vrm0_imports() {
         "sRGB 0.5 linearised: {}",
         t.base_color[0]
     );
-    assert_eq!((t.outline.unwrap().width, t.shade_toony), (0.005, 0.7));
+    assert_eq!((t.outline.unwrap().width, t.shade_toony), (0.005, 0.85)); // 0.x's 0.7 in 1.0's terms
 }
 
 #[test]

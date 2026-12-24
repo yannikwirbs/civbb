@@ -15,6 +15,7 @@ use civbb_format::math::Vec3;
 use serde::Deserialize;
 
 use super::Importer;
+use super::material::mtoon0_shade;
 
 /// One material's `X_toon_material`.
 #[derive(Debug, Deserialize)]
@@ -303,7 +304,7 @@ impl Props<'_> {
 /// as it does plain ones (ADR 0067), under the same factors (strength, alpha, gradient). `None` when nothing changes.
 fn bound_emission(x: &XToonMaterial, m: &Material) -> Option<Vec3> {
     let name = match family(x) {
-        Family::LilToon(_) | Family::Poiyomi => "_EmissionColor",
+        Family::LilToon(_) | Family::Poiyomi | Family::MToon => "_EmissionColor",
         Family::Uts2 => "_Emissive_Color",
         _ => return None,
     };
@@ -325,7 +326,7 @@ fn scale(a: Vec3, s: f32) -> Vec3 {
 }
 
 /// Unity's V-up `_ST` as the format's V-down scale and offset: `v' = 1 - ((1 - v) s + o) = v s + (1 - s - o)`.
-fn st_to_gltf(st: [f32; 4]) -> [f32; 4] {
+pub(super) fn st_to_gltf(st: [f32; 4]) -> [f32; 4] {
     [st[0], st[1], st[2], 1.0 - st[1] - st[3]]
 }
 
@@ -617,25 +618,35 @@ impl Importer<'_> {
                 let mut t = plain_toon(base, main);
                 t.light_clamp = None;
                 t.shade_color = p.rgb("_ShadeColor", [0.97, 0.81, 0.86, 1.0]);
-                t.shade_tex = self.unity_slot(x, "_ShadeTexture", srgb);
-                t.shade_shift = p.f("_ShadeShift", 0.0);
-                t.shade_toony = p.f("_ShadeToony", 0.9);
-                let normal_tex = self.unity_slot(x, "_BumpMap", ColorSpace::Linear);
+                // The shader reads only the main texture's `_ST`, for every texture but the matcap (`MToonCore.cginc`).
+                let st = x
+                    .textures
+                    .get("_MainTex")
+                    .map_or([1.0, 1.0, 0.0, 0.0], |t| t.scale_offset);
+                let scale_offset = st_to_gltf(st);
+                let mut slot = |key: &str, space| {
+                    let slot = self.unity_slot(x, key, space)?;
+                    Some(TextureSlot { scale_offset, ..slot })
+                };
+                t.shade_tex = slot("_ShadeTexture", srgb);
+                let normal_tex = slot("_BumpMap", ColorSpace::Linear);
+                let emission_tex = slot("_EmissionMap", srgb);
+                [t.shade_shift, t.shade_toony] = mtoon0_shade(p.f("_ShadeShift", 0.0), p.f("_ShadeToony", 0.9));
                 t.normal = normal(normal_tex, p.f("_BumpScale", 1.0));
                 t.rim = Some(rim(p.rgb("_RimColor", BLACK), p.f("_RimFresnelPower", 1.0)));
-                if let Some(tex) = self.unity_slot(x, "_SphereAdd", srgb) {
-                    t.matcaps.push(matcap(Some(tex), 1.0, MatcapBlend::Add));
-                }
-                let emission_tex = self.unity_slot(x, "_EmissionMap", srgb);
-                t.emission = Some(emission(p.rgb("_EmissionColor", BLACK), emission_tex));
+                t.emission = Some(emission(p.hdr_rgb("_EmissionColor", BLACK), emission_tex));
                 if p.f("_OutlineWidthMode", 0.0) as i32 == 1 {
                     // World outline width in centimetres.
-                    let width_tex = self.unity_slot(x, "_OutlineWidthTexture", ColorSpace::Linear);
+                    let width_tex = slot("_OutlineWidthTexture", ColorSpace::Linear);
                     t.outline = Some(outline(
                         p.f("_OutlineWidth", 0.0) * 0.01,
                         p.rgb("_OutlineColor", BLACK),
                         width_tex,
                     ));
+                }
+                if let Some(mut tex) = self.unity_slot(x, "_SphereAdd", srgb) {
+                    tex.scale_offset = [1.0, 1.0, 0.0, 0.0];
+                    t.matcaps.push(matcap(Some(tex), 1.0, MatcapBlend::Add));
                 }
                 let alpha = queue_alpha.unwrap_or_else(|| mode_alpha(p.f("_BlendMode", 0.0)));
                 (MaterialModel::Toon(t), alpha, p.f("_CullMode", 2.0))

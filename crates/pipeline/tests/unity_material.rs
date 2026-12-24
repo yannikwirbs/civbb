@@ -252,6 +252,31 @@ fn unity_toon_families_clamp_the_light_while_mtoon_and_mobile_add_the_ambient() 
     }
 }
 
+/// MToon in Unity is 0.x: its shift and toony become 1.0's, `[HDR]` emission stays as saved, and the main texture's tiling is
+/// every texture's but the matcap's (`MToon.shader`, `MToonCore.cginc`).
+#[test]
+fn mtoon_shade_emission_and_tiling_are_mtoon_0s() {
+    let m = material(json!({
+        "shader": "VRM/MToon", "floats": {"_ShadeShift": -0.5, "_ShadeToony": 0.9, "_OutlineWidthMode": 1},
+        "colors": {"_EmissionColor": [2.0, 0.5, 0, 1]},
+        "textures": {"_MainTex": tex([2.0, 3.0, 0.25, 0.5]), "_ShadeTexture": tex([1.0, 1.0, 0.0, 0.0]),
+            "_BumpMap": tex([1.0, 1.0, 0.0, 0.0]), "_EmissionMap": tex([1.0, 1.0, 0.0, 0.0]),
+            "_OutlineWidthTexture": tex([1.0, 1.0, 0.0, 0.0]), "_SphereAdd": tex([5.0, 5.0, 0.0, 0.0])},
+    }));
+    let t = toon(&m);
+    assert!(close(t.shade_shift, 0.425) && close(t.shade_toony, 0.925), "{t:?}");
+    assert_eq!(emissive(t), [2.0, 0.5, 0.0]);
+    let tiled = [
+        t.base_color_tex,
+        t.shade_tex,
+        t.normal.map(|n| n.tex),
+        t.emission.unwrap().tex,
+        t.outline.unwrap().width_tex,
+    ];
+    assert_eq!(tiled.map(|t| t.unwrap().scale_offset), [[2.0, 3.0, 0.25, -2.5]; 5]);
+    assert_eq!(t.matcaps[0].tex.unwrap().scale_offset, [1.0, 1.0, 0.0, 0.0]);
+}
+
 #[test]
 fn uts2_maps_shade_step_feather_and_outline() {
     let m = material(json!({

@@ -267,6 +267,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `src/gltf_import/mesh.rs`: glTF meshes: one format mesh per node (its primitives become submeshes), vertex streams, skins and morph targets.
 - `src/gltf_import/native.rs`: The native `CIVBB_*` extensions (ADRs 0086, 0101): document parts at the root, node flags on nodes, toon
 - `src/gltf_import/source.rs`: The source package's `X_*` extensions (ADR 0041): humanoid map, viewpoint and face, animator and clips,
+- `src/gltf_import/tangents.rs`: Tangents for normal-mapped triangles whose vertices came without them (ADR 0186): MikkTSpace's, as glTF asks for.
 - `src/gltf_import/unity_clip/material.rs`: Unity material curves lowered to native material fields (ADR 0099): property names by the renderer's shader
 - `src/gltf_import/unity_clip.rs`: Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089): `/`-separated node paths and Unity
 - `src/gltf_import/unity_material.rs`: Unity materials from the source package's `X_toon_material` (ADR 0043): the shader family fingerprinted by shader
@@ -292,6 +293,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `tests/collapse.rs`: Toggle collapsing (ADR 0028): the corpus avatars' toggle layers become one direct blend tree layer, layers that
 - `tests/common/mod.rs`: Shared by the stage tests: validity, stepping islands through an avatar's states, and what an avatar shows.
 - `tests/gltf_import.rs`: glTF importer conformance: corpus round trip, hand-written edge cases, hostile input, Khronos samples.
+- `tests/gltf_material.rs`: glTF and VRM materials: MToon 0.x values as MToon 1.0 has them (UniVRM's migration and `MToonCore.cginc`), texture
 - `tests/lod.rs`: LOD chain (ADR 0031): levels fall in triangles within their error caps, keep submesh borders and UV seams, keep
 - `tests/material_records.rs`: The material records the renderer uploads (`civbb_render::material::pack`), pinned so a restructuring of the
 - `tests/merge.rs`: Mesh merging (ADR 0027): meshes always visible together merge and same-material submeshes join, everything
@@ -302,6 +304,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `tests/report.rs`: The per-avatar report (ADR 0032): the lean corpus avatar's counts per stage against a golden JSON, the package
 - `tests/schema.rs`: The `CIVBB_*` JSON Schemas (ADR 0086 point 2): `docs/spec/schema/*.schema.json` equal what the format types
 - `tests/sounds.rs`: Avatars' sounds from a source document to the mixer (#226, ADR 0169), stepped by hand and heard by nobody: a compiled and
+- `tests/tangents.rs`: Tangents the importer makes for normal-mapped triangles without them (ADR 0186): their direction and handedness,
 - `tests/texture.rs`: Texture atlasing and KTX2 compression (ADR 0029): every vertex samples the same texel through the atlas as
 - `tests/unity_dialect.rs`: Unity dialect 1 (ADR 0085): the exporter's `X_*` extensions as format v25 wrote them, frozen in
 - `tests/unity_export.rs`: The Unity exporter's output against Unity itself (#36): clips sampled by civbb-anim on an exported GLB match
@@ -346,6 +349,7 @@ Internal deps: civbb-core, civbb-format
 - `src/skin.rs`: Compute skinning and sparse blendshapes: once per mesh per frame, applying only shapes with non-zero weight
 - `src/swapchain.rs`: The window's swapchain: format and size choice, its images and views, and one "rendered" semaphore per image.
 - `src/texture.rs`: Bindless textures: one descriptor array of sampled images that every draw indexes by number, filled as
+- `tests/common/mod.rs`: What the draw tests share: a device, quads and materials, and a frame drawn into an image and read back.
 - `tests/device.rs`: On a real device, headless: a two-pass graph clears an image and clears half of it again, the copy back reads
 - `tests/draw.rs`: The GPU-driven forward pass on a real device (ADR 0023): quads through skinning, shared buffers, bindless
 - `tests/forward.rs`: The forward pass without a device (ADRs 0023, 0034): pipeline keys, material records, outline draws, draw batching
@@ -589,6 +593,7 @@ Internal deps: none
 - `docs/adr/0183-speeds-durations-and-directions-as-recorded.md`: 0183: Speeds, offsets, normalised durations and directional trees as recorded in Unity
 - `docs/adr/0184-what-additive-layers-add-to.md`: 0184: What an additive layer adds to when no layer below writes the slot
 - `docs/adr/0185-write-defaults-as-unity-evaluates-them.md`: 0185: Write Defaults as Unity evaluates them: controllers on their own, layers that hold, freeze and pass through
+- `docs/adr/0186-tangents-for-normal-maps.md`: 0186: The importer computes missing tangents with MikkTSpace; the renderer leaves a normal map out where there is none
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data
