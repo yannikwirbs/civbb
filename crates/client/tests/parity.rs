@@ -60,7 +60,7 @@ fn handoff_matches_the_states() {
     let avatar = civbb_corpus::generate(&civbb_corpus::lean());
     let h = parity::handoff(&avatar);
     let mut names = Vec::new();
-    parity::states(&[&avatar], &parity::toggles(&avatar), |_, name, _| {
+    parity::states(&[&avatar], &[], &parity::toggles(&avatar), |_, name, _| {
         names.push(name.to_owned())
     });
     assert!(names.len() > 1, "the lean avatar has parameters");
@@ -83,6 +83,26 @@ fn handoff_matches_the_states() {
     assert_eq!((h.dt, h.frames_per_state), (parity::DT, parity::FRAMES_PER_STATE));
     let json = serde_json::to_string(&h).unwrap();
     assert_eq!(serde_json::from_str::<parity::Handoff>(&json).unwrap(), h);
+}
+
+/// States begin at the values handed in, before the first frame: a Unity reference's own, whatever ours are by now (#269).
+#[test]
+fn states_begin_where_the_reference_did() {
+    let avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    let (name, other) = parity::toggles(&avatar).swap_remove(0);
+    let param = avatar
+        .state
+        .entries
+        .iter()
+        .position(|e| e.name == name)
+        .expect("its entry");
+    let mut seen = Vec::new();
+    for start in [&[][..], &[(name, other)]] {
+        parity::states(&[&avatar], start, &[], |_, _, islands| {
+            seen.push(islands[0].params()[param]);
+        });
+    }
+    assert_eq!(seen, [avatar.state.entries[param].default, other]);
 }
 
 /// BGRA8 texels of the rig's size, all background, as the headless target stores it.

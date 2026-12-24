@@ -38,6 +38,8 @@ It says nothing about a driver's Set or Add with a fraction on an int.
 
 - The wearer and the others see the same value of such an entry, whoever wrote it, as long as it is in the range: outside of it the
   wearer keeps the value and the others get the range's end, as before.
+- An Int expression whose default is 0.5 starts at 0, not 1 (Cokoro's `07_monitor`). The Unity reference shows 1 only because our
+  `rig` handed it over; parity now starts from the reference's values and logs where ours differ. VRChat's own start is unchecked.
 - A native entry with `Int 0..1` is a bool too: Random reads its `chance`, not `min` and `max`.
 - A clip that animates such an entry still writes fractions for the wearer (blend trees may need them); the others get the nearest.
 - A remapped copy whose result should be whole can land just below it in floats and lose one. VRChat's own result there is unknown.
