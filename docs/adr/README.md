@@ -59,4 +59,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0178 adds to 0149 (join rate, time limit on writing) and 0159 (who has no place hears nobody).
 - 0180 narrows 0163's rule that buffers never shrink (they do after a refusal).
 - 0182 adds to 0167 (the same places for whoever falls off the world) and uses 0146's teleports.
+- 0183: 0008's "normalised durations ignore state speed", 0009's simple directional rule and its offsets and lengths of nested trees.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).

@@ -35,8 +35,10 @@ pub struct Active {
     pub to: Playing,
     /// 0 to 1.
     pub progress: f32,
-    /// Seconds.
+    /// In seconds, or in the normalised time of the state being left.
     duration: f32,
+    /// `duration` is in seconds.
+    fixed: bool,
     /// The transition.
     pub which: TransitionRef,
 }
@@ -58,8 +60,8 @@ pub struct LayerRun {
     /// The state whose transitions count as the current state's (the source after an interruption).
     pub current: StateIndex,
     /// The state that exits when the running cross-fade ends: the one it left first, whatever interrupted it since.
-    /// Without a cross-fade the current state.
-    leaving: StateIndex,
+    /// Without a cross-fade the current state. This is what Unity reports as a layer's current state.
+    pub leaving: StateIndex,
     /// Cross-fade in progress.
     pub active: Option<Active>,
 }
@@ -99,14 +101,20 @@ impl Ctx<'_> {
         motion::length(self.state(s).motion.as_ref(), self.clips, params)
     }
 
-    /// Seconds per unit of a state's normalised time; 0 when a parameter drives its time or it does not move.
-    fn seconds(&self, s: StateIndex, params: &[f32]) -> f32 {
+    /// Normalised time a state moves per second. A negative speed plays the motion backwards while time runs on; only
+    /// a negative speed parameter runs time backwards (recorded, ADR 0183).
+    fn rate(&self, s: StateIndex, params: &[f32]) -> f32 {
         let st = self.state(s);
-        let speed = st.speed * st.speed_param.map_or(1.0, |sp| params[sp as usize]);
-        if st.time_param.is_some() || speed <= 0.0 {
-            0.0
+        st.speed.abs() * st.speed_param.map_or(1.0, |sp| params[sp as usize]) / self.length(s, params)
+    }
+
+    /// The part of a cross-fade of `duration` that passes in a second. One that is not in seconds follows the state
+    /// being left as it plays now, and stands still with it (recorded, ADR 0183).
+    fn fade_rate(&self, duration: f32, fixed: bool, leaving: StateIndex, params: &[f32]) -> f32 {
+        if fixed {
+            1.0 / duration
         } else {
-            self.length(s, params) / speed
+            self.rate(leaving, params).abs() / duration
         }
     }
 
@@ -124,10 +132,7 @@ impl Ctx<'_> {
         p.prev = p.time;
         p.time = match s.time_param {
             Some(tp) => params[tp as usize],
-            None => {
-                let speed = s.speed * s.speed_param.map_or(1.0, |sp| params[sp as usize]);
-                p.time + dt * speed / self.length(p.state, params)
-            }
+            None => p.time + dt * self.rate(p.state, params),
         };
     }
 
@@ -175,6 +180,8 @@ fn exit_reached(p: &Playing, e: f32) -> bool {
 /// The normalised time at which the exit time `e` was reached during the last advance of `p`, if it was.
 fn exit_point(p: &Playing, e: f32) -> Option<f32> {
     let (prev, cur) = (p.prev, p.time);
+    // Unity takes a negative exit time for 0 (recorded, ADR 0183).
+    let e = e.max(0.0);
     let mut point = if e < 1.0 { (prev - e).ceil().max(0.0) + e } else { e };
     if point <= prev {
         if e >= 1.0 {
@@ -217,7 +224,7 @@ impl LayerRun {
         }
         let a = self.active.as_mut()?;
         ctx.advance(&mut a.to, params, dt);
-        a.progress += dt / a.duration;
+        a.progress += dt * ctx.fade_rate(a.duration, a.fixed, self.leaving, params);
         if a.progress < 1.0 {
             return None;
         }
@@ -309,15 +316,6 @@ impl LayerRun {
             TransitionDest::State { state: s } => s,
             TransitionDest::Exit => ctx.entry(params),
         };
-        let owner = match t {
-            TransitionRef::State(s, _) => s,
-            TransitionRef::Any(_) => self.target(),
-        };
-        let duration = if tr.fixed_duration {
-            tr.duration
-        } else {
-            tr.duration * ctx.length(owner, params)
-        };
         let mut exited = [None; 2];
         if let Some(old) = self.active.take() {
             exited[0] = Some(old.to.state);
@@ -330,7 +328,10 @@ impl LayerRun {
         // A transition taken at its exit time starts there: the rest of the frame already counts (recorded, #54).
         let over = match (&self.from, t) {
             (From::State(p), TransitionRef::State(s, _)) if tr.has_exit_time && p.state == s => {
-                exit_point(p, tr.exit_time).map_or(0.0, |at| (p.time - at) * ctx.seconds(s, params))
+                match exit_point(p, tr.exit_time) {
+                    Some(at) if ctx.state(s).time_param.is_none() => (p.time - at) / ctx.rate(s, params),
+                    _ => 0.0,
+                }
             }
             _ => 0.0,
         };
@@ -338,11 +339,17 @@ impl LayerRun {
         if over > 0.0 {
             ctx.advance(&mut to, params, over);
         }
-        if duration > over {
+        let progress = if tr.duration > 0.0 {
+            over * ctx.fade_rate(tr.duration, tr.fixed_duration, self.leaving, params)
+        } else {
+            1.0
+        };
+        if progress < 1.0 {
             self.active = Some(Active {
                 to,
-                progress: over / duration,
-                duration,
+                progress,
+                duration: tr.duration,
+                fixed: tr.fixed_duration,
                 which: t,
             });
         } else {

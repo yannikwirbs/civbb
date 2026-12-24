@@ -21,6 +21,19 @@ pub struct Leaf {
     pub mirror: bool,
 }
 
+/// Where in its cycle a state is.
+#[derive(Clone, Copy, Debug)]
+pub struct Phase {
+    /// Normalised time, without the cycle offset.
+    pub time: f32,
+    /// Cycle offset; only looping clips have one (recorded, ADR 0183).
+    pub offset: f32,
+    /// Plays from the end to the start.
+    pub reversed: bool,
+    /// Plays humanoid muscles mirrored.
+    pub mirror: bool,
+}
+
 /// Seconds a motion takes at speed 1: blend trees average their clips' lengths (divided by time scale) by
 /// weight. Empty states and zero-length clips count as 1 s (ADR 0008).
 pub fn length(motion: Option<&Motion>, clips: &[BoundClip], params: &[f32]) -> f32 {
@@ -31,6 +44,7 @@ pub fn length(motion: Option<&Motion>, clips: &[BoundClip], params: &[f32]) -> f
     if weight > 0.0 && sum > 0.0 { sum / weight } else { 1.0 }
 }
 
+/// `scale` is the time scale of the child `m` is; a tree as a child ignores it (recorded, ADR 0183).
 fn weighted_length(
     m: &Motion,
     clips: &[BoundClip],
@@ -48,8 +62,13 @@ fn weighted_length(
         }
         Motion::BlendTree(tree) => each_weight(tree, params, |i, cw| {
             let child = &tree.children[i];
-            let s = scale * child.time_scale.abs();
-            if cw > 0.0 && s > 0.0 {
+            // Unity plays time scale 0 at 0.01.
+            let s = if child.time_scale == 0.0 {
+                0.01
+            } else {
+                child.time_scale.abs()
+            };
+            if cw > 0.0 {
                 weighted_length(&child.motion, clips, params, w * cw, s, sum, weight);
             }
         }),
@@ -65,61 +84,45 @@ pub fn loops(motion: Option<&Motion>, clips: &[BoundClip]) -> bool {
     }
 }
 
-/// Appends the clips `motion` plays at `normalized` time (cycle offset included) with weights above 0.
-/// Blend tree children share the normalised time, shifted by their cycle offsets; a child's mirror flips `mirror`
-/// (Unity combines them by exclusive or).
-pub fn leaves(
-    motion: &Motion,
-    clips: &[BoundClip],
-    params: &[f32],
-    normalized: f32,
-    mirror: bool,
-    out: &mut Vec<Leaf>,
-) {
-    collect(motion, clips, params, normalized, 1.0, mirror, out);
+/// Appends the clips `motion` plays at `phase` with weights above 0. Blend tree children share the normalised time;
+/// a clip's child shifts it by its cycle offset and turns it round with a negative time scale, a tree's child does
+/// neither (recorded, ADR 0183). A child's mirror flips the phase's (Unity combines them by exclusive or).
+pub fn leaves(motion: &Motion, clips: &[BoundClip], params: &[f32], phase: Phase, out: &mut Vec<Leaf>) {
+    collect(motion, clips, params, phase, 1.0, out);
 }
 
-fn collect(
-    m: &Motion,
-    clips: &[BoundClip],
-    params: &[f32],
-    normalized: f32,
-    w: f32,
-    mirror: bool,
-    out: &mut Vec<Leaf>,
-) {
+fn collect(m: &Motion, clips: &[BoundClip], params: &[f32], phase: Phase, w: f32, out: &mut Vec<Leaf>) {
     match m {
         Motion::Clip { clip: c } => out.push(Leaf {
             clip: *c,
-            time: clip_time(&clips[*c as usize], normalized),
+            time: clip_time(&clips[*c as usize], phase),
             weight: w,
-            mirror,
+            mirror: phase.mirror,
         }),
         Motion::BlendTree(tree) => each_weight(tree, params, |i, cw| {
             let child = &tree.children[i];
             if cw > 0.0 {
-                collect(
-                    &child.motion,
-                    clips,
-                    params,
-                    normalized + child.cycle_offset,
-                    w * cw,
-                    mirror != child.mirror,
-                    out,
-                );
+                let mut phase = phase;
+                phase.mirror ^= child.mirror;
+                if matches!(child.motion, Motion::Clip { .. }) {
+                    phase.offset += child.cycle_offset;
+                    phase.reversed ^= child.time_scale < 0.0;
+                }
+                collect(&child.motion, clips, params, phase, w * cw, out);
             }
         }),
     }
 }
 
-/// Seconds into `clip` at a normalised time: wrapped for looping clips, clamped otherwise.
-pub fn clip_time(clip: &BoundClip, normalized: f32) -> f32 {
+/// Seconds into `clip`: the normalised time is wrapped for looping clips and clamped otherwise, then turned round.
+fn clip_time(clip: &BoundClip, phase: Phase) -> f32 {
     let n = if clip.looping {
-        normalized - normalized.floor()
+        let n = phase.time + phase.offset;
+        n - n.floor()
     } else {
-        normalized.clamp(0.0, 1.0)
+        phase.time.clamp(0.0, 1.0)
     };
-    n * clip.length
+    clip.length * if phase.reversed { 1.0 - n } else { n }
 }
 
 /// Child weights of a blend tree for the current parameters, in child order.
@@ -223,56 +226,58 @@ fn each_weight(tree: &BlendTree, params: &[f32], mut f: impl FnMut(usize, f32)) 
     }
 }
 
-/// Barycentric weights of the two directions around `p` and the centre child (at the origin): inside their
-/// triangle the centre takes the rest, outside the two directions are normalised (ADR 0009).
+/// Barycentric weights of the nearest direction on each side of `p` and the centre child (at the origin); beyond their
+/// triangle the two are normalised. The centre's part is shared by all children when there is no centre. This is
+/// Unity's rule with its edge cases (recorded, ADR 0183): a direction `p` lies on counts as clockwise of it, with
+/// nothing on one side everything goes to the centre, and between two opposite directions either the centre or nothing
+/// plays, depending on the side.
 pub fn simple_directional(points: &[[f32; 2]], p: [f32; 2]) -> Vec<f32> {
     let mut w = vec![0.0; points.len()];
-    let centre = points.iter().position(|q| q[0] == 0.0 && q[1] == 0.0);
-    let mut dirs: Vec<(f32, usize)> = (0..points.len())
-        .filter(|&i| Some(i) != centre)
-        .map(|i| (points[i][1].atan2(points[i][0]), i))
-        .collect();
-    dirs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let at_origin = p[0] == 0.0 && p[1] == 0.0;
-    match (centre, dirs.is_empty() || at_origin) {
-        (Some(c), true) => {
-            w[c] = 1.0;
-            return w;
+    if points.len() == 1 {
+        return vec![1.0];
+    }
+    let mut centre = None;
+    // The best aligned direction clockwise of `p` and counter-clockwise of it, with its alignment.
+    let mut sides: [Option<(f32, usize)>; 2] = [None, None];
+    for (i, q) in points.iter().enumerate() {
+        let len = (q[0] * q[0] + q[1] * q[1]).sqrt();
+        if len == 0.0 {
+            centre = centre.or(Some(i));
+            continue;
         }
-        (None, true) => {
-            let n = dirs.len().max(1) as f32;
-            for &(_, i) in &dirs {
-                w[i] = 1.0 / n;
+        let n = [q[0] / len, q[1] / len];
+        let dot = n[0] * p[0] + n[1] * p[1];
+        let side = &mut sides[usize::from(n[0] * p[1] - n[1] * p[0] <= 0.0)];
+        if side.is_none_or(|(best, _)| dot > best) {
+            *side = Some((dot, i));
+        }
+    }
+    let mut rest = 1.0;
+    if p != [0.0, 0.0]
+        && let [Some((_, a)), Some((_, b))] = sides
+    {
+        let (pa, pb) = (points[a], points[b]);
+        let det = pb[1] * pa[0] - pb[0] * pa[1];
+        let (wa, wb) = ((pb[1] * p[0] - pb[0] * p[1]) / det, (pa[0] * p[1] - pa[1] * p[0]) / det);
+        rest = 1.0 - wa - wb;
+        if rest < 0.0 {
+            rest = 0.0;
+            // Opposite directions: both infinite, and Unity's not-a-number weights play nothing.
+            if (wa + wb).is_finite() {
+                (w[a], w[b]) = (wa / (wa + wb), wb / (wa + wb));
             }
-            return w;
+        } else if rest > 1.0 {
+            rest = 1.0;
+        } else {
+            (w[a], w[b]) = (wa, wb);
         }
-        _ => {}
     }
-    // The directions just clockwise and counter-clockwise of p, wrapping around.
-    let angle = p[1].atan2(p[0]);
-    let k = dirs.partition_point(|d| d.0 <= angle);
-    let a = dirs[(k + dirs.len() - 1) % dirs.len()].1;
-    let b = dirs[k % dirs.len()].1;
-    let (pa, pb) = (points[a], points[b]);
-    let det = pa[0] * pb[1] - pa[1] * pb[0];
-    let (mut wa, mut wb) = if a == b || det.abs() < 1e-9 {
-        // One direction (or two opposite ones): project onto the nearer.
-        let len2 = pa[0] * pa[0] + pa[1] * pa[1];
-        (((p[0] * pa[0] + p[1] * pa[1]) / len2).max(0.0), 0.0)
-    } else {
-        ((p[0] * pb[1] - p[1] * pb[0]) / det, (pa[0] * p[1] - pa[1] * p[0]) / det)
-    };
-    wa = wa.max(0.0);
-    wb = wb.max(0.0);
-    let sum = wa + wb;
-    if sum > 1.0 || (centre.is_none() && sum > 0.0) {
-        wa /= sum;
-        wb /= sum;
-    }
-    w[a] += wa;
-    w[b] += wb;
-    if let Some(c) = centre {
-        w[c] = (1.0 - wa - wb).max(0.0);
+    match centre {
+        Some(c) => w[c] = rest,
+        None => {
+            let share = rest / points.len() as f32;
+            w.iter_mut().for_each(|w| *w += share);
+        }
     }
     w
 }

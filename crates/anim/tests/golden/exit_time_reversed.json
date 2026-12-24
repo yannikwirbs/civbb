@@ -1,0 +1,45 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #252): exit times count the time played whatever the sign of the state's speed, a negative one counts as 0 (fires at 1), and time that runs backwards by a speed parameter reaches none. Destinations go from 10 to 11.",
+  "nodes": [{"name": "at75"}, {"name": "fade"}, {"name": "fast"}, {"name": "negative"}, {"name": "into"}, {"name": "into_offset"}, {"name": "backwards"}, {"name": "both"}],
+  "params": [{"name": "neg", "kind": "float", "default": -1}],
+  "clips": {
+    "Rat75": {"length": 1, "curves": [["at75.x", [[0, 0], [1, 1]]]]},
+    "Dat75": {"length": 1, "curves": [["at75.x", [[0, 10], [1, 11]]]]},
+    "Rfade": {"length": 1, "curves": [["fade.x", [[0, 0], [1, 1]]]]},
+    "Dfade": {"length": 1, "curves": [["fade.x", [[0, 10], [1, 11]]]]},
+    "Rfast": {"length": 1, "curves": [["fast.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Dfast": {"length": 1, "curves": [["fast.x", [[0, 10], [1, 11]]]], "looping": true},
+    "Rnegative": {"length": 1, "curves": [["negative.x", [[0, 0], [1, 1]]]]},
+    "Dnegative": {"length": 1, "curves": [["negative.x", [[0, 10], [1, 11]]]]},
+    "Rinto": {"length": 1, "curves": [["into.x", [[0, 0], [1, 1]]]]},
+    "Dinto": {"length": 1, "curves": [["into.x", [[0, 10], [1, 11]]]]},
+    "Rinto_offset": {"length": 1, "curves": [["into_offset.x", [[0, 0], [1, 1]]]]},
+    "Dinto_offset": {"length": 1, "curves": [["into_offset.x", [[0, 10], [1, 11]]]]},
+    "Rbackwards": {"length": 1, "curves": [["backwards.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Dbackwards": {"length": 1, "curves": [["backwards.x", [[0, 10], [1, 11]]]], "looping": true},
+    "Rboth": {"length": 1, "curves": [["both.x", [[0, 0], [1, 1]]]]},
+    "Dboth": {"length": 1, "curves": [["both.x", [[0, 10], [1, 11]]]]}
+  },
+  "layers": [
+    {"name": "Lat75", "states": [{"name": "a", "motion": {"clip": "Rat75"}, "wd": true, "speed": -1, "transitions": [{"to": "b", "exit_time": 0.75}]}, {"name": "b", "motion": {"clip": "Dat75"}, "wd": true}]},
+    {"name": "Lfade", "states": [{"name": "a", "motion": {"clip": "Rfade"}, "wd": true, "speed": -1, "transitions": [{"to": "b", "exit_time": 0.75, "duration": 0.3}]}, {"name": "b", "motion": {"clip": "Dfade"}, "wd": true}]},
+    {"name": "Lfast", "states": [{"name": "a", "motion": {"clip": "Rfast"}, "wd": true, "speed": -2, "transitions": [{"to": "b", "exit_time": 0.75}]}, {"name": "b", "motion": {"clip": "Dfast"}, "wd": true}]},
+    {"name": "Lnegative", "states": [{"name": "a", "motion": {"clip": "Rnegative"}, "wd": true, "speed": -1, "transitions": [{"to": "b", "exit_time": -0.25}]}, {"name": "b", "motion": {"clip": "Dnegative"}, "wd": true}]},
+    {"name": "Linto", "states": [{"name": "a", "motion": {"clip": "Rinto"}, "wd": true, "transitions": [{"to": "b", "exit_time": 0.25}]}, {"name": "b", "motion": {"clip": "Dinto"}, "wd": true, "speed": -1}]},
+    {"name": "Linto_offset", "states": [{"name": "a", "motion": {"clip": "Rinto_offset"}, "wd": true, "transitions": [{"to": "b", "exit_time": 0.25, "offset": 0.2}]}, {"name": "b", "motion": {"clip": "Dinto_offset"}, "wd": true, "speed": -1}]},
+    {"name": "Lbackwards", "states": [{"name": "a", "motion": {"clip": "Rbackwards"}, "wd": true, "speed_param": "neg", "transitions": [{"to": "b", "exit_time": 0.25}]}, {"name": "b", "motion": {"clip": "Dbackwards"}, "wd": true}]},
+    {"name": "Lboth", "states": [{"name": "a", "motion": {"clip": "Rboth"}, "wd": true, "speed": -1, "speed_param": "neg", "transitions": [{"to": "b", "exit_time": 0.25}]}, {"name": "b", "motion": {"clip": "Dboth"}, "wd": true}]}
+  ],
+  "dt": 0.15,
+  "frames": [
+    {"expect": {"at75.x": 0.85, "fade.x": 0.85, "fast.x": 0.7, "negative.x": 0.85, "into.x": 0.15, "into_offset.x": 0.15, "backwards.x": 0.85, "both.x": 1, "Lat75": "a", "Lfade": "a", "Lfast": "a", "Lnegative": "a", "Linto": "a", "Linto_offset": "a", "Lbackwards": "a", "Lboth": "a"}},
+    {"expect": {"at75.x": 0.7, "fade.x": 0.7, "fast.x": 0.4, "negative.x": 0.7, "into.x": 10.95, "into_offset.x": 10.75, "backwards.x": 0.7, "both.x": 1, "Lat75": "a", "Lfade": "a", "Lfast": "a", "Lnegative": "a", "Linto": "b", "Linto_offset": "b", "Lbackwards": "a", "Lboth": "a"}},
+    {"expect": {"at75.x": 0.55, "fade.x": 0.55, "fast.x": 10.075, "negative.x": 0.55, "into.x": 10.8, "into_offset.x": 10.6, "backwards.x": 0.55, "both.x": 1, "Lat75": "a", "Lfade": "a", "Lfast": "b", "Lnegative": "a", "Linto": "b", "Linto_offset": "b", "Lbackwards": "a", "Lboth": "a"}},
+    {"expect": {"at75.x": 0.4, "fade.x": 0.4, "fast.x": 10.225, "negative.x": 0.4, "into.x": 10.65, "into_offset.x": 10.45, "backwards.x": 0.4, "both.x": 1, "Lat75": "a", "Lfade": "a", "Lfast": "b", "Lnegative": "a", "Linto": "b", "Linto_offset": "b", "Lbackwards": "a", "Lboth": "a"}},
+    {"expect": {"at75.x": 10, "fade.x": 0.25, "fast.x": 10.375, "negative.x": 0.25, "into.x": 10.5, "into_offset.x": 10.3, "backwards.x": 0.25, "both.x": 1, "Lat75": "b", "Lfade": "a", "Lfast": "b", "Lnegative": "a", "Linto": "b", "Linto_offset": "b", "Lbackwards": "a", "Lboth": "a"}},
+    {"expect": {"at75.x": 10.15, "fade.x": 5.125, "fast.x": 10.525, "negative.x": 0.1, "into.x": 10.35, "into_offset.x": 10.15, "backwards.x": 0.1, "both.x": 1, "Lat75": "b", "Lfade": "a", "Lfast": "b", "Lnegative": "a", "Linto": "b", "Linto_offset": "b", "Lbackwards": "a", "Lboth": "a"}},
+    {"expect": {"at75.x": 10.3, "fade.x": 10.3, "fast.x": 10.675, "negative.x": 10.05, "into.x": 10.2, "into_offset.x": 10, "backwards.x": 0.95, "both.x": 1, "Lat75": "b", "Lfade": "b", "Lfast": "b", "Lnegative": "b", "Linto": "b", "Linto_offset": "b", "Lbackwards": "a", "Lboth": "a"}},
+    {"expect": {"at75.x": 10.45, "fade.x": 10.45, "fast.x": 10.825, "negative.x": 10.2, "into.x": 10.05, "into_offset.x": 10, "backwards.x": 0.8, "both.x": 1, "Lat75": "b", "Lfade": "b", "Lfast": "b", "Lnegative": "b", "Linto": "b", "Linto_offset": "b", "Lbackwards": "a", "Lboth": "a"}},
+    {"expect": {"at75.x": 10.6, "fade.x": 10.6, "fast.x": 10.975, "negative.x": 10.35, "into.x": 10, "into_offset.x": 10, "backwards.x": 0.65, "both.x": 1, "Lat75": "b", "Lfade": "b", "Lfast": "b", "Lnegative": "b", "Linto": "b", "Linto_offset": "b", "Lbackwards": "a", "Lboth": "a"}}
+  ]
+}

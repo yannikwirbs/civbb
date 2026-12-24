@@ -498,11 +498,11 @@ fn an_interruption_blends_from_a_static_snapshot() {
 
 #[test]
 fn motion_time_and_cycle_offset_pick_the_sample_time() {
-    // A.x goes 0 -> 10 over the clip.
+    // A.x goes 0 -> 10 over the clip, which loops: Unity ignores the offset otherwise (golden speeds.json).
     let clip = keyed_clip(
         &[(0.0, 0.0), (1.0, 10.0)],
         1.0,
-        false,
+        true,
         Target::Node {
             node: A,
             property: NodeProperty::Translation { component: 0 },

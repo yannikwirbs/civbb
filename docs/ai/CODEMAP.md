@@ -586,6 +586,7 @@ Internal deps: none
 - `docs/adr/0180-what-does-not-fit-is-left-out.md`: 0180: An avatar that does not fit in video memory is left out
 - `docs/adr/0181-a-zip-a-friend-can-start.md`: 0181: A zip a friend can start, a certificate that stays, a version for every wire
 - `docs/adr/0182-who-falls-off-the-world-comes-back.md`: 0182: Who falls off the world comes back to a free place
+- `docs/adr/0183-speeds-durations-and-directions-as-recorded.md`: 0183: Speeds, offsets, normalised durations and directional trees as recorded in Unity
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-data.md`: Lessons: avatar data

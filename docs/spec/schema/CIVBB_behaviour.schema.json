@@ -391,7 +391,7 @@
       "description": "A child of a blend tree.",
       "properties": {
         "cycle_offset": {
-          "description": "Normalised time offset.",
+          "description": "Normalised time offset of a looping clip; a child that is a tree ignores it.",
           "format": "float",
           "type": "number"
         },
@@ -429,7 +429,7 @@
           "type": "number"
         },
         "time_scale": {
-          "description": "Speed multiplier.",
+          "description": "Speed multiplier of a clip, backwards when negative; 0 counts as 0.01, and a child that is a tree ignores it.",
           "format": "float",
           "type": "number"
         }
@@ -1655,7 +1655,7 @@
           "type": "array"
         },
         "cycle_offset": {
-          "description": "Normalised start offset.",
+          "description": "Normalised start offset of looping clips, kept in 0 to 1.",
           "format": "float",
           "type": "number"
         },
@@ -1698,12 +1698,12 @@
           "type": "string"
         },
         "speed": {
-          "description": "Playback speed multiplier.",
+          "description": "Playback speed multiplier; a negative one plays the motion from its end to its start.",
           "format": "float",
           "type": "number"
         },
         "speed_param": {
-          "description": "Parameter multiplied into `speed`.",
+          "description": "Parameter multiplied into `speed`; a negative value runs the state's time backwards.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -1935,7 +1935,7 @@
           "type": "number"
         },
         "fixed_duration": {
-          "description": "`duration` in seconds when true, else normalised to the source state length.",
+          "description": "`duration` in seconds when true, else in the normalised time of the state being left.",
           "type": "boolean"
         },
         "has_exit_time": {
