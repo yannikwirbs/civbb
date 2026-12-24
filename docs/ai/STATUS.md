@@ -14,16 +14,15 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 **First for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
 is the guide (ADR 0181). Nothing should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-Code, in this order: #253 (node scale: Megumi's hair is 15 mm off; touches core, client, render and pipeline), #251 (MToon 0.x, normal
-maps without tangents), then #224 (microphone processing; needs an ADR on libraries and their licences), #258 (a test of the
-assembled client), #203 (reconnect), #250; #264 and #265 are what #263 left. Parity will move with #253: look at each
-difference. As a sprint: #251 or #255 with #224; #253 alone, and #254 after it. #205 needs `corpus/local`, #200 needs #212: neither
-for a sprint worker. #212 is three issues (its last comment).
+Code, in this order: #254 (PhysBones under mirrored and zero scale; its last comment says what #253 left), #255 (importer:
+int parameters read as floats, hostile sources), #264 and #265 (animator), #266 (what MToon 0.x import still leaves out).
+As a sprint: #254, #255 and #264 are in different crates. #205 needs `corpus/local`, #200 needs #212: neither for a sprint worker.
+#212 is three issues (its last comment).
 
 A question for the owner is open in #97 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
-cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`;
+cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e` (all need `--merged`);
 `slot-b` and `slot-c` exist without builds. Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only. Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
@@ -44,7 +43,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s61-263` (rest views equal to s60-252; no red state left on HAOLAN and Tessakuchan).
+  Last full run: `corpus/local/unity-ref/scores/s62-253` (equal to s61-263 but for Megumi, which got better).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -62,6 +61,15 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - Joining (#218): everyone stands on a ring facing the middle; nobody slides in.
   - Voice (#222, #223): turn while the other talks; walk from 1 m to past 25 m: it fades without a cut. Is 10 m loud enough
     (`Falloff::default()`, `near`)? Switch Windows' default devices while someone talks.
+  - Microphone processing (#224), alone, on speakers: `cargo test --release -p civbb-audio --test process by_hand -- --ignored
+    --nocapture` records 25 s: speak and type, be quiet from 10 to 18 s while a voice plays, speak again. Compare
+    `scratch/microphone-before.wav` and `-after.wav`. With a second person and `--voice open`, one on speakers: does the other
+    hear themselves, are words swallowed when both talk? On headphones: is the start of a sentence cut? Toggles: Voice, Microphone.
+  - Reconnecting (#203): pull one side's Wi-Fi for a minute: after about 10 s the title says "reconnecting", 5 s later the others
+    vanish; back on, within 15 s you are in the same spot, seen and heard. Stop the node for half a minute and start it again:
+    everyone returns by themselves. Let a PC or headset sleep while in an instance. Is the menu's "Voice (reconnecting)" enough in VR?
+  - Materials and mirrored parts (#251, #253): AliciaSolid's face is lit, Seed-san's clothes show folds, VRM_COKORO's yellow glows
+    less. An accessory mirrored by scale X = -1 with a single-sided material looks as in Unity.
   - Avatar sounds (#226): `target/release/civbb-client view scratch/kohzie.civpkg --key corpus/local/unity-ref/key.pub`:
     one sound as it appears, `--copies 4` for several, `--avatar-sounds 0` for none. Loud enough beside a voice?
   - Eyes (#178): `view <a package with eyes> --key <key.pub> --copies 4`: they blink at different times; from within 4 m in
@@ -96,8 +104,6 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-24 (59): fourth sprint, eight issues closed: #244 (ADR 0178), #245 (ADR 0179), #246 (ADR 0180), #247, #248 (ADR 0182), #249,
-  #257 (ADR 0181), #259. The full review checked and filed (#244 to #261), #262. Parity unchanged. Load test as before (80 players 10.5 MB/s, 0.38 cores; all talking 17.2 MB/s, 1.42 cores, nobody dropped). Next: #202, #252.
 - 2026-12-24 (60): #252 closed: negative speeds, cycle offsets, normalised durations, directional trees (ADR 0183) and additive layers
   (ADR 0184) as recorded in Unity, ten golden cases. Two of the review's expected values were wrong: Unity does grow additive
   layers over held slots and plays nothing between opposite directions. Filed #263. Parity unchanged. Next: #263.
@@ -105,3 +111,5 @@ The newest three; `SESSIONS.md` has them all.
   group evaluates alone, values are held only while a Write Defaults off motion plays, motionless states freeze or pass through.
   Parity: rest unchanged, Cokoro seated 0.52 to 0.11, Tessakuchan prone 0.42 to 0.07, HAOLAN without red states. The animator costs 2
   to 8 µs more per avatar. Filed #264, #265. Next: #202, #253.
+- 2026-12-24 (62): fifth sprint, seven issues closed: #224 (ADR 0187), #243 (ADR 0191), #250 (ADR 0188), #251 (ADR 0186), #253 (ADR 0189),
+  #258 and #203 (ADR 0190). Parity: Megumi's hair better in all four views, the other 924 views equal. Filed #266, #267. Next: #202, #254.

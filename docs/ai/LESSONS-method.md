@@ -133,3 +133,7 @@ run that takes minutes.
   removes, so tests with tones need the processing off (#224).
 - One NaN stays in AEC3's filters for ever, and digital silence makes `nnnoiseless` 0.5.2 seven times slower (denormals); `Processor`
   handles both. Opening another output leaves a hole of 26 to 131 ms, too close to jitter to detect by time: count opened devices (#224).
+- A `Voice` in a test needs its mixer rendered in real time: with the mixer dropped nothing drains, and `speaking()` never says that
+  anyone talks (#203).
+- The lean avatar has no muscle frames, so `defaults::apply` does nothing to it: derive them as the importers do
+  (`civbb_anim::frames::derive`) (#258).

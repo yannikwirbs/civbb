@@ -879,6 +879,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   codes in table order LSB first, cut at 128 B). `view --connect <host:port> --cert <node.der> [--instance <id>]`
   (IPv4 first). `civbb-node` is a client dev-dependency; `tests/net.rs` (packing, 30 Hz to a second client with the
   frame median within noise of a runtime without the network, refusal and closed node end it, the player walks on).
+- Reconnecting (#203, ADR 0190): `net::link::run` repeats `session` (`Far` holds what outlives a connection) until `End::Over` or the
+  link is dropped (`Ended`: over for good); `End::Lost` waits `pause` (1 to 15 s). `Event::Lost` / `Status::Lost`, then `Joined`
+  again. `Network::held`: players from before, dropped after `HOLD` 5 s, at `Present`, or when numbers start anew.
+  `Link::numbering()` / `Line::numbering()` count that (clock over 1 s behind, or own number not above the last); it triggers
+  `Hearing::forget` and clears the voice thread's speakers. Tests: `tests/reconnect.rs`. The node's side: #267.
+- `tests/viewer.rs` (#258): two viewers through a node by `view::run_watched`. `load_avatar`, `find_package` and `finder` are in
+  `package.rs`.
 - Places on joining (#218, ADR 0167): `spawn::place(world, id, taken, scale)` gives rings of 2 to 11.6 m around the
   origin, facing the middle, on free ground, `CLEAR` 1 m from others. `net::place_system` (`PosesIn`, after `vr_system`,
   before `player_system`) moves the player once, when joined, `Event::Present` has come and `Player::island` is set. No
