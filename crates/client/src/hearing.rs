@@ -39,8 +39,10 @@ impl Default for Other {
 pub struct Hearing {
     /// Only people close by are heard ([`EARMUFFS`]), their avatars' sounds likewise.
     pub earmuffs: bool,
-    /// Everyone whose settings were changed, also after they left. The node gives no number twice in a session.
+    /// Everyone whose settings were changed, also after they left. The node gives no number twice until it starts anew.
     others: HashMap<PlayerId, Other>,
+    /// How often that happened ([`Hearing::forget`]).
+    numbering: u32,
     /// The mixer the volume goes to, and what it was set to if not 1.
     mixer: Option<mixer::Control>,
     volume: Option<f32>,
@@ -77,6 +79,17 @@ impl Hearing {
     /// The same, to change it.
     pub fn other_mut(&mut self, player: PlayerId) -> &mut Other {
         self.others.entry(player).or_default()
+    }
+
+    /// The players have new numbers: nobody inherits the settings of another who had the same.
+    pub fn forget(&mut self) {
+        self.others.clear();
+        self.numbering += 1;
+    }
+
+    /// Changes when the players have new numbers.
+    pub fn numbering(&self) -> u32 {
+        self.numbering
     }
 
     /// The gain of `player`'s voice, before distance.

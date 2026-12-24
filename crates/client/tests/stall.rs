@@ -205,7 +205,7 @@ fn talk_through(whose: Whose, stall: Stall, lengths: &[Duration]) {
         while other.poll().is_some() {}
         while let Some(event) = stalls.poll() {
             match event {
-                Event::Ended(why) => ended = Some((start.elapsed(), why)),
+                Event::Lost(why) | Event::Ended(why) => ended = Some((start.elapsed(), why)),
                 Event::Pose { .. } => seen.push(Instant::now()),
                 _ => {}
             }

@@ -2,7 +2,7 @@
 //! pings on the control stream, taken from the pong with the shortest round trip of the last few.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::time::Instant;
 
 /// Pongs the estimate picks from: the last 16 s at one ping a second.
@@ -16,6 +16,8 @@ const LATEST: u64 = 1 << 53;
 pub struct Clock {
     epoch: Instant,
     offset: AtomicI64,
+    /// How often the node began to number its players anew: whatever is kept by [`civbb_protocol::PlayerId`] is about others.
+    numbering: AtomicU32,
 }
 
 impl Default for Clock {
@@ -23,6 +25,7 @@ impl Default for Clock {
         Clock {
             epoch: Instant::now(),
             offset: AtomicI64::new(0),
+            numbering: AtomicU32::new(0),
         }
     }
 }
@@ -41,6 +44,16 @@ impl Clock {
     /// Sets the estimated server clock minus the local one.
     pub fn set(&self, offset: i64) {
         self.offset.store(offset, Ordering::Relaxed);
+    }
+
+    /// Changes when the node's players are numbered anew.
+    pub fn numbering(&self) -> u32 {
+        self.numbering.load(Ordering::Relaxed)
+    }
+
+    /// The node numbers its players anew.
+    pub(crate) fn renumber(&self) {
+        self.numbering.fetch_add(1, Ordering::Relaxed);
     }
 }
 

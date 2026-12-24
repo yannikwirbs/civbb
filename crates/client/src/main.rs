@@ -81,7 +81,8 @@ that strength (default 1 in the headset, 0 on the desktop); --seated lifts you t
 puts moving, turning (sideways), running (a full push) and the menu (the stick's click) on that hand's stick
 (ADR 0131). The menu's Locomotion page sets all three. --connect joins instance --instance (default 1) of the node
 at that address, trusting only the certificate `civbb-node serve --cert` wrote, and sends the player's pose at 30
-Hz; the title shows the connection, and a refusal or disconnect is printed while the player keeps running (ADR 0140).
+Hz; the title shows the connection. A lost one is tried again until it is there or the node refuses, while the player
+keeps running (ADRs 0140, 0190).
 Once joined, the player is moved to a free place on a ring around the origin, facing the middle (ADR 0167).
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
 others in --cache, a directory of packages of any name, signed by a key in --key; the viewer copies its

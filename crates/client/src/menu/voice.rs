@@ -13,6 +13,7 @@ use civbb_protocol::PlayerId;
 
 use super::control;
 use crate::hearing::{Devices, Hearing, LOUDEST};
+use crate::net::{Network, Status};
 use crate::player::Input;
 use crate::sounds::AvatarSounds;
 use crate::voice::{Talk, Voice};
@@ -49,6 +50,18 @@ pub(crate) struct Controls<'w> {
     voice: Option<ResMut<'w, Voice>>,
     sounds: Option<ResMut<'w, AvatarSounds>>,
     devices: Option<ResMut<'w, Devices>>,
+    net: Option<Res<'w, Network>>,
+}
+
+impl Controls<'_> {
+    /// The page's name, which also says when there is nobody to talk to.
+    fn name(&self) -> &'static str {
+        match self.net.as_ref().map(|n| &n.status) {
+            Some(Status::Lost(_)) => "Voice (reconnecting)",
+            Some(Status::Ended(_)) => "Voice (disconnected)",
+            _ => "Voice",
+        }
+    }
 }
 
 /// Another player as the page lists it.
@@ -66,6 +79,8 @@ struct Other {
 #[derive(Default)]
 pub(super) struct Page {
     others: Vec<Other>,
+    /// The [`Hearing::numbering`] they were listed at. After it, a number is somebody else's: what is set here sets nothing.
+    numbering: u32,
     outputs: Vec<Device>,
     inputs: Vec<Device>,
     /// The devices, being looked for.
@@ -74,12 +89,15 @@ pub(super) struct Page {
     talk: bool,
     /// The talk mode, and whether there are avatars' sounds.
     built: Option<(Option<Talk>, bool)>,
+    /// The page's name as it was built.
+    name: &'static str,
 }
 
 impl Page {
     /// Makes the lists for a menu that opens now: `others` with how far away each is.
     pub fn open(&mut self, controls: &Controls, others: impl Iterator<Item = (PlayerId, f32)>) {
         self.others.clear();
+        self.numbering = controls.hearing.as_ref().map_or(0, |h| h.numbering());
         self.others.extend(others.map(|(player, away)| Other {
             player,
             away,
@@ -112,7 +130,9 @@ impl Page {
             changed = (&outputs, &inputs) != (&self.outputs, &self.inputs);
             (self.outputs, self.inputs) = (outputs, inputs);
         }
-        if let (Some(voice), Some(hearing)) = (&controls.voice, &controls.hearing) {
+        if let (Some(voice), Some(hearing)) = (&controls.voice, &controls.hearing)
+            && hearing.numbering() == self.numbering
+        {
             for other in &mut self.others {
                 let now = Other {
                     talking: voice.speaking(other.player).is_some_and(|s| s.talking),
@@ -123,6 +143,8 @@ impl Page {
                 *other = now;
             }
         }
+        let name = controls.name();
+        changed |= std::mem::replace(&mut self.name, name) != name;
         let built = Some((controls.voice.as_ref().map(|v| v.talk()), controls.sounds.is_some()));
         if self.built != built {
             self.built = built;
@@ -189,7 +211,7 @@ impl Page {
             Some(Talk::Open) => page.push(toggle("Mute me", MUTE, 1)),
             Some(Talk::Off) | None => {}
         }
-        Some(sub("Voice", page))
+        Some(sub(controls.name(), page))
     }
 
     /// Appends the values of the page's entries.
@@ -268,7 +290,9 @@ impl Page {
             }
             _ => {
                 let (k, volume) = ((entry - OTHERS) / 2, (entry - OTHERS) % 2 == 1);
-                if let (Some(hearing), Some(other)) = (&mut controls.hearing, self.others.get(k as usize)) {
+                if let (Some(hearing), Some(other)) = (&mut controls.hearing, self.others.get(k as usize))
+                    && hearing.numbering() == self.numbering
+                {
                     let other = hearing.other_mut(other.player);
                     if volume {
                         other.volume = v * LOUDEST;

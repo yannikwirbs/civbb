@@ -154,6 +154,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/node_lies.rs`: A node that lies (#249): whatever it announces or says the time is, the client ends the connection and keeps running.
 - `tests/parity.rs`: FLIP parity scoring without a device (ADR 0033): FLIP of an image against itself is 0, a known perturbation
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
+- `tests/reconnect.rs`: A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
@@ -606,6 +607,7 @@ Internal deps: none
 - `docs/adr/0187-what-the-microphone-goes-through.md`: 0187: What the microphone goes through: echo cancellation, noise suppression, automatic gain
 - `docs/adr/0188-a-packages-root-has-a-memory-limit.md`: 0188: A package's root has a memory limit, kept by our own CBOR reader
 - `docs/adr/0189-every-axis-of-a-nodes-scale-is-drawn.md`: 0189: Every axis of a node's scale is drawn; the bones are still moved with one
+- `docs/adr/0190-a-lost-connection-is-made-again.md`: 0190: A lost connection is made again by the client
 - `docs/adr/0191-the-encoder-expects-loss.md`: 0191: The voice encoder always expects 5 % of its packets to be lost
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
