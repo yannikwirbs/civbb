@@ -63,7 +63,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - Joining (#218): everyone stands on a ring facing the middle; nobody slides in.
   - Voice (#222, #223): turn while the other talks; walk from 1 m to past 25 m: it fades without a cut. Is 10 m loud enough
     (`Falloff::default()`, `near`)? Switch Windows' default devices while someone talks.
-  - Microphone processing (#224), alone, on speakers: `cargo test --release -p civbb-audio --test process by_hand -- --ignored
+  - Microphone processing (#224), alone, on speakers: `cargo test --release -p civbb-audio --test all by_hand -- --ignored
     --nocapture` records 25 s: speak and type, be quiet from 10 to 18 s while a voice plays, speak again. Compare
     `scratch/microphone-before.wav` and `-after.wav`. With a second person and `--voice open`, one on speakers: does the other
     hear themselves, are words swallowed when both talk? On headphones: is the start of a sentence cut? Toggles: Voice, Microphone.

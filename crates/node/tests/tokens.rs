@@ -1,13 +1,11 @@
 //! A node of a hub (#274, ADR 0204): only a token that its hub signed for this node, this start of it and now lets anybody in,
 //! once; a hub opens instances only on a node that takes its tokens. A node without a hub takes none.
 
-mod client;
-
+use crate::client::Client;
 use civbb_node::admin::{self, Player, Ready};
 use civbb_node::{Config, Node};
 use civbb_protocol::token::{Claims, LIFE, SigningKey};
 use civbb_protocol::{AccountId, ClientControl, InstanceId, NodeId, Refusal, ServerControl, Token, VERSION, hex};
-use client::Client;
 
 const ADMIN: &str = "0123456789abcdef0123456789abcdef";
 

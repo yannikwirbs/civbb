@@ -1,8 +1,7 @@
 //! Opus for voices (ADR 0161): a voice comes back at a voice's bitrate, silence sends nothing, a lost packet is concealed,
 //! and no packet, however broken, panics or gets out of bounds.
 
-mod made;
-
+use crate::made;
 use std::f32::consts::TAU;
 
 use civbb_audio::RATE;

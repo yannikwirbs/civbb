@@ -4,7 +4,8 @@
 //! - `pre-push`: `ci` for the git hook, skipped for exactly the tree it last passed on (`passed.rs`, ADR 0206).
 //! - `test`: tests only the crates changed since `HEAD` and the crates that depend on them; the quick check.
 //! - `arch`: enforces the crate dependency rules from design doc §21.
-//! - `rules`: source rules clippy can't express: no Rust file over 1,000 lines, no `unwrap` outside tests.
+//! - `rules`: source rules clippy can't express: no Rust file over 1,000 lines, no `unwrap` outside tests,
+//!   no test file that never runs.
 //! - `codemap`: regenerates `docs/ai/CODEMAP.md`; `--check` fails if it is stale or a file lacks a module doc.
 //! - `shaders`: compiles `crates/*/shaders/*.slang` to committed SPIR-V with `slangc` (`$VULKAN_SDK/Bin` or PATH);
 //!   `--check` fails if a source changed since (ADR 0021), without needing the compiler.
@@ -185,7 +186,8 @@ fn test_totals(text: &str) -> (u32, u32) {
 }
 
 /// Runs the tests of `packages` (the workspace when empty): with cargo-nextest when it is installed, which runs
-/// test binaries in parallel (full suite 18.7 s -> 9.5 s), plus doctests, which nextest does not run.
+/// test binaries in parallel (full suite 18.7 s -> 9.5 s), plus doctests, which nextest does not run, if there are any:
+/// without one, cargo still compiles the libraries once more for them, up to 18 s after an edit (ADR 0208).
 fn run_tests(packages: &[&str]) -> Result<String, String> {
     let mut scope = Vec::new();
     if packages.is_empty() {
@@ -213,7 +215,42 @@ fn run_tests(packages: &[&str]) -> Result<String, String> {
         "fail",
     ];
     let out = quiet("cargo", &[&run[..], &scope[..]].concat())?;
+    if !doctests()? {
+        return Ok(out);
+    }
     Ok(out + &quiet("cargo", &[&["test", "--doc", "--quiet"], &scope[..]].concat())?)
+}
+
+/// Whether a doc comment in the workspace holds code that rustdoc would run.
+fn doctests() -> Result<bool, String> {
+    let mut files = Vec::new();
+    for p in packages()? {
+        source_files(&p.dir, &mut files);
+    }
+    for f in files.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")) {
+        if has_doctest(&fs::read_to_string(f).map_err(|e| format!("{}: {e}", rel(f)))?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a doc comment in `source` opens a code block that isn't marked as `text`.
+fn has_doctest(source: &str) -> bool {
+    let mut inside = false;
+    for line in source.lines().map(str::trim_start) {
+        let Some(doc) = line.strip_prefix("///").or_else(|| line.strip_prefix("//!")) else {
+            continue;
+        };
+        let Some(language) = doc.trim().strip_prefix("```") else {
+            continue;
+        };
+        if !inside && language != "text" {
+            return true;
+        }
+        inside = !inside;
+    }
+    false
 }
 
 /// Tests the crates changed since `HEAD` (tracked or untracked files) and every crate whose tests depend on them.
@@ -390,13 +427,35 @@ fn arch() -> Result<(), String> {
     }
 }
 
-/// Fails on a Rust file over [`MAX_FILE_LINES`] in any workspace crate, and on `unwrap()` in a crate's `src/`
-/// before its first `#[cfg(test)]` (library and binary code): use `?`, or `expect` with why it cannot fail.
+/// The test files among `names` that are neither a module of `tests/all.rs` nor a program of their own in Cargo.toml:
+/// with `autotests = false` cargo leaves them out without a word (ADR 0208).
+fn unlisted<'a>(names: impl Iterator<Item = &'a str>, all: &str, manifest: &str) -> Vec<&'a str> {
+    let listed = |n: &str| {
+        let (module, path) = (format!("mod {n};"), format!("path = \"tests/{n}.rs\""));
+        all.lines().any(|l| l == module) || manifest.lines().any(|l| l == path)
+    };
+    names.filter(|n| !listed(n)).collect()
+}
+
+/// Fails on a test file that never runs, a Rust file over [`MAX_FILE_LINES`] in any workspace crate, and on `unwrap()` in
+/// a crate's `src/` before its first `#[cfg(test)]` (library and binary code): use `?`, or `expect` with why it cannot fail.
 fn rules() -> Result<(), String> {
     let mut errors = Vec::new();
     for p in packages()? {
         let mut files = Vec::new();
         source_files(&p.dir, &mut files);
+        if let Ok(all) = fs::read_to_string(p.dir.join("tests/all.rs")) {
+            let manifest = p.dir.join("Cargo.toml");
+            let manifest = fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", rel(&manifest)))?;
+            let tests = files.iter().filter(|f| f.parent() == Some(&p.dir.join("tests")));
+            let names = tests.filter_map(|f| f.file_name()?.to_str()?.strip_suffix(".rs"));
+            for name in unlisted(names, &all, &manifest) {
+                errors.push(format!(
+                    "{}/tests/{name}.rs never runs: add it to tests/all.rs",
+                    rel(&p.dir)
+                ));
+            }
+        }
         for f in files.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")) {
             let text = fs::read_to_string(f).map_err(|e| format!("{}: {e}", rel(f)))?;
             let lines = text.lines().count();
@@ -640,5 +699,22 @@ mod tests {
                        \u{1b}[32;1mpassed\u{1b}[0m, \u{1b}[1m3\u{1b}[0m \u{1b}[33;1mskipped\u{1b}[0m\n";
         let doc = "test result: \u{1b}[32mok\u{1b}[0m. 2 passed; 0 failed; 1 ignored; 0 measured\n";
         assert_eq!(test_totals(&(nextest.to_owned() + doc)), (814, 4));
+    }
+
+    #[test]
+    fn only_rust_code_in_doc_comments_is_a_doctest() {
+        assert!(!has_doctest("//! ```text\n//! a layout\n//! ```\nlet s = \"```\";\n"));
+        assert!(has_doctest(
+            "/// ```text\n/// a layout\n/// ```\n    /// ```\n    /// f();\n    /// ```\n"
+        ));
+        assert!(has_doctest("/// ```no_run\n"));
+    }
+
+    #[test]
+    fn a_test_file_nobody_lists_is_found() {
+        let all = "mod voice;\n// mod forgotten;\n";
+        let manifest = "[[test]]\nname = \"all\"\npath = \"tests/all.rs\"\n";
+        let names = ["all", "voice", "forgotten"].into_iter();
+        assert_eq!(unlisted(names, all, manifest), ["forgotten"]);
     }
 }

@@ -11,12 +11,12 @@ use civbb_node::manager::Limits;
 use civbb_node::{Config, Node, admin};
 use civbb_protocol::token::{Claims, SigningKey, VerifyingKey};
 use civbb_protocol::{Token, hex};
-use hub::{Request, Server, text};
 use serde_json::{Value, json};
+use server::{Request, Server, text};
 
 #[path = "../../hub/tests/client/mod.rs"]
 #[allow(dead_code, reason = "the hub's own tests use the rest")]
-mod hub;
+mod server;
 
 const WAIT: Duration = Duration::from_secs(20);
 const ADMIN: &str = "0123456789abcdef0123456789abcdef";

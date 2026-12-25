@@ -1,0 +1,26 @@
+//! Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
+//! `source_memory` has its own global allocator and is a program of its own.
+
+mod audio;
+mod cli;
+mod collapse;
+mod common;
+mod exporter;
+mod gltf_import;
+mod gltf_material;
+mod lod;
+mod material_records;
+mod merge;
+mod native_fixtures;
+mod native_import;
+mod parity;
+mod prune;
+mod report;
+mod scale;
+mod schema;
+mod sounds;
+mod tangents;
+mod texture;
+mod unity_dialect;
+mod unity_export;
+mod unity_material;

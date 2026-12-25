@@ -3,6 +3,7 @@
 //! connection and avatar changes over the rate wait with the newest winning. Flying is dropped where the node forbids
 //! it (ADR 0147, #159), while walking up a slope and jumping pass.
 
+use crate::client;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,8 +15,6 @@ use civbb_protocol::{
     VERSION, frame,
 };
 use tokio::time::timeout;
-
-mod client;
 
 const WAIT: Duration = Duration::from_secs(5);
 

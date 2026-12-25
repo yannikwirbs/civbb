@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-only"
 publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
 
 [dependencies]
 civbb-protocol.workspace = true
@@ -38,3 +40,7 @@ harness = false
 
 [lints]
 workspace = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

@@ -2,8 +2,7 @@
 //! else stays apart; merged avatars stay valid and show the same triangles, materials and shape weights in every
 //! toggle state as before, on the corpus and on local avatars.
 
-mod common;
-
+use crate::common::{same_look, valid};
 use civbb_format::Document;
 use civbb_format::animator::{Clip, Curve, Key, MeshProperty, NodeProperty, Target};
 use civbb_format::face::{Face, ShapeBind};
@@ -14,7 +13,6 @@ use civbb_format::mesh::{BlendShape, FirstPerson, Mesh, ShapeDelta, Skin, Submes
 use civbb_format::{Avatar, Role};
 use civbb_pipeline::gltf_import::{Limits, dir_resolver, import};
 use civbb_pipeline::{Merged, merge, prune};
-use common::{same_look, valid};
 
 const IDENTITY: Mat4 = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,

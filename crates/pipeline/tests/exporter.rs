@@ -1,12 +1,11 @@
 //! The Unity exporter's output for a generated avatar (#256, `tools/unity-truth/Assets/Editor/ExporterCase.cs`): what
 //! Unity shows of it, our runtime shows of the export.
 
-mod common;
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::common::{same_look, valid};
 use civbb_client::{Island, Model, frame};
 use civbb_core::math::{Pose, length, sub};
 use civbb_format::Document;
@@ -14,7 +13,6 @@ use civbb_format::animator::{BodyPart, Target};
 use civbb_format::constraint::ConstraintField;
 use civbb_format::math::Vec3;
 use civbb_pipeline::{Imported, Limits, import, merge, prune};
-use common::{same_look, valid};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

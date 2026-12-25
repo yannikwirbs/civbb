@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
 
 [dependencies]
 ash = "0.38"
@@ -20,3 +22,7 @@ civbb-corpus.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

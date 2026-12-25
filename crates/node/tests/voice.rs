@@ -12,9 +12,7 @@ use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{ClientDatagram, InstanceId, Message, PlayerId, ServerDatagram};
 use tokio::time::timeout;
 
-mod client;
-
-use client::{Client, WAIT, send_until_acked};
+use crate::client::{Client, WAIT, send_until_acked};
 
 fn node() -> Node {
     Node::start(Config {

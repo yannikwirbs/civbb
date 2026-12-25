@@ -58,7 +58,7 @@ fn a_chosen_device_plays_while_it_is_there() {
     }
 }
 
-/// `cargo test -p civbb-audio --test device -- --ignored --nocapture`, on Windows with nothing else playing.
+/// `cargo test -p civbb-audio --test all device:: -- --ignored --nocapture`, on Windows with nothing else playing.
 #[test]
 #[ignore = "plays an audible tone"]
 fn the_device_gets_the_tone() {
@@ -101,7 +101,7 @@ fn the_device_gets_the_tone() {
     assert!((heard - hz).abs() < 5.0, "{heard} Hz");
 }
 
-/// `cargo test -p civbb-audio --test device the_microphone -- --ignored --nocapture`: opens the default microphone for a
+/// `cargo test -p civbb-audio --test all the_microphone -- --ignored --nocapture`: opens the default microphone for a
 /// second and prints how loud it was; nothing is kept.
 #[test]
 #[ignore = "opens the microphone"]

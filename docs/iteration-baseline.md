@@ -107,7 +107,7 @@ Measured and reverted:
 | `debug = "line-tables-only"` in dev builds | incremental format 13.1 s, pipeline 4.9 s; clean 119 s | 13.6 s, 5.3 s; clean 154 s |
 | `rust-lld` instead of MSVC `link.exe` | incremental format 13.1 s, pipeline 4.9 s | 16.3 s, 6.0 s |
 
-Not pursued: merging each crate's integration tests into one binary. After a format change the 44 test targets
+Not pursued (done since: ADR 0208): merging each crate's integration tests into one binary. After a format change the 44 test targets
 take 149 of 186 CPU seconds, but they link in parallel; the wall-time path is the pipeline library (7.0 s) and then
 one test binary (at most 6.7 s), which merging would not shorten. The slowest test is now
 `parity::bloated_compiled_matches_its_import_in_every_state` at 6.5 s (GPU with validation in debug builds).

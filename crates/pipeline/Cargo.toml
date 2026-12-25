@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
 
 [dependencies]
 base64 = "0.23.1"
@@ -40,3 +42,11 @@ jsonschema = { version = "0", default-features = false }
 [[bin]]
 name = "civbb"
 path = "src/main.rs"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "source_memory"
+path = "tests/source_memory.rs"

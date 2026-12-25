@@ -2,10 +2,9 @@
 //! hard skin and shape splits, are deterministic, leave the full mesh looking the same, and skin like the full mesh
 //! at their kept vertices, on a hand-built grid, the corpus and local avatars.
 
-mod common;
-
 use std::collections::{HashMap, HashSet};
 
+use crate::common::{placed, same_look, states, valid};
 use civbb_format::Document;
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::material::{AlphaMode, Material, MaterialModel, Unlit};
@@ -14,7 +13,6 @@ use civbb_format::mesh::{BlendShape, Mesh, ShapeDelta, Skin, Submesh};
 use civbb_pipeline::gltf_import::{Limits, dir_resolver, import};
 use civbb_pipeline::lod::{KEEP, LEVELS};
 use civbb_pipeline::{Lods, lod, merge, prune};
-use common::{placed, same_look, states, valid};
 
 /// Grid cells per side, each 0.1 wide.
 const CELLS: u32 = 16;

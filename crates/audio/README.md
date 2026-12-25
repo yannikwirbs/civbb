@@ -23,10 +23,10 @@ Audio (design doc §13, ADRs 0158, 0161, 0165, 0169, 0172, 0176 and 0187). Engin
 - `device`: `Output` keeps a stream open on the default device or the one chosen from `outputs()`, opens it again when
   that changes, and steps the mixer by the clock while there is none. `Microphone` does the same for inputs.
 
-Tests step the mixer by hand. `cargo test -p civbb-audio --test device -- --ignored --nocapture` plays a quiet tone and
+Tests step the mixer by hand. `cargo test -p civbb-audio --test all device:: -- --ignored --nocapture` plays a quiet tone and
 checks what the device got (Windows), and opens the microphone for a moment, keeping nothing.
 `cargo bench -p civbb-audio --bench callback` measures what the callback costs, `--bench clip` what decoding clips does,
-`--bench process` what processing the microphone does. `cargo test --release -p civbb-audio --test process by_hand -- --ignored
+`--bench process` what processing the microphone does. `cargo test --release -p civbb-audio --test all by_hand -- --ignored
 --nocapture` records the microphone while a voice plays and writes it, before and after, to `scratch/`.
 
 The ear responses are from the SADIE II Database, subject D1 (Neumann KU 100), The Audio Lab, University of York (Cal

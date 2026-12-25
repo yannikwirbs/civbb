@@ -15,7 +15,7 @@ Layout of `corpus/local/` as the tests expect it:
   (`tools/unity-exporter/README.md`).
 - `unity-glb/`: avatars exported by the Unity exporter (glTF plus `X_*`), one per package.
 - `unity-truth/`: Unity's own results for some of them (`tools/unity-truth`, `Exported.cs`), compared by
-  `cargo test -p civbb-pipeline --test unity_export`.
+  `cargo test -p civbb-pipeline --test all unity_export::`.
 
 Converting a Booth archive (untrusted: extract into a new directory, never let Blender run embedded scripts):
 
