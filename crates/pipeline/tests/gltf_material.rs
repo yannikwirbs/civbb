@@ -323,3 +323,17 @@ fn mtoon1_keeps_the_normal_map_emission_and_transforms_beside_its_unlit_fallback
     ];
     assert_eq!(scales.map(|s| s.scale_offset[0]), [2.0, 3.0, 4.0, 5.0, 6.0]);
 }
+
+/// 1.0's `matcapFactor` is a linear colour that tints the matcap.
+#[test]
+fn mtoon1_matcap_factor_tints_the_matcap() {
+    let matcap = |mtoon: Value| {
+        let material = json!({"extensions": {"VRMC_materials_mtoon": mtoon}});
+        let vrm = json!({"VRMC_vrm": {"specVersion": "1.0", "humanoid": {"humanBones": {}}}});
+        let m = toon(&load(material, vrm).avatar).matcaps[0];
+        (m.strength, m.color)
+    };
+    let tinted = json!({"matcapTexture": {"index": 0}, "matcapFactor": [0.2, 0.0, 0.7]});
+    assert_eq!(matcap(tinted), (1.0, [0.2, 0.0, 0.7]));
+    assert_eq!(matcap(json!({"matcapTexture": {"index": 0}})), (1.0, [1.0; 3]));
+}

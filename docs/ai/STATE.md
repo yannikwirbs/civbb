@@ -234,7 +234,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   curves get each other's keys (`aligned`). Tangents are also made for normal maps that slot curves swap in. Light on the rim and outline, rim lift, light
   colour attenuation, ambient light by direction and 1.0's rim and shading shift textures are reported (`mtoon0_losses`, `mtoon1_losses`,
   ADR 0202). lilToon's width mask and UTS2's go through `width_from_red` too. V scale and offset curves get each other's keys. Images whose texels
-  the importer reads go through `gltf_import/material.rs::texels` (64 MiB decoded, checked from the header). Open: #281.
+  the importer reads go through `gltf_import/material.rs::texels` (64 MiB decoded, checked from the header). 1.0's
+  `matcapFactor` is the matcap's colour.
 - Emission curves (ADR 0203, #239): `unity_clip/hdr.rs` multiplies them by the factors in `Emitted` (colour, weight = Poiyomi strength or
   lilToon alpha, gradient). They stay sRGB-encoded while the weight never changes, else they are linear with extra keys.
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:

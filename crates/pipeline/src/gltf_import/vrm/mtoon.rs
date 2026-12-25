@@ -81,8 +81,8 @@ impl Importer<'_> {
         let offset = x["renderQueueOffsetNumber"].as_i64().unwrap_or(0).clamp(-9, 9) as i32;
         let shade_tex = self.mtoon_slot(&x["shadeMultiplyTexture"], ColorSpace::Srgb);
         let outline_width_tex = self.mtoon_slot(&x["outlineWidthMultiplyTexture"], ColorSpace::Linear);
-        let matcap_strength = arr(&x["matcapFactor"], [1.0; 3]).into_iter().fold(0.0, f32::max);
-        let matcap_shown = matcap_tex.is_some() && matcap_strength != 0.0;
+        let matcap_color = arr(&x["matcapFactor"], [1.0; 3]);
+        let matcap_shown = matcap_tex.is_some() && matcap_color != [0.0; 3];
         self.mtoon1_losses(&base.name, x, matcap_shown, outline_width != 0.0);
         Material {
             model: MaterialModel::Toon(Toon {
@@ -102,7 +102,7 @@ impl Importer<'_> {
                     tex: emissive_tex,
                     main_strength: 0.0,
                 }),
-                matcaps: matcap_tex.map(|tex| matcap(tex, matcap_strength)).into_iter().collect(),
+                matcaps: matcap_tex.map(|tex| matcap(tex, matcap_color)).into_iter().collect(),
                 rim: Some(rim(
                     arr(&x["parametricRimColorFactor"], [0.0; 3]),
                     num(&x["parametricRimFresnelPowerFactor"], 5.0),
@@ -216,7 +216,7 @@ impl Importer<'_> {
                     tex: emissive_tex,
                     main_strength: 0.0,
                 }),
-                matcaps: matcap_tex.map(|tex| matcap(tex, 1.0)).into_iter().collect(),
+                matcaps: matcap_tex.map(|tex| matcap(tex, [1.0; 3])).into_iter().collect(),
                 rim: Some(rim(hdr("_RimColor"), num(&f["_RimFresnelPower"], 1.0))),
                 rim_shade: None,
                 shade: None,
@@ -239,12 +239,12 @@ impl Importer<'_> {
 }
 
 /// MToon's added matcap.
-fn matcap(tex: TextureSlot, strength: f32) -> Matcap {
+fn matcap(tex: TextureSlot, color: [f32; 3]) -> Matcap {
     Matcap {
         tex: Some(tex),
-        strength,
+        strength: 1.0,
         blend: MatcapBlend::Add,
-        color: [1.0; 3],
+        color,
         mask_tex: None,
         emission: 0.0,
     }
