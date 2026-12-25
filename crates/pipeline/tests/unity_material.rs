@@ -629,3 +629,17 @@ fn liltoon_and_uts2_outline_widths_are_the_red_channel() {
         assert_eq!(width(x, [200, 200, 90]), (vec![200, 200, 90], 1));
     }
 }
+
+/// lilToon samples the outline width mask at the main texture's coordinates (`lil_common_vert.hlsl`), the outline's colour
+/// texture at its own.
+#[test]
+fn liltoon_outline_width_mask_takes_the_main_tiling() {
+    let own = tex([5.0, 5.0, 0.0, 0.0]);
+    for index in [json!(0), json!(null)] {
+        let m = material(json!({"shader": "", "shader_guid": LTS_TRANS_O, "textures": {
+            "_MainTex": {"index": index, "scale_offset": [2, 3, 0.25, 0.5]}, "_OutlineWidthMask": own, "_OutlineTex": own}}));
+        let o = toon(&m).outline.unwrap();
+        assert_eq!(o.width_tex.unwrap().scale_offset, [2.0, 3.0, 0.25, -2.5]);
+        assert_eq!(o.tex.unwrap().scale_offset, [5.0, 5.0, 0.0, -4.0]);
+    }
+}

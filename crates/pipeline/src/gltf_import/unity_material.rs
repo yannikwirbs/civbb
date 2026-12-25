@@ -109,6 +109,12 @@ pub(super) fn st_to_gltf(st: [f32; 4]) -> [f32; 4] {
     [st[0], st[1], st[2], 1.0 - st[1] - st[3]]
 }
 
+/// The main texture's tiling as the format's, whether the texture is set or not.
+fn main_st(x: &XToonMaterial) -> [f32; 4] {
+    let main = x.textures.get("_MainTex");
+    st_to_gltf(main.map_or([1.0, 1.0, 0.0, 0.0], |t| t.scale_offset))
+}
+
 /// A plain toon over a base colour: shadows a quarter darker, lit as Unity's toon families light (light plus ambient,
 /// clamped), nothing else. The fallback where a family's own shading has no counterpart.
 fn plain_toon(base_color: [f32; 4], base_color_tex: Option<TextureSlot>) -> Toon {
@@ -446,11 +452,7 @@ impl Importer<'_> {
                 t.light_clamp = None;
                 t.shade_color = p.rgb("_ShadeColor", [0.97, 0.81, 0.86, 1.0]);
                 // The shader reads only the main texture's `_ST`, for every texture but the matcap (`MToonCore.cginc`).
-                let st = x
-                    .textures
-                    .get("_MainTex")
-                    .map_or([1.0, 1.0, 0.0, 0.0], |t| t.scale_offset);
-                let scale_offset = st_to_gltf(st);
+                let scale_offset = main_st(x);
                 let mut slot = |key: &str, space| {
                     let slot = self.unity_slot(x, key, space)?;
                     Some(TextureSlot { scale_offset, ..slot })
@@ -756,8 +758,14 @@ impl Importer<'_> {
             });
         }
         if outline {
-            // `lilGetOutlineWidth`: centimetres times the mask's R channel.
-            let width_tex = self.unity_slot(x, "_OutlineWidthMask", ColorSpace::Linear);
+            // `lilGetOutlineWidth`: centimetres times the mask's R channel, on the main texture's tiling
+            // (`lil_common_vert.hlsl`; the mask's own is `[NoScaleOffset]`).
+            let width_tex = self
+                .unity_slot(x, "_OutlineWidthMask", ColorSpace::Linear)
+                .map(|s| TextureSlot {
+                    scale_offset: main_st(x),
+                    ..s
+                });
             t.outline = Some(Outline {
                 width: p.f("_OutlineWidth", 0.08) * 0.01,
                 color: p.rgb("_OutlineColor", [0.6, 0.56, 0.73, 1.0]),
