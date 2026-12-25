@@ -13,7 +13,7 @@ use image::{Rgba, RgbaImage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::unity_dialect::{emission_clips, flat_key};
+use crate::unity_dialect::{emission_clips, emission_file, flat_key, import_emission};
 
 #[derive(Deserialize)]
 struct Recording {
@@ -120,6 +120,31 @@ fn a_standard_material_without_its_keyword_stays_dark_beside_one_that_glows() {
     // Alone it takes no curves.
     let (a, _) = emission_clips(&[standard(&[])], &[clip]);
     assert_eq!((a.clips[1].curves.len(), a.textures.len()), (0, 0));
+}
+
+/// So does one that a clip swaps in, where the emission of the material it replaces is animated.
+#[test]
+fn a_standard_material_without_its_keyword_stays_dark_when_swapped_in() {
+    let standard = |keywords: &[&str]| json!({"shader": "Standard", "keywords": keywords, "colors": {"_EmissionColor": [1, 1, 1, 1]}});
+    let emissive_tex = |curves: &Value| {
+        let mut file = emission_file(&[standard(&["_EMISSION"]), standard(&[])], std::slice::from_ref(curves));
+        let dark = file["meshes"][0]["primitives"].as_array_mut().unwrap().pop().unwrap()["material"].clone();
+        let clip = file["extensions"]["X_animator"]["clips"][1]["curves"]
+            .as_array_mut()
+            .unwrap();
+        clip.push(json!({"binding": {"path": "Body", "property": {"MaterialSlot": 0}}, "keys": flat_key(dark.as_f64().unwrap() as f32)}));
+        let (a, lost) = import_emission(&file);
+        assert!(lost.is_empty(), "{lost:?}");
+        match &a.materials[dark.as_u64().unwrap() as usize].model {
+            MaterialModel::Pbr(p) => p.emissive_tex.map(|t| a.textures[t.texture as usize].name.clone()),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(
+        emissive_tex(&json!({"_EmissionColor.r": flat_key(1.0)})),
+        Some("black".into())
+    );
+    assert_eq!(emissive_tex(&json!({"_Metallic": flat_key(1.0)})), None);
 }
 
 /// A lilToon material (with `more` of its properties) of an emission map, texture 0, and a mask, texture 1.

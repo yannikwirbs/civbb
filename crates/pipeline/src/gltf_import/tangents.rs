@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use bevy_mikktspace::{Geometry, TangentSpace, generate_tangents};
-use civbb_format::animator::{Clip, MeshProperty, Target};
+use civbb_format::animator::{Clip, Curve, MeshProperty, Target};
 use civbb_format::material::{Material, MaterialModel, TextureSlot};
 use civbb_format::mesh::{Mesh, MeshIndex, ShapeDelta};
 
@@ -13,24 +13,34 @@ use crate::merge::NO_TANGENT;
 /// Most triangles around a vertex that count. MikkTSpace recurses through them and compares each with every other.
 const FAN: u8 = 128;
 
+/// The mesh, submesh and material of each key of the clips' slot curves.
+pub(super) fn swapped_in<'c>(clips: impl Iterator<Item = &'c Clip>) -> impl Iterator<Item = (MeshIndex, u8, u32)> {
+    let slot = |c: &'c Curve| match c.target {
+        Target::Mesh {
+            mesh,
+            property: MeshProperty::MaterialSlot { submesh },
+        } => Some((mesh, submesh, &c.keys)),
+        _ => None,
+    };
+    clips
+        .flat_map(|c| &c.curves)
+        .filter_map(slot)
+        .flat_map(|(mesh, submesh, keys)| {
+            // The animator refuses the other values.
+            let index = |v: f32| (v >= 0.0 && v.fract() == 0.0).then_some(v as u32);
+            keys.iter().filter_map(move |k| Some((mesh, submesh, index(k.value)?)))
+        })
+}
+
 impl Importer<'_> {
     /// Gives vertices tangents where a normal map needs them and the file has none, also one that only a material `clips`
     /// swap in brings. Runs once the materials are final.
     pub(super) fn tangents<'c>(&mut self, clips: impl Iterator<Item = &'c Clip>) -> Result<(), String> {
         // Per mesh and submesh, the first normal map among the materials swapped in.
         let mut swapped: HashMap<(MeshIndex, u8), TextureSlot> = HashMap::new();
-        for c in clips.flat_map(|c| &c.curves) {
-            if let Target::Mesh {
-                mesh,
-                property: MeshProperty::MaterialSlot { submesh },
-            } = c.target
-            {
-                // The animator refuses the other values.
-                let index = |v: f32| (v >= 0.0 && v.fract() == 0.0).then_some(v as usize);
-                let materials = c.keys.iter().filter_map(|k| self.materials.get(index(k.value)?));
-                if let Some(map) = materials.filter_map(normal_map).next() {
-                    swapped.entry((mesh, submesh)).or_insert(map);
-                }
+        for (mesh, submesh, material) in swapped_in(clips) {
+            if let Some(map) = self.materials.get(material as usize).and_then(normal_map) {
+                swapped.entry((mesh, submesh)).or_insert(map);
             }
         }
         for mesh in 0..self.meshes.len() {
