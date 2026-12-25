@@ -809,6 +809,8 @@ impl Importer<'_> {
         t.emission = Some(emission(p.hdr_rgb("_Emissive_Color", BLACK), emission_tex));
         if x.keywords.iter().any(|k| k.starts_with("_OUTLINE_")) {
             let width_tex = self.unity_slot(x, "_Outline_Sampler", ColorSpace::Linear);
+            // `UCTS_Outline.cginc`: millimetres times the sampler's R channel.
+            let width_tex = width_tex.map(|s| self.width_from_red(s));
             let color = p.rgb("_Outline_Color", [0.5, 0.5, 0.5, 1.0]);
             t.outline = Some(outline(p.f("_Outline_Width", 0.0) * 0.001, color, width_tex));
         }

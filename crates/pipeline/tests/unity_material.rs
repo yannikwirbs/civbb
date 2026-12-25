@@ -604,16 +604,19 @@ fn tsf_is_an_unlit_matcap_times_the_texture() {
     assert_eq!(outline_width(t), 0.0);
 }
 
-/// lilToon multiplies the outline width by its mask's R channel (`lilGetOutlineWidth`), the renderer by G: a mask where they
-/// differ gets a grey copy of R, a grey one stays as it is.
+/// lilToon multiplies the outline width by its mask's R channel (`lilGetOutlineWidth`), UTS2 by its sampler's
+/// (`UCTS_Outline.cginc`), the renderer by G: a mask where they differ gets a grey copy of R, a grey one stays as it is.
 #[test]
-fn liltoon_outline_width_is_the_red_channel() {
-    let width = |texel: [u8; 3]| {
+fn liltoon_and_uts2_outline_widths_are_the_red_channel() {
+    let mask = tex([1.0, 1.0, 0.0, 0.0]);
+    let liltoon = json!({"shader": "", "shader_guid": LTS_TRANS_O, "textures": {"_OutlineWidthMask": mask}});
+    let uts2 = json!({"shader": "UnityChanToonShader/Toon_DoubleShadeWithFeather", "keywords": ["_OUTLINE_NML"],
+        "floats": {"_Outline_Width": 2}, "textures": {"_Outline_Sampler": mask}});
+    let width = |x: &Value, texel: [u8; 3]| {
         let mut png = std::io::Cursor::new(Vec::new());
         let image = image::RgbImage::from_pixel(1, 1, image::Rgb(texel));
         image.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let x = json!({"shader": "", "shader_guid": LTS_TRANS_O, "textures": {"_OutlineWidthMask": tex([1.0, 1.0, 0.0, 0.0])}});
-        let i = import(&gltf_png(x, png.get_ref()), &Limits::default(), |_| None).unwrap();
+        let i = import(&gltf_png(x.clone(), png.get_ref()), &Limits::default(), |_| None).unwrap();
         let slot = toon(&i.avatar.materials[0]).outline.unwrap().width_tex.unwrap();
         let blob = &i.blobs[&i.avatar.textures[slot.texture as usize].blob];
         (
@@ -621,6 +624,8 @@ fn liltoon_outline_width_is_the_red_channel() {
             i.avatar.textures.len(),
         )
     };
-    assert_eq!(width([200, 0, 90]), (vec![200; 3], 2));
-    assert_eq!(width([200, 200, 90]), (vec![200, 200, 90], 1));
+    for x in [&liltoon, &uts2] {
+        assert_eq!(width(x, [200, 0, 90]), (vec![200; 3], 2));
+        assert_eq!(width(x, [200, 200, 90]), (vec![200, 200, 90], 1));
+    }
 }

@@ -135,7 +135,7 @@ impl Importer<'_> {
         }
     }
 
-    /// The slot of a texture whose R channel is the outline width (MToon 0.x, lilToon), for the renderer, which reads G:
+    /// The slot of a texture whose R channel is the outline width (MToon 0.x, lilToon, UTS2), for the renderer, which reads G:
     /// the same texture where both are equal, else a grey copy of R.
     pub(super) fn width_from_red(&mut self, slot: TextureSlot) -> TextureSlot {
         let t = self.textures[slot.texture as usize].clone();
