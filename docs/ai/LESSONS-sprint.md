@@ -12,4 +12,4 @@ Read by the coordinator of a sprint.
 - Coordinating a sprint: a `cd` into a worktree can move the whole session there. Integrate in that worktree (cherry-pick, gate), then
   `git -C <main> merge --ff-only` and `git -C <main> push`. While a client from `target/release` runs, `parity.sh` cannot rebuild it.
 - Look into a worktree's `scratch/` before clearing it: sprint slots are reused, and it may hold an earlier worker's files (#237).
-- A command that took hours, or a test ended by the time limit: look for sleep first (`Get-WinEvent`, provider Microsoft-Windows-Kernel-Power, id 42; ADR 0207).
+- A command that took hours, or a test ended by the time limit: look for sleep first (`Get-WinEvent`, provider Microsoft-Windows-Kernel-Power, id 42; ADR 0209).
