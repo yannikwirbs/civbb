@@ -124,10 +124,15 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
         unreachable!()
     };
     assert_ne!(player, watcher);
-    assert_eq!(
-        wait_for(&mut observer, |e| matches!(e, Event::PlayerJoined { .. })),
-        Event::PlayerJoined { player, avatar: None }
-    );
+    let Event::PlayerJoined {
+        player: joined,
+        who,
+        avatar: None,
+    } = wait_for(&mut observer, |e| matches!(e, Event::PlayerJoined { .. }))
+    else {
+        panic!("it names no avatar yet");
+    };
+    assert_eq!(joined, player);
 
     // The player gets its place and sends from there.
     while online.world.resource::<Network>().sent == 0 {
@@ -200,6 +205,7 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
         ),
         Event::PlayerJoined {
             player,
+            who,
             avatar: Some(avatar)
         }
     );

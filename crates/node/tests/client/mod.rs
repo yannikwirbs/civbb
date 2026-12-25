@@ -1,12 +1,15 @@
 //! A test client of the node, shared by the integration tests: hello, join, control messages and poses.
 #![allow(dead_code, reason = "each test file uses a part of it")]
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
 use civbb_node::{Clock, Node, dev};
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
-    ClientControl, ClientDatagram, InstanceId, Message, PlayerId, ServerControl, ServerDatagram, VERSION, frame,
+    ClientControl, ClientDatagram, InstanceId, Message, PlayerId, SeatKey, ServerControl, ServerDatagram, VERSION,
+    frame,
 };
 use tokio::time::timeout;
 
@@ -24,6 +27,12 @@ pub fn prioritise() {
     }
 }
 
+/// A key that no other client of the test has.
+pub fn key() -> SeatKey {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    SeatKey(u128::from(NEXT.fetch_add(1, Relaxed)).to_le_bytes())
+}
+
 /// A test client: one connection, its control stream and a read buffer.
 pub struct Client {
     pub conn: quinn::Connection,
@@ -31,6 +40,7 @@ pub struct Client {
     recv: quinn::RecvStream,
     buf: Vec<u8>,
     clock: Clock,
+    pub key: SeatKey,
 }
 
 impl Client {
@@ -40,9 +50,15 @@ impl Client {
 
     /// Connects to the node through `addr`, which forwards to it.
     pub async fn connect_through(node: &Node, addr: std::net::SocketAddr) -> Client {
+        Client::connect_with(node, addr, quinn::TransportConfig::default()).await
+    }
+
+    pub async fn connect_with(node: &Node, addr: std::net::SocketAddr, transport: quinn::TransportConfig) -> Client {
         prioritise();
         let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
-        endpoint.set_default_client_config(dev::client_config(node.certificate.clone()).expect("client config"));
+        let mut config = dev::client_config(node.certificate.clone()).expect("client config");
+        config.transport_config(Arc::new(transport));
+        endpoint.set_default_client_config(config);
         let conn = endpoint
             .connect(addr, dev::SERVER_NAME)
             .expect("connect")
@@ -55,6 +71,7 @@ impl Client {
             recv,
             buf: Vec::new(),
             clock: node.clock(),
+            key: key(),
         }
     }
 
@@ -118,6 +135,7 @@ impl Client {
         c.expect(ServerControl::Welcome { version: VERSION }).await;
         c.send(ClientControl::Join {
             instance: InstanceId(1),
+            key: c.key,
         })
         .await;
         match c.next().await {

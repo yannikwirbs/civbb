@@ -1,17 +1,15 @@
 //! One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-use civbb_protocol::{
-    AvatarId, ClientControl, ClientDatagram, Message, PlayerId, Refusal, ServerControl, frame, negotiate,
-};
-use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
+use civbb_protocol::{AvatarId, ClientControl, ClientDatagram, Message, Refusal, ServerControl, frame, negotiate};
+use quinn::ConnectionError;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::Clock;
 use crate::congestion::Trickling;
-use crate::instance::{CLOSE_SLOW, Event};
+use crate::instance::{CLOSE_SLOW, Event, Seat};
 use crate::manager::Manager;
 use crate::metrics::Meter;
 use crate::validate::{self, Bucket, Reason};
@@ -22,6 +20,9 @@ const CONTROL_QUEUE: usize = 256;
 const LINGER: Duration = Duration::from_secs(2);
 /// How long a connection may exist without being in an instance: before its join and after leaving.
 pub const JOIN: Duration = Duration::from_secs(5);
+/// How long a player whose connection was lost keeps its seat, standing still for the others (ADR 0213). The client notices
+/// up to 10 s after the node, waits a second or two and tries for 10 s at a time.
+pub const GRACE: Duration = Duration::from_secs(20);
 /// Unread control bytes a client may have in flight: a few of the largest frames.
 const STREAM_WINDOW: u32 = 64 * 1024;
 /// Datagrams queued for one client before older ones are dropped: about half a second of a full instance's poses.
@@ -91,11 +92,11 @@ async fn write(conn: quinn::Connection, mut send: quinn::SendStream, mut out: mp
     let _ = send.stopped().await;
 }
 
-/// Being in an instance: as which player, its queue, and the seat taken on the node.
+/// Being in an instance: in which seat, its queue, and what the instance says when that is over.
 struct Joined {
-    player: PlayerId,
+    seat: Seat,
     events: mpsc::Sender<Event>,
-    _seat: OwnedSemaphorePermit,
+    over: oneshot::Receiver<Refusal>,
 }
 
 /// Serves `conn` until it ends and counts its traffic.
@@ -151,34 +152,35 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                     if greeted && joined.is_none() =>
                 {
                     // The end of the connection, so that a bad token costs its sender a handshake for each check here.
-                    let (instance, account) = match manager.admit(&asked) {
+                    let (instance, guest) = match manager.admit(&asked) {
                         Ok(admitted) => admitted,
                         Err(reason) => break Some(reason),
                     };
                     let Some(events) = manager.events(instance) else {
+                        // Without a token nobody learns which instances there are.
+                        if !guest.new {
+                            break Some(Refusal::Token);
+                        }
                         let _ = out.send(ServerControl::Refused { reason: Refusal::NoInstance }).await;
                         continue;
                     };
-                    let Some(seat) = manager.seat() else {
-                        let _ = out.send(ServerControl::Refused { reason: Refusal::Full }).await;
-                        continue;
-                    };
-                    // Only joins that the others were told of count, so who waits for a free place may keep asking.
+                    // Only joins that succeeded count, so who waits for a free place may keep asking.
                     if joins.ready() > Instant::now() {
                         counters.count(Reason::Rate);
                         let _ = out.send(ServerControl::Refused { reason: Refusal::Denied }).await;
                         continue;
                     }
-                    let (reply, answer) = oneshot::channel();
-                    let join = Event::Join { conn: conn.clone(), account, out: out.clone(), reply };
+                    let ((reply, answer), (ended, over)) = (oneshot::channel(), oneshot::channel());
+                    let join = Event::Join { conn: conn.clone(), guest, out: out.clone(), over: ended, reply };
                     if events.send(join).await.is_err() {
                         break Some(Refusal::Closed);
                     }
                     match answer.await {
-                        Ok(Ok(player)) => {
+                        Ok(Ok(seat)) => {
                             joins.take(1.0);
-                            joined = Some(Joined { player, events, _seat: seat });
+                            joined = Some(Joined { seat, events, over });
                         }
+                        Ok(Err(Refusal::Token)) => break Some(Refusal::Token),
                         Ok(Err(reason)) => {
                             let _ = out.send(ServerControl::Refused { reason }).await;
                         }
@@ -187,8 +189,8 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                 }
                 Ok(Some(ClientControl::Avatar { avatar: named })) if joined.is_some() => {
                     match &joined {
-                        Some(Joined { player, events, .. }) if avatar.is_none() && avatars.take(1.0) => {
-                            let _ = events.send(Event::Avatar { player: *player, avatar: named }).await;
+                        Some(Joined { seat, events, .. }) if avatar.is_none() && avatars.take(1.0) => {
+                            let _ = events.send(Event::Avatar { seat: *seat, avatar: named }).await;
                         }
                         _ => avatar = Some(named),
                     }
@@ -203,29 +205,30 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                 Ok(Some(ClientControl::Leave)) if joined.is_some() => {
                     avatar = None;
                     deadline = tokio::time::Instant::now() + JOIN;
-                    if let Some(Joined { player, events, .. }) = joined.take() {
-                        let _ = events.send(Event::Leave { player }).await;
+                    if let Some(Joined { seat, events, .. }) = joined.take() {
+                        let _ = events.send(Event::Leave { seat }).await;
                     }
                 }
                 Ok(Some(_)) | Err(_) => break Some(Refusal::Protocol),
             },
-            () = async { if let Some(j) = &joined { j.events.closed().await } }, if joined.is_some() => {
-                break Some(Refusal::Closed);
+            // The instance drops its end when it is closed.
+            Some(over) = async { Some((&mut joined.as_mut()?.over).await) }, if joined.is_some() => {
+                break Some(over.unwrap_or(Refusal::Closed));
             }
             () = tokio::time::sleep_until(deadline), if joined.is_none() => break Some(Refusal::Protocol),
             () = tokio::time::sleep_until(avatars.ready().into()), if avatar.is_some() => {
                 if avatars.take(1.0)
-                    && let (Some(avatar), Some(Joined { player, events, .. })) = (avatar.take(), &joined)
+                    && let (Some(avatar), Some(Joined { seat, events, .. })) = (avatar.take(), &joined)
                 {
-                    let _ = events.send(Event::Avatar { player: *player, avatar }).await;
+                    let _ = events.send(Event::Avatar { seat: *seat, avatar }).await;
                 }
             }
             d = conn.read_datagram(), if joined.is_some() => match d {
                 Ok(bytes) => {
-                    let Some(Joined { player, events, .. }) = &joined else {
+                    let Some(Joined { seat, events, .. }) = &joined else {
                         continue;
                     };
-                    let player = *player;
+                    let seat = *seat;
                     // Over the rate first, so a flood costs no strikes; then bytes and values.
                     let event = match ClientDatagram::decode(&bytes) {
                         Ok(ClientDatagram::Pose { .. }) if !poses.take(1.0) => Err(Reason::Rate),
@@ -233,11 +236,11 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                         Ok(ClientDatagram::Ack { acks: a }) if !acks.take(a.len().max(1) as f64) => Err(Reason::Rate),
                         Ok(ClientDatagram::Pose { update, .. }) if !validate::in_range(&update) => Err(Reason::Range),
                         Ok(ClientDatagram::Voice { seq, time, frame }) => validate::on_time(time, clock.now())
-                            .map(|()| Event::Voice { player, seq, time, frame }),
+                            .map(|()| Event::Voice { seat, seq, time, frame }),
                         Ok(ClientDatagram::Pose { time, update }) => {
-                            validate::on_time(time, clock.now()).map(|()| Event::Pose { player, time, update })
+                            validate::on_time(time, clock.now()).map(|()| Event::Pose { seat, time, update })
                         }
-                        Ok(ClientDatagram::Ack { acks }) => Ok(Event::Acks { player, acks }),
+                        Ok(ClientDatagram::Ack { acks }) => Ok(Event::Acks { seat, acks }),
                         Err(_) => Err(Reason::Malformed),
                     };
                     match event {
@@ -259,11 +262,18 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
             },
         }
     };
-    // Taken, so that the seat is free from here on, however long the goodbye takes.
-    if let Some(Joined { player, events, .. }) = joined.take()
-        && !manager.closing.load(Relaxed)
-    {
-        let _ = events.send(Event::Leave { player }).await;
+    // Before the goodbye, however long that takes. Whose line went silent may come back, and so may who was too slow: the leave
+    // that comes later counts only if it did not. When the node itself closes, nobody is told of leaves this way either.
+    if let Some(Joined { seat, events, .. }) = joined.take() {
+        use ConnectionError::{LocallyClosed, Reset, TimedOut};
+        if refusal.is_none() && matches!(conn.close_reason(), Some(TimedOut | Reset | LocallyClosed)) {
+            tokio::spawn(async move {
+                tokio::time::sleep(GRACE).await;
+                let _ = events.send(Event::Leave { seat }).await;
+            });
+        } else {
+            let _ = events.send(Event::Leave { seat }).await;
+        }
     }
     let goodbye = async move {
         if let Some(reason) = refusal {

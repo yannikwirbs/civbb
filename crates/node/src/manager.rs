@@ -2,14 +2,14 @@
 //! limits that refuse either.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use civbb_protocol::{AccountId, ClientControl, InstanceId, Refusal};
+use civbb_protocol::{ClientControl, InstanceId, Refusal};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
 use crate::door::Door;
-use crate::instance::{self, Event, PlayerInfo};
+use crate::instance::{self, Event, Guest, PlayerInfo};
 use crate::metrics::Metrics;
 
 /// Events queued for one instance; poses past it are dropped, joins and leaves wait.
@@ -64,45 +64,63 @@ struct Instance {
     max_players: usize,
 }
 
+/// The players the node still takes.
+#[derive(Clone)]
+pub(crate) struct Seats {
+    /// One permit for each.
+    free: Arc<Semaphore>,
+    egress: Option<u64>,
+    metrics: Arc<Metrics>,
+}
+
+impl Seats {
+    fn egress_left(&self) -> bool {
+        self.egress.is_none_or(|most| self.metrics.egress.load(Relaxed) < most)
+    }
+
+    /// A player's place on the node until dropped, `None` when the node is full.
+    pub fn take(&self) -> Option<OwnedSemaphorePermit> {
+        if !self.egress_left() {
+            return None;
+        }
+        self.free.clone().try_acquire_owned().ok()
+    }
+}
+
 /// The node's instances and what is left of its capacity.
 pub struct Manager {
     instances: Mutex<BTreeMap<InstanceId, Instance>>,
     limits: Limits,
-    /// One permit per player the node still takes.
-    seats: Arc<Semaphore>,
+    seats: Seats,
     /// Players per instance at most.
     pub(crate) max_players: usize,
     flight: bool,
     /// Checks join tokens, on a node of a hub.
     pub(crate) door: Option<Door>,
-    /// The node closes: connections that end now are no leaves.
-    pub(crate) closing: AtomicBool,
     pub(crate) metrics: Arc<Metrics>,
 }
 
 impl Manager {
     pub(crate) fn new(mut limits: Limits, max_players: usize, flight: bool, door: Option<Door>) -> Manager {
         limits.players = limits.players.min(Semaphore::MAX_PERMITS);
+        let metrics = Arc::<Metrics>::default();
         Manager {
             instances: Mutex::default(),
-            seats: Arc::new(Semaphore::new(limits.players)),
+            seats: Seats {
+                free: Arc::new(Semaphore::new(limits.players)),
+                egress: limits.egress,
+                metrics: metrics.clone(),
+            },
             limits,
             max_players,
             flight,
             door,
-            closing: AtomicBool::new(false),
-            metrics: Arc::default(),
+            metrics,
         }
     }
 
     fn lock(&self) -> MutexGuard<'_, BTreeMap<InstanceId, Instance>> {
         self.instances.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn egress_left(&self) -> bool {
-        self.limits
-            .egress
-            .is_none_or(|most| self.metrics.egress.load(Relaxed) < most)
     }
 
     /// Opens an instance for `max_players`, or the node's own maximum if that is less or none is given. Must run on
@@ -112,7 +130,10 @@ impl Manager {
         if instances.contains_key(&id) {
             return Err(OpenError::Exists);
         }
-        if instances.len() >= self.limits.instances || self.seats.available_permits() == 0 || !self.egress_left() {
+        if instances.len() >= self.limits.instances
+            || self.seats.free.available_permits() == 0
+            || !self.seats.egress_left()
+        {
             return Err(OpenError::Full);
         }
         let max_players = max_players.unwrap_or(self.max_players).min(self.max_players);
@@ -126,6 +147,7 @@ impl Manager {
             queue,
             metrics,
             players.clone(),
+            self.seats.clone(),
         ));
         instances.insert(
             id,
@@ -171,34 +193,39 @@ impl Manager {
 
     /// The metrics in Prometheus' text format.
     pub fn metrics(&self) -> String {
-        self.metrics
-            .text(self.lock().len(), self.limits.players - self.seats.available_permits())
+        self.metrics.text(
+            self.lock().len(),
+            self.limits.players - self.seats.free.available_permits(),
+        )
     }
 
-    /// Which instance a client may join that asks with `asked`, and as which account on a node of a hub.
-    pub(crate) fn admit(&self, asked: &ClientControl) -> Result<(InstanceId, Option<AccountId>), Refusal> {
+    /// Which instance a client may join that asks with `asked`, and as whom.
+    pub(crate) fn admit(&self, asked: &ClientControl) -> Result<(InstanceId, Guest), Refusal> {
         match (asked, &self.door) {
-            (ClientControl::Join { instance }, None) => Ok((*instance, None)),
-            (ClientControl::Enter { token }, Some(door)) => {
-                let (instance, account) = door.admit(token).ok_or(Refusal::Token)?;
-                Ok((instance, Some(account)))
+            (&ClientControl::Join { instance, key }, door) => {
+                let guest = Guest {
+                    key,
+                    account: None,
+                    new: door.is_none(),
+                };
+                Ok((instance, guest))
             }
-            (_, Some(_)) => Err(Refusal::Token),
-            (_, None) => Err(Refusal::Denied),
+            (&ClientControl::Enter { ref token, key }, Some(door)) => {
+                let (instance, account) = door.admit(token).ok_or(Refusal::Token)?;
+                let guest = Guest {
+                    key,
+                    account: Some(account),
+                    new: true,
+                };
+                Ok((instance, guest))
+            }
+            _ => Err(Refusal::Denied),
         }
     }
 
     /// The queue of an instance's actor.
     pub(crate) fn events(&self, id: InstanceId) -> Option<mpsc::Sender<Event>> {
         self.lock().get(&id).map(|i| i.events.clone())
-    }
-
-    /// A player's place on the node until dropped, `None` when the node is full.
-    pub(crate) fn seat(&self) -> Option<OwnedSemaphorePermit> {
-        if !self.egress_left() {
-            return None;
-        }
-        self.seats.clone().try_acquire_owned().ok()
     }
 
     /// Connections the node accepts: its players and some more, to be told that it is full.

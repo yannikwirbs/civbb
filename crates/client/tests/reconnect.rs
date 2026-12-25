@@ -1,6 +1,7 @@
 //! A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node
 //! that stayed away for longer than the others are kept, the player is back where it was, with its avatar and its voice; whom
-//! the node refuses stays out, unless it only has no room for one who comes back.
+//! the node refuses stays out, unless it only has no room for one who comes back. To the others a player whose line was dead was
+//! never away (#267, ADR 0213), and what they set for it holds even when the node started anew.
 
 use std::f32::consts::TAU;
 use std::net::{SocketAddr, UdpSocket};
@@ -92,7 +93,7 @@ fn connect(node: &Node, addr: SocketAddr) -> Link {
 }
 
 /// Forwards one client's packets to `node` and back, none while `cut`. Ends with the test.
-fn line(node: SocketAddr, cut: Arc<AtomicBool>) -> SocketAddr {
+pub fn line(node: SocketAddr, cut: Arc<AtomicBool>) -> SocketAddr {
     let line = UdpSocket::bind("127.0.0.1:0").expect("socket");
     let addr = line.local_addr().expect("address");
     let up = UdpSocket::bind("127.0.0.1:0").expect("socket");
@@ -269,17 +270,30 @@ fn after_a_dead_line_the_player_is_back_where_it_was_among_the_same_others() {
     meet(&mut a, &mut b);
     let (was, place, seen) = (a.you(), a.place(), a.others());
     *a.runtime.world.resource_mut::<Hearing>().other_mut(seen[0].0) = MUTED;
+    // Nor does it ever go away for the other: the same island, where it stood.
+    let still = b.others();
+    *b.runtime.world.resource_mut::<Hearing>().other_mut(still[0].0) = MUTED;
+    let stands = |a: &Client, b: &mut Client| {
+        let [(player, e, dressed, pos)] = b.others()[..] else {
+            panic!("{}", b.describe());
+        };
+        let same = (player, e, dressed) == (still[0].0, still[0].1, true);
+        assert!(same && apart(pos, a.place()) < 0.1, "{:?}; {}", a.place(), b.describe());
+        true
+    };
 
     cut.store(true, Relaxed);
-    until("lost", &mut a, &mut b, |a, _| a.lost());
+    until("lost", &mut a, &mut b, |a, b| stands(a, b) && a.lost());
     assert_eq!(a.others(), seen, "the others stand still");
     assert!(a.net().summary().starts_with("reconnecting ("), "{}", a.net().summary());
     cut.store(false, Relaxed);
-    until("back", &mut a, &mut b, |a, b| a.meets(b) && b.meets(a));
-    assert_ne!(a.you(), was, "a new number");
+    until("back", &mut a, &mut b, |a, b| stands(a, b) && a.you().is_some());
+    assert_eq!(a.you(), was, "the same number");
+    until("heard", &mut a, &mut b, |a, b| stands(a, b) && a.meets(b) && b.meets(a));
     assert!(apart(a.place(), place) < 0.01, "in its old place: {:?}", a.place());
     assert_eq!(a.others(), seen, "the other never went away");
     assert_eq!(a.runtime.world.resource::<Hearing>().other(seen[0].0), MUTED);
+    assert_eq!(b.runtime.world.resource::<Hearing>().other(still[0].0), MUTED);
 }
 
 #[test]
@@ -306,11 +320,10 @@ fn after_a_node_that_stayed_away_everybody_is_back() {
     for (now, before) in [a.place(), b.place()].into_iter().zip(places) {
         assert!(apart(now, before) < 0.01, "in its old place: {now:?}, not {before:?}");
     }
-    // The node counts from 0 again: nobody inherits what was set for another.
+    // The node counts from 0 again: what was set for the other holds under its new number, and nobody else inherits it.
+    let (you, other) = (a.you().expect("back"), b.you().expect("back"));
     let hearing = a.runtime.world.resource::<Hearing>();
-    for player in [PlayerId(0), PlayerId(1)] {
-        assert_eq!(hearing.other(player), Other::default());
-    }
+    assert_eq!([other, you].map(|p| hearing.other(p)), [MUTED, Other::default()]);
 }
 
 /// The first event that is not about others.

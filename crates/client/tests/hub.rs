@@ -3,6 +3,8 @@
 
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use civbb_client::net::{Connect, Event, Link, Place, ticket};
@@ -255,7 +257,8 @@ fn two_accounts_join_with_tokens_and_every_other_token_is_refused() {
         let why = ended(&mut Link::connect(to).expect("a network thread"));
         assert!(why.contains("new join token"), "{what}: {why}");
     }
-    drop(joined(fresh));
+    // It takes over from Anna's first.
+    let mut a = joined(fresh);
 
     // Only the owner closes it. Who is in it is told, and nobody comes back.
     let close = |token| hub.send(Request::new("DELETE", "/v1/instances/{id}").token(token).id(&id));
@@ -270,6 +273,34 @@ fn two_accounts_join_with_tokens_and_every_other_token_is_refused() {
 }
 
 #[test]
+fn a_lost_connection_comes_back_without_a_token_until_the_account_joins_elsewhere() {
+    let (hub, homes) = start("back", &[1]);
+    let (_, anna) = hub.signed_in("Anna");
+    let id = opened(&hub, &anna);
+    let you = |link: &mut Link| match wait_for(link, |e| matches!(e, Event::Joined { .. })) {
+        Event::Joined { you } => you,
+        other => panic!("{other:?}"),
+    };
+    let cut = Arc::new(AtomicBool::new(false));
+    let to = Connect {
+        addr: crate::reconnect::line(homes[0].listen, cut.clone()),
+        ..ticket(&hub, &anna, &id)
+    };
+    let mut first = Link::connect(to).expect("a network thread");
+    let was = you(&mut first);
+    cut.store(true, Relaxed);
+    wait_for(&mut first, |e| matches!(e, Event::Lost(_)));
+    cut.store(false, Relaxed);
+    assert_eq!(you(&mut first), was);
+
+    // Another PC of hers takes the player over; the first stays out, or each would throw the other out for ever.
+    let mut second = Link::connect(ticket(&hub, &anna, &id)).expect("a network thread");
+    assert_eq!(you(&mut second), was);
+    let why = ended(&mut first);
+    assert!(why.contains("somewhere else"), "{why}");
+}
+
+#[test]
 fn a_node_that_starts_anew_takes_no_old_token_and_gets_its_instances_back() {
     let (hub, mut homes) = start("restart", &[2]);
     let (_, anna) = hub.signed_in("Anna");
@@ -277,13 +308,14 @@ fn a_node_that_starts_anew_takes_no_old_token_and_gets_its_instances_back() {
     let mut inside = joined(ticket(&hub, &anna, &id));
     let unused = ticket(&hub, &anna, &id);
     homes[0].stop();
-    // Its token is used up, so trying again would be in vain.
-    let why = ended(&mut inside);
-    assert!(why.contains("new token"), "{why}");
+    wait_for(&mut inside, |e| matches!(e, Event::Lost(_)));
     assert_eq!(ask(&hub, &anna, &id), (502, error("node_unreachable")));
 
     homes[0].start(2);
     assert_eq!(homes[0].open(), 0);
+    // Its seat is gone with the node that was, and its token is used up.
+    let why = ended(&mut inside);
+    assert!(why.contains("new join token"), "{why}");
     let why = ended(&mut Link::connect(unused).expect("a network thread"));
     assert!(why.contains("new join token"), "{why}");
     joined(ticket(&hub, &anna, &id));

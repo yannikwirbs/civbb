@@ -17,7 +17,7 @@ use bevy_ecs::prelude::*;
 use civbb_core::math::sub;
 use civbb_core::schedule::Dt;
 use civbb_format::math::Vec3;
-use civbb_protocol::{AvatarId, PlayerId};
+use civbb_protocol::{AvatarId, Identity, PlayerId};
 
 pub use buffer::Buffer;
 pub use link::{Connect, Event, Line, Link, Place};
@@ -52,6 +52,8 @@ pub enum Status {
 /// Another player in the instance, as the network brought it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Remote {
+    /// Who it is, whatever its number.
+    pub who: Identity,
     /// The avatar it wears, once named.
     pub avatar: Option<AvatarId>,
     /// Its poses, played a delay behind the server clock.
@@ -77,6 +79,8 @@ pub struct Network {
     lost: Option<Instant>,
     /// Those of `players` known from before, whom the node has not named since.
     held: BTreeSet<PlayerId>,
+    /// Those named since a system last looked, and who they are.
+    named: Vec<(PlayerId, Identity)>,
     /// The [`Link::numbering`] that `players` go by, and whether it changed since a system last looked.
     numbering: u32,
     renumbered: bool,
@@ -98,6 +102,7 @@ impl Network {
             present: false,
             lost: None,
             held: BTreeSet::new(),
+            named: Vec::new(),
             numbering: 0,
             renumbered: false,
             placed: false,
@@ -152,6 +157,7 @@ impl Network {
                 let numbering = self.link.numbering();
                 if std::mem::replace(&mut self.numbering, numbering) != numbering {
                     self.renumbered = true;
+                    self.named.clear();
                     self.let_go();
                 }
             }
@@ -159,10 +165,15 @@ impl Network {
                 (self.present, self.lost) = (true, None);
                 self.let_go();
             }
-            Event::PlayerJoined { player, avatar } => {
-                // Whoever is known from before goes on from where it stands.
+            Event::PlayerJoined { player, who, avatar } => {
                 self.held.remove(&player);
-                self.players.entry(player).or_default().avatar = avatar;
+                self.named.push((player, who));
+                let remote = self.players.entry(player).or_default();
+                // Whoever is known from before goes on from where it stands.
+                if remote.who != who {
+                    *remote = Remote::default();
+                }
+                (remote.who, remote.avatar) = (who, avatar);
             }
             Event::Avatar { player, avatar } => {
                 if let Some(remote) = self.players.get_mut(&player) {
@@ -244,10 +255,12 @@ pub(crate) fn network_system(
     islands: Query<(&Island, &Shows)>,
 ) {
     net.receive();
-    if std::mem::take(&mut net.renumbered)
-        && let Some(mut hearing) = hearing
-    {
-        hearing.forget();
+    let renumbered = std::mem::take(&mut net.renumbered);
+    if let Some(mut hearing) = hearing {
+        if renumbered {
+            hearing.renumber();
+        }
+        (net.named.drain(..)).for_each(|(player, who)| hearing.meet(player, who));
     }
     if !net.placed || !matches!(net.status, Status::Joined(_)) {
         return;

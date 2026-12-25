@@ -372,7 +372,7 @@ fn the_voice_page_sets_what_is_heard_and_how() {
 
     // The node numbers its players anew while the page of one is open: whoever has the number next is somebody else.
     walk(&mut runtime, &[page, (7, 0), (2, 0)]);
-    runtime.world.resource_mut::<Hearing>().forget();
+    runtime.world.resource_mut::<Hearing>().renumber();
     point(&mut runtime, 2, 0, true);
     let hearing = runtime.world.resource::<Hearing>();
     assert!(!hearing.other(PlayerId(5)).muted);

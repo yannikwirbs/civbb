@@ -64,7 +64,10 @@ fn main() {
         write("ktx2_transcode", name, &ktx2);
     }
     use civbb_protocol::pose::{Eyes, Goal, Point, Pose, Update};
-    use civbb_protocol::{ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl};
+    use civbb_protocol::{
+        ClientControl, ClientDatagram, Identity, InstanceId, Message, PlayerId, Refusal, SeatKey, ServerControl,
+    };
+    let key = SeatKey([0x5a; 16]);
     // A pose with every optional field, full and as a delta against the default pose.
     let goal = Some(Goal { pos: Point([1, 2, 3]), rot: 0x4000_0000 });
     let pose = Pose {
@@ -86,10 +89,11 @@ fn main() {
         ClientDatagram::Ack { acks: vec![(PlayerId(1), 9)] }.encode(),
         ClientDatagram::Voice { seq: 1, time: 1_000_000, frame: vec![0x78; 80] }.encode(),
         ClientControl::Hello { version: 1, build: "dev".into() }.encode(),
-        ClientControl::Join { instance: InstanceId(7) }.encode(),
-        ClientControl::Enter { token: civbb_protocol::Token([0x5a; civbb_protocol::Token::LEN]) }.encode(),
+        ClientControl::Join { instance: InstanceId(7), key }.encode(),
+        ClientControl::Enter { token: civbb_protocol::Token([0x5a; civbb_protocol::Token::LEN]), key }.encode(),
         ServerControl::Refused { reason: Refusal::Token }.encode(),
         ServerControl::Joined { instance: InstanceId(7), you: PlayerId(1) }.encode(),
+        ServerControl::PlayerJoined { player: PlayerId(1), who: Identity([0x5a; 16]), avatar: None, pose: None }.encode(),
         ServerControl::Refused { reason: Refusal::Version { oldest: 1, newest: 1 } }.encode(),
         civbb_protocol::frame::encode(&ClientControl::Leave),
     ];

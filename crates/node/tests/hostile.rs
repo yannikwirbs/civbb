@@ -6,13 +6,14 @@ use std::time::{Duration, Instant};
 
 use civbb_node::manager::Limits;
 use civbb_node::{Config, Node, dev};
-use civbb_protocol::{ClientControl, InstanceId, Refusal, ServerControl, VERSION, frame};
+use civbb_protocol::{ClientControl, InstanceId, Refusal, SeatKey, ServerControl, VERSION, frame};
 use tokio::time::timeout;
 
 use crate::client::{Client, WAIT, prioritise};
 
 const JOIN: ClientControl = ClientControl::Join {
     instance: InstanceId(1),
+    key: SeatKey([1; 16]),
 };
 
 fn node(players: usize) -> Node {

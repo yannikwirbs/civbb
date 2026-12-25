@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 3
+# CIVBB network protocol, version 4
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -26,11 +26,11 @@ Every encoding is canonical: a message has exactly one byte form.
 | Tag | Message | Fields |
 | --- | --- | --- |
 | 1 | `Hello` | `version: u16`, `build: str(64)` |
-| 2 | `Join` | `instance: u64` |
+| 2 | `Join` | `instance: u64`, `key`: 16 bytes, see Seats |
 | 3 | `Leave` | |
 | 4 | `Avatar` | `avatar: avatar` |
 | 5 | `Ping` | `time: u64` |
-| 6 | `Enter` | `token`: 152 bytes, see Join tokens |
+| 6 | `Enter` | `token`: 152 bytes, see Join tokens, `key`: 16 bytes, see Seats |
 
 `ServerControl` (node to client, control stream):
 
@@ -38,7 +38,7 @@ Every encoding is canonical: a message has exactly one byte form.
 | --- | --- | --- |
 | 1 | `Welcome` | `version: u16` |
 | 2 | `Joined` | `instance: u64`, `you: u16` |
-| 3 | `PlayerJoined` | `player: u16`, `has: u8`, `avatar: avatar` if `has` bit 0, `time: u32` and `pose: Update` if `has` bit 1 |
+| 3 | `PlayerJoined` | `player: u16`, `who`: 16 bytes, see Seats, `has: u8`, `avatar: avatar` if `has` bit 0, `time: u32` and `pose: Update` if `has` bit 1 |
 | 4 | `PlayerLeft` | `player: u16` |
 | 5 | `Refused` | `reason: Refusal` |
 | 6 | `Avatar` | `player: u16`, `avatar: avatar` |
@@ -48,7 +48,7 @@ Every encoding is canonical: a message has exactly one byte form.
 bits above bit 1 fail the message.
 
 `Refusal`: tag 1 `Version { oldest: u16, newest: u16 }`, 2 `NoInstance`, 3 `Full`, 4 `Denied`, 5 `Protocol`, 6 `Closed`,
-7 `Token`.
+7 `Token`, 8 `Elsewhere`.
 
 `ClientDatagram`: tag 1 `Pose { time: u32, update: Update }`, tag 2 `Ack { acks: varint count (at most 256) of
 (player: u16, seq: u16) }`, tag 3 `Voice { seq: u16, time: u32, frame: bytes(160) }`. `ServerDatagram`: tag 1 `Pose { player: u16, time: u32, update: Update }`, tag 2
@@ -72,8 +72,19 @@ instead of `Join`. A token is 152 bytes:
 
 The node takes a token whose signature is right (strictly, RFC 8032 without small-order keys), which names it and its run, which
 expires later than now and at most 60 s from now, and whose id it has not seen. The token is used up then, even when the instance is
-full or gone. Every other token, and a `Join`, is answered with `Refused(Token)` and the connection closes. A node without a hub
-answers `Enter` with `Refused(Denied)` and closes. Clients pass tokens on without reading them.
+full or gone. Every other token, and a `Join` that gets no seat back (see Seats), is answered with `Refused(Token)` and the connection closes.
+A node without a hub answers `Enter` with `Refused(Denied)` and closes. Clients read nothing of a token but its instance.
+
+## Seats
+
+`key` is random and secret: a client makes one and sends it with every join (ADR 0213). A `Join` whose key a player in the instance
+joined with, and an `Enter` whose account has a player there, gets that player back: `Joined` names its number, the join snapshot
+follows, and nobody else is told. The connection that had the player is sent `Refused(Elsewhere)` and closes; after an `Enter` only
+the new key counts. Both sides begin their pose updates anew, from full states; to the other players the node goes on with its own.
+A player whose connection was silent for 10 s, or closed by the node for not reading, keeps its seat for 20 s more, standing still, and
+leaves then. A client that sends `Leave`, closes the connection or breaks the protocol leaves at once.
+
+`who` says who a player is whatever its number: its account on a node of a hub, else the first 16 bytes of the BLAKE3 hash of its key.
 
 ## Time
 
@@ -138,7 +149,7 @@ The node accepts 55 frames a second per player, 25 at once.
    version), else `Refused(Version)` and the connection closes.
 3. Client: `Ping` (any time after the `Welcome`; the client pings once before joining, so its clock is synced, then
    once a second). Node: `Pong`.
-4. Client: `Join`, or `Enter` on a node of a hub. Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each
+4. Client: `Join`, or `Enter` on a node of a hub (after a lost connection `Join` there too). Node: `Joined` with the client's player id, then the join snapshot: `PlayerJoined` for each
    player already in the instance with its avatar and its newest pose, the pose as a full update numbered as the
    first of the node's relay of that player to this client (the client applies and acknowledges it like a relayed
    datagram); or `Refused`. A connection may join 3 times at once, then once per 4 s; past that the answer is

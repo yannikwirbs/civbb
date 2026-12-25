@@ -30,8 +30,8 @@ async fn two_clients_see_each_other_join_relay_and_leave() {
     let (mut a, pa) = Client::join(&node).await;
     let (mut b, pb) = Client::join(&node).await;
     assert_ne!(pa, pb);
-    b.expect(joined(pa)).await;
-    a.expect(joined(pb)).await;
+    b.expect(joined(&a, pa)).await;
+    a.expect(joined(&b, pb)).await;
 
     // A streams 60 poses with acks on both legs (A from the node, B to the node); datagrams may be lost even on
     // loopback, so B checks the newest pose it applied, and that deltas, not only full states, arrived.
@@ -89,15 +89,16 @@ async fn two_clients_see_each_other_join_relay_and_leave() {
     a.expect(ServerControl::PlayerLeft { player: pb }).await;
     // A dropped connection counts as a leave too.
     let (c, pc) = Client::join(&node).await;
-    a.expect(joined(pc)).await;
+    a.expect(joined(&c, pc)).await;
     c.conn.close(0u32.into(), b"bye");
     a.expect(ServerControl::PlayerLeft { player: pc }).await;
 }
 
 /// A live join's announcement: no avatar named yet, no pose.
-fn joined(player: PlayerId) -> ServerControl {
+fn joined(c: &Client, player: PlayerId) -> ServerControl {
     ServerControl::PlayerJoined {
         player,
+        who: c.key.identity(),
         avatar: None,
         pose: None,
     }
@@ -108,8 +109,8 @@ async fn late_joiners_get_avatars_and_poses_and_avatar_changes_reach_everyone() 
     let node = node(80);
     let (mut a, pa) = Client::join(&node).await;
     let (mut b, pb) = Client::join(&node).await;
-    b.expect(joined(pa)).await;
-    a.expect(joined(pb)).await;
+    b.expect(joined(&a, pa)).await;
+    a.expect(joined(&b, pb)).await;
     let (avatar_a, avatar_b) = (AvatarId([1; 32]), AvatarId([2; 32]));
     a.send(ClientControl::Avatar { avatar: avatar_a }).await;
     b.expect(ServerControl::Avatar {
@@ -141,7 +142,10 @@ async fn late_joiners_get_avatars_and_poses_and_avatar_changes_reach_everyone() 
     let (mut c, pc) = Client::join(&node).await;
     let mut seen = Vec::new();
     for _ in 0..2 {
-        let Some(ServerControl::PlayerJoined { player, avatar, pose }) = c.next().await else {
+        let Some(ServerControl::PlayerJoined {
+            player, avatar, pose, ..
+        }) = c.next().await
+        else {
             panic!("the snapshot holds a PlayerJoined per player");
         };
         let (time, update) = pose.expect("the snapshot holds the pose");
@@ -158,8 +162,8 @@ async fn late_joiners_get_avatars_and_poses_and_avatar_changes_reach_everyone() 
     ];
     want.sort_by_key(|(p, ..)| *p);
     assert_eq!(seen, want);
-    a.expect(joined(pc)).await;
-    b.expect(joined(pc)).await;
+    a.expect(joined(&c, pc)).await;
+    b.expect(joined(&c, pc)).await;
 
     // A changes avatar: both others hear it.
     let avatar_a2 = AvatarId([3; 32]);
@@ -282,6 +286,7 @@ async fn refusals() {
     let mut c = Client::connect(&node).await;
     c.send(ClientControl::Join {
         instance: InstanceId(1),
+        key: c.key,
     })
     .await;
     c.expect(ServerControl::Refused {
@@ -301,6 +306,7 @@ async fn refusals() {
     c.expect(ServerControl::Welcome { version: VERSION }).await;
     c.send(ClientControl::Join {
         instance: InstanceId(9),
+        key: c.key,
     })
     .await;
     c.expect(ServerControl::Refused {
@@ -309,6 +315,7 @@ async fn refusals() {
     .await;
     c.send(ClientControl::Join {
         instance: InstanceId(1),
+        key: c.key,
     })
     .await;
     c.expect(ServerControl::Refused { reason: Refusal::Full }).await;

@@ -40,7 +40,7 @@ async fn ask_to_join(node: &Node, instance: u64) -> (Client, ServerControl) {
 
 async fn join(c: &mut Client, instance: u64) -> ServerControl {
     let instance = InstanceId(instance);
-    c.send(ClientControl::Join { instance }).await;
+    c.send(ClientControl::Join { instance, key: c.key }).await;
     c.next().await.expect("an answer to the join")
 }
 

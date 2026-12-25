@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 use civbb_node::dev;
 use civbb_protocol::pose::{self, Goal, Platform, Point, Pose, rotation};
 use civbb_protocol::{
-    ClientControl, ClientDatagram, InstanceId, Message, PlayerId, ServerControl, ServerDatagram, VERSION, frame,
+    ClientControl, ClientDatagram, InstanceId, Message, PlayerId, SeatKey, ServerControl, ServerDatagram, VERSION,
+    frame,
 };
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -269,7 +270,10 @@ async fn join(server: &Server, time: &mut Option<Time>) -> Result<Arc<Player>, E
         *time = Some(Time { start, offset });
     }
     let instance = InstanceId(1);
-    control.send(ClientControl::Join { instance }).await?;
+    let mut key = [0; 16];
+    getrandom::fill(&mut key)?;
+    let key = SeatKey(key);
+    control.send(ClientControl::Join { instance, key }).await?;
     match control.next().await? {
         ServerControl::Joined { .. } => {}
         other => return Err(format!("expected to join, got {other:?}").into()),
