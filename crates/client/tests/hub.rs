@@ -120,8 +120,13 @@ impl Drop for Home {
 
 /// A hub with nodes that take so many instances each.
 fn start(test: &str, instances: &[usize]) -> (Server, Vec<Home>) {
+    start_with(test, instances, |_| ())
+}
+
+fn start_with(test: &str, instances: &[usize], change: impl FnOnce(&mut civbb_hub::Config)) -> (Server, Vec<Home>) {
     let mut homes = Vec::new();
     let hub = Server::start(|config| {
+        change(config);
         let key = civbb_hub::key(&config.data).expect("a key");
         for (i, &n) in instances.iter().enumerate() {
             homes.push(Home::new(&format!("{test}-{i}"), &key, n));
@@ -367,6 +372,31 @@ fn a_deleted_accounts_instance_closes_with_everybody_in_it() {
     ended(&mut Link::connect(unused).expect("a network thread"));
     let instances = homes[0].running.as_ref().expect("running").1.manager.instances();
     assert_eq!((instances.len(), instances[0].players), (1, 1), "Ben's stays");
+}
+
+#[test]
+fn an_instance_closes_when_everybody_has_left() {
+    let (hub, homes) = start_with("empty", &[2], |c| c.empty = Duration::from_secs(2));
+    let (_, anna) = hub.signed_in("Anna");
+    let id = opened(&hub, &anna);
+    opened(&hub, &anna);
+    let inside = joined(ticket(&hub, &anna, &id));
+    let gone = |left: usize| {
+        let start = Instant::now();
+        while homes[0].open() > left {
+            assert!(start.elapsed() < WAIT, "still open");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let list = hub.send(Request::new("GET", "/v1/instances").token(&anna)).1;
+        assert_eq!(list["instances"].as_array().map(Vec::len), Some(left));
+    };
+    // Nobody ever joined the other one. This one stays for as long as somebody is there.
+    gone(1);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(homes[0].open(), 1);
+    drop(inside);
+    gone(0);
+    assert_eq!(ask(&hub, &anna, &id), (404, error("not_found")));
 }
 
 #[test]

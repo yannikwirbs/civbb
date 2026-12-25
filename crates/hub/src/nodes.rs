@@ -1,6 +1,7 @@
 //! The nodes that host the hub's instances, as its configuration names them, and what the hub asks of their admin APIs
 //! (ADRs 0157, 0204).
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -23,7 +24,7 @@ use crate::error::Error;
 /// How long a node may take to answer: less than a request to the hub itself may.
 const WAIT: Duration = Duration::from_secs(3);
 /// Bytes of a node's answer at most.
-const ANSWER: usize = 64 * 1024;
+const ANSWER: usize = 1 << 20;
 
 /// A node in the hub's configuration.
 #[derive(Clone, Debug, Deserialize)]
@@ -58,6 +59,19 @@ pub struct Node {
 pub fn number(id: &str) -> Result<InstanceId, Error> {
     let bytes = hex::array(id).ok_or(Error::NotFound)?;
     Ok(InstanceId(u64::from_be_bytes(bytes)))
+}
+
+/// The path of an instance in a node's admin API.
+fn one(instance: InstanceId) -> String {
+    format!("/instances/{}", instance.0)
+}
+
+/// What a node says about each of its instances; the hub needs no more of it.
+#[derive(Deserialize)]
+struct Players {
+    instance: u64,
+    /// Those whose line was lost count while their seats are kept (ADR 0213).
+    players: u32,
 }
 
 /// What a node answers when an instance is open.
@@ -102,7 +116,7 @@ impl Node {
         if let Some(max_players) = max_players {
             host["max_players"] = max_players.into();
         }
-        let (status, answer) = self.ask(Method::PUT, instance, Some(host)).await?;
+        let (status, answer) = self.ask(Method::PUT, &one(instance), Some(host)).await?;
         let wrong = |why: &str| Err(Error::Internal(format!("node {:?}: {why}", self.name)));
         match status {
             StatusCode::OK => match serde_json::from_slice(&answer) {
@@ -128,7 +142,7 @@ impl Node {
 
     /// Closes the instance, if it is open.
     pub async fn close(&self, instance: InstanceId) -> Result<(), Error> {
-        match self.ask(Method::DELETE, instance, None).await?.0 {
+        match self.ask(Method::DELETE, &one(instance), None).await?.0 {
             StatusCode::NO_CONTENT | StatusCode::NOT_FOUND => Ok(()),
             other => Err(Error::Internal(format!(
                 "node {:?}: closing: it answered {other}",
@@ -137,10 +151,22 @@ impl Node {
         }
     }
 
-    async fn ask(&self, method: Method, id: InstanceId, body: Option<Value>) -> Result<(StatusCode, Vec<u8>), Error> {
+    /// The ids of the instances that have players.
+    pub async fn busy(&self) -> Result<HashSet<String>, Error> {
+        let (status, answer) = self.ask(Method::GET, "/instances", None).await?;
+        let wrong = |why: String| Error::Internal(format!("node {:?}: its instances: {why}", self.name));
+        if status != StatusCode::OK {
+            return Err(wrong(format!("it answered {status}")));
+        }
+        let all: Vec<Players> = serde_json::from_slice(&answer).map_err(|e| wrong(e.to_string()))?;
+        let busy = all.iter().filter(|i| i.players > 0);
+        Ok(busy.map(|i| hex::encode(&i.instance.to_be_bytes())).collect())
+    }
+
+    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<(StatusCode, Vec<u8>), Error> {
         let request = Request::builder()
             .method(method)
-            .uri(format!("/instances/{}", id.0))
+            .uri(path)
             .header(HOST, self.admin.to_string())
             .header(AUTHORIZATION, format!("Bearer {}", self.token))
             .header(CONTENT_TYPE, "application/json")

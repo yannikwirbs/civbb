@@ -1002,6 +1002,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   once by `Hub::forgotten`) has the nodes close what is in `closing`. A row for an account that is gone fails its foreign key, which
   `Error::from` turns into `session`. `civbb-hub-client` has all calls. Tests: `hub/tests/devices.rs`; `hub/tests/node.rs` is a stand-in
   for a node's admin API that can be `away`.
+- Empty instances (#279, ADR 0216): each round of `tidy.rs` asks every node for `GET /instances` (`Node::busy`); `Db::close_empty` keeps
+  `instances.empty_since` and forgets what was empty for `Config::empty` (15 min); no answer clears it (`Db::unwatched`), and so does a join
+  token (`Db::joining`). `Db::forget_instance` is the only way an instance goes: into `closing`. Tests: `hub/tests/tidy.rs`,
+  `client/tests/hub.rs`.
 - Packages on the hub (#275, ADR 0210): `api/packages.rs` (upload: length, seat, room, `Store::receive`, `check::run`, `Upload::sign`,
   `Db::add_package`), `packages.rs` (files, `Sending` body, `transfer` time for a size, `PackageConfig` = `[packages]` in `hub.toml`),
   `db/packages.rs`. `check.rs`: `run` starts `Config::checker` (the binary itself; tests: `CARGO_BIN_EXE_civbb-hub`) as `civbb-hub check

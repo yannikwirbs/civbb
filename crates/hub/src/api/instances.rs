@@ -23,6 +23,13 @@ impl Hub {
         self.nodes.iter().find(|n| n.name == name)
     }
 
+    /// Forgets the instance `id` and has it closed.
+    async fn forget(&self, id: String) -> Result<(), Error> {
+        self.db(move |db| db.forget_instance(&id)).await?;
+        self.forgotten.notify_one();
+        Ok(())
+    }
+
     /// Has an instance closed that its node may have opened after the hub forgot it.
     async fn close_later(&self, id: String, node: &Node) -> Result<(), Error> {
         let node = node.name.clone();
@@ -69,7 +76,8 @@ pub async fn open(
             },
             Err(e) => {
                 eprintln!("civbb-hub: node {:?} opened no instance: {e}", node.name);
-                hub.db(move |db| db.remove_instance(&id)).await?;
+                // Only its answer may have been lost.
+                hub.forget(id).await?;
                 refused = e;
             }
         }
@@ -92,15 +100,11 @@ pub async fn close(State(hub): State<Arc<Hub>>, me: Me, Path(id): Path<String>) 
     if instance.owner != me.account {
         return Err(Error::NotFound);
     }
-    let (node, number) = (hub.node(&instance.node), number(&id)?);
-    if let Some(node) = node {
-        node.close(number).await?;
+    if let Some(node) = hub.node(&instance.node) {
+        node.close(number(&id)?).await?;
     }
-    hub.db(move |db| db.remove_instance(&id)).await?;
-    // Somebody may have joined, and so opened it again, before it was forgotten.
-    if let Some(node) = node {
-        let _ = node.close(number).await;
-    }
+    // Closes it once more: somebody may have joined, and so opened it again, before it was forgotten.
+    hub.forget(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -161,7 +165,8 @@ pub async fn token(
     me: Me,
     Path(id): Path<String>,
 ) -> Result<(StatusCode, Json<Ticket>), Error> {
-    let instance = hub.instance(&me, &id).await?;
+    let (who, which) = (me.account.id.clone(), id.clone());
+    let instance = hub.db(move |db| db.joining(&who, &which)).await?;
     let node = hub.node(&instance.node).ok_or(Error::NodeUnreachable)?;
     // A node that started anew has forgotten its instances: this opens it again.
     let place = node.open(&hub.join_key, number(&id)?, instance.max_players).await?;

@@ -1,6 +1,8 @@
 //! Instances, the links that invite to them, and the accounts that came by one (ADR 0204).
 
-use rusqlite::{OptionalExtension, params};
+use std::collections::HashSet;
+
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use super::{Account, DAY, Db, exists};
@@ -46,6 +48,16 @@ fn instance(row: &rusqlite::Row) -> rusqlite::Result<Instance> {
     })
 }
 
+/// Forgets an instance, its links and its guests, and leaves it to be closed on its node.
+fn forget(db: &Connection, id: &str) -> Result<(), Error> {
+    db.execute(
+        "INSERT INTO closing (id, node) SELECT id, node FROM instances WHERE id = ?1",
+        [id],
+    )?;
+    db.execute("DELETE FROM instances WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 impl Db {
     /// Stores that `owner` has the instance `id` on `node`.
     pub fn add_instance(
@@ -65,10 +77,56 @@ impl Db {
         Ok(tx.commit()?)
     }
 
-    /// Forgets an instance, its links and its guests.
-    pub fn remove_instance(&self, id: &str) -> Result<(), Error> {
-        self.0.execute("DELETE FROM instances WHERE id = ?1", [id])?;
+    /// [`forget`].
+    pub fn forget_instance(&mut self, id: &str) -> Result<(), Error> {
+        let tx = self.write()?;
+        forget(&tx, id)?;
+        Ok(tx.commit()?)
+    }
+
+    /// `node` says that there are players in the instances `busy` and in no other. Forgets those in which nobody has been for
+    /// `most` seconds, as far as the hub knows, and says how many.
+    pub fn close_empty(&mut self, node: &str, busy: &HashSet<String>, most: i64, now: i64) -> Result<usize, Error> {
+        let tx = self.write()?;
+        let all: Vec<(String, Option<i64>)> = {
+            let mut query = tx.prepare("SELECT id, empty_since FROM instances WHERE node = ?1")?;
+            let rows = query.query_map([node], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut closed = 0;
+        for (id, since) in all {
+            let since = match (busy.contains(&id), since) {
+                (false, Some(since)) if now - since >= most => {
+                    forget(&tx, &id)?;
+                    closed += 1;
+                    continue;
+                }
+                (false, None) => Some(now),
+                (true, Some(_)) => None,
+                _ => continue,
+            };
+            tx.execute(
+                "UPDATE instances SET empty_since = ?1 WHERE id = ?2",
+                params![since, id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(closed)
+    }
+
+    /// Nobody knows who is in the instances on `node`, or was a moment ago.
+    pub fn unwatched(&self, node: &str) -> Result<(), Error> {
+        let sql = "UPDATE instances SET empty_since = NULL WHERE node = ?1 AND empty_since IS NOT NULL";
+        self.0.execute(sql, [node])?;
         Ok(())
+    }
+
+    /// [`Db::instance`], which `me` is about to join: from now on it is not empty.
+    pub fn joining(&self, me: &str, id: &str) -> Result<Instance, Error> {
+        let instance = self.instance(me, id)?;
+        self.0
+            .execute("UPDATE instances SET empty_since = NULL WHERE id = ?1", [id])?;
+        Ok(instance)
     }
 
     /// Has the instance `id` closed on `node` as soon as that answers, unless there still is one: who asked for a token may be gone
@@ -188,7 +246,7 @@ mod tests {
         let code = db.link(&anna, "i", 1, 10, 10).unwrap();
         assert!(matches!(db.register("Eve", "k", &code, 10), Err(Error::Invite)));
 
-        db.remove_instance("i").unwrap();
+        db.forget_instance("i").unwrap();
         assert!(db.instances(&ben).unwrap().is_empty());
         assert!(matches!(db.enter(&dora, &code, 10), Err(Error::Link)), "gone with it");
     }
@@ -200,12 +258,54 @@ mod tests {
         db.add_instance((&anna, "i"), "home", None, 0).unwrap();
         db.close_later("i", "home").unwrap();
         assert_eq!(db.closing().unwrap(), []);
-        db.remove_instance("i").unwrap();
-        db.close_later("i", "home").unwrap();
-        db.close_later("i", "home").unwrap();
-        assert_eq!(db.closing().unwrap(), [("i".into(), "home".into())]);
+        db.forget_instance("i").unwrap();
+        let gone = [("i".into(), "home".into())];
+        assert_eq!(db.closing().unwrap(), gone);
         db.closed("i").unwrap();
         assert_eq!(db.closing().unwrap(), []);
+        // Its node opened it once more.
+        db.close_later("i", "home").unwrap();
+        db.close_later("i", "home").unwrap();
+        assert_eq!(db.closing().unwrap(), gone);
+    }
+
+    #[test]
+    fn an_instance_goes_once_it_has_been_empty_for_long_enough() {
+        let mut db = empty();
+        let [anna, ben] = ids(&mut db);
+        for (id, node) in [("i", "home"), ("j", "home"), ("k", "away")] {
+            db.add_instance((&anna, id), node, None, 0).unwrap();
+        }
+        let left = |db: &Db| {
+            db.instances(&anna)
+                .unwrap()
+                .into_iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        let home = |db: &mut Db, busy: &[&str], now| {
+            let busy = busy.iter().map(|&id| id.to_owned()).collect();
+            db.close_empty("home", &busy, 10, now).unwrap()
+        };
+        // It counts from when the node said so first, not from the opening.
+        assert_eq!(home(&mut db, &["j"], 50), 0);
+        assert_eq!(home(&mut db, &["j"], 59), 0);
+        // Somebody came and went.
+        assert_eq!(home(&mut db, &["i", "j"], 60), 0);
+        assert_eq!(home(&mut db, &[], 61), 0);
+        // Somebody has a token and may be on the way; a stranger has none.
+        assert!(matches!(db.joining(&ben, "j"), Err(Error::NotFound)));
+        db.joining(&anna, "i").unwrap();
+        assert_eq!(home(&mut db, &[], 71), 1);
+        assert_eq!(left(&db), ["i", "k"]);
+        assert_eq!(db.closing().unwrap(), [("j".into(), "home".into())]);
+        assert!(matches!(db.joining(&anna, "j"), Err(Error::NotFound)));
+        // The node did not answer for a while: who knows who was there?
+        db.unwatched("home").unwrap();
+        assert_eq!(home(&mut db, &[], 90), 0);
+        assert_eq!(home(&mut db, &[], 99), 0);
+        assert_eq!(home(&mut db, &[], 100), 1);
+        assert_eq!(left(&db), ["k"], "of the other node nothing was heard");
     }
 
     #[test]
@@ -220,7 +320,7 @@ mod tests {
             Err(Error::TooMany)
         ));
         db.add_instance((&ben, "x"), "home", None, 0).unwrap();
-        db.remove_instance("0").unwrap();
+        db.forget_instance("0").unwrap();
         db.add_instance((&anna, "y"), "home", None, 0).unwrap();
 
         for _ in 0..LINKS {

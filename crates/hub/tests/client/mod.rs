@@ -48,6 +48,7 @@ impl Server {
             checker: option_env!("CARGO_BIN_EXE_civbb-hub").unwrap_or_default().into(),
             patience: Duration::from_secs(10),
             tidy: Duration::from_millis(100),
+            empty: Duration::from_secs(15 * 60),
         };
         change(&mut config);
         if config.host.is_empty() {

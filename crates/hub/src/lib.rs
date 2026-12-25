@@ -53,6 +53,8 @@ pub struct Config {
     pub patience: Duration,
     /// How often it does what nobody asks it for.
     pub tidy: Duration,
+    /// How long an instance stays open with nobody in it, in whole seconds. Longer than a join token lasts.
+    pub empty: Duration,
 }
 
 /// A hub's state.
@@ -62,6 +64,7 @@ pub struct Hub {
     invites_per_account: u32,
     patience: Duration,
     tidy: Duration,
+    empty: Duration,
     /// There are instances to close on their nodes.
     forgotten: Notify,
     challenges: credentials::Challenges,
@@ -93,6 +96,8 @@ impl Hub {
             return Err(Error::Internal("two nodes have the same name".into()));
         }
         let db = database(&config.data)?;
+        // Nobody looked while there was no hub.
+        config.nodes.iter().try_for_each(|n| db.unwatched(&n.name))?;
         let store = packages::Store::open(&config.data)?;
         store.sweep(&db.owned_packages()?)?;
         Ok(Hub {
@@ -101,6 +106,7 @@ impl Hub {
             invites_per_account: config.invites_per_account,
             patience: config.patience,
             tidy: config.tidy,
+            empty: config.empty,
             forgotten: Notify::new(),
             challenges: credentials::Challenges::new()?,
             rates: rates::Rates::default(),

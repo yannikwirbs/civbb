@@ -18,6 +18,8 @@ pub struct State {
     pub open: BTreeMap<u64, u32>,
     /// It takes requests and closes the connection without an answer.
     pub away: bool,
+    /// What happens before it opens the next instance.
+    pub before: Option<Box<dyn FnOnce() + Send>>,
 }
 
 /// Runs until the test's process ends.
@@ -52,7 +54,8 @@ impl Node {
         let shared = state.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
-                answer(&mut stream.unwrap(), &mut shared.lock().unwrap());
+                let shared = shared.clone();
+                std::thread::spawn(move || answer(&mut stream.unwrap(), &shared));
             }
         });
         Node { config, state, files }
@@ -69,7 +72,7 @@ impl Drop for Node {
     }
 }
 
-fn answer(stream: &mut TcpStream, state: &mut State) {
+fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let (mut first, mut length) = (String::new(), 0);
     reader.read_line(&mut first).unwrap();
@@ -83,6 +86,11 @@ fn answer(stream: &mut TcpStream, state: &mut State) {
         }
     }
     reader.read_exact(&mut vec![0; length]).unwrap();
+    let before = state.lock().unwrap().before.take_if(|_| first.starts_with("PUT"));
+    if let Some(before) = before {
+        before();
+    }
+    let mut state = state.lock().unwrap();
     if state.away {
         return;
     }

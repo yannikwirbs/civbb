@@ -144,6 +144,7 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
         checker: std::env::current_exe().map_err(|e| format!("this program's own path: {e}"))?,
         patience: Duration::from_secs(10),
         tidy: Duration::from_secs(60),
+        empty: Duration::from_secs(15 * 60),
     };
     Ok(Some(Command::Serve(s.listen, config)))
 }
