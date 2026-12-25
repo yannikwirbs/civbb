@@ -30,3 +30,5 @@ Read before working on atlasing, mips, KTX2 or the Basis Universal encoder. Add 
 - Any edit of `pipeline/src/texture.rs` empties the texture cache: put import-only decoding elsewhere (#271).
 - `image::imageops::resize` holds an f32 image of one image's width by the other's height, gigabytes for hostile sizes; `sample_bilinear` per
   texel holds nothing (#281).
+- lilToon has two kinds of map: `LIL_SAMPLE_2D(tex, samp, fd.uvMain)` is on the main tiling alone, `LIL_SAMPLE_2D_ST(..., fd.uvMain)` on its own
+  over the main one. Read the macro, not only the inspector's `[NoScaleOffset]` (#288).
