@@ -206,11 +206,15 @@ impl Importer<'_> {
             self.bound_hdr[i] = bound_hdr(&x, &self.materials[i]);
             self.emitted.resize(self.materials.len(), None);
             self.emitted[i] = self.emits.take();
-            if family(&x) == Family::MToon {
-                let p = Props(&x);
-                let name = self.materials[i].name.clone();
-                let has = |k: &str| x.textures.get(k).is_some_and(|t| t.index.is_some());
-                self.mtoon0_losses(&name, |k, d| p.f(k, d), has, |k| p.hdr_rgb(k, BLACK));
+            let name = self.materials[i].name.clone();
+            match family(&x) {
+                Family::MToon => {
+                    let p = Props(&x);
+                    let has = |k: &str| x.textures.get(k).is_some_and(|t| t.index.is_some());
+                    self.mtoon0_losses(&name, |k, d| p.f(k, d), has, |k| p.hdr_rgb(k, BLACK));
+                }
+                Family::LilToon(_) => self.liltoon_losses(&name, &x),
+                _ => {}
             }
         }
         Ok(())
@@ -285,7 +289,7 @@ impl Importer<'_> {
             None
         } else {
             let (mask, uv) = (format!("_Matcap{n}Mask"), format!("_Matcap{n}MaskUV"));
-            self.poiyomi_slot(x, &mask, &uv, ColorSpace::Linear)
+            self.uv_slot(x, &mask, &uv, ColorSpace::Linear)
         };
         Matcap {
             tex: self.unity_slot(x, &format!("_Matcap{n}"), ColorSpace::Srgb),
@@ -297,16 +301,16 @@ impl Importer<'_> {
         }
     }
 
-    /// A Poiyomi texture property on the UV set its `uv` property names (`poiMesh.uv[...]`: 0 and 1 are the mesh's
-    /// first two sets; the others read UV0, with a warning).
-    fn poiyomi_slot(&mut self, x: &XToonMaterial, key: &str, uv: &str, space: ColorSpace) -> Option<TextureSlot> {
+    /// A texture property on the UV set its `uv` property names (Poiyomi's `poiMesh.uv[...]`, lilToon's emission: 0 and 1
+    /// are the mesh's first two sets; the others read UV0, with a warning).
+    fn uv_slot(&mut self, x: &XToonMaterial, key: &str, uv: &str, space: ColorSpace) -> Option<TextureSlot> {
         let mut slot = self.unity_slot(x, key, space)?;
         match Props(x).f(uv, 0.0) as i32 {
             0 => {}
             1 => slot.uv_set = 1,
             n => self
                 .warnings
-                .push(format!("X_toon_material: Poiyomi {uv} {n} has no counterpart; UV0")),
+                .push(format!("X_toon_material: {uv} {n} has no counterpart; UV0")),
         }
         Some(slot)
     }
@@ -403,7 +407,7 @@ impl Importer<'_> {
             }
             Family::Poiyomi => {
                 let base = p.color("_Color", WHITE);
-                let main = self.poiyomi_slot(x, "_MainTex", "_MainTextureUV", srgb);
+                let main = self.uv_slot(x, "_MainTex", "_MainTextureUV", srgb);
                 let mut t = plain_toon(base, main);
                 let ramp = x.textures.get("_ToonRamp").is_some_and(|t| t.index.is_some());
                 if p.f("_LightingRampType", 0.0) == 0.0 && !ramp {
@@ -411,7 +415,7 @@ impl Importer<'_> {
                     // so without one every side is fully lit (`CGI_PoiLighting.cginc`, 7.3).
                     t.shade_color = [base[0], base[1], base[2]];
                 }
-                let normal_tex = self.poiyomi_slot(x, "_BumpMap", "_BumpMapUV", ColorSpace::Linear);
+                let normal_tex = self.uv_slot(x, "_BumpMap", "_BumpMapUV", ColorSpace::Linear);
                 t.normal = normal(normal_tex, p.f("_BumpScale", 1.0));
                 // The second matcap is compiled in by `COLOR_GRADING_HDR_3D`; without the first, the first slot is off.
                 let second = x.keywords.iter().any(|k| k == "COLOR_GRADING_HDR_3D") && p.on("_Matcap2Enable");
@@ -439,7 +443,7 @@ impl Importer<'_> {
                     self.emits = Some(e);
                     t.emission = Some(emission(
                         e.shown(),
-                        self.poiyomi_slot(x, "_EmissionMap", "_EmissionMapUV", srgb),
+                        self.uv_slot(x, "_EmissionMap", "_EmissionMapUV", srgb),
                     ));
                 }
                 let alpha = queue_alpha.unwrap_or_else(|| mode_alpha(p.f("_Mode", 0.0)));

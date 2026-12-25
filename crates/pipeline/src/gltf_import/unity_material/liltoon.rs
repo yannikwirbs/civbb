@@ -179,6 +179,18 @@ impl Importer<'_> {
         t
     }
 
+    /// Reports what a lilToon material shows that the Toon model has no place for.
+    pub(super) fn liltoon_losses(&mut self, name: &str, x: &XToonMaterial) {
+        let p = Props(x);
+        let mut lost = |what: &str| self.warnings.push(format!("material `{name}`: lilToon {what} dropped"));
+        // The multi shader has it by keyword (`lil_replace_keywords.hlsl`).
+        let second = p.on("_UseEmission2nd") && (!lil_multi(x) || x.keywords.iter().any(|k| k == "GEOM_TYPE_BRANCH"));
+        let [r, g, b, a] = p.color("_Emission2ndColor", WHITE);
+        if second && p.f("_Emission2ndBlend", 1.0) * a != 0.0 && [r, g, b] != [0.0; 3] {
+            lost("second emission (_UseEmission2nd)");
+        }
+    }
+
     /// lilToon's emission map under its blend mask. The shader multiplies the two, alpha included, which scales the blend
     /// (`lilEmission`), and the model has one texture for both. A mask that cannot be multiplied in is reported.
     fn liltoon_emission_tex(&mut self, x: &XToonMaterial) -> Option<TextureSlot> {
@@ -208,7 +220,7 @@ impl Importer<'_> {
                     .push(format!("X_toon_material: _EmissionBlendMask dropped: {e}")),
             }
         }
-        self.unity_slot(x, "_EmissionMap", ColorSpace::Srgb)
+        self.uv_slot(x, "_EmissionMap", "_EmissionMap_UVMode", ColorSpace::Srgb)
     }
 
     /// A texture of `map` (white without one) times `mask`, both with their alpha, in linear light and in the size of the
