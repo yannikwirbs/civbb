@@ -14,3 +14,4 @@ Read by the coordinator of a sprint.
 - Look into a worktree's `scratch/` before clearing it: sprint slots are reused, and it may hold an earlier worker's files (#237).
 - A command that took hours, or a test ended by the time limit: look for sleep first (`Get-WinEvent`, provider Microsoft-Windows-Kernel-Power, id 42; ADR 0209).
 - Read a worker's files with `git -C <worktree>` or absolute paths, never `cd <worktree> && ...`: it moved the coordinator there again (#275).
+- A worker stopped by accident goes on after a SendMessage; tell it to look at `git status` and its last command first (session 66).

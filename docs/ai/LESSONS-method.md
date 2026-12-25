@@ -147,3 +147,4 @@ run that takes minutes.
   open (`permission denied`, `LNK1104`), and then the normal build fails too. Use an own `--target-dir`. Repair: rename the named
   `.dll` files under `target/debug/build` (Windows allows that for loaded ones) and build again (#280).
 - `cargo test --workspace --no-run --timings` shows why a build is slow: compare the sum of its units with the longest chain (#280).
+- `import` removes duplicate warnings: a test with two equal materials sees each line once (#288).
