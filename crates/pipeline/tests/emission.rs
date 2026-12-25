@@ -242,3 +242,43 @@ fn liltoon_emission_mask_is_multiplied_into_the_map() {
         assert_eq!(shown(x, &grey(2)), (plain.clone(), vec![lost.to_owned()]));
     }
 }
+
+/// Without a mask the map is on the UV set of `_EmissionMap_UVMode`: the first two are the model's.
+#[test]
+fn liltoon_emission_map_takes_its_uv_set() {
+    let one = RgbaImage::from_pixel(1, 1, Rgba([255; 4]));
+    let shown = |mode: u32| {
+        let x = json!({"floats": {"_EmissionMap_UVMode": mode},
+            "textures": {"_EmissionMap": {"index": 0, "scale_offset": [1, 1, 0, 0]}}});
+        let i = liltoon(x, &one, &one);
+        let set = match &i.avatar.materials[0].model {
+            MaterialModel::Toon(t) => t.emission.unwrap().tex.unwrap().uv_set,
+            other => panic!("{other:?}"),
+        };
+        (set, i.warnings.first().cloned())
+    };
+    assert_eq!((shown(0), shown(1)), ((0, None), (1, None)));
+    let rim = "X_toon_material: _EmissionMap_UVMode 4 has no counterpart; UV0";
+    assert_eq!(shown(4), (0, Some(rim.into())));
+}
+
+/// The model has one emission; lilToon's second is reported where it shows.
+#[test]
+fn liltoon_second_emission_is_reported() {
+    let one = RgbaImage::new(1, 1);
+    let lost = |more: Value| liltoon(more, &one, &one).warnings;
+    let on = json!({"_UseEmission2nd": 1});
+    let warning = "material `material`: lilToon second emission (_UseEmission2nd) dropped";
+    assert_eq!(lost(json!({"floats": on})), [warning]);
+    let multi = |keywords: &[&str]| json!({"shader": "_lil/lilToonMulti", "keywords": keywords, "floats": on});
+    assert_eq!(lost(multi(&["GEOM_TYPE_BRANCH"])), [warning]);
+    for hidden in [
+        json!({}),
+        json!({"floats": {"_UseEmission2nd": 1, "_Emission2ndBlend": 0}}),
+        json!({"floats": on, "colors": {"_Emission2ndColor": [0, 0, 0, 1]}}),
+        json!({"floats": on, "colors": {"_Emission2ndColor": [1, 1, 1, 0]}}),
+        multi(&[]),
+    ] {
+        assert!(lost(hidden.clone()).is_empty(), "{hidden}");
+    }
+}

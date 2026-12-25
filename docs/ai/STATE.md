@@ -242,7 +242,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   lilToon alpha, tint = lilToon's blend and gradient). They stay sRGB-encoded while the weight never changes, else they are linear
   with extra keys. A component no clip animates is 0, lilToon's alpha too (`tests/unity/emission.json`).
 - Textures made at import (ADR 0212, #281): lilToon's emission map times `_EmissionBlendMask`, alpha included (`Importer::masked`; other
-  coordinates, blend modes other than add: reported). Standard without `_EMISSION` takes no emission curves; beside a material that
+  coordinates, blend modes other than add: reported). `_EmissionMap_UVMode` takes the second UV set, the other modes and the second
+  emission are reported (`liltoon_losses`, #288). Standard without `_EMISSION` takes no emission curves; beside a material that
   does, it gets a black emission texture (`keep_dark`).
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:
   stats after import and after each stage (`civbb_pipeline::compile` runs them), package size, and with
