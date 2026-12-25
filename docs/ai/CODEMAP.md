@@ -314,6 +314,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `src/gltf_import/unity_clip/hdr.rs`: `[HDR]` colours of Unity materials under clips: the values they have once a curve binds them (ADR 0173), and emission
 - `src/gltf_import/unity_clip/material.rs`: Unity material curves lowered to native material fields (ADR 0099): property names by the renderer's shader
 - `src/gltf_import/unity_clip.rs`: Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089): `/`-separated node paths and Unity
+- `src/gltf_import/unity_material/family.rs`: Which family of shaders a Unity material belongs to, by shader GUID, name or marker properties, with lilToon's variants,
 - `src/gltf_import/unity_material.rs`: Unity materials from the source package's `X_toon_material` (ADR 0043): the shader family fingerprinted by shader
 - `src/gltf_import/unity_shapes.rs`: Unity dialect 1's JSON shapes rewritten into the native ones (ADRs 0086, 0102): dialect 1 is the format types'
 - `src/gltf_import/unity_state.rs`: Unity dialect 1's animator and expression parameters lowered to state entries (ADR 0088, 0095), and its state
