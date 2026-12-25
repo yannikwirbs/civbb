@@ -21,8 +21,11 @@ if [ -n "$(git status --porcelain -- docs)" ]; then
 fi
 [ -z "$(git status --porcelain)" ] || die "main has uncommitted changes outside docs/"
 
-# Commits main has already are left out.
-picks=$(git cherry main "$branch" | sed -n 's/^+ //p')
+# Commits main has already are left out, also those whose conflict was resolved by hand: they are other patches with the same subject.
+have=$(git log --format=%s "$(git merge-base main "$branch")..main")
+picks=$(for c in $(git cherry main "$branch" | sed -n 's/^+ //p'); do
+  grep -qxF -- "$(git log -1 --format=%s "$c")" <<< "$have" || echo "$c"
+done)
 [ -n "$picks" ] || die "nothing on $branch that main lacks"
 for c in $picks; do
   git cherry-pick "$c" > /dev/null 2>&1 && continue
