@@ -11,6 +11,11 @@ recheck (#174) only.
 The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-full-review.md` has the table. All its high findings
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
 
+**File this issue first** (a cloud session had no right to; `/continue` or `/sprint`, before other work). It is a long-term goal: don't start on it.
+`tail -n +3 docs/ai/pending-issues/large-events.md | tools/issue.sh new "Phase 3 Quest and pipeline at scale" area:client,area:render,area:pipeline,area:node
+"Large events: hundreds of different avatars in one instance"` (one line). Then comment on #275 that its download should not rule out fetching
+a cheap version of an avatar later, and delete the file and this paragraph.
+
 **First for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
 is the guide (ADR 0181). Nothing should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
