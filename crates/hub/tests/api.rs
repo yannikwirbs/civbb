@@ -145,6 +145,10 @@ fn a_session_is_needed_and_ends() {
         assert_eq!(account(bad), (401, error("session")), "{bad}");
     }
     for (method, path) in [
+        ("DELETE", "/v1/account"),
+        ("GET", "/v1/devices"),
+        ("POST", "/v1/devices"),
+        ("DELETE", "/v1/devices/{id}"),
         ("GET", "/v1/friends"),
         ("POST", "/v1/friends"),
         ("PUT", "/v1/friends/{id}"),

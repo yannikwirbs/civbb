@@ -33,9 +33,13 @@ pub enum Error {
     Invite,
     /// The code leads to no instance, has let in as many as it may, or has expired.
     Link,
+    /// No device that shows this code asks for the account, or its time is over.
+    DeviceCode,
+    /// The account's only device: without it nobody could sign in.
+    LastDevice,
     /// The name is not 3 to 20 ASCII letters, digits and underscores.
     Name,
-    /// Another account has the name.
+    /// Another account has the name, or had it until lately.
     NameTaken,
     /// The key belongs to an account already.
     DeviceTaken,
@@ -43,8 +47,8 @@ pub enum Error {
     NotFound,
     /// Nobody is their own friend.
     Yourself,
-    /// One of the two accounts has as many friends or open questions, or the caller as many codes, instances or links, as
-    /// allowed.
+    /// One of the two accounts has as many friends or open questions, or the caller as many codes, devices, instances or links,
+    /// as allowed.
     TooMany,
     /// The account's packages would be more, or larger together, than allowed.
     Full,
@@ -73,6 +77,8 @@ impl Error {
             Error::UnknownDevice => (StatusCode::FORBIDDEN, "unknown_device"),
             Error::Invite => (StatusCode::FORBIDDEN, "invite"),
             Error::Link => (StatusCode::FORBIDDEN, "link"),
+            Error::DeviceCode => (StatusCode::FORBIDDEN, "device_code"),
+            Error::LastDevice => (StatusCode::CONFLICT, "last_device"),
             Error::Name => (StatusCode::BAD_REQUEST, "name"),
             Error::NameTaken => (StatusCode::CONFLICT, "name_taken"),
             Error::DeviceTaken => (StatusCode::CONFLICT, "device_taken"),
@@ -120,6 +126,13 @@ impl IntoResponse for Error {
 /// SQLite's messages name tables and columns, never the values bound to a statement.
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
+        // Every row refers to the account that asks, and what else it refers to is looked up in the same transaction. So this
+        // account was deleted since its request began, and its sessions with it.
+        if let rusqlite::Error::SqliteFailure(cause, _) = &e
+            && cause.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY
+        {
+            return Error::Session;
+        }
         Error::Internal(format!("database: {e}"))
     }
 }

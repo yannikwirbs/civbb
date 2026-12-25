@@ -71,6 +71,29 @@ impl Db {
         Ok(())
     }
 
+    /// Has the instance `id` closed on `node` as soon as that answers, unless there still is one: who asked for a token may be gone
+    /// instead of the instance.
+    pub fn close_later(&self, id: &str, node: &str) -> Result<(), Error> {
+        let sql =
+            "INSERT INTO closing (id, node) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM instances WHERE id = ?1)
+            ON CONFLICT DO NOTHING";
+        self.0.execute(sql, [id, node])?;
+        Ok(())
+    }
+
+    /// The instances that are gone but may still be open on their nodes: their ids and the nodes' names.
+    pub fn closing(&self) -> Result<Vec<(String, String)>, Error> {
+        let mut query = self.0.prepare("SELECT id, node FROM closing ORDER BY node, id")?;
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The node has closed the instance `id`.
+    pub fn closed(&self, id: &str) -> Result<(), Error> {
+        self.0.execute("DELETE FROM closing WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     /// The instances that `me` may join, oldest first.
     pub fn instances(&self, me: &str) -> Result<Vec<Instance>, Error> {
         let mut query = self.0.prepare(&format!("{MINE} ORDER BY i.created, i.id"))?;
@@ -168,6 +191,21 @@ mod tests {
         db.remove_instance("i").unwrap();
         assert!(db.instances(&ben).unwrap().is_empty());
         assert!(matches!(db.enter(&dora, &code, 10), Err(Error::Link)), "gone with it");
+    }
+
+    #[test]
+    fn only_an_instance_that_is_gone_is_closed_on_its_node() {
+        let mut db = empty();
+        let [anna] = ids(&mut db);
+        db.add_instance((&anna, "i"), "home", None, 0).unwrap();
+        db.close_later("i", "home").unwrap();
+        assert_eq!(db.closing().unwrap(), []);
+        db.remove_instance("i").unwrap();
+        db.close_later("i", "home").unwrap();
+        db.close_later("i", "home").unwrap();
+        assert_eq!(db.closing().unwrap(), [("i".into(), "home".into())]);
+        db.closed("i").unwrap();
+        assert_eq!(db.closing().unwrap(), []);
     }
 
     #[test]

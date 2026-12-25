@@ -4,7 +4,7 @@
     "title": "CIVBB hub",
     "version": "1",
     "license": { "name": "MIT OR Apache-2.0", "identifier": "MIT OR Apache-2.0" },
-    "description": "Accounts, sign-in, friends, instances with their invite links and join tokens, and avatar packages.\n\nA device owns an Ed25519 key pair and never sends the private half. To make an account or to sign in it asks for a challenge, signs the text named at the operation, and sends the signature. The lines of that text are joined by one line feed, without one at the end. `<host>` is the host of the address the client itself connects to, in lowercase, with the port unless it is 443; it must never come from the hub, or another hub could pass a signature on. A challenge counts once, within its time.\n\nBytes are lowercase hex. Bodies are at most 4096 bytes, except an uploaded package, and hold no unknown fields. Every operation can also answer with the errors `rate` (429, with `Retry-After` in seconds), `slow` (408), `too_large` (413), `body` (400) and `internal` (500)."
+    "description": "Accounts with their devices, sign-in, friends, instances with their invite links and join tokens, and avatar packages.\n\nA device owns an Ed25519 key pair and never sends the private half. To make an account or to sign in it asks for a challenge, signs the text named at the operation, and sends the signature. The lines of that text are joined by one line feed, without one at the end. `<host>` is the host of the address the client itself connects to, in lowercase, with the port unless it is 443; it must never come from the hub, or another hub could pass a signature on. A challenge counts once, within its time.\n\nBytes are lowercase hex. Bodies are at most 4096 bytes, except an uploaded package, and hold no unknown fields. Every operation can also answer with the errors `rate` (429, with `Retry-After` in seconds), `slow` (408), `too_large` (413), `body` (400) and `internal` (500)."
   },
   "paths": {
     "/openapi.json": {
@@ -28,7 +28,7 @@
     "/v1/accounts": {
       "post": {
         "summary": "Make an account with an invite code",
-        "description": "Signed text: `civbb-hub new account v1`, `<host>`, the challenge, the name, the invite code as sent. The key becomes the account's first device; sign in with it afterwards. If the answer got lost, try to sign in before trying again. Errors: `name`, `signature`, `challenge`, `invite` (unknown, used or expired), `name_taken`, `device_taken`; none of them uses the code up.",
+        "description": "Signed text: `civbb-hub new account v1`, `<host>`, the challenge, the name, the invite code as sent. The key becomes the account's first device; sign in with it afterwards. If the answer got lost, try to sign in before trying again. Errors: `name`, `signature`, `challenge`, `invite` (unknown, used or expired), `name_taken` (also for 90 days after such an account was deleted), `device_taken`; none of them uses the code up.",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Register" } } } },
         "responses": {
           "201": { "description": "The new account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
@@ -63,6 +63,58 @@
         "security": [{ "session": [] }],
         "responses": {
           "200": { "description": "The account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "summary": "Delete the caller's account",
+        "description": "At once and for good: its devices and their sessions, friendships, unused invite codes, instances with everybody in them, and packages, unless somebody else uploaded the same. Its name is free after 90 days. Clients may still have its avatars in their caches.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "There is no such account any more" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/device-codes": {
+      "post": {
+        "summary": "Get a code that adds this device to an account",
+        "description": "For a device whose key has no account, but whose owner has. Signed text: `civbb-hub new device v1`, `<host>`, the challenge, the name of the account. The device shows the code; its owner types it on a device of that account (`POST /v1/devices`). To see whether that was done, try to sign in every 10 seconds: `unknown_device` until then. A new code for the same key replaces the one before. Whether there is such an account is not told. Errors: `name`, `signature`, `challenge`, `device_taken`.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewDevice" } } } },
+        "responses": {
+          "201": { "description": "A new code", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceCode" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/devices": {
+      "get": {
+        "summary": "The account's devices, oldest first",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "All of them", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Devices" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "summary": "Add the device that shows a code",
+        "description": "From then on it can do everything the account can, this included: a client says so before it sends a code. Errors: `device_code` (no device that asked for this account shows it, or its time is over), `too_many` (10 devices), `device_taken`.",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddDevice" } } } },
+        "responses": {
+          "201": { "description": "The new device", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Device" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/devices/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The device's id", "schema": { "$ref": "#/components/schemas/Id" } }],
+      "delete": {
+        "summary": "Remove a device",
+        "description": "Its sessions end at once; the caller's own device can be the one. Errors: `not_found`, `last_device` (delete the account instead).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Removed" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -304,6 +356,49 @@
           "name": { "$ref": "#/components/schemas/Name" }
         }
       },
+      "NewDevice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "public_key", "challenge", "signature"],
+        "properties": {
+          "name": { "$ref": "#/components/schemas/Name" },
+          "public_key": { "$ref": "#/components/schemas/PublicKey" },
+          "challenge": { "type": "string" },
+          "signature": { "$ref": "#/components/schemas/Signature" }
+        }
+      },
+      "DeviceCode": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "expires_in"],
+        "properties": {
+          "code": { "type": "string", "description": "As `XXXX-XXXX`" },
+          "expires_in": { "$ref": "#/components/schemas/Seconds" }
+        }
+      },
+      "AddDevice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code"],
+        "properties": { "code": { "type": "string", "description": "Case, spaces and dashes do not matter" } }
+      },
+      "Device": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "created", "signed_in", "current"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "created": { "type": "integer", "description": "When it was added, in seconds since 1970" },
+          "signed_in": { "type": "integer", "description": "When it last signed in, or was added, in seconds since 1970" },
+          "current": { "type": "boolean", "description": "Whether it is the one that asks" }
+        }
+      },
+      "Devices": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["devices"],
+        "properties": { "devices": { "type": "array", "items": { "$ref": "#/components/schemas/Device" } } }
+      },
       "InviteCode": {
         "type": "object",
         "additionalProperties": false,
@@ -426,7 +521,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "not_found", "yourself", "too_many", "link", "node_full", "node_unreachable", "full", "package", "internal"]
+            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "device_code", "last_device", "not_found", "yourself", "too_many", "link", "node_full", "node_unreachable", "full", "package", "internal"]
           },
           "reason": { "type": "string", "description": "With `package`: what is wrong with it" }
         }

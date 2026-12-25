@@ -1,6 +1,6 @@
 [package]
 name = "civbb-hub"
-description = "The hub: accounts with device keys, friends, instances on nodes that it signs join tokens for, and avatar packages that it checks and signs, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204, 0210)."
+description = "The hub: accounts with device keys, friends, instances on nodes that it signs join tokens for, and avatar packages that it checks and signs, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204, 0210, 0215)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

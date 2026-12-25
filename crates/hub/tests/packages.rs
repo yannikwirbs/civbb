@@ -89,7 +89,7 @@ fn download(hub: &Server, token: &str, id: &str) -> (u16, Vec<u8>) {
 }
 
 /// The files in the hub's folder of packages: those it keeps, and those on their way.
-fn files(hub: &Server) -> (usize, usize) {
+pub fn files(hub: &Server) -> (usize, usize) {
     let count = |path: &Path| {
         let all = std::fs::read_dir(path).unwrap();
         all.filter(|e| e.as_ref().unwrap().path().is_file()).count()

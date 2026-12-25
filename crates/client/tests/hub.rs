@@ -353,6 +353,23 @@ fn why_no_node_takes_an_instance_reaches_the_caller() {
 }
 
 #[test]
+fn a_deleted_accounts_instance_closes_with_everybody_in_it() {
+    let (hub, homes) = start("deleted", &[2]);
+    let (_, anna) = hub.signed_in("Anna");
+    let (_, ben) = hub.signed_in("Ben");
+    let (hers, his) = (opened(&hub, &anna), opened(&hub, &ben));
+    let mut inside = joined(ticket(&hub, &anna, &hers));
+    let unused = ticket(&hub, &anna, &hers);
+    let _stays = joined(ticket(&hub, &ben, &his));
+    assert_eq!(hub.send(Request::new("DELETE", "/v1/account").token(&anna)).0, 204);
+    let why = ended(&mut inside);
+    assert!(why.contains("closed"), "{why}");
+    ended(&mut Link::connect(unused).expect("a network thread"));
+    let instances = homes[0].running.as_ref().expect("running").1.manager.instances();
+    assert_eq!((instances.len(), instances[0].players), (1, 1), "Ben's stays");
+}
+
+#[test]
 fn a_node_that_takes_another_hubs_tokens_gets_no_instance() {
     let mut homes = Vec::new();
     let hub = Server::start(|config| {

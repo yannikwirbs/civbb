@@ -7,26 +7,28 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use civbb_protocol::token::LIFE;
-use civbb_protocol::{AccountId, InstanceId, hex};
+use civbb_protocol::{AccountId, hex};
 use serde::{Deserialize, Serialize};
 
 use super::{Body, Me};
 use crate::credentials;
 use crate::db::{Instance, LINK_LIFE, LINK_USES};
 use crate::error::Error;
-use crate::nodes::Node;
+use crate::nodes::{Node, number};
 use crate::{Hub, now};
-
-/// The number on the node of the instance with this id.
-fn number(id: &str) -> Result<InstanceId, Error> {
-    let bytes = hex::array(id).ok_or(Error::NotFound)?;
-    Ok(InstanceId(u64::from_be_bytes(bytes)))
-}
 
 impl Hub {
     /// The node of that name, if the configuration still has it.
-    fn node(&self, name: &str) -> Option<&Node> {
+    pub(crate) fn node(&self, name: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.name == name)
+    }
+
+    /// Has an instance closed that its node may have opened after the hub forgot it.
+    async fn close_later(&self, id: String, node: &Node) -> Result<(), Error> {
+        let node = node.name.clone();
+        self.db(move |db| db.close_later(&id, &node)).await?;
+        self.forgotten.notify_one();
+        Ok(())
     }
 
     /// The instance `id`, if `me` may join it.
@@ -57,7 +59,14 @@ pub async fn open(
         hub.db(move |db| db.add_instance((&owner, &key), &name, max_players, now()))
             .await?;
         match node.open(&hub.join_key, number(&id)?, max_players).await {
-            Ok(_) => return Ok((StatusCode::CREATED, Json(hub.instance(&me, &id).await?))),
+            Ok(_) => match hub.instance(&me, &id).await {
+                Ok(instance) => return Ok((StatusCode::CREATED, Json(instance))),
+                Err(e) => {
+                    // Its owner's account was deleted meanwhile, and the node may have been told to close it before it opened it.
+                    hub.close_later(id, node).await?;
+                    return Err(e);
+                }
+            },
             Err(e) => {
                 eprintln!("civbb-hub: node {:?} opened no instance: {e}", node.name);
                 hub.db(move |db| db.remove_instance(&id)).await?;
@@ -158,7 +167,7 @@ pub async fn token(
     let place = node.open(&hub.join_key, number(&id)?, instance.max_players).await?;
     // Closed meanwhile? Then nobody else would close what was just opened.
     if let Err(e) = hub.instance(&me, &id).await {
-        let _ = node.close(number(&id)?).await;
+        hub.close_later(id, node).await?;
         return Err(e);
     }
     let account = hex::array(&me.account.id).ok_or_else(|| Error::Internal("an account's id is no id".into()))?;

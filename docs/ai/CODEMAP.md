@@ -241,32 +241,37 @@ Internal deps: none
 
 ## `crates/hub` (civbb-hub)
 
-The hub: accounts with device keys, friends, instances on nodes that it signs join tokens for, and avatar packages that it checks and signs, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204, 0210).
+The hub: accounts with device keys, friends, instances on nodes that it signs join tokens for, and avatar packages that it checks and signs, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204, 0210, 0215).
 
 Internal deps: civbb-format, civbb-protocol, civbb-texture
 
 - `examples/visit.rs`: Stands in for the client's front end (#276) when trying a hub by hand: makes an account or signs in, opens an instance or
+- `src/api/devices.rs`: The routes of an account's devices, and of its end (ADR 0215).
 - `src/api/instances.rs`: The routes of instances: opening and closing them, links that invite, and tokens to join (ADR 0204).
 - `src/api/packages.rs`: The routes of packages: uploading, listing, downloading and removing them (ADR 0210).
 - `src/api.rs`: The routes under `/v1` and what they do. `openapi.json` describes them for others; the tests hold the two together.
 - `src/check.rs`: Checks an uploaded package in a process of its own (ADRs 0152, 0210). `run` starts it, `answer` is what it does: it limits
 - `src/credentials.rs`: What proves who somebody is (ADR 0201): challenges, signatures of device keys, session tokens, invite codes.
+- `src/db/devices.rs`: The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215).
 - `src/db/instances.rs`: Instances, the links that invite to them, and the accounts that came by one (ADR 0204).
 - `src/db/packages.rs`: Packages and who has them (ADR 0210). The files themselves are `crate::packages`'s.
 - `src/db.rs`: The database: its schema and every query. Plain SQL that PostgreSQL would take too (ADR 0151): ids, hashes and keys are
 - `src/error.rs`: Every way a request can fail, with the status and the code the client gets.
 - `src/keys.rs`: The keys the hub signs with: each a file of its own beside the database, made once and read by nobody else.
 - `src/lib.rs`: The hub: accounts with device keys, friends, instances on nodes and avatar packages, over HTTP on SQLite (ADRs 0151, 0201,
-- `src/main.rs`: `civbb-hub`: runs the hub (`serve`), makes invite codes for it (`invite`) and shows its nodes whose tokens to take (`key`).
+- `src/main.rs`: `civbb-hub`: runs the hub (`serve`), makes invite codes for it (`invite`), gives an account to a new
 - `src/nodes.rs`: The nodes that host the hub's instances, as its configuration names them, and what the hub asks of their admin APIs
 - `src/packages.rs`: The files of packages (ADR 0210): receiving one, signing it with the hub's key, keeping it under its content id, sending it.
 - `src/rates.rs`: How often an address or an account may ask, and for how much at once: token buckets and seats in memory, and whose address a
 - `src/server.rs`: Accepts connections and speaks HTTP/1.1 on them, within limits on their number, age and slowness. `axum::serve` has none.
 - `src/settings.rs`: The binary's settings: the config file (`hub.example.toml` lists every key) and the command line's flags over it.
+- `src/tidy.rs`: What the hub does without being asked: it has nodes close the instances that are gone here (ADR 0215).
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/api.rs`: The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
 - `tests/client/mod.rs`: A client for the hub's tests: raw HTTP over loopback, a device key, and a check of every answer against `openapi.json`.
+- `tests/devices.rs`: Devices of an account and its end (#277, ADR 0215): a code adds a device, removing one ends its sessions, the operator helps who
 - `tests/fetch.rs`: The hub's own client and the game's loader against a hub (#275, ADR 0210): one account uploads, another one's client finds the
+- `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
 
 ## `crates/hub-client` (civbb-hub-client)
@@ -275,7 +280,7 @@ The other end of the hub's API, for the creator's tool and the client: signs in 
 
 Internal deps: civbb-protocol
 
-- `src/lib.rs`: The other end of the hub's API: signing in with a device key, and packages (ADRs 0201, 0210). Blocking: callers have threads
+- `src/lib.rs`: The other end of the hub's API: signing in with a device key, an account's devices, and packages (ADRs 0201, 0210, 0215). Blocking: callers have threads
 
 ## `crates/node` (civbb-node)
 
@@ -702,6 +707,7 @@ Internal deps: none
 - `docs/adr/0212-textures-an-emission-needs-are-made-at-import.md`: 0212: The importer makes the textures an emission needs
 - `docs/adr/0213-a-seat-is-kept-for-who-comes-back.md`: 0213: A player whose line was lost keeps its seat for 20 s, and a secret or its account gets it back
 - `docs/adr/0214-what-of-liltoon-and-uts2-is-read-and-what-is-reported.md`: 0214: What of lilToon and UTS2 is read and what is reported
+- `docs/adr/0215-devices-and-the-end-of-an-account.md`: 0215: A new device shows a code, an account's device takes it, and deleting an account waits for no node
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

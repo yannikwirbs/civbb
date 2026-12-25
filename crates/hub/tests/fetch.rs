@@ -99,6 +99,28 @@ fn an_uploaded_avatar_is_found_by_its_id_and_kept() {
 }
 
 #[test]
+fn a_client_adds_a_device_and_deletes_the_account() {
+    let server = start();
+    let anna = account(&server, "Anna");
+    let url = format!("http://{}", server.address);
+    let phone = Hub::new(&url, SigningKey::from_bytes(&[5; 32])).unwrap();
+    assert_eq!(refused(phone.devices()), "unknown_device");
+    let shown = phone.ask_to_be_added("Anna").unwrap();
+    assert_eq!((shown.code.len(), shown.expires_in), (9, 900));
+    let added = anna.add_device(&shown.code).unwrap();
+    let (mine, others): (Vec<_>, Vec<_>) = phone.devices().unwrap().into_iter().partition(|d| d.current);
+    assert_eq!((mine.len(), others.len(), &mine[0].id), (1, 1, &added.id));
+    assert_eq!(refused(anna.add_device(&shown.code)), "device_code");
+    assert_eq!(refused(anna.remove_device("../account")), "not_found");
+
+    phone.remove_device(&others[0].id).unwrap();
+    assert_eq!(refused(anna.devices()), "unknown_device", "it tried to sign in again");
+    assert_eq!(refused(phone.remove_device(&added.id)), "last_device");
+    phone.delete_account().unwrap();
+    assert_eq!(refused(phone.delete_account()), "unknown_device");
+}
+
+#[test]
 fn what_a_lying_hub_sends_is_neither_shown_nor_kept() {
     let server = start();
     let anna = account(&server, "Anna");
