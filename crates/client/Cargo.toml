@@ -17,6 +17,7 @@ civbb-core.workspace = true
 civbb-corpus.workspace = true
 civbb-dynamics.workspace = true
 civbb-format.workspace = true
+civbb-hub-client.workspace = true
 civbb-protocol.workspace = true
 civbb-render.workspace = true
 civbb-texture.workspace = true

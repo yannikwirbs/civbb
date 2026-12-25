@@ -25,6 +25,7 @@ civbb-audio = { path = "crates/audio" }
 civbb-core = { path = "crates/core" }
 civbb-dynamics = { path = "crates/dynamics" }
 civbb-format = { path = "crates/format" }
+civbb-hub-client = { path = "crates/hub-client" }
 civbb-protocol = { path = "crates/protocol" }
 civbb-render = { path = "crates/render" }
 civbb-texture = { path = "crates/texture" }

@@ -181,3 +181,32 @@ fn build_validate_inspect() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// What goes wrong before a hub is asked; the hub's own tests do the rest (`crates/hub/tests/fetch.rs`).
+#[test]
+fn a_hub_needs_https_and_the_accounts_own_key() {
+    let dir = scratch("hub");
+    assert!(civbb(&dir, &["keygen", "dev.key"]).status.success());
+    std::fs::write(dir.join("anna.key"), "07".repeat(32)).unwrap();
+    std::fs::write(dir.join("a.civpkg"), "no package at all").unwrap();
+    for (command, url, account, why) in [
+        ("upload", "http://hub.example.org", "anna.key", "use https"),
+        ("upload", "https://hub.example.org", "dev.key", "signs packages"),
+        ("upload", "https://hub.example.org", "anna.key", "not a CIVBB package"),
+        ("remove", "https://hub.example.org", "anna.key", "does not have it"),
+    ] {
+        let o = civbb(&dir, &[command, "a.civpkg", "--hub", url, "--account", account]);
+        let error = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert!(
+            o.status.code() == Some(1) && error.contains(why),
+            "{command} {url} {account}: {error}"
+        );
+    }
+    for args in [
+        &["uploads", "--hub", "https://hub.example.org"][..],
+        &["upload", "a.civpkg"],
+    ] {
+        assert_eq!(civbb(&dir, args).status.code(), Some(2), "{args:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

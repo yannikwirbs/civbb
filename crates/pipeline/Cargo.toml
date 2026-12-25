@@ -15,6 +15,7 @@ bevy_mikktspace = { version = "1.0.0", features = ["corrected-edge-sorting", "co
 civbb-anim.workspace = true
 civbb-core.workspace = true
 civbb-format.workspace = true
+civbb-hub-client.workspace = true
 getrandom = "0.2"
 hound = "3.5.1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

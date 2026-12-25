@@ -59,3 +59,9 @@ An account uploads avatars that `civbb build` made. The hub starts itself once m
 its memory and time before it reads the file, and signs what passes. `[packages]` in `hub.toml` sets how much accounts may keep and
 what a check may take. The files are in `packages` in the data folder. A proxy must let bodies of `mib` pass (Caddy does; nginx needs
 `client_max_body_size` and `proxy_request_buffering off`).
+
+```sh
+civbb upload avatar.civpkg --hub https://hub.example.org --account out/anna.key   # the key that examples/visit.rs made
+civbb uploads --hub https://hub.example.org --account out/anna.key                # the account's packages with their ids
+civbb-client view --avatar lean --world --ticket out/ben.ticket --cache cache --hub https://hub.example.org --account out/ben.key
+```

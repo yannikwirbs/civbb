@@ -30,7 +30,7 @@ download, how a client comes to trust the hub's key, and which HTTPS client `civ
    removes it, the file goes. An account has 20 packages of 1 GiB together, uploads one at a time and downloads eight.
 7. **Downloading needs a session** but no relation to the owner: whoever meets the avatar needs it, and the hub cannot know whom
    somebody met. Strangers get nothing, even with an id: packages hold bought models.
-8. **`civbb-hub-client`** signs in, uploads and downloads, for `civbb` and the client (#276). It uses `ureq` with rustls, blocking, as its
+8. **`civbb-hub-client`** signs in, uploads and downloads, for `civbb` and the client (#276). It uses `ureq` with rustls (ring, as the rest), blocking, as its
    callers have threads for it, and the system's certificate store: no list of roots to keep up to date. Plain HTTP only to this PC.
 9. **The client asks the hub for its package key** over that connection and trusts it beside the keys of `--key`. The signature then
    protects what comes any other way: the cache, a file from a friend, a CDN later.

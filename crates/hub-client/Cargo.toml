@@ -1,0 +1,20 @@
+[package]
+name = "civbb-hub-client"
+description = "The other end of the hub's API, for the creator's tool and the client: signs in with a device key, uploads, lists and downloads packages over HTTPS (ADR 0210)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+civbb-protocol.workspace = true
+ed25519-dalek = "2"
+# The provider for ureq: ring, as everywhere in the tree.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.154"
+# HTTPS (ADR 0210): blocking, small, on the rustls that is in the tree; certificates are checked by the system.
+ureq = { version = "3.4", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
+
+[lints]
+workspace = true

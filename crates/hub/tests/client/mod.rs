@@ -25,6 +25,7 @@ pub struct Server {
 }
 
 impl Server {
+    /// With `host` emptied by `change`, its host is its address, as clients need it that check that.
     pub fn start(change: impl FnOnce(&mut Config)) -> Server {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let name = format!(
@@ -33,6 +34,9 @@ impl Server {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         let data = std::env::temp_dir().join(name);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let address = listener.local_addr().unwrap();
         let mut config = Config {
             host: HOST.into(),
             data: data.clone(),
@@ -45,9 +49,9 @@ impl Server {
             patience: Duration::from_secs(10),
         };
         change(&mut config);
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
-        let address = listener.local_addr().unwrap();
+        if config.host.is_empty() {
+            config.host = address.to_string();
+        }
         runtime.spawn(Hub::open(config).unwrap().serve(listener));
         Server {
             address,
@@ -247,8 +251,18 @@ impl Device {
         hex(&self.key.sign(lines.join("\n").as_bytes()).to_bytes())
     }
 
+    /// The key itself.
+    pub fn key(&self) -> SigningKey {
+        self.key.clone()
+    }
+
     pub fn register(&self, invite: &str, challenge: &str) -> Request<'static> {
-        let lines = ["civbb-hub new account v1", HOST, challenge, &self.name, invite];
+        self.register_at(HOST, invite, challenge)
+    }
+
+    /// Makes an account at the hub with this host.
+    pub fn register_at(&self, host: &str, invite: &str, challenge: &str) -> Request<'static> {
+        let lines = ["civbb-hub new account v1", host, challenge, &self.name, invite];
         Request::new("POST", "/v1/accounts").body(json!({
             "name": self.name,
             "invite": invite,

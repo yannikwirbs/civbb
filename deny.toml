@@ -2,6 +2,8 @@
 
 [graph]
 all-features = true
+# Only for wasm32, through rustls-platform-verifier (ADR 0210): in none of our programs.
+exclude = ["webpki-root-certs"]
 
 [licenses]
 # A new entry here is a decision: the client's notices (ADR 0165, #234) must carry its text.

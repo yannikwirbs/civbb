@@ -2,4 +2,5 @@
 
 mod api;
 mod client;
+mod fetch;
 mod packages;

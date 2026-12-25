@@ -41,6 +41,10 @@ rustix = { version = "1", features = ["process"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
+bevy_tasks.workspace = true
+# Who uploads to the hub and who shows what it serves; tests only, so that the hub never needs the client.
+civbb-client = { path = "../client", default-features = false }
+civbb-hub-client.workspace = true
 civbb-corpus.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 

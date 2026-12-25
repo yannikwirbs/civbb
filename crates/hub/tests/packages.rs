@@ -21,7 +21,7 @@ fn error(code: &str) -> Value {
 }
 
 /// A square PNG of one grey, a few kilobytes whatever its size.
-fn png(side: u32, grey: u8) -> Vec<u8> {
+pub fn png(side: u32, grey: u8) -> Vec<u8> {
     let mut png = Vec::new();
     let image = GrayImage::from_pixel(side, side, [grey].into());
     image.write_to(&mut Cursor::new(&mut png), Encoding::Png).unwrap();
@@ -58,7 +58,7 @@ fn signed(package: &Package) -> Vec<u8> {
     package.encode_signed(&SigningKey::from_bytes(&[7; 32]))
 }
 
-fn built(textures: &[Vec<u8>]) -> Vec<u8> {
+pub fn built(textures: &[Vec<u8>]) -> Vec<u8> {
     let (package, document) = avatar(textures);
     signed(&package.with_document(&document))
 }
@@ -238,11 +238,11 @@ fn hostile_packages_are_refused_and_the_hub_goes_on() {
 
 #[test]
 fn a_check_that_takes_too_much_memory_ends_and_the_hub_goes_on() {
-    // 64 MiB of texels from a few kilobytes.
-    let large = built(&[png(4096, 1)]);
+    // 320 MiB while it is decoded, from a few kilobytes.
+    let large = built(&[png(8192, 1)]);
     assert!(large.len() < 1 << 20);
     let small = built(&[png(16, 1)]);
-    let hub = Server::start(|c| c.packages.check_mib = 64);
+    let hub = Server::start(|c| c.packages.check_mib = 200);
     let (_, anna) = hub.signed_in("Anna");
     let (status, answer) = upload(&hub, &anna, &large);
     assert_eq!(status, 422, "{answer}");

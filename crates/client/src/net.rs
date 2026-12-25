@@ -4,6 +4,7 @@
 
 pub mod buffer;
 pub mod clock;
+pub mod fetch;
 pub mod link;
 pub mod pose;
 pub mod remote;

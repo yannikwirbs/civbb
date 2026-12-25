@@ -93,7 +93,7 @@ Internal deps: civbb-format
 
 Client: wires the avatar systems into per-avatar islands and frames; a headless benchmark and a desktop viewer in Phase 0.
 
-Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-protocol, civbb-render, civbb-texture, civbb-ui, civbb-xr
+Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-hub-client, civbb-protocol, civbb-render, civbb-texture, civbb-ui, civbb-xr
 
 - `src/affinity.rs`: Pins the calling thread to a performance core, so one-worker timings on hybrid CPUs do not depend on where the
 - `src/bench.rs`: Headless CPU benchmark: N avatar islands stepped for a number of frames at each worker count (design doc §21).
@@ -118,6 +118,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/mirror.rs`: The world's mirror (design doc §6, ADR 0174): one rectangle that the player switches on and off (M, or the menu's
 - `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
 - `src/net/clock.rs`: The server clock as the client estimates it (design doc §12 Timing, ADR 0148): an offset to the local clock from
+- `src/net/fetch.rs`: Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, and kept
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
 - `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
@@ -265,7 +266,16 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/api.rs`: The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
 - `tests/client/mod.rs`: A client for the hub's tests: raw HTTP over loopback, a device key, and a check of every answer against `openapi.json`.
+- `tests/fetch.rs`: The hub's own client and the game's loader against a hub (#275, ADR 0210): one account uploads, another one's client finds the
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
+
+## `crates/hub-client` (civbb-hub-client)
+
+The other end of the hub's API, for the creator's tool and the client: signs in with a device key, uploads, lists and downloads packages over HTTPS (ADR 0210).
+
+Internal deps: civbb-protocol
+
+- `src/lib.rs`: The other end of the hub's API: signing in with a device key, and packages (ADRs 0201, 0210). Blocking: callers have threads
 
 ## `crates/node` (civbb-node)
 
@@ -302,7 +312,7 @@ Internal deps: civbb-protocol
 
 Content compiler: imports glTF/VRM sources into the format model and builds runtime packages.
 
-Internal deps: civbb-anim, civbb-core, civbb-format
+Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 
 - `src/accessor.rs`: Bounded glTF accessor reading: every offset, stride, count and sparse index is checked before use.
 - `src/atlas.rs`: Compiler stage 4 texture atlasing: textures of one material model share an atlas, so materials that differ only
