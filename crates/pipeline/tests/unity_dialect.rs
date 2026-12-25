@@ -832,20 +832,24 @@ fn v_scale_and_offset_curves_may_be_keyed_at_different_times() {
     }
 }
 
-/// 0.x moves every texture but the matcap by the main one's tiling; the native curve moves the base texture alone.
+/// MToon 0.x moves every texture but the matcap by the main one's tiling, lilToon what it samples at the main coordinates; the
+/// native curve moves the base texture alone, not even what the shaded side takes from it.
 #[test]
-fn an_animated_mtoon_tiling_is_reported_where_other_textures_stay_behind() {
+fn an_animated_main_tiling_is_reported_where_other_textures_stay_behind() {
     let load = |shader: &str, textures: &[&str], property: &str| {
         let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
-        let slot = json!({"index": 0, "scale_offset": [1, 1, 0, 0]});
-        let textures: serde_json::Map<_, _> = textures.iter().map(|k| (k.to_string(), slot.clone())).collect();
-        doc["materials"][0]["extensions"] = json!({"X_toon_material": {"shader": shader, "textures": textures}});
+        let slot = |k: &str| json!({"index": u8::from(k == "_ShadowColorTex"), "scale_offset": [1, 1, 0, 0]});
+        let textures: serde_json::Map<_, _> = textures.iter().map(|k| (k.to_string(), slot(k))).collect();
+        let floats = json!({"_UseShadow": 1, "_UseBumpMap": 1, "_UseMatCap": 1, "_UseEmission": 1});
+        doc["materials"][0]["extensions"] =
+            json!({"X_toon_material": {"shader": shader, "floats": floats, "textures": textures}});
         doc["extensionsUsed"]
             .as_array_mut()
             .unwrap()
             .push(json!("X_toon_material"));
-        doc["images"] = json!([{"uri": "data:image/png;base64,iVBORw0KGgo="}]);
-        doc["textures"] = json!([{"source": 0}]);
+        doc["images"] =
+            json!([{"uri": "data:image/png;base64,iVBORw0KGgo="}, {"uri": "data:image/png;base64,iVBORw0KGgo="}]);
+        doc["textures"] = json!([{"source": 0}, {"source": 1}]);
         let key = json!([{"time": 0.0, "value": 0.5, "in_tangent": 0.0, "out_tangent": 0.0}]);
         doc["extensions"]["X_animator"]["clips"][1]["curves"] =
             json!([{"binding": {"path": "Body", "property": {"Material": property}}, "keys": key}]);
@@ -864,6 +868,32 @@ fn an_animated_mtoon_tiling_is_reported_where_other_textures_stay_behind() {
     assert_eq!(load("VRM/MToon", &["_MainTex", "_SphereAdd"], "_MainTex_ST.z"), none);
     assert_eq!(load("VRM/MToon", &all, "_Color.r"), none);
     assert_eq!(load("Standard", &all, "_MainTex_ST.z"), none);
+    let lil = [
+        "_MainTex",
+        "_BumpMap",
+        "_MatCapBlendMask",
+        "_OutlineWidthMask",
+        "_EmissionMap",
+    ];
+    let still = |what: &str| {
+        [format!(
+            "material `Plain`: the animated _MainTex_ST moves _MainTex only, not {what}"
+        )]
+    };
+    let shader = "Hidden/lilToonOutline";
+    assert_eq!(
+        load(shader, &lil, "_MainTex_ST.z"),
+        still("the shaded side, _BumpMap, _MatCapBlendMask, _OutlineWidthMask")
+    );
+    assert_eq!(
+        load(shader, &["_MainTex", "_ShadowColorTex"], "_MainTex_ST.z"),
+        still("_ShadowColorTex")
+    );
+    assert_eq!(load(shader, &["_BumpMap"], "_MainTex_ST.z"), still("_BumpMap"));
+    assert_eq!(
+        load(".poiyomi/Poiyomi Toon", &["_MainTex", "_BumpMap"], "_MainTex_ST.z"),
+        still("the shaded side")
+    );
 }
 
 /// A normal map that only a material-slot animation brings in needs tangents as the drawn material's does (ADR 0186).
