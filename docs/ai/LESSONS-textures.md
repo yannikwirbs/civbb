@@ -28,3 +28,5 @@ Read before working on atlasing, mips, KTX2 or the Basis Universal encoder. Add 
 - `compress_cached` drops every blob no texture holds: add other blobs (audio clips) after it. Editing the pipeline's
   `texture.rs` invalidates the whole texture cache (ADR 0097).
 - Any edit of `pipeline/src/texture.rs` empties the texture cache: put import-only decoding elsewhere (#271).
+- `image::imageops::resize` holds an f32 image of one image's width by the other's height, gigabytes for hostile sizes; `sample_bilinear` per
+  texel holds nothing (#281).

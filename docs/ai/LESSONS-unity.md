@@ -151,3 +151,5 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - The first Unity run in a fresh worktree took 4 minutes on a busy PC, with the log standing at "Compiling Scripts"; later ones 8 to 70 s (#265).
 - The exporter can be tested without the SDK in `tools/unity-truth`. Its assembly is not auto-referenced, so call it by reflection (#256).
 - `unity editors path` prints backslashes, which breaks shell globs: pipe it through `tr '\\' '/'`.
+- A recorder that needs linear colour can set `PlayerSettings.colorSpace` for its run, but must put it back: the generated `ProjectSettings` are
+  shared by the other recorders of that worktree (#281).

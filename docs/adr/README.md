@@ -90,3 +90,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0209: 0207's decision (a single call after each tool call does nothing).
 - 0208: `docs/iteration-baseline.md`'s "not pursued: merging each crate's integration tests"; adds to 0093 and 0206.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).
+- 0212 adds to 0202 (two images decoded at once, about 200 MiB) and 0203 (what stays dark, lilToon's blend).
