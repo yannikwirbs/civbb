@@ -475,7 +475,7 @@ fn hdr_colours_are_converted_only_where_a_curve_binds_them() {
 
 /// The dialect fixture with `materials` as the `X_toon_material`s of `Body`'s submeshes, played with the `clips`' material
 /// curves on `Body` (one clip each), and the warnings about emission.
-fn emission_clips(materials: &[Value], clips: &[Value]) -> (Document, Vec<String>) {
+pub(crate) fn emission_clips(materials: &[Value], clips: &[Value]) -> (Document, Vec<String>) {
     let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
     doc["extensionsUsed"]
         .as_array_mut()
@@ -551,7 +551,7 @@ fn emission_off(a: &Document, clip: usize, want: impl Fn(f32) -> Vec3) -> f32 {
     (0..=2000).map(off).fold(0.0, f32::max)
 }
 
-fn flat_key(value: f32) -> Value {
+pub(crate) fn flat_key(value: f32) -> Value {
     json!([{"time": 0.0, "value": value, "in_tangent": 0.0, "out_tangent": 0.0}])
 }
 

@@ -1,0 +1,19 @@
+{
+  "unity": "6000.3.28f1",
+  "color_space": "Linear",
+  "standard_hdr": false,
+  "saved": [0.5, 2, 0.2, 0.75],
+  "keys": [1, 0.5, 3, 0.25],
+  "cases": [
+    {"shader": "Hidden/CIVBB/Emission", "keyword": false, "clips": [], "shown": [0.5, 2, 0.2, 0.75]},
+    {"shader": "Hidden/CIVBB/Emission", "keyword": false, "clips": ["rgba"], "shown": [1, 0.214041144, 11.2115793, 0.25]},
+    {"shader": "Hidden/CIVBB/Emission", "keyword": false, "clips": ["rgb"], "shown": [1, 0.214041144, 11.2115793, 0]},
+    {"shader": "Hidden/CIVBB/Emission", "keyword": false, "clips": ["g"], "shown": [0, 0.214041144, 0, 0]},
+    {"shader": "Hidden/CIVBB/Emission", "keyword": false, "clips": ["a"], "shown": [0, 0, 0, 0.25]},
+    {"shader": "Hidden/CIVBB/Emission", "keyword": false, "clips": ["rgb", "a"], "shown": [1, 0.214041144, 11.2115793, 0.25]},
+    {"shader": "Standard", "keyword": true, "clips": [], "shown": [0.214041144, 4.594794, 0.0331047624, 1]},
+    {"shader": "Standard", "keyword": false, "clips": [], "shown": [0, 0, 0, 1]},
+    {"shader": "Standard", "keyword": true, "clips": ["rgb"], "shown": [1, 0.214041144, 11.2115793, 1]},
+    {"shader": "Standard", "keyword": false, "clips": ["rgb"], "shown": [0, 0, 0, 1]}
+  ]
+}
