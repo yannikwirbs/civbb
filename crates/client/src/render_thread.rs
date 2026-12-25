@@ -343,19 +343,31 @@ mod tests {
         }
     }
 
-    /// Frames go on at a low rate: they carry the network's events and the microphone's button. Skips without a device.
+    /// Frames go on at a low rate: they carry the network's events and the microphone's button. Held by the time that a number
+    /// of frames takes, not by the frames of a second: a busy machine only makes them slower (#282). Skips without a device.
     #[test]
     fn a_minimised_window_gets_few_frames() {
         let Some(renderer) = renderer() else { return };
         let mut viewer = viewer();
         viewer.start_on(renderer, 1, Box::new(Minimised));
-        let (start, mut n) = (Instant::now(), 0);
-        while start.elapsed() < Duration::from_secs(1) {
+        // The first ones are not known to be skipped yet.
+        for _ in 0..4 {
             viewer.frame().unwrap();
             viewer.rest();
-            n += 1;
         }
-        // Three before two are known to be skipped; fewer than 30 on a busy machine.
-        assert!((5..=34).contains(&n), "{n} frames in a second");
+        let interval = Duration::from_secs_f32(crate::net::INTERVAL);
+        let start = Instant::now();
+        let mut rests: Vec<Duration> = (0..30)
+            .map(|_| {
+                viewer.frame().unwrap();
+                let rest = Instant::now();
+                viewer.rest();
+                rest.elapsed()
+            })
+            .collect();
+        let took = start.elapsed();
+        assert!(took >= interval * 27, "30 frames in {took:?}");
+        rests.sort();
+        assert!(rests[15] < interval * 5, "it rests for {:?}", rests[15]);
     }
 }
