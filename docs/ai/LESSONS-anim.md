@@ -132,3 +132,6 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
   about first layers (#272).
 - A clip without curves behaves specially in an additive layer: for "another motion" use a clip with a curve on something else. In
   `scratch/265/lib.py` a clip named "0" means no motion.
+- Random controllers against Unity found rules that hand-made cases missed. The generator is `scratch/278/gen.py` in the worktree `slot-a`; compare
+  with `CIVBB_MACHINES=<path without extension>` and the ignored test `a_recording_of_machines` (#278).
+- A transition of a state to itself with duration 0 cannot be seen in a recording: give it a duration (#278).
