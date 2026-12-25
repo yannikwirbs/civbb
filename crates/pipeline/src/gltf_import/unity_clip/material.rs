@@ -439,8 +439,8 @@ pub(super) fn cut(keys: &[Key], times: &[f32]) -> Vec<Key> {
     times.iter().map(key).collect()
 }
 
-/// A loss per MToon material whose `_MainTex_ST` a clip animates: 0.x moves every texture but the matcap by it, the model
-/// only the base texture.
+/// A loss per toon material whose `_MainTex_ST` a clip animates: the model moves only the base texture, the shaders also what
+/// the shaded side takes from it, MToon 0.x every texture but the matcap, and lilToon what it samples at `uvMain`.
 pub(super) fn moved_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
     let moved: BTreeSet<MeshIndex> = (clips.iter().flat_map(|c| &c.curves))
         .filter_map(|c| material(&c.target))
@@ -452,15 +452,27 @@ pub(super) fn moved_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
     let loss = |i: u32| {
         let m = &s.materials[i as usize];
         let MaterialModel::Toon(t) = &m.model else { return None };
-        let others = [
-            ("_ShadeTexture", t.shade_tex.is_some()),
-            ("_BumpMap", t.normal.is_some()),
-            ("_EmissionMap", t.emission.is_some_and(|e| e.tex.is_some())),
-            ("_OutlineWidthTexture", t.outline.is_some_and(|o| o.width_tex.is_some())),
-        ];
+        let same = t.base_color_tex.is_some() && t.shade_tex == t.base_color_tex;
+        let bump = ("_BumpMap", t.normal.is_some());
+        let width = t.outline.is_some_and(|o| o.width_tex.is_some());
+        let others = match s.families.get(i as usize).copied().flatten() {
+            Some(Family::MToon) => vec![
+                ("_ShadeTexture", t.shade_tex.is_some()),
+                bump,
+                ("_EmissionMap", t.emission.is_some_and(|e| e.tex.is_some())),
+                ("_OutlineWidthTexture", width),
+            ],
+            Some(Family::LilToon(_)) => vec![
+                ("the shaded side", same),
+                ("_ShadowColorTex", t.shade_tex.is_some() && !same),
+                bump,
+                ("_MatCapBlendMask", t.matcaps.iter().any(|m| m.mask_tex.is_some())),
+                ("_OutlineWidthMask", width),
+            ],
+            _ => vec![("the shaded side", same)],
+        };
         let still: Vec<&str> = others.into_iter().filter(|o| o.1).map(|o| o.0).collect();
-        let mtoon = s.families.get(i as usize) == Some(&Some(Family::MToon));
-        (mtoon && !still.is_empty()).then(|| {
+        (!still.is_empty()).then(|| {
             let still = still.join(", ");
             format!(
                 "material `{}`: the animated _MainTex_ST moves _MainTex only, not {still}",
