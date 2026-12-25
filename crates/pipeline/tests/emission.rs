@@ -224,7 +224,15 @@ fn liltoon_emission_mask_is_multiplied_into_the_map() {
     // Without a map the mask alone; a white one leaves the map; the multi shader reads it by keyword.
     let alone = json!({"textures": {"_EmissionBlendMask": tex(1, 1.0)}});
     assert_eq!(shown(alone, &grey(1)).0, Some((grey(1), 1.0)));
-    let plain = Some((map.clone(), 2.0));
+    // The map's alpha counts without a mask too: a fifth is 124.
+    let faded = RgbaImage::from_fn(2, 2, |x, _| {
+        Rgba(if x == 0 {
+            [255, 128, 0, 255]
+        } else {
+            [124, 124, 124, 255]
+        })
+    });
+    let plain = Some((faded, 2.0));
     let white = RgbaImage::from_pixel(1, 1, Rgba([255; 4]));
     assert_eq!(shown(both.clone(), &white), (plain.clone(), vec![]));
     let mut multi = both.clone();
@@ -241,6 +249,31 @@ fn liltoon_emission_mask_is_multiplied_into_the_map() {
     for x in [apart, second] {
         assert_eq!(shown(x, &grey(2)), (plain.clone(), vec![lost.to_owned()]));
     }
+}
+
+/// An emission map without alpha, or that cannot be read, stays the texture it is.
+#[test]
+fn liltoon_emission_map_without_alpha_is_kept() {
+    let slot = json!({"index": 0, "scale_offset": [1, 1, 0, 0]});
+    let x = json!({"textures": {"_EmissionMap": slot, "_MainTex": slot}});
+    let grey = |a| RgbaImage::from_pixel(1, 1, Rgba([128, 128, 128, a]));
+    let textures = |map: &RgbaImage| liltoon(x.clone(), map, map).avatar.textures.len();
+    assert_eq!((textures(&grey(255)), textures(&grey(254))), (1, 2));
+
+    let png = "data:image/png;base64,iVBORw0KGgo=";
+    let mut x = x;
+    x["shader"] = json!("lilToon");
+    x["floats"] = json!({"_UseEmission": 1});
+    let doc = json!({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{}],
+        "extensionsUsed": ["X_toon_material"], "materials": [{"extensions": {"X_toon_material": x}}],
+        "images": [{"uri": png}], "textures": [{"source": 0}]});
+    let i = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), |_| None).unwrap();
+    assert_eq!(i.avatar.textures.len(), 1);
+    assert!(
+        i.warnings.len() == 1 && i.warnings[0].contains("the alpha of _EmissionMap dropped"),
+        "{:?}",
+        i.warnings
+    );
 }
 
 /// Without a mask the map is on the UV set of `_EmissionMap_UVMode`: the first two are the model's.

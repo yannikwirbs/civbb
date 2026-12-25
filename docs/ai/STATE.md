@@ -241,7 +241,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Emission curves (ADR 0203, #239): `unity_clip/hdr.rs` multiplies them by the factors in `Emitted` (colour, weight = Poiyomi strength or
   lilToon alpha, tint = lilToon's blend and gradient). They stay sRGB-encoded while the weight never changes, else they are linear
   with extra keys. A component no clip animates is 0, lilToon's alpha too (`tests/unity/emission.json`).
-- Textures made at import (ADR 0212, #281): lilToon's emission map times `_EmissionBlendMask`, alpha included (`Importer::masked`; other
+- Textures made at import (ADRs 0212, 0214): lilToon's emission map times its alpha and `_EmissionBlendMask` (`Importer::masked`; other
   coordinates, blend modes other than add: reported). `_EmissionMap_UVMode` takes the second UV set, the other modes and the second
   emission are reported (`liltoon_losses`, #288). Standard without `_EMISSION` takes no emission curves; beside a material that
   does, it gets a black emission texture (`keep_dark`).

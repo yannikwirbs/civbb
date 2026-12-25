@@ -701,6 +701,7 @@ Internal deps: none
 - `docs/adr/0210-packages-on-the-hub.md`: 0210: Uploads are checked in a process that limits itself, then signed over the same manifest
 - `docs/adr/0212-textures-an-emission-needs-are-made-at-import.md`: 0212: The importer makes the textures an emission needs
 - `docs/adr/0213-a-seat-is-kept-for-who-comes-back.md`: 0213: A player whose line was lost keeps its seat for 20 s, and a secret or its account gets it back
+- `docs/adr/0214-what-of-liltoon-and-uts2-is-read-and-what-is-reported.md`: 0214: What of lilToon and UTS2 is read and what is reported
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
