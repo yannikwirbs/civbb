@@ -616,10 +616,10 @@ fn source_hash(path: &Path) -> Result<String, String> {
 }
 
 /// Rewrites `docs/spec/schema/*.schema.json` from the format types (ADR 0086 point 2); the gate's test
-/// `civbb-pipeline --test schema` fails while they are stale.
+/// `civbb-pipeline --test all schema::` fails while they are stale.
 fn schema() -> Result<(), String> {
     let status = Command::new("cargo")
-        .args(["test", "-p", "civbb-pipeline", "--test", "schema", "--quiet"])
+        .args(["test", "-p", "civbb-pipeline", "--test", "all", "schema::", "--quiet"])
         .env("CIVBB_BLESS", "1")
         .current_dir(root())
         .status()
