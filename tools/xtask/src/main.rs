@@ -34,7 +34,7 @@ const ENGINE: &[&str] = &[
     "civbb-script-host",
 ];
 /// Libraries that several glue crates share: may depend only on leaf crates (ADR 0210).
-const SHARED: &[&str] = &["civbb-texture"];
+const SHARED: &[&str] = &["civbb-hub-client", "civbb-texture"];
 /// Glue crates: binaries that wire systems together; nothing may depend on them.
 const GLUE: &[&str] = &["civbb-client", "civbb-hub", "civbb-node", "civbb-pipeline"];
 /// Crates exempt from classification.

@@ -108,7 +108,7 @@ pub fn generated_id(document: &Document) -> AvatarId {
 
 /// The public keys in the file `path`, one per line in hex, as `civbb keygen` writes them: whom this client trusts to
 /// sign packages. A signing key is refused, so that nobody hands one out to show an avatar (ADR 0152).
-fn trusted_keys(path: &Path) -> Result<Vec<VerifyingKey>, String> {
+pub fn trusted_keys(path: &Path) -> Result<Vec<VerifyingKey>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if bytes.len() == 32 {
         return Err(format!(
@@ -165,14 +165,22 @@ pub fn read_named(
     path: &Path,
     keys: &Path,
 ) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>, Vec<Arc<Clip>>), String> {
-    let keys = trusted_keys(keys)?;
-    let limits = ReadLimits::default();
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    read_bytes(&bytes, &trusted_keys(keys)?).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// [`read_named`] for a package in memory, signed by one of `keys`.
+#[allow(clippy::type_complexity)]
+fn read_bytes(
+    bytes: &[u8],
+    keys: &[VerifyingKey],
+) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>, Vec<Arc<Clip>>), String> {
+    let limits = ReadLimits::default();
     let pkg = (keys.iter())
-        .map(|key| civbb_format::Package::decode_verified(&bytes, key, &limits))
+        .map(|key| civbb_format::Package::decode_verified(bytes, key, &limits))
         .find(|r| !matches!(r, Err(PackageError::BadSignature)))
         .unwrap_or(Err(PackageError::BadSignature))
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+        .map_err(|e| e.to_string())?;
     let avatar = pkg.document(&limits).map_err(|e| e.to_string())?;
     validate(&avatar, &Caps::default(), |id| pkg.blob(id).is_some()).map_err(|errors| {
         let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -185,7 +193,7 @@ pub fn read_named(
 
 /// The package with content id `id` in `dir`, whatever its file is called: packages are handed on by hand and keep the
 /// names people gave them (ADR 0181).
-fn find_package(dir: &Path, id: AvatarId) -> Option<PathBuf> {
+pub(crate) fn find_package(dir: &Path, id: AvatarId) -> Option<PathBuf> {
     let named = dir.join(format!("{}.civpkg", hex(id)));
     if named.is_file() {
         return Some(named);
@@ -203,19 +211,35 @@ fn find_package(dir: &Path, id: AvatarId) -> Option<PathBuf> {
 /// Loads the package at `path`, signed by a key in the file `key`, for the viewer: built-in locomotion and proxy substitutes added (ADR 0108; parity and
 /// `measure` show packages as built), meshes at LOD `lod`; copied into `cache` under its content id (ADR 0141).
 pub fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Result<Handle, String> {
-    let (id, mut avatar, textures, clips) = read_named(path, key)?;
+    let (id, avatar, textures, clips) = read_named(path, key)?;
     if let Some(dir) = cache.filter(|dir| find_package(dir, id).is_none()) {
         let cached = dir.join(format!("{}.civpkg", hex(id)));
         (std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(path, &cached)))
             .map_err(|e| format!("{}: {e}", cached.display()))?;
     }
+    Ok(shown(id, avatar, textures, clips, lod))
+}
+
+/// [`load_avatar`] for a package in memory, signed by one of `keys`: another player's avatar.
+pub(crate) fn load_bytes(bytes: &[u8], keys: &[VerifyingKey]) -> Result<Handle, String> {
+    let (id, avatar, textures, clips) = read_bytes(bytes, keys)?;
+    Ok(shown(id, avatar, textures, clips, 0))
+}
+
+fn shown(
+    id: AvatarId,
+    mut avatar: Document,
+    textures: Vec<Option<TextureImage>>,
+    clips: Vec<Arc<Clip>>,
+    lod: usize,
+) -> Handle {
     civbb_anim::defaults::apply(&mut avatar);
     if lod > 0 {
         avatar.meshes = avatar.meshes.iter().map(|m| m.level(lod)).collect();
         let triangles: usize = avatar.meshes.iter().map(|m| m.indices.len() / 3).sum();
         println!("{}: LOD {lod}, {triangles} triangles", avatar.name);
     }
-    Ok(Package::sounding(avatar, textures, clips, Some(id)))
+    Package::sounding(avatar, textures, clips, Some(id))
 }
 
 /// Finds other players' avatars among the packages in `dir` signed by a key in the file `key`, as [`load_avatar`] loads them.

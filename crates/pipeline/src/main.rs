@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use civbb_format::cost::{Measured, Parity};
 use civbb_format::package::Platform;
 use civbb_format::{Caps, Package, ReadLimits, SigningKey, validate};
+use civbb_hub_client::{Hub, device_key};
 use civbb_pipeline::gltf_import::dir_resolver;
 use civbb_pipeline::{Imported, Limits, compile, import, package, stats};
 
@@ -17,6 +18,9 @@ const USAGE: &str = "usage:
       [--report <r.json> [--measure] | --unstaged]
   civbb validate <package.civpkg> --key <key-file>
   civbb inspect <source or package.civpkg> [--key <key-file>]
+  civbb upload <package.civpkg> --hub <https://...> --account <key-file>
+  civbb uploads --hub <https://...> --account <key-file>
+  civbb remove <id> --hub <https://...> --account <key-file>
 
 A key file holds a 32-byte Ed25519 seed: keep it secret. keygen and build write its public key next to it, as
 <key-file>.pub; `civbb-client` and other people verify packages with that one.
@@ -25,7 +29,10 @@ times from `civbb-client measure`, which must sit next to `civbb` and be a relea
 compiled avatar against the import before any stage from `civbb-client parity`, with images of the rest state and
 of every state that is not green in `r.parity/`. --unstaged packages the import without any compiler stage
 (the parity reference; ADR 0048). --texture-cache reads and writes encoded textures in <dir>, for reruns
-(the package is the same with or without it; ADR 0097).";
+(the package is the same with or without it; ADR 0097).
+upload sends a package to a hub, for the account whose key --account holds. The hub checks it, signs it with its own key, and
+gives it to everybody there who meets the avatar (ADR 0210). uploads lists the account's packages with their ids; remove takes
+one back. An account's key is another file than the one that signs packages.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -63,6 +70,8 @@ struct Args {
     measure: bool,
     unstaged: bool,
     texture_cache: Option<PathBuf>,
+    hub: Option<String>,
+    account: Option<PathBuf>,
 }
 
 fn parse(rest: &[String]) -> Result<Args, Error> {
@@ -75,6 +84,8 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
         measure: false,
         unstaged: false,
         texture_cache: None,
+        hub: None,
+        account: None,
     };
     let mut input = None;
     let mut it = rest.iter();
@@ -87,6 +98,8 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
             "--measure" => a.measure = true,
             "--unstaged" => a.unstaged = true,
             "--texture-cache" => a.texture_cache = Some(it.next().ok_or(Error::Usage)?.into()),
+            "--hub" => a.hub = Some(it.next().ok_or(Error::Usage)?.clone()),
+            "--account" => a.account = Some(it.next().ok_or(Error::Usage)?.into()),
             s if s.starts_with('-') || input.is_some() => return Err(Error::Usage),
             s => input = Some(PathBuf::from(s)),
         }
@@ -100,6 +113,11 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
 
 fn run(args: &[String]) -> Result<(), Error> {
     let (cmd, rest) = args.split_first().ok_or(Error::Usage)?;
+    if cmd == "uploads" {
+        // The one command without an input.
+        let a = parse(&[&["".to_owned()], rest].concat())?;
+        return uploads(&hub(&a)?);
+    }
     let a = parse(rest)?;
     match cmd.as_str() {
         "keygen" => keygen(&a.input),
@@ -174,8 +192,48 @@ fn run(args: &[String]) -> Result<(), Error> {
             println!("{}", stats(&avatar, &blobs));
             Ok(())
         }
+        "upload" => upload(&hub(&a)?, &a.input),
+        "remove" => {
+            let id = a.input.to_str().ok_or(Error::Usage)?;
+            hub(&a)?.remove(id).map_err(|e| e.to_string())?;
+            println!("removed {id}");
+            Ok(())
+        }
         _ => Err(Error::Usage),
     }
+}
+
+/// The hub and the account that the arguments name.
+fn hub(a: &Args) -> Result<Hub, Error> {
+    let (url, account) = a.hub.as_ref().zip(a.account.as_ref()).ok_or(Error::Usage)?;
+    Ok(Hub::new(url, device_key(account)?)?)
+}
+
+fn upload(hub: &Hub, path: &Path) -> Result<(), Error> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let own = Package::peek_id(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("uploading {} ({} bytes)", path.display(), bytes.len());
+    let stored = hub.upload(&bytes).map_err(|e| e.to_string())?;
+    if stored.id != own.to_string() {
+        return Err("the hub names the package otherwise than its content does"
+            .to_owned()
+            .into());
+    }
+    println!("the hub checked and signed it: {}", line(&stored));
+    Ok(())
+}
+
+fn uploads(hub: &Hub) -> Result<(), Error> {
+    let all = hub.packages().map_err(|e| e.to_string())?;
+    all.iter().for_each(|p| println!("{}", line(p)));
+    let bytes: u64 = all.iter().map(|p| p.bytes).sum();
+    println!("{} packages, {bytes} bytes", all.len());
+    Ok(())
+}
+
+/// One package; its name could hold anything.
+fn line(p: &civbb_hub_client::Package) -> String {
+    format!("{} {:?} ({}, {} bytes)", p.id, p.name, p.platform, p.bytes)
 }
 
 fn keygen(path: &Path) -> Result<(), Error> {

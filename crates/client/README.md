@@ -27,7 +27,7 @@ it.
   only.
 - `net`: the network thread (`Link`, QUIC on its own Tokio runtime) and the `Network` resource, whose system sends
   the player's pose at 30 Hz and applies what arrived; `view --connect <host:port> --cert <node.der>` (or `--ticket <file>`, from a hub, ADR 0204) joins a node
-  (ADR 0140).
+  (ADR 0140). `net::fetch` gets others' avatars that `--cache` lacks from a hub (`--hub <https://...> --account <key-file>`, ADR 0210).
 - `voice`: the voice thread (ADR 0161): microphone to node, others to the mixer. `view --connect ... --voice push|open` also
   opens the microphone; T talks, or mutes an open one, as a controller's talk button does. Others are always heard.
   What the microphone gives loses echo and noise first and is raised if quiet (ADR 0187); the menu switches each part.
@@ -37,4 +37,4 @@ it.
 - `sounds`: the avatars' audio sources (ADR 0169): `sounds/sources.rs` tracks in each island step what plays, a system picks
   what is heard within the limits, a thread decodes it into the mixer. `view --avatar-sounds 0` turns them off.
 
-Decisions are in ADRs 0020, 0024, 0032, 0140, 0161, 0169, 0170 and 0172.
+Decisions are in ADRs 0020, 0024, 0032, 0140, 0161, 0169, 0170, 0172 and 0210.

@@ -989,7 +989,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   <memory> <seconds> <bytes>`, `answer` is its life, `limit` its job object or rlimits. `server::Peer::stay` lengthens a connection,
   `rates::Seats` counts what an account does at once. To see why a package fails: `civbb-hub check 1610612736 60 <size> < file`.
   `civbb-format`: `Package::decode_unsigned`, `Package::sign_head`, `CostProfile::count`; manifests have one encoding
-  (`PackageError::NotCanonical`). `civbb-texture`: the texture decoders of client and hub; `civbb_client::view` re-exports them.
+  (`PackageError::NotCanonical`). `civbb-hub-client`: `Hub` (sign-in when needed, `packages`, `upload`, `remove`, `download`,
+  `package_key`; blocking `ureq`, plain HTTP only to loopback), `device_key` (hex file, as `visit` writes it), `Error::again`; #276 can
+  use it. `civbb upload|uploads|remove --hub <url> --account <key file>`; `view --cache <dir> --hub <url> --account <key file>` finds
+  others' avatars through `net::fetch::loader` (cache, else the hub, on 4 threads of its own; checked, then kept in the cache). Tests:
+  `hub/tests/packages.rs`, `hub/tests/fetch.rs` (with the real client library, a dev-dependency). `civbb-texture`: the texture decoders of client and hub; `civbb_client::view` re-exports them.
 
 ## Release
 

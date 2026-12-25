@@ -10,7 +10,7 @@ use civbb_audio::{RATE, mixer};
 use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
 use civbb_client::mirror::{Faced, Mirror};
-use civbb_client::net::{Connect, ticket};
+use civbb_client::net::{Connect, fetch, ticket};
 use civbb_client::package::{self, Package, load_avatar, read as load_package};
 use civbb_client::station::Station;
 use civbb_client::tracking::Scripted;
@@ -18,6 +18,7 @@ use civbb_client::voice::Talk;
 use civbb_client::vr::Steer;
 use civbb_client::{parity, view};
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
+use civbb_hub_client::{Hub, device_key};
 use civbb_protocol::InstanceId;
 use civbb_render::Surface;
 
@@ -32,8 +33,8 @@ const USAGE: &str = "usage:
                     [--tone] [--avatar-sounds 0..1]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
-                    [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>) [--cache <dir>]
-                     [--voice push|open]]
+                    [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>)
+                     [--cache <dir> [--hub <https://...> --account <key-file>]] [--voice push|open]]
   civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <public-key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <public-key-file>
@@ -88,7 +89,8 @@ shows how to get one). When such a connection is lost, start again with a new ti
 Once joined, the player is moved to a free place on a ring around the origin, facing the middle (ADR 0167).
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
 others in --cache, a directory of packages of any name, signed by a key in --key; the viewer copies its
-own packages there, as <content id in hex>.civpkg, unless they are there already (ADR 0181). Players whose avatar is not
+own packages there, as <content id in hex>.civpkg, unless they are there already (ADR 0181). With --hub, what the cache lacks
+comes from that hub, for the account whose key --account holds, and packages signed by the hub count too (ADR 0210). Players whose avatar is not
 found show the lean corpus avatar (ADR 0141). The nearest
 others are heard on the default output. --voice opens the default microphone: push sends it while T is held, open
 always, and T mutes and unmutes it; without --voice it stays closed (ADR 0161). In the headset X on Touch, either
@@ -219,7 +221,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut xr, mut tone) = (false, false);
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
-    let mut hub = None;
+    let (mut hub, mut server, mut account) = (None, None, None);
     let (mut talk, mut sounds) = (Talk::Off, 1.0);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -294,6 +296,8 @@ fn run_view(args: &[String]) -> ExitCode {
             "--instance" => it.next().and_then(|v| v.parse().ok()).map(|n| instance = n),
             "--cert" => it.next().map(|v| cert = Some(v.clone())),
             "--ticket" => it.next().map(|v| hub = Some(v.clone())),
+            "--hub" => it.next().map(|v| server = Some(v.clone())),
+            "--account" => it.next().map(|v| account = Some(PathBuf::from(v))),
             "--cache" => it.next().map(|v| cache = Some(PathBuf::from(v))),
             "--voice" => (match it.next().map(String::as_str) {
                 Some("push") => Some(Talk::Push),
@@ -332,9 +336,26 @@ fn run_view(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
-    let find = (cache.clone())
-        .zip(key.clone())
-        .map(|(dir, key)| package::finder(dir, key.into()));
+    let find = match (server, account, cache.clone()) {
+        (None, None, cache) => (cache.zip(key.clone())).map(|(dir, key)| package::finder(dir, key.into())),
+        (Some(server), Some(account), Some(cache)) => {
+            let hub = device_key(&account).and_then(|device| Hub::new(&server, device));
+            let keys = key
+                .as_ref()
+                .map_or(Ok(Vec::new()), |k| package::trusted_keys(Path::new(k)));
+            match hub.and_then(|hub| Ok((hub, keys?))) {
+                Ok((hub, keys)) => Some(fetch::loader(cache, keys, hub.into())),
+                Err(e) => {
+                    eprintln!("civbb-client: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        _ => {
+            eprintln!("civbb-client: --hub needs --account and --cache\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
     let loads = match (packages.is_empty(), key, corpus) {
         (false, Some(key), None) => (packages.into_iter())
             .map(|p| {
