@@ -4,7 +4,7 @@
     "title": "CIVBB hub",
     "version": "1",
     "license": { "name": "MIT OR Apache-2.0", "identifier": "MIT OR Apache-2.0" },
-    "description": "Accounts, sign-in, friends, and instances with their invite links and join tokens.\n\nA device owns an Ed25519 key pair and never sends the private half. To make an account or to sign in it asks for a challenge, signs the text named at the operation, and sends the signature. The lines of that text are joined by one line feed, without one at the end. `<host>` is the host of the address the client itself connects to, in lowercase, with the port unless it is 443; it must never come from the hub, or another hub could pass a signature on. A challenge counts once, within its time.\n\nBytes are lowercase hex. Bodies are at most 4096 bytes and hold no unknown fields. Every operation can also answer with the errors `rate` (429, with `Retry-After` in seconds), `slow` (408), `too_large` (413), `body` (400) and `internal` (500)."
+    "description": "Accounts, sign-in, friends, instances with their invite links and join tokens, and avatar packages.\n\nA device owns an Ed25519 key pair and never sends the private half. To make an account or to sign in it asks for a challenge, signs the text named at the operation, and sends the signature. The lines of that text are joined by one line feed, without one at the end. `<host>` is the host of the address the client itself connects to, in lowercase, with the port unless it is 443; it must never come from the hub, or another hub could pass a signature on. A challenge counts once, within its time.\n\nBytes are lowercase hex. Bodies are at most 4096 bytes, except an uploaded package, and hold no unknown fields. Every operation can also answer with the errors `rate` (429, with `Retry-After` in seconds), `slow` (408), `too_large` (413), `body` (400) and `internal` (500)."
   },
   "paths": {
     "/openapi.json": {
@@ -188,6 +188,57 @@
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
+    },
+    "/v1/packages": {
+      "get": {
+        "summary": "The caller's packages",
+        "description": "Newest first.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Those the account uploaded and has not removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Packages" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "summary": "Upload a package",
+        "description": "The body is the file that `civbb build` wrote, whoever signed it, with its `Content-Length`. The hub checks it and signs the same manifest with its own key, so the content id stays. That can take minutes; send `Expect: 100-continue` to hear of a refusal before sending everything. Uploading the same package again changes nothing. One upload at a time. Errors: `too_large` (one package), `full` (the account's packages would be too many or too large together), `package` (it did not pass; `reason` says why, for people to read), `body` (no length, or not all of it came).",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/octet-stream": {} } },
+        "responses": {
+          "201": { "description": "It is stored", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Package" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/packages/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The package's content id", "schema": { "$ref": "#/components/schemas/ContentId" } }],
+      "get": {
+        "summary": "Download a package",
+        "description": "Anybody with an account may: whoever meets the avatar needs it. The client checks the signature against the hub's package key, and that the id is the one it asked for. Error: `not_found`.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "The file, signed by the hub", "content": { "application/octet-stream": {} } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "summary": "Remove a package from the caller's",
+        "description": "Once nobody has it any more, nobody can download it. Error: `not_found` (also for a package of others only).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "The caller has it no more" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/package-key": {
+      "get": {
+        "summary": "The key that signs packages",
+        "responses": {
+          "200": { "description": "The public half", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackageKey" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
@@ -342,6 +393,32 @@
           "certificate": { "type": "string", "pattern": "^([0-9a-f]{2})+$", "description": "The node's, DER; the client trusts no other" }
         }
       },
+      "ContentId": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "BLAKE3 of the package's manifest" },
+      "Package": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "platform", "bytes", "cost", "created"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ContentId" },
+          "name": { "type": "string", "description": "The avatar's, as its creator wrote it: any text" },
+          "platform": { "type": "string", "enum": ["desktop", "quest"] },
+          "bytes": { "type": "integer", "description": "Size of the file" },
+          "cost": { "type": "object", "description": "What the hub counted: `cpu`, `gpu`, `memory` and `network` of `CostProfile` in crates/format/src/cost.rs. Nothing in it is measured" },
+          "created": { "type": "integer", "description": "When the caller uploaded it, in seconds since 1970" }
+        }
+      },
+      "Packages": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["packages"],
+        "properties": { "packages": { "type": "array", "items": { "$ref": "#/components/schemas/Package" } } }
+      },
+      "PackageKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["public_key"],
+        "properties": { "public_key": { "$ref": "#/components/schemas/PublicKey" } }
+      },
       "Error": {
         "type": "object",
         "additionalProperties": false,
@@ -349,8 +426,9 @@
         "properties": {
           "error": {
             "type": "string",
-            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "not_found", "yourself", "too_many", "link", "node_full", "node_unreachable", "internal"]
-          }
+            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "not_found", "yourself", "too_many", "link", "node_full", "node_unreachable", "full", "package", "internal"]
+          },
+          "reason": { "type": "string", "description": "With `package`: what is wrong with it" }
         }
       }
     }

@@ -974,7 +974,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   (trusted proxies). `db.rs`: all SQL, `STEPS` (never edit one that ran), one row per pair in `friendships`; blocks (#204) get their own
   table; `accounts.age_status` unused (D6). `error.rs`: every refusal's status and code. A new route goes into `routes()` and
   `openapi.json`. Tests: `tests/api.rs`; `tests/client/mod.rs` checks answers against the description. `BODY` (4 KiB), `patience` and
-  `server::AGE` apply to every route: #275's uploads and downloads need their own. Clients sign the host they connect to (#276).
+  `server::AGE` apply to every route but packages'. Clients sign the host they connect to (#276).
 - Instances of a hub (#274, ADR 0204): `protocol::token` (`Claims::sign`, `Token::verify`, `LIFE` 60 s), `protocol::hex`; `VERSION` 3
   (`ClientControl::Enter`, `Refusal::Token`). Node: `Config::hub` / `hub_key`; `door.rs` (`Door::admit`: signature, node, run, expiry on
   `Clock`, once), `Manager::admit`; the account goes to `instance::Player` and `PlayerInfo`; `PUT /instances/{id}` (`admin::Host` to
@@ -983,6 +983,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   needed and answers token, address, certificate. Client: `net::Place`, `net::ticket`, `view --ticket`; `Far::spent` ends the link after a
   loss: no reconnect with a used token yet (#276). Tests: `node/tests/tokens.rs`, `client/tests/hub.rs` (uses the hub's test client by
   `#[path]`). By hand: `crates/hub/examples/visit.rs`.
+- Packages on the hub (#275, ADR 0210): `api/packages.rs` (upload: length, seat, room, `Store::receive`, `check::run`, `Upload::sign`,
+  `Db::add_package`), `packages.rs` (files, `Sending` body, `transfer` time for a size, `PackageConfig` = `[packages]` in `hub.toml`),
+  `db/packages.rs`. `check.rs`: `run` starts `Config::checker` (the binary itself; tests: `CARGO_BIN_EXE_civbb-hub`) as `civbb-hub check
+  <memory> <seconds> <bytes>`, `answer` is its life, `limit` its job object or rlimits. `server::Peer::stay` lengthens a connection,
+  `rates::Seats` counts what an account does at once. To see why a package fails: `civbb-hub check 1610612736 60 <size> < file`.
+  `civbb-format`: `Package::decode_unsigned`, `Package::sign_head`, `CostProfile::count`; manifests have one encoding
+  (`PackageError::NotCanonical`). `civbb-texture`: the texture decoders of client and hub; `civbb_client::view` re-exports them.
 
 ## Release
 

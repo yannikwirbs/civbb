@@ -6,7 +6,7 @@ use std::time::Instant;
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Path, Request, State};
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, delete, get, post, put};
@@ -22,11 +22,15 @@ use crate::server::Peer;
 use crate::{Hub, now};
 
 mod instances;
+mod packages;
 
 /// The description of the API (OpenAPI 3.1), served as `/openapi.json`.
 pub const DESCRIPTION: &str = include_str!("../openapi.json");
-/// Bytes of a request's body at most.
+/// Bytes of a request's body at most, except an uploaded package.
 pub const BODY: usize = 4 * 1024;
+
+/// Where packages are uploaded.
+const PACKAGES: &str = "/v1/packages";
 
 /// A method, a path and what answers it.
 type Route = (&'static str, &'static str, MethodRouter<Arc<Hub>>);
@@ -51,6 +55,11 @@ fn routes() -> Vec<Route> {
         ("post", "/v1/instances/{id}/links", post(instances::link)),
         ("post", "/v1/instances/{id}/tokens", post(instances::token)),
         ("post", "/v1/guests", post(instances::enter)),
+        ("get", PACKAGES, get(packages::list)),
+        ("post", PACKAGES, post(packages::upload)),
+        ("get", "/v1/packages/{id}", get(packages::download)),
+        ("delete", "/v1/packages/{id}", delete(packages::remove)),
+        ("get", "/v1/package-key", get(packages::key)),
     ]
 }
 
@@ -70,18 +79,18 @@ pub fn router(hub: Arc<Hub>) -> Router {
 struct Client(String);
 
 /// Around every request: the rate of its address and the time it may take, body included.
-async fn guard(
-    State(hub): State<Arc<Hub>>,
-    Extension(Peer(peer)): Extension<Peer>,
-    r: Request,
-    next: Next,
-) -> Response {
+async fn guard(State(hub): State<Arc<Hub>>, Extension(peer): Extension<Peer>, r: Request, next: Next) -> Response {
     let answer = async {
         let mut request = r;
-        let who = rates::who(rates::client(peer, request.headers(), &hub.trusted_proxies));
+        let who = rates::who(rates::client(peer.ip, request.headers(), &hub.trusted_proxies));
         hub.rates.take(Limit::Request, &who, Instant::now())?;
         request.extensions_mut().insert(Client(who));
-        (tokio::time::timeout(hub.patience, next.run(request)).await).map_err(|_| Error::Slow)
+        let upload = request.method() == Method::POST && request.uri().path() == PACKAGES;
+        let patience = match upload {
+            true => packages::patience(&hub, request.headers()),
+            false => hub.patience,
+        };
+        (tokio::time::timeout(patience, next.run(request)).await).map_err(|_| Error::Slow)
     };
     let mut response = answer.await.into_response();
     // Answers hold tokens and codes.

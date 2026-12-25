@@ -22,6 +22,8 @@ use crate::document::Document;
 
 const MAGIC: &[u8; 8] = b"CIVBBPKG";
 const CONTAINER_VERSION: u32 = 1;
+/// Bytes before the manifest: magic, version and length.
+const HEAD: usize = 16;
 /// Prefix of the signed message, so a manifest signature can't be replayed as any other signature.
 pub const SIGNATURE_DOMAIN: &[u8] = b"civbb-manifest-v1\0";
 
@@ -132,6 +134,9 @@ pub enum PackageError {
     UnsortedBlobs,
     #[error("blob {0} does not match its hash")]
     BlobMismatch(BlobId),
+    /// Its bytes are not the ones this crate writes, so it would have two content ids.
+    #[error("manifest not in its one encoding")]
+    NotCanonical,
     #[error("root blob {0} not listed")]
     MissingRoot(BlobId),
 }
@@ -198,23 +203,24 @@ impl Package {
     /// The content id of the package that starts with `bytes`, which reach at least to the end of its manifest: to find a
     /// package by its id without reading all of it. Nothing is verified.
     pub fn peek_id(bytes: &[u8]) -> Result<BlobId, PackageError> {
-        let mut r = Reader(bytes);
-        if r.take(8)? != MAGIC {
-            return Err(PackageError::BadMagic);
-        }
-        let version = r.u32()?;
-        if version != CONTAINER_VERSION {
-            return Err(PackageError::UnsupportedVersion(version));
-        }
-        let len = r.u32()? as usize;
-        Ok(BlobId::of(r.take(len)?))
+        Ok(BlobId::of(Reader(bytes).manifest(usize::MAX)?))
+    }
+
+    /// The content id of the package that starts with `head`, and that start signed with `key` instead: magic, version,
+    /// manifest and signature, to write over the old one. `head` reaches at least to the end of the manifest. Nothing is
+    /// verified; the signer has to know what it signs.
+    pub fn sign_head(head: &[u8], key: &SigningKey) -> Result<(BlobId, Vec<u8>), PackageError> {
+        let manifest = Reader(head).manifest(usize::MAX)?;
+        let mut signed = head[..HEAD + manifest.len()].to_vec();
+        signed.extend(key.sign(&signed_message(manifest)).to_bytes());
+        Ok((BlobId::of(manifest), signed))
     }
 
     /// Serialises and signs the package.
     pub fn encode_signed(&self, key: &SigningKey) -> Vec<u8> {
         let manifest = cbor::to_vec(&self.manifest());
         let signature = key.sign(&signed_message(&manifest));
-        let mut out = Vec::with_capacity(80 + manifest.len() + self.blobs.values().map(Vec::len).sum::<usize>());
+        let mut out = Vec::with_capacity(HEAD + 64 + manifest.len() + self.blobs.values().map(Vec::len).sum::<usize>());
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&CONTAINER_VERSION.to_le_bytes());
         out.extend_from_slice(
@@ -232,22 +238,23 @@ impl Package {
 
     /// Parses and verifies an untrusted package against `key`. Returns only fully verified content.
     pub fn decode_verified(bytes: &[u8], key: &VerifyingKey, limits: &ReadLimits) -> Result<Self, PackageError> {
+        Self::decode(bytes, Some(key), limits)
+    }
+
+    /// [`Package::decode_verified`] without looking at the signature: for the hub, which signs what passed its checks
+    /// (ADR 0152). Everybody else wants to know who signed.
+    pub fn decode_unsigned(bytes: &[u8], limits: &ReadLimits) -> Result<Self, PackageError> {
+        Self::decode(bytes, None, limits)
+    }
+
+    fn decode(bytes: &[u8], key: Option<&VerifyingKey>, limits: &ReadLimits) -> Result<Self, PackageError> {
         let mut r = Reader(bytes);
-        if r.take(8)? != MAGIC {
-            return Err(PackageError::BadMagic);
-        }
-        let version = r.u32()?;
-        if version != CONTAINER_VERSION {
-            return Err(PackageError::UnsupportedVersion(version));
-        }
-        let manifest_len = r.u32()? as usize;
-        if manifest_len > limits.max_manifest_bytes {
-            return Err(PackageError::TooLarge("manifest"));
-        }
-        let manifest_bytes = r.take(manifest_len)?;
+        let manifest_bytes = r.manifest(limits.max_manifest_bytes)?;
         let signature = Signature::from_bytes(r.take(64)?.try_into().expect("took 64 bytes"));
-        key.verify(&signed_message(manifest_bytes), &signature)
-            .map_err(|_| PackageError::BadSignature)?;
+        if let Some(key) = key {
+            key.verify(&signed_message(manifest_bytes), &signature)
+                .map_err(|_| PackageError::BadSignature)?;
+        }
 
         let manifest: Manifest = cbor::from_slice(manifest_bytes, limits.max_manifest_bytes, limits.max_decoded_bytes)?;
         if manifest.header.format_version != crate::FORMAT_VERSION {
@@ -255,6 +262,9 @@ impl Package {
                 found: manifest.header.format_version,
                 expected: crate::FORMAT_VERSION,
             });
+        }
+        if cbor::to_vec(&manifest) != manifest_bytes {
+            return Err(PackageError::NotCanonical);
         }
         if manifest.blobs.len() > limits.max_blobs {
             return Err(PackageError::TooLarge("blob count"));
@@ -301,6 +311,22 @@ fn signed_message(manifest: &[u8]) -> Vec<u8> {
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
+    /// The bytes of the manifest, of at most `max`, after the magic and a version this reader knows.
+    fn manifest(&mut self, max: usize) -> Result<&'a [u8], PackageError> {
+        if self.take(8)? != MAGIC {
+            return Err(PackageError::BadMagic);
+        }
+        let version = self.u32()?;
+        if version != CONTAINER_VERSION {
+            return Err(PackageError::UnsupportedVersion(version));
+        }
+        let len = self.u32()? as usize;
+        if len > max {
+            return Err(PackageError::TooLarge("manifest"));
+        }
+        self.take(len)
+    }
+
     fn take(&mut self, n: usize) -> Result<&'a [u8], PackageError> {
         if n > self.0.len() {
             return Err(PackageError::Truncated);
@@ -370,6 +396,40 @@ mod tests {
         // Read off the head of the file, too.
         assert_eq!(Package::peek_id(&bytes).expect("a package"), pkg.id());
         assert!(Package::peek_id(&bytes[..20]).is_err());
+    }
+
+    #[test]
+    fn another_signature_leaves_the_id_and_the_content() {
+        let (pkg, bytes) = sample();
+        let hub = SigningKey::from_bytes(&[9; 32]);
+        let head = 16 + cbor::to_vec(&pkg.manifest()).len();
+        let (id, signed) = Package::sign_head(&bytes[..head], &hub).unwrap();
+        let mut again = bytes.clone();
+        again[..signed.len()].copy_from_slice(&signed);
+        assert_eq!(id, pkg.id());
+        assert_eq!(again, pkg.encode_signed(&hub));
+        assert!(matches!(decode(&again), Err(PackageError::BadSignature)));
+        // Whoever signed it, the content is read the same.
+        let limits = ReadLimits::default();
+        assert_eq!(Package::decode_unsigned(&bytes, &limits).unwrap(), pkg);
+        assert!(Package::decode_unsigned(&bytes[..bytes.len() - 1], &limits).is_err());
+        assert!(Package::sign_head(&bytes[..head - 1], &hub).is_err());
+    }
+
+    /// The same manifest in other bytes would be another id for the same content.
+    #[test]
+    fn a_manifest_has_one_encoding() {
+        let (pkg, bytes) = sample();
+        let manifest = cbor::to_vec(&pkg.manifest());
+        // The map of the header and the blobs, with its length in two bytes instead of in the first.
+        assert_eq!(manifest[0], 0xa2);
+        let long = [&[0xb8, 2], &manifest[1..]].concat();
+        let mut other = bytes[..12].to_vec();
+        other.extend((long.len() as u32).to_le_bytes());
+        other.extend(&long);
+        other.extend(key().sign(&signed_message(&long)).to_bytes());
+        other.extend(&bytes[16 + manifest.len() + 64..]);
+        assert!(matches!(decode(&other), Err(PackageError::NotCanonical)));
     }
 
     #[test]

@@ -11,7 +11,7 @@ use serde_json::json;
 pub enum Error {
     /// The body is not the JSON that the route takes.
     Body,
-    /// The body is larger than `api::BODY`.
+    /// The body is larger than the route takes.
     TooLarge,
     /// The request took too long to arrive or to answer.
     Slow,
@@ -46,6 +46,10 @@ pub enum Error {
     /// One of the two accounts has as many friends or open questions, or the caller as many codes, instances or links, as
     /// allowed.
     TooMany,
+    /// The account's packages would be more, or larger together, than allowed.
+    Full,
+    /// The package did not pass the checks; its owner is told why.
+    Package(String),
     /// The node has no room for another instance.
     NodeFull,
     /// The node does not answer, or there is none.
@@ -75,6 +79,8 @@ impl Error {
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Error::Yourself => (StatusCode::BAD_REQUEST, "yourself"),
             Error::TooMany => (StatusCode::CONFLICT, "too_many"),
+            Error::Full => (StatusCode::CONFLICT, "full"),
+            Error::Package(_) => (StatusCode::UNPROCESSABLE_ENTITY, "package"),
             Error::NodeFull => (StatusCode::SERVICE_UNAVAILABLE, "node_full"),
             Error::NodeUnreachable => (StatusCode::BAD_GATEWAY, "node_unreachable"),
             Error::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
@@ -99,7 +105,11 @@ impl IntoResponse for Error {
             eprintln!("civbb-hub: {why}");
         }
         let (status, code) = self.parts();
-        let mut response = (status, Json(json!({ "error": code }))).into_response();
+        let mut body = json!({ "error": code });
+        if let Error::Package(why) = &self {
+            body["reason"] = why.as_str().into();
+        }
+        let mut response = (status, Json(body)).into_response();
         if let Error::Rate(seconds) = self {
             response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(seconds));
         }

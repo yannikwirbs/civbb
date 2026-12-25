@@ -1,4 +1,4 @@
-//! The key the hub signs join tokens with: a file of its own beside the database, made once and read by nobody else.
+//! The keys the hub signs with: each a file of its own beside the database, made once and read by nobody else.
 
 use std::fs;
 use std::io::{ErrorKind, Write};
@@ -10,17 +10,19 @@ use civbb_protocol::token::SigningKey;
 use crate::credentials;
 use crate::error::Error;
 
-/// Its name in the data folder.
-const JOIN: &str = "join.key";
+/// The file of the key for join tokens. Nodes trust it.
+pub const JOIN: &str = "join.key";
+/// The file of the key for packages. Clients trust it, wherever a package came from.
+pub const PACKAGES: &str = "package.key";
 
-/// The hub's key for join tokens, kept in the folder `data`; a new one if there is none yet.
-pub fn join(data: &Path) -> Result<SigningKey, Error> {
-    let path = data.join(JOIN);
+/// The hub's key in the file `name` of the folder `data`; a new one if there is none yet.
+pub fn kept(data: &Path, name: &str) -> Result<SigningKey, Error> {
+    let path = data.join(name);
     let wrong = |why: String| Error::Internal(format!("{}: {why}", path.display()));
     match fs::read_to_string(&path) {
         Ok(text) => {
             let seed = hex::array(text.trim());
-            // Never replaced by itself: every node would have to learn the new one.
+            // Never replaced by itself: everybody who trusts it would have to learn the new one.
             let seed = seed.ok_or_else(|| wrong("damaged; without the file the hub makes a new key".into()))?;
             return Ok(SigningKey::from_bytes(&seed));
         }
@@ -48,11 +50,12 @@ mod tests {
     fn the_key_stays_and_a_damaged_one_is_not_replaced() {
         let data = std::env::temp_dir().join(format!("civbb-hub-key-{}", std::process::id()));
         fs::create_dir_all(&data).unwrap();
-        let key = join(&data).unwrap();
-        assert_eq!(join(&data).unwrap(), key);
+        let key = kept(&data, JOIN).unwrap();
+        assert_eq!(kept(&data, JOIN).unwrap(), key);
+        assert_ne!(kept(&data, PACKAGES).unwrap(), key);
         let text = fs::read_to_string(data.join(JOIN)).unwrap();
         fs::write(data.join(JOIN), &text[1..]).unwrap();
-        let damaged = join(&data).map(|_| ()).unwrap_err().to_string();
+        let damaged = kept(&data, JOIN).map(|_| ()).unwrap_err().to_string();
         assert!(
             damaged.contains("damaged") && !damaged.contains(&text[1..]),
             "{damaged}"

@@ -1,12 +1,10 @@
 //! The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
 
-mod client;
-
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-use client::{Device, HOST, Request, Server};
+use crate::client::{self, Device, HOST, Request, Server};
 use serde_json::{Value, json};
 
 fn error(code: &str) -> Value {
@@ -159,6 +157,10 @@ fn a_session_is_needed_and_ends() {
         ("POST", "/v1/instances/{id}/links"),
         ("POST", "/v1/instances/{id}/tokens"),
         ("POST", "/v1/guests"),
+        ("GET", "/v1/packages"),
+        ("POST", "/v1/packages"),
+        ("GET", "/v1/packages/{id}"),
+        ("DELETE", "/v1/packages/{id}"),
     ] {
         assert_eq!(
             hub.send(Request::new(method, path).id("x")),

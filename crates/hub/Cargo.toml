@@ -1,13 +1,17 @@
 [package]
 name = "civbb-hub"
-description = "The hub: accounts with device keys, friends, and instances on nodes that it signs join tokens for, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204)."
+description = "The hub: accounts with device keys, friends, instances on nodes that it signs join tokens for, and avatar packages that it checks and signs, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204, 0210)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
 
 [dependencies]
+civbb-format.workspace = true
 civbb-protocol.workspace = true
+civbb-texture.workspace = true
 # The HTTP API (ADR 0151); the node's admin API uses it too.
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 # Keyed hashes for challenges, hashes of tokens and codes; already in the tree.
@@ -25,9 +29,24 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 # The API's JSON and the config file.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "fs", "io-util", "macros", "net", "process", "sync", "time"] }
 # The config file, which people write by hand.
 toml = "0.9"
+
+# The limits of the process that checks an upload (ADR 0210): resource limits, and on Windows a job object. Both already in
+# the tree.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[dev-dependencies]
+civbb-corpus.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [lints]
 workspace = true

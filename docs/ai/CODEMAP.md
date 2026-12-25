@@ -240,26 +240,32 @@ Internal deps: none
 
 ## `crates/hub` (civbb-hub)
 
-The hub: accounts with device keys, friends, and instances on nodes that it signs join tokens for, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204).
+The hub: accounts with device keys, friends, instances on nodes that it signs join tokens for, and avatar packages that it checks and signs, over an HTTP API on SQLite (design doc §12, §12b; ADRs 0151, 0201, 0204, 0210).
 
-Internal deps: civbb-protocol
+Internal deps: civbb-format, civbb-protocol, civbb-texture
 
 - `examples/visit.rs`: Stands in for the client's front end (#276) when trying a hub by hand: makes an account or signs in, opens an instance or
 - `src/api/instances.rs`: The routes of instances: opening and closing them, links that invite, and tokens to join (ADR 0204).
+- `src/api/packages.rs`: The routes of packages: uploading, listing, downloading and removing them (ADR 0210).
 - `src/api.rs`: The routes under `/v1` and what they do. `openapi.json` describes them for others; the tests hold the two together.
+- `src/check.rs`: Checks an uploaded package in a process of its own (ADRs 0152, 0210). `run` starts it, `answer` is what it does: it limits
 - `src/credentials.rs`: What proves who somebody is (ADR 0201): challenges, signatures of device keys, session tokens, invite codes.
 - `src/db/instances.rs`: Instances, the links that invite to them, and the accounts that came by one (ADR 0204).
+- `src/db/packages.rs`: Packages and who has them (ADR 0210). The files themselves are `crate::packages`'s.
 - `src/db.rs`: The database: its schema and every query. Plain SQL that PostgreSQL would take too (ADR 0151): ids, hashes and keys are
 - `src/error.rs`: Every way a request can fail, with the status and the code the client gets.
-- `src/keys.rs`: The key the hub signs join tokens with: a file of its own beside the database, made once and read by nobody else.
-- `src/lib.rs`: The hub: accounts with device keys, friends, and instances on nodes, over HTTP on SQLite (ADRs 0151, 0201, 0204).
+- `src/keys.rs`: The keys the hub signs with: each a file of its own beside the database, made once and read by nobody else.
+- `src/lib.rs`: The hub: accounts with device keys, friends, instances on nodes and avatar packages, over HTTP on SQLite (ADRs 0151, 0201,
 - `src/main.rs`: `civbb-hub`: runs the hub (`serve`), makes invite codes for it (`invite`) and shows its nodes whose tokens to take (`key`).
 - `src/nodes.rs`: The nodes that host the hub's instances, as its configuration names them, and what the hub asks of their admin APIs
-- `src/rates.rs`: How often an address or an account may ask: token buckets in memory, and whose address a request counts for.
+- `src/packages.rs`: The files of packages (ADR 0210): receiving one, signing it with the hub's key, keeping it under its content id, sending it.
+- `src/rates.rs`: How often an address or an account may ask, and for how much at once: token buckets and seats in memory, and whose address a
 - `src/server.rs`: Accepts connections and speaks HTTP/1.1 on them, within limits on their number, age and slowness. `axum::serve` has none.
 - `src/settings.rs`: The binary's settings: the config file (`hub.example.toml` lists every key) and the command line's flags over it.
+- `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/api.rs`: The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
 - `tests/client/mod.rs`: A client for the hub's tests: raw HTTP over loopback, a device key, and a check of every answer against `openapi.json`.
+- `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
 
 ## `crates/node` (civbb-node)
 
@@ -679,6 +685,7 @@ Internal deps: none
 - `docs/adr/0207-the-pc-stays-awake-while-agents-work.md`: 0207: The PC stays awake while agents work
 - `docs/adr/0208-one-test-program-per-crate.md`: 0208: A crate's integration tests are one program
 - `docs/adr/0209-a-process-keeps-the-pc-awake.md`: 0209: A process that ends by itself keeps the PC awake
+- `docs/adr/0210-packages-on-the-hub.md`: 0210: Uploads are checked in a process that limits itself, then signed over the same manifest
 - `docs/adr/0212-textures-an-emission-needs-are-made-at-import.md`: 0212: The importer makes the textures an emission needs
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
