@@ -1,0 +1,245 @@
+//! lilToon materials as the Toon model: the features its shaders have on, and one emission texture made of its map and mask.
+
+use civbb_anim::material::{to_linear, to_srgb};
+use civbb_format::material::{
+    ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Outline, Rim, RimShade, Shade, TextureSlot,
+    Toon,
+};
+use image::imageops::sample_bilinear;
+use image::{ExtendedColorType, RgbaImage};
+
+use super::super::Importer;
+use super::super::material::png;
+use super::super::unity_clip::Emitted;
+use super::family::lil_multi;
+use super::{Props, WHITE, XToonMaterial, main_st, mul, normal, plain_toon, scale, st_to_gltf};
+
+impl Importer<'_> {
+    /// lilToon: main colour, normal map, first shadow, rim, first matcap, emission and outline when enabled.
+    pub(super) fn liltoon(&mut self, x: &XToonMaterial, main: Option<TextureSlot>, outline: bool) -> Toon {
+        let p = Props(x);
+        let srgb = ColorSpace::Srgb;
+        let base = p.color("_Color", WHITE);
+        let mut t = plain_toon(base, main);
+        let base_rgb = [base[0], base[1], base[2]];
+        t.light_clamp = Some(LightClamp {
+            min: p.f("_LightMinLimit", 0.05),
+            max: p.f("_LightMaxLimit", 1.0),
+        });
+        // Tone correction: every variant applies it, the multi shader only with its keyword (`EFFECT_HUE_VARIATION`,
+        // lilToon's `lil_replace_keywords.hlsl`). A vector, not a colour: as saved. The mask is not modelled.
+        let identity = [0.0, 1.0, 1.0, 1.0];
+        let hsvg = x.colors.get("_MainTexHSVG").copied().unwrap_or(identity);
+        if hsvg != identity && (!lil_multi(x) || x.keywords.iter().any(|k| k == "EFFECT_HUE_VARIATION")) {
+            let [hue, saturation, value, gamma] = hsvg;
+            t.color_adjust = Some(ColorAdjust {
+                hue,
+                saturation,
+                value,
+                gamma,
+            });
+        }
+        if p.on("_UseBumpMap") {
+            let tex = self.unity_slot(x, "_BumpMap", ColorSpace::Linear);
+            t.normal = normal(tex, p.f("_BumpScale", 1.0));
+        }
+        if p.on("_UseShadow") {
+            // Shadowed albedo is the albedo times the shadow colour, mixed in by strength; the shadow texture replaces
+            // the main texture there when set. The ramp runs over half-Lambert `(n . l + 1) / 2` from
+            // `_ShadowBorder - _ShadowBlur / 2` to `_ShadowBorder + _ShadowBlur / 2`, both clamped to 0 to 1; in MToon's
+            // terms (a ramp over `n . l + shift` from `toony - 1` to `1 - toony`) that is the shift and toony below.
+            // The third shadow, the masks and the environment strength are not modelled.
+            t.shade_color = mul(base_rgb, p.rgb("_ShadowColor", [0.82, 0.76, 0.85, 1.0]));
+            t.shade_tex = self.unity_slot(x, "_ShadowColorTex", srgb).or(main);
+            let second = [0.68, 0.66, 0.79, 1.0];
+            t.shade = Some(Shade {
+                strength: p.f("_ShadowStrength", 1.0),
+                main_strength: p.f("_ShadowMainStrength", 0.0),
+                second_color: p.rgb("_Shadow2ndColor", second),
+                second_strength: p.color("_Shadow2ndColor", second)[3],
+                second_border: p.f("_Shadow2ndBorder", 0.15),
+                second_blur: p.f("_Shadow2ndBlur", 0.1),
+                border_color: p.rgb("_ShadowBorderColor", [1.0, 0.1, 0.0, 1.0]),
+                border_range: p.f("_ShadowBorderRange", 0.08),
+            });
+            let (border, blur) = (p.f("_ShadowBorder", 0.5), p.f("_ShadowBlur", 0.1));
+            let lo = (border - blur * 0.5).clamp(0.0, 1.0);
+            let hi = (border + blur * 0.5).clamp(0.0, 1.0);
+            t.shade_shift = 1.0 - lo - hi;
+            t.shade_toony = 1.0 - (hi - lo);
+        } else {
+            t.shade_color = base_rgb;
+        }
+        if p.on("_UseRim") {
+            // The light direction terms, the colour texture and the normal strength are not modelled.
+            t.rim = Some(Rim {
+                color: scale(
+                    p.rgb("_RimColor", [0.66, 0.5, 0.48, 1.0]),
+                    p.color("_RimColor", WHITE)[3],
+                ),
+                power: p.f("_RimFresnelPower", 3.0),
+                border: p.f("_RimBorder", 0.5),
+                blur: p.f("_RimBlur", 0.65),
+                shadow_mask: p.f("_RimShadowMask", 0.5),
+                main_strength: p.f("_RimMainStrength", 0.0),
+            });
+        }
+        if p.on("_UseRimShade") {
+            // The mask and the normal strength are not modelled.
+            let grey = [0.5, 0.5, 0.5, 1.0];
+            t.rim_shade = Some(RimShade {
+                color: p.rgb("_RimShadeColor", grey),
+                strength: p.color("_RimShadeColor", grey)[3],
+                power: p.f("_RimShadeFresnelPower", 1.0),
+                border: p.f("_RimShadeBorder", 0.5),
+                blur: p.f("_RimShadeBlur", 1.0),
+            });
+        }
+        if p.on("_UseMatCap") {
+            let tex = self.unity_slot(x, "_MatCapTex", srgb);
+            let strength = if tex.is_some() { p.f("_MatCapBlend", 1.0) } else { 0.0 };
+            // Normal 0, add 1, screen 2, multiply 3; normal and screen have no counterpart and add.
+            let blend = if p.f("_MatCapBlendMode", 1.0) as i32 == 3 {
+                MatcapBlend::Multiply
+            } else {
+                MatcapBlend::Add
+            };
+            let tint = p.color("_MatCapColor", WHITE);
+            let mask_tex = self.unity_slot(x, "_MatCapBlendMask", ColorSpace::Linear);
+            t.matcaps.push(Matcap {
+                tex,
+                strength: strength * tint[3],
+                blend,
+                color: [tint[0], tint[1], tint[2]],
+                mask_tex,
+                emission: 0.0,
+            });
+        }
+        if p.on("_UseEmission") {
+            let tex = self.liltoon_emission_tex(x);
+            let blend = p.f("_EmissionBlend", 1.0);
+            let mut e = Emitted {
+                color: p.hdr_rgb("_EmissionColor", WHITE),
+                weight: p.color("_EmissionColor", WHITE)[3],
+                alpha: true,
+                tint: [blend; 3],
+            };
+            if p.on("_EmissionUseGrad") {
+                // The gradient is sampled at speed times time; without time in our runtime, at its start (where
+                // Unity's reference renders sample it too).
+                if let Some(g) = self.unity_texel_at_zero(x, "_EmissionGradTex") {
+                    e.tint = scale(g, blend);
+                }
+            }
+            // Normal 0, add 1, screen 2, multiply 3 (`lilBlendColor`); ours adds.
+            let mode = p.f("_EmissionBlendMode", 1.0) as i32;
+            if mode != 1 && blend != 0.0 {
+                self.warnings.push(format!(
+                    "X_toon_material: lilToon _EmissionBlendMode {mode} has no counterpart; the emission adds"
+                ));
+            }
+            self.emits = Some(e);
+            t.emission = Some(Emission {
+                color: e.shown(),
+                tex,
+                main_strength: p.f("_EmissionMainStrength", 0.0),
+            });
+        }
+        if outline {
+            // `lilGetOutlineWidth`: centimetres times the mask's R channel, on the main texture's tiling
+            // (`lil_common_vert.hlsl`; the mask's own is `[NoScaleOffset]`).
+            let width_tex = self
+                .unity_slot(x, "_OutlineWidthMask", ColorSpace::Linear)
+                .map(|s| TextureSlot {
+                    scale_offset: main_st(x),
+                    ..s
+                });
+            t.outline = Some(Outline {
+                width: p.f("_OutlineWidth", 0.08) * 0.01,
+                color: p.rgb("_OutlineColor", [0.6, 0.56, 0.73, 1.0]),
+                width_tex: width_tex.map(|s| self.width_from_red(s)),
+                // The outline colour times `_OutlineTex` (lilToon's `LIL_GET_OUTLINE_TEX`).
+                tex: self.unity_slot(x, "_OutlineTex", srgb),
+            });
+        }
+        t
+    }
+
+    /// lilToon's emission map under its blend mask. The shader multiplies the two, alpha included, which scales the blend
+    /// (`lilEmission`), and the model has one texture for both. A mask that cannot be multiplied in is reported.
+    fn liltoon_emission_tex(&mut self, x: &XToonMaterial) -> Option<TextureSlot> {
+        let set = |k: &str| x.textures.get(k).and_then(|t| Some((t.index?, t.scale_offset)));
+        let map = set("_EmissionMap");
+        // The multi shader reads the mask by keyword (`lil_replace_keywords.hlsl`).
+        let read = !lil_multi(x) || x.keywords.iter().any(|k| k == "_SUNDISK_SIMPLE");
+        if let Some((mask, tiling)) = set("_EmissionBlendMask").filter(|_| read) {
+            // The mask is on the first UV set whatever the map is on.
+            let apart = map.is_some_and(|m| m.1 != tiling || Props(x).on("_EmissionMap_UVMode"));
+            let masked = if apart {
+                Err("other texture coordinates than _EmissionMap's".into())
+            } else {
+                self.masked(map.map(|m| m.0), mask)
+            };
+            match masked {
+                Ok(Some(texture)) => {
+                    return Some(TextureSlot {
+                        texture,
+                        uv_set: 0,
+                        scale_offset: st_to_gltf(tiling),
+                    });
+                }
+                Ok(None) => {}
+                Err(e) => self
+                    .warnings
+                    .push(format!("X_toon_material: _EmissionBlendMask dropped: {e}")),
+            }
+        }
+        self.unity_slot(x, "_EmissionMap", ColorSpace::Srgb)
+    }
+
+    /// A texture of `map` (white without one) times `mask`, both with their alpha, in linear light and in the size of the
+    /// larger; `None` where the mask is white. Made once for each pair.
+    fn masked(&mut self, map: Option<u32>, mask: u32) -> Result<Option<u32>, String> {
+        if let Some(done) = self.masked.get(&(map, mask)) {
+            return done.clone();
+        }
+        let done = self.multiplied(map, mask).map(|png| {
+            let name = || self.doc.textures().nth(mask as usize)?.source().name();
+            let name = name().unwrap_or("emission").to_owned();
+            png.map(|png| self.add_png(name, ColorSpace::Srgb, png))
+        });
+        self.masked.insert((map, mask), done.clone());
+        done
+    }
+
+    fn multiplied(&mut self, map: Option<u32>, mask: u32) -> Result<Option<Vec<u8>>, String> {
+        let mask = self.unity_texels(mask)?;
+        if mask.pixels().all(|p| p.0 == [255; 4]) {
+            return Ok(None);
+        }
+        let area = |i: &RgbaImage| u64::from(i.width()) * u64::from(i.height());
+        let (large, small) = match map.map(|m| self.unity_texels(m)).transpose()? {
+            None => (mask, None),
+            Some(map) if area(&map) < area(&mask) => (mask, Some(map)),
+            Some(map) => (map, Some(mask)),
+        };
+        let (w, h) = large.dimensions();
+        let at = |x: u32, y: u32| match &small {
+            None => [255; 4],
+            Some(s) if s.dimensions() == (w, h) => s.get_pixel(x, y).0,
+            Some(s) => {
+                let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                sample_bilinear(s, u, v).expect("inside the image").0
+            }
+        };
+        let linear: [f32; 256] = std::array::from_fn(|i| to_linear(i as f32 / 255.0));
+        let mut out = Vec::with_capacity(large.len() / 4 * 3);
+        for (x, y, a) in large.enumerate_pixels() {
+            let b = at(x, y);
+            let alpha = f32::from(a[3]) * f32::from(b[3]) / (255.0 * 255.0);
+            let lit = |c: usize| to_srgb(linear[usize::from(a[c])] * linear[usize::from(b[c])] * alpha);
+            out.extend([0, 1, 2].map(|c| (lit(c) * 255.0).round() as u8));
+        }
+        png(&out, w, h, ExtendedColorType::Rgb8).map(Some)
+    }
+}
