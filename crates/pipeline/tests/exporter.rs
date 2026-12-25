@@ -115,9 +115,10 @@ fn what_is_left_out_is_listed() {
     let expected = [
         "Cycle Offset setting of a clip (1)",
         "Mirror setting of a clip (1)",
+        // A sub-state machine's behaviour counts for each of its two states.
+        "Noted (2)",
         "PositionConstraint (disabled) (1)",
         "additive reference pose from another clip (1)",
-        "behaviour of a state machine (1)",
         "blendshape frames before the last (1)",
         "constraint source outside the avatar (1)",
         "material beyond the mesh's submeshes (1)",

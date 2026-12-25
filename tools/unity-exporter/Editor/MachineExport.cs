@@ -42,7 +42,6 @@ namespace Civbb.Exporter
         }
 
         public int Machines => parents.Count + 1;
-        public int Behaviours => root.behaviours.Length + parents.Keys.Sum(m => m.behaviours.Length);
 
         void Gather(AnimatorStateMachine m)
         {
@@ -52,6 +51,18 @@ namespace Civbb.Exporter
                 parents[sub.stateMachine] = m;
                 Gather(sub.stateMachine);
             }
+        }
+
+        /// What runs when `state` is entered, in Unity's order (recorded): the behaviours of the machines around it, the
+        /// layer's first, then its own.
+        public IEnumerable<StateMachineBehaviour> Behaviours(AnimatorState state, AnimatorStateMachine owner)
+        {
+            var around = new List<AnimatorStateMachine> { owner };
+            while (parents.TryGetValue(around[0], out var parent))
+            {
+                around.Insert(0, parent);
+            }
+            return around.SelectMany(m => m.behaviours).Concat(state.behaviours);
         }
 
         /// Unmuted transitions, only the solo ones when any is solo, be that one muted.

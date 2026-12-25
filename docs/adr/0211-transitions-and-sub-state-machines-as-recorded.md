@@ -4,12 +4,12 @@ Status: accepted
 Date: 2026-12-25
 
 Supersedes for any-state and entry transitions ADR 0008's list and ADR 0066's "source `None` lets nothing but any-state
-transitions in" and "any-state transitions keep ADR 0008's rule", ADR 0085's "flattened" for sub-state machines, and ADR 0198's "Not
-here: playing sub-state machines by their own rules".
+transitions in" and "any-state transitions keep ADR 0008's rule", and ADR 0198's "Not here: playing sub-state machines by their own
+rules".
 
 ## Context
 
-The exporter flattened sub-state machines and listed what that lost (#278). About 2,300 controllers, most of them random, were
+The exporter flattened sub-state machines and listed what that lost (#278). About 2,750 controllers, most of them random, were
 recorded in plain Unity 6000.3 (`tools/unity-truth/Assets/Editor/Machines.cs`), and about 1,200 of them again in 2022.3, which
 VRChat uses, with the same result. They showed that some of our rules for layers without sub-state machines were wrong too: those
 ADR 0008 had taken from the manual and a blog post, and nobody had recorded.
