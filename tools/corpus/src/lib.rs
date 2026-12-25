@@ -666,6 +666,7 @@ pub fn generate(spec: &Spec) -> Document {
                 default_state: if default_on { 1 } else { 0 },
                 entry_transitions: vec![],
                 any_state_transitions: vec![],
+                junctions: vec![],
             },
         });
     }

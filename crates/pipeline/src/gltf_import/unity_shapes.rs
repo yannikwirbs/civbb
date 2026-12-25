@@ -98,6 +98,7 @@ pub(super) fn animator(a: &mut Value) {
         };
         each(sm, "entry_transitions", transition);
         each(sm, "any_state_transitions", transition);
+        each(sm, "junctions", |j| each(j, "branches", transition));
         each(sm, "states", |s| {
             if let Some(m) = s.get_mut("motion").filter(|m| !m.is_null()) {
                 motion(m);
@@ -122,7 +123,7 @@ fn motion(m: &mut Value) {
 
 fn transition(t: &mut Value) {
     if let Some(d) = t.get_mut("dest") {
-        tagged(d, |_| "state");
+        tagged(d, |k| if k == "Junction" { "junction" } else { "state" });
     }
     each(t, "conditions", |c| {
         if let Some(m) = c.get_mut("mode") {

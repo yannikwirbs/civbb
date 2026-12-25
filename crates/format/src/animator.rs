@@ -2,8 +2,9 @@
 //!
 //! Parameters are entries of the document's state table (`crate::state`).
 //!
-//! Exporters flatten sub-state machines into one state list per layer and drop muted transitions, so the
-//! runtime only sees states, entry transitions, any-state transitions and per-state transitions.
+//! Exporters flatten sub-state machines into one state list per layer and drop muted transitions, so the runtime only
+//! sees states, entry, any-state and per-state transitions, and the junctions a sub-state machine is entered and left
+//! through (ADR 0211).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -123,6 +124,29 @@ pub struct StateMachine {
     pub entry_transitions: Vec<Transition>,
     /// Checked every update before the current state's transitions.
     pub any_state_transitions: Vec<Transition>,
+    /// What transitions pass through on their way to a state, each leading only to states and earlier junctions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub junctions: Vec<Junction>,
+}
+
+/// Where a transition finds its state when it fires: the entry or the exit of a sub-state machine (ADR 0211).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Junction {
+    /// The first whose conditions hold is taken.
+    pub branches: Vec<Branch>,
+    /// State taken when none does.
+    pub default_state: StateIndex,
+}
+
+/// A way out of a [`Junction`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Branch {
+    /// A state or an earlier junction.
+    pub dest: TransitionDest,
+    /// All must hold; none always does.
+    pub conditions: Vec<Condition>,
 }
 
 /// A state.
@@ -282,6 +306,11 @@ pub enum TransitionDest {
     },
     /// Leave through the layer's exit, then re-run entry transitions.
     Exit,
+    /// The state a junction of the same layer leads to.
+    Junction {
+        /// Index into the layer's junctions.
+        junction: u32,
+    },
 }
 
 /// One transition condition.

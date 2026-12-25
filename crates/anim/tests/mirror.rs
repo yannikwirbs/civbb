@@ -157,6 +157,7 @@ fn animator(motion: Motion, mirror: bool, mirror_param: Option<EntryIndex>) -> A
                 default_state: 0,
                 entry_transitions: Vec::new(),
                 any_state_transitions: Vec::new(),
+                junctions: Vec::new(),
             },
         }],
     }

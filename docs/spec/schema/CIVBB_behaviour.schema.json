@@ -386,6 +386,28 @@
       ],
       "type": "string"
     },
+    "Branch": {
+      "additionalProperties": false,
+      "description": "A way out of a [`Junction`].",
+      "properties": {
+        "conditions": {
+          "description": "All must hold; none always does.",
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "type": "array"
+        },
+        "dest": {
+          "$ref": "#/$defs/TransitionDest",
+          "description": "A state or an earlier junction."
+        }
+      },
+      "required": [
+        "dest",
+        "conditions"
+      ],
+      "type": "object"
+    },
     "ChildMotion": {
       "additionalProperties": false,
       "description": "A child of a blend tree.",
@@ -978,6 +1000,30 @@
         "destination_then_source"
       ],
       "type": "string"
+    },
+    "Junction": {
+      "additionalProperties": false,
+      "description": "Where a transition finds its state when it fires: the entry or the exit of a sub-state machine (ADR 0211).",
+      "properties": {
+        "branches": {
+          "description": "The first whose conditions hold is taken.",
+          "items": {
+            "$ref": "#/$defs/Branch"
+          },
+          "type": "array"
+        },
+        "default_state": {
+          "description": "State taken when none does.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "branches",
+        "default_state"
+      ],
+      "type": "object"
     },
     "Key": {
       "additionalProperties": false,
@@ -1775,6 +1821,13 @@
           },
           "type": "array"
         },
+        "junctions": {
+          "description": "What transitions pass through on their way to a state, each leading only to states and earlier junctions.",
+          "items": {
+            "$ref": "#/$defs/Junction"
+          },
+          "type": "array"
+        },
         "states": {
           "description": "States.",
           "items": {
@@ -2014,6 +2067,27 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The state a junction of the same layer leads to.",
+          "properties": {
+            "junction": {
+              "description": "Index into the layer's junctions.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "junction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "junction"
           ],
           "type": "object"
         }

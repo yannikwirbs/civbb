@@ -459,6 +459,7 @@ pub(crate) mod testutil {
                     default_state: 0,
                     entry_transitions: vec![],
                     any_state_transitions: vec![],
+                    junctions: vec![],
                 },
             }],
         }
