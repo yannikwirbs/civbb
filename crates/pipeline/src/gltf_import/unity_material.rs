@@ -18,6 +18,7 @@ use serde::Deserialize;
 
 use super::Importer;
 use super::material::{mtoon0_shade, png, texels};
+use super::tangents::swapped_in;
 use super::unity_clip::{Emitted, bound_hdr};
 use family::Alpha;
 pub(super) use family::{Family, curve_field, family};
@@ -221,7 +222,8 @@ impl Importer<'_> {
     }
 
     /// Gives the Standard materials without `_EMISSION` a black emission texture where `clips` animate the emission of
-    /// another material of their renderer: a curve drives them all, and Unity shows it on that one only.
+    /// another material of their renderer: a curve drives them all, also those the clips swap in, and Unity shows it on that
+    /// one only.
     pub(super) fn keep_dark(&mut self, clips: &[Clip]) {
         let targets = clips.iter().flat_map(|c| &c.curves).filter_map(|c| match c.target {
             Target::Mesh {
@@ -236,8 +238,11 @@ impl Importer<'_> {
         });
         let meshes: BTreeSet<u32> = targets.collect();
         let drawn = meshes.iter().flat_map(|&m| &self.meshes[m as usize].submeshes);
+        let swapped = swapped_in(clips.iter()).filter(|s| meshes.contains(&s.0));
         let dark = |m: &u32| self.families.get(*m as usize) == Some(&Some(Family::Standard { glows: false }));
-        let materials: BTreeSet<u32> = drawn.map(|s| s.material).filter(dark).collect();
+        let materials: BTreeSet<u32> = (drawn.map(|s| s.material).chain(swapped.map(|s| s.2)))
+            .filter(dark)
+            .collect();
         if materials.is_empty() {
             return;
         }

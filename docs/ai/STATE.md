@@ -246,7 +246,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   coordinates, blend modes other than add: reported). `_EmissionMap_UVMode` takes the second UV set, the other modes and the second
   emission are reported (`liltoon_losses`, #288). Lite's emission is colour times map; its other features are mapped as the full
   shader's. Standard without `_EMISSION` takes no emission curves; beside a material that
-  does, it gets a black emission texture (`keep_dark`).
+  does, or swapped in by a slot curve there, it gets a black emission texture (`keep_dark`).
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:
   stats after import and after each stage (`civbb_pipeline::compile` runs them), package size, and with
   `--measure` the output of `civbb-client measure` (run as a process from next to `civbb`; release only): `bench`

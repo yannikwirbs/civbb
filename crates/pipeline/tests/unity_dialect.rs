@@ -476,6 +476,11 @@ fn hdr_colours_are_converted_only_where_a_curve_binds_them() {
 /// The dialect fixture with `materials` as the `X_toon_material`s of `Body`'s submeshes, played with the `clips`' material
 /// curves on `Body` (one clip each), and the warnings about emission.
 pub(crate) fn emission_clips(materials: &[Value], clips: &[Value]) -> (Document, Vec<String>) {
+    import_emission(&emission_file(materials, clips))
+}
+
+/// The file [`emission_clips`] imports.
+pub(crate) fn emission_file(materials: &[Value], clips: &[Value]) -> Value {
     let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
     doc["extensionsUsed"]
         .as_array_mut()
@@ -510,7 +515,12 @@ pub(crate) fn emission_clips(materials: &[Value], clips: &[Value]) -> (Document,
     // The fixture's animator names its two clips.
     let short = 2usize.saturating_sub(list.len());
     list.extend(vec![base; short]);
-    let mut i = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files).unwrap();
+    doc
+}
+
+/// `doc`, and the warnings about emission.
+pub(crate) fn import_emission(doc: &Value) -> (Document, Vec<String>) {
+    let mut i = import(&serde_json::to_vec(doc).unwrap(), &Limits::default(), no_files).unwrap();
     i.warnings
         .retain(|w| w.contains("emission") || w.contains("curves dropped: no such material"));
     (i.avatar, i.warnings)
