@@ -95,3 +95,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0213: 0172's point 5 and 0190's point 7 for settings (kept by identity, not number); 0190's "new number on coming back"; 0204's "a client
   that loses a connection cannot come back by itself" and "two tokens let one account in twice".
 - 0214: 0212's last consequence (the emission map's alpha counts without a mask too).
+- 0215: 0201's one device per account, and 0204's "must close its instances on the nodes first" (deleting an account waits for no node).
+- 0216: 0204's "instances stay open until their owner closes them" (15 minutes without anybody).

@@ -14,3 +14,6 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   (`node/tests/seats.rs`). A client that only watches for more than 10 s needs `keep_alive_interval` (#267).
 - Every test client needs a `SeatKey` of its own (`client::key()`): two with the same one throw each other out (#267).
 - Compare a remote player's place with where its owner is now, not with where it was shown before: it still arrives for some 100 ms (#267).
+- Hub tests share one address, which gets 10 sign-ins, registrations or device codes a minute: give extra ones `.from("1.1.1.x")` (#277).
+- The hub's times are whole seconds, so rows made in one test tie: don't rely on their order (#277).
+- `hub/tests/node.rs` is a stand-in for a node's admin API that can be away, or run something before it opens an instance (#279).
