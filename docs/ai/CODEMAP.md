@@ -93,7 +93,7 @@ Internal deps: civbb-format
 
 Client: wires the avatar systems into per-avatar islands and frames; a headless benchmark and a desktop viewer in Phase 0.
 
-Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-protocol, civbb-render, civbb-ui, civbb-xr
+Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-protocol, civbb-render, civbb-texture, civbb-ui, civbb-xr
 
 - `src/affinity.rs`: Pins the calling thread to a performance core, so one-worker timings on hybrid CPUs do not depend on where the
 - `src/bench.rs`: Headless CPU benchmark: N avatar islands stepped for a number of frames at each worker count (design doc §21).
@@ -133,7 +133,6 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167), and where one who fell off the world comes back (ADR 0182): on
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
-- `src/texture.rs`: Texture blobs decoded for the renderer with bounded sizes: PNG and JPEG to RGBA8, Basis Universal KTX2 to BC7.
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
@@ -411,6 +410,14 @@ Internal deps: civbb-core, civbb-format
 - `tests/overlay.rs`: The overlay pass on a real device (ADR 0117): plain and textured triangles in window pixels, blended over the
 - `tests/select.rs`: Device and surface format choice (ADR 0021), no device needed.
 - `tests/skin.rs`: Compute skinning and sparse blendshapes (ADR 0022): the active shape list without a device, and on a device the
+
+## `crates/texture` (civbb-texture)
+
+Decodes the texture blobs of strangers' packages within bounds, the same in the client that shows them and the hub that checks them (ADRs 0029, 0210).
+
+Internal deps: civbb-format
+
+- `src/lib.rs`: Texture blobs decoded for the renderer with bounded sizes: PNG and JPEG to RGBA8, Basis Universal KTX2 to BC7. The hub
 
 ## `crates/ui` (civbb-ui)
 

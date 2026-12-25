@@ -20,7 +20,7 @@ it.
   `civbb-render`. Drag to orbit, scroll to zoom. The title shows CPU time per frame (without waiting for vsync and
   the GPU), the avatar systems' share and GPU time; `--frames` exits after W + F frames (default W 60), prints
   those numbers for the last F and fails on validation errors. PNG and JPEG textures are decoded with `image`; KTX2 is checked, then transcoded to BC7 by the pure-Rust
-  `basisu` crate (ADR 0029).
+  `basisu` crate, in `civbb-texture` (ADR 0029).
 - `measure` and `main.rs`: `civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F]
   [--warmup W]` runs `bench` on one worker and the viewer's frames offscreen (`view::run_headless`, no GPU numbers
   without a device) and prints `civbb_format::cost::Measured` as JSON for `civbb build --measure`. Release builds

@@ -33,6 +33,8 @@ const ENGINE: &[&str] = &[
     "civbb-ui",
     "civbb-script-host",
 ];
+/// Libraries that several glue crates share: may depend only on leaf crates (ADR 0210).
+const SHARED: &[&str] = &["civbb-texture"];
 /// Glue crates: binaries that wire systems together; nothing may depend on them.
 const GLUE: &[&str] = &["civbb-client", "civbb-hub", "civbb-node", "civbb-pipeline"];
 /// Crates exempt from classification.
@@ -411,6 +413,10 @@ fn arch() -> Result<(), String> {
                 if d != "civbb-core" && d != "civbb-format" {
                     errors.push(format!("{n} -> {d}: engine crates depend only on core and format"));
                 }
+            }
+        } else if SHARED.contains(&n) {
+            for d in p.internal_deps.iter().filter(|d| !LEAF.contains(&d.as_str())) {
+                errors.push(format!("{n} -> {d}: shared libraries depend only on leaf crates"));
             }
         } else if GLUE.contains(&n) {
             if n == "civbb-node" && p.internal_deps.iter().any(|d| d == "civbb-render") {

@@ -673,7 +673,6 @@ dependencies = [
 name = "civbb-client"
 version = "0.0.0"
 dependencies = [
- "basisu",
  "bevy_ecs",
  "bevy_tasks",
  "civbb-anim",
@@ -684,6 +683,7 @@ dependencies = [
  "civbb-format",
  "civbb-protocol",
  "civbb-render",
+ "civbb-texture",
  "civbb-ui",
  "civbb-xr",
  "gilrs",
@@ -793,6 +793,15 @@ dependencies = [
  "civbb-format",
  "gpu-allocator",
  "raw-window-handle",
+]
+
+[[package]]
+name = "civbb-texture"
+version = "0.0.0"
+dependencies = [
+ "basisu",
+ "civbb-format",
+ "image",
 ]
 
 [[package]]
