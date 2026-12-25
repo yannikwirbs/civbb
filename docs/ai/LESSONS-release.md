@@ -11,3 +11,5 @@ Read before adding or updating a dependency, or touching `cargo xtask pack`.
   pipe loses all but the first. Windows' `tar.exe` crashed on file names with Japanese characters; `Compress-Archive` works (#257).
 - The gate doesn't build the release notices: after adding a dependency run `cargo xtask pack`, which fails when a crate carries no
   licence text (`sonora-aec3`, #224).
+- `ureq` stays at 3.4.2 and `rustls` at 0.23.46 in both lock files: 0.23.49 deprecates `ring::default_provider`, which fails under
+  `-D warnings` (#275).

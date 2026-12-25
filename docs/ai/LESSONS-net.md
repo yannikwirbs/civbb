@@ -9,3 +9,4 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   with an island (ADR 0167). Tests wait for `Network::sent > 0` and measure walks from the player's place, not the origin.
 - A new field of the protocol's `Pose` also needs `crates/node/benches/load.rs` and `fuzz/src/bin/seeds.rs`; `cargo test` builds
   neither. The field-bit bytes pinned at the end of `protocol/tests/golden.rs` move with it (#235).
+- A client that uploads sends `Expect: 100-continue`, or a refusal can be lost to a reset connection (#275).

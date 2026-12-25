@@ -64,3 +64,8 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
   strangers use an own accept loop (`crates/hub/src/server.rs`). A test of a body limit sends one byte too many: with much more, unread
   data can reset the connection and lose the 413 (#273).
 - rusqlite without default features has no `prepare_cached`, and `usize` is no SQL type: use `u32` or `i64` (#273).
+- A JPEG or PNG of a few MB is no reliable way to reach a time limit, as the decoders are too fast: let an ignored test be the child
+  process that hangs (#275).
+- Windows looks at a job's processor-time limit only every few seconds: never assert how soon it acts (#275).
+- Linux-only code can be tried here: unpack `rust-std-<version>-x86_64-unknown-linux-musl`, pass `--sysroot`, link with the toolchain's
+  `rust-lld`, run it in WSL. Outside the repo set `RUSTUP_TOOLCHAIN` (#275).
