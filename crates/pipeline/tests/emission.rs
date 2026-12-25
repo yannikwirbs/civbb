@@ -1,12 +1,15 @@
 //! Emission as Unity shows it under clips (#281, recorded by `tools/unity-truth/Assets/Editor/Emission.cs`): a colour of which
 //! clips animate only some components, and the Standard shader with and without its `_EMISSION` keyword.
 
+use base64::Engine;
 use civbb_anim::curve::eval;
 use civbb_anim::material::{get, to_linear};
 use civbb_format::Document;
 use civbb_format::animator::{MeshProperty, Target};
 use civbb_format::material::{Material, MaterialField, MaterialModel};
 use civbb_format::math::Vec3;
+use civbb_pipeline::gltf_import::{Imported, Limits, import};
+use image::{Rgba, RgbaImage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -117,4 +120,125 @@ fn a_standard_material_without_its_keyword_stays_dark_beside_one_that_glows() {
     // Alone it takes no curves.
     let (a, _) = emission_clips(&[standard(&[])], &[clip]);
     assert_eq!((a.clips[1].curves.len(), a.textures.len()), (0, 0));
+}
+
+/// A lilToon material (with `more` of its properties) of an emission map, texture 0, and a mask, texture 1.
+fn liltoon(more: Value, map: &RgbaImage, mask: &RgbaImage) -> Imported {
+    let uri = |image: &RgbaImage| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = base64::engine::general_purpose::STANDARD.encode(png.get_ref());
+        json!({"uri": format!("data:image/png;base64,{png}")})
+    };
+    let mut x =
+        json!({"shader": "lilToon", "floats": {"_UseEmission": 1}, "colors": {"_EmissionColor": [1, 1, 1, 0.5]}});
+    for (k, v) in more.as_object().unwrap() {
+        match v {
+            Value::Object(v) if x[k].is_object() => x[k].as_object_mut().unwrap().extend(v.clone()),
+            _ => x[k] = v.clone(),
+        }
+    }
+    let doc = json!({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{}],
+        "extensionsUsed": ["X_toon_material"], "materials": [{"extensions": {"X_toon_material": x}}, {"extensions": {"X_toon_material": x}}],
+        "images": [uri(map), uri(mask)], "textures": [{"source": 0}, {"source": 1}]});
+    import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), |_| None).unwrap()
+}
+
+/// lilToon blends its emission in by `_EmissionBlend` (`lilEmission`), other blend modes than adding are reported.
+#[test]
+fn liltoon_emission_is_scaled_by_its_blend() {
+    let one = RgbaImage::new(1, 1);
+    let emission = |floats: Value| {
+        let i = liltoon(json!({"floats": floats}), &one, &one);
+        (
+            get(&i.avatar.materials[0], MaterialField::Emission).unwrap()[0],
+            i.warnings,
+        )
+    };
+    assert_eq!(emission(json!({"_EmissionBlend": 0.25})), (0.125, vec![]));
+    assert_eq!(emission(json!({"_EmissionBlendMode": 1})), (0.5, vec![]));
+    let (_, warnings) = emission(json!({"_EmissionBlendMode": 3}));
+    assert_eq!(
+        warnings,
+        ["X_toon_material: lilToon _EmissionBlendMode 3 has no counterpart; the emission adds"]
+    );
+    assert_eq!(
+        emission(json!({"_EmissionBlendMode": 3, "_EmissionBlend": 0})),
+        (0.0, vec![])
+    );
+
+    // Under curves too.
+    let x = json!({"shader": "lilToon", "floats": {"_UseEmission": 1, "_EmissionBlend": 0.25}});
+    let clip = |alpha: f32| json!({"_EmissionColor.r": flat_key(2.0), "_EmissionColor.a": flat_key(alpha)});
+    let (a, _) = emission_clips(&[x], &[clip(0.5), clip(1.0)]);
+    assert!(
+        (shown(&a, 0)[0] - to_linear(2.0) * 0.125).abs() < 1e-5,
+        "{:?}",
+        shown(&a, 0)
+    );
+}
+
+/// The emission's mask multiplies its map, both with their alpha: one texture of both, as large as the larger. A mask that
+/// cannot is reported.
+#[test]
+fn liltoon_emission_mask_is_multiplied_into_the_map() {
+    let map = RgbaImage::from_fn(2, 2, |x, _| {
+        Rgba(if x == 0 {
+            [255, 128, 0, 255]
+        } else {
+            [255, 255, 255, 51]
+        })
+    });
+    let tex = |i: u32, scale: f32| json!({"index": i, "scale_offset": [scale, 1, 0, 0]});
+    let shown = |more: Value, mask: &RgbaImage| {
+        let i = liltoon(more, &map, mask);
+        let tex = |m: &Material| match &m.model {
+            MaterialModel::Toon(t) => t.emission.unwrap().tex,
+            other => panic!("{other:?}"),
+        };
+        let slot = tex(&i.avatar.materials[0]);
+        assert_eq!(slot, tex(&i.avatar.materials[1]), "made once");
+        let texels = slot.map(|s| {
+            let blob = &i.blobs[&i.avatar.textures[s.texture as usize].blob];
+            (image::load_from_memory(blob).unwrap().into_rgba8(), s.scale_offset[0])
+        });
+        (texels, i.warnings)
+    };
+    let both = json!({"textures": {"_EmissionMap": tex(0, 2.0), "_EmissionBlendMask": tex(1, 2.0)}});
+    let grey = |w| RgbaImage::from_pixel(w, w, Rgba([128, 128, 128, 255]));
+    // 128 is 0.2159 linear: 0.0466 of a half twice, 0.0432 of a fifth.
+    let want = RgbaImage::from_fn(4, 4, |x, _| {
+        Rgba(if x < 2 { [128, 61, 0, 255] } else { [59, 59, 59, 255] })
+    });
+    let (got, warnings) = shown(both.clone(), &grey(2));
+    let small = RgbaImage::from_fn(2, 2, |x, y| *want.get_pixel(2 * x, y));
+    assert_eq!((got, warnings), (Some((small, 2.0)), vec![]));
+    // A larger mask gives its size, the map between its texels blended.
+    let (got, _) = shown(both.clone(), &grey(4));
+    let got = got.unwrap().0;
+    assert_eq!(got.dimensions(), (4, 4));
+    assert_eq!(
+        [got.get_pixel(0, 0), got.get_pixel(3, 3)],
+        [want.get_pixel(0, 0), want.get_pixel(3, 3)]
+    );
+    // Without a map the mask alone; a white one leaves the map; the multi shader reads it by keyword.
+    let alone = json!({"textures": {"_EmissionBlendMask": tex(1, 1.0)}});
+    assert_eq!(shown(alone, &grey(1)).0, Some((grey(1), 1.0)));
+    let plain = Some((map.clone(), 2.0));
+    let white = RgbaImage::from_pixel(1, 1, Rgba([255; 4]));
+    assert_eq!(shown(both.clone(), &white), (plain.clone(), vec![]));
+    let mut multi = both.clone();
+    multi["shader"] = json!("_lil/lilToonMulti");
+    assert_eq!(shown(multi.clone(), &grey(2)), (plain.clone(), vec![]));
+    multi["keywords"] = json!(["_SUNDISK_SIMPLE"]);
+    assert_ne!(shown(multi, &grey(2)).0, plain);
+    // Another tiling than the map's, or another UV set.
+    let mut apart = both.clone();
+    apart["textures"]["_EmissionBlendMask"] = tex(1, 1.0);
+    let mut second = both;
+    second["floats"] = json!({"_EmissionMap_UVMode": 1});
+    let lost = "X_toon_material: _EmissionBlendMask dropped: other texture coordinates than _EmissionMap's";
+    for x in [apart, second] {
+        assert_eq!(shown(x, &grey(2)), (plain.clone(), vec![lost.to_owned()]));
+    }
 }
