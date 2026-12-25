@@ -233,7 +233,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `mtoon0_losses` reports UV animation, rim and shading grade textures; `moved_alone` an animated `_MainTex_ST`. Shift and toony
   curves get each other's keys (`aligned`). Tangents are also made for normal maps that slot curves swap in. Light on the rim and outline, rim lift, light
   colour attenuation, ambient light by direction and 1.0's rim and shading shift textures are reported (`mtoon0_losses`, `mtoon1_losses`,
-  ADR 0202). lilToon's width mask and UTS2's go through `width_from_red` too. V scale and offset curves get each other's keys. Images whose texels
+  ADR 0202). lilToon's width mask and UTS2's go through `width_from_red` too (lilToon's on the main tiling). V scale and offset curves get each other's keys. Images whose texels
   the importer reads go through `gltf_import/material.rs::texels` (64 MiB decoded, checked from the header). 1.0's
   `matcapFactor` is the matcap's colour.
 - Emission curves (ADR 0203, #239): `unity_clip/hdr.rs` multiplies them by the factors in `Emitted` (colour, weight = Poiyomi strength or
