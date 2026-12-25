@@ -38,6 +38,8 @@ pub(in crate::gltf_import) struct LilVariant {
     pub alpha: Option<Alpha>,
     /// Draws an outline pass.
     pub outline: bool,
+    /// One of lilToon Lite's shaders, which read fewer properties.
+    pub lite: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +113,8 @@ fn lil_variant(name: &str) -> LilVariant {
     } else {
         Some(Alpha::Opaque)
     };
-    LilVariant { alpha, outline }
+    let lite = n.starts_with("ltsl") || n.contains("liltoonlite");
+    LilVariant { alpha, outline, lite }
 }
 
 /// Whether a lilToon material uses the multi shader, by GUID or shader name.

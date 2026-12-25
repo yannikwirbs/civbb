@@ -315,3 +315,30 @@ fn liltoon_second_emission_is_reported() {
         assert!(lost(hidden.clone()).is_empty(), "{hidden}");
     }
 }
+
+/// lilToon Lite adds the emission's colour times its map (`lilEmission` under `LIL_LITE`): what the full shader left behind,
+/// alpha included, is not read. Its own mask is reported.
+#[test]
+fn liltoon_lite_emission_is_its_colour_times_its_map() {
+    let faded = RgbaImage::from_pixel(1, 1, Rgba([128, 128, 128, 51]));
+    let slot = json!({"index": 0, "scale_offset": [1, 1, 0, 0]});
+    let x = json!({"shader": "Hidden/lilToonLiteOutline",
+        "floats": {"_EmissionBlend": 0.25, "_EmissionBlendMode": 3, "_EmissionMainStrength": 1, "_EmissionUseGrad": 1,
+            "_UseEmission2nd": 1},
+        "textures": {"_EmissionMap": slot, "_EmissionBlendMask": slot, "_EmissionGradTex": slot, "_TriMask": slot}});
+    let i = liltoon(x, &faded, &faded);
+    let MaterialModel::Toon(t) = &i.avatar.materials[0].model else {
+        panic!("not toon")
+    };
+    let e = t.emission.unwrap();
+    assert_eq!((e.color, e.main_strength), ([1.0; 3], 0.0));
+    let kept = &i.blobs[&i.avatar.textures[e.tex.unwrap().texture as usize].blob];
+    assert_eq!(image::load_from_memory(kept).unwrap().into_rgba8(), faded);
+    let lost = "material `material`: lilToon Lite's mask of matcap, rim and emission (_TriMask) dropped";
+    assert_eq!(i.warnings, [lost]);
+
+    // The guid of `ltsl`; a colour curve without one of the alpha keeps its brightness.
+    let x = json!({"shader": "", "shader_guid": "381af8ba8e1740a41b9768ccfb0416c2", "floats": {"_UseEmission": 1}});
+    let clip = json!({"_EmissionColor.r": flat_key(1.0)});
+    assert_eq!(shown(&emission_clips(&[x], &[clip]).0, 0), [1.0, 0.0, 0.0]);
+}

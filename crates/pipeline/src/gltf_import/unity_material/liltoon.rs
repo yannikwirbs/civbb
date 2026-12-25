@@ -11,8 +11,8 @@ use image::{ExtendedColorType, RgbaImage};
 use super::super::Importer;
 use super::super::material::png;
 use super::super::unity_clip::Emitted;
-use super::family::lil_multi;
-use super::{Props, WHITE, XToonMaterial, main_st, mul, normal, plain_toon, scale, st_to_gltf};
+use super::family::{LilVariant, lil_multi};
+use super::{Props, WHITE, XToonMaterial, emission, main_st, mul, normal, plain_toon, scale, st_to_gltf};
 
 /// A slot whose own tiling the shader applies to the tiled coordinates of the main texture (`LIL_SAMPLE_2D_ST` of `uvMain`).
 fn over_main(x: &XToonMaterial, slot: TextureSlot) -> TextureSlot {
@@ -25,8 +25,14 @@ fn over_main(x: &XToonMaterial, slot: TextureSlot) -> TextureSlot {
 
 impl Importer<'_> {
     /// lilToon: main colour, normal map, first shadow, rim, first matcap, emission and outline when enabled.
-    pub(super) fn liltoon(&mut self, x: &XToonMaterial, main: Option<TextureSlot>, outline: bool) -> Toon {
+    pub(super) fn liltoon(
+        &mut self,
+        x: &XToonMaterial,
+        main: Option<TextureSlot>,
+        variant: Option<LilVariant>,
+    ) -> Toon {
         let p = Props(x);
+        let (outline, lite) = variant.map_or((false, false), |v| (v.outline, v.lite));
         let srgb = ColorSpace::Srgb;
         let base = p.color("_Color", WHITE);
         let mut t = plain_toon(base, main);
@@ -129,7 +135,11 @@ impl Importer<'_> {
                 emission: 0.0,
             });
         }
-        if p.on("_UseEmission") {
+        if lite && p.on("_UseEmission") {
+            // Lite adds the colour times the map, without their alpha, a blend, a mask texture or a gradient.
+            let tex = self.uv_slot(x, "_EmissionMap", "_EmissionMap_UVMode", srgb);
+            t.emission = Some(emission(p.hdr_rgb("_EmissionColor", WHITE), tex));
+        } else if p.on("_UseEmission") {
             let tex = self.liltoon_emission_tex(x);
             let blend = p.f("_EmissionBlend", 1.0);
             let mut e = Emitted {
@@ -180,14 +190,20 @@ impl Importer<'_> {
     }
 
     /// Reports what a lilToon material shows that the Toon model has no place for.
-    pub(super) fn liltoon_losses(&mut self, name: &str, x: &XToonMaterial) {
+    pub(super) fn liltoon_losses(&mut self, name: &str, x: &XToonMaterial, lite: bool) {
         let p = Props(x);
         let mut lost = |what: &str| self.warnings.push(format!("material `{name}`: lilToon {what} dropped"));
         // The multi shader has it by keyword (`lil_replace_keywords.hlsl`).
-        let second = p.on("_UseEmission2nd") && (!lil_multi(x) || x.keywords.iter().any(|k| k == "GEOM_TYPE_BRANCH"));
+        let second =
+            !lite && p.on("_UseEmission2nd") && (!lil_multi(x) || x.keywords.iter().any(|k| k == "GEOM_TYPE_BRANCH"));
         let [r, g, b, a] = p.color("_Emission2ndColor", WHITE);
         if second && p.f("_Emission2ndBlend", 1.0) * a != 0.0 && [r, g, b] != [0.0; 3] {
             lost("second emission (_UseEmission2nd)");
+        }
+        // Lite masks the three by its channels.
+        let masks = ["_UseMatCap", "_UseRim", "_UseEmission"].iter().any(|k| p.on(k));
+        if lite && masks && x.textures.get("_TriMask").is_some_and(|t| t.index.is_some()) {
+            lost("Lite's mask of matcap, rim and emission (_TriMask)");
         }
     }
 

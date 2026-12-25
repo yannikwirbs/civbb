@@ -213,7 +213,7 @@ impl Importer<'_> {
                     let has = |k: &str| x.textures.get(k).is_some_and(|t| t.index.is_some());
                     self.mtoon0_losses(&name, |k, d| p.f(k, d), has, |k| p.hdr_rgb(k, BLACK));
                 }
-                Family::LilToon(_) => self.liltoon_losses(&name, &x),
+                Family::LilToon(v) => self.liltoon_losses(&name, &x, v.is_some_and(|v| v.lite)),
                 _ => {}
             }
         }
@@ -392,7 +392,6 @@ impl Importer<'_> {
                         _ => Alpha::Transparent,
                     }
                 });
-                let outline = variant.is_some_and(|v| v.outline);
                 if variant.is_none() {
                     self.warnings.push(format!(
                         "X_toon_material: lilToon shader {} unknown, outline left off",
@@ -400,7 +399,7 @@ impl Importer<'_> {
                     ));
                 }
                 (
-                    MaterialModel::Toon(self.liltoon(x, main, outline)),
+                    MaterialModel::Toon(self.liltoon(x, main, variant)),
                     alpha,
                     p.f("_Cull", 2.0),
                 )
