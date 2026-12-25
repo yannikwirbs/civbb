@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use civbb_client::net::{Connect, Event, Link};
-use civbb_protocol::{ClientControl, InstanceId, PlayerId, ServerControl, frame};
+use civbb_protocol::{ClientControl, Identity, InstanceId, PlayerId, ServerControl, frame};
 
 /// What the lying node does: its clock at each ping, and whether it announces every player there can be.
 #[derive(Clone, Copy)]
@@ -35,7 +35,7 @@ fn hear(lies: Lies) -> Vec<Event> {
                         let server = (lies.clock)(pings);
                         ServerControl::Pong { time, server }
                     }
-                    ClientControl::Join { instance } => ServerControl::Joined {
+                    ClientControl::Join { instance, .. } => ServerControl::Joined {
                         instance,
                         you: PlayerId(0),
                     },
@@ -47,6 +47,7 @@ fn hear(lies: Lies) -> Vec<Event> {
                     for player in (1..=u16::MAX).map(PlayerId) {
                         bytes.extend(frame::encode(&ServerControl::PlayerJoined {
                             player,
+                            who: Identity::default(),
                             avatar: None,
                             pose: None,
                         }));

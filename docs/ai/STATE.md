@@ -867,9 +867,14 @@ What exists, by area. Read the section for the area you touch; update it when th
   they arrive; `instance::relay` on a 60 Hz tick sends each player the `Ack` of its newest and, per sender, the newest
   pose if due, encoded against that receiver's `ClientDatagram::Ack`s (`interest.rs`, ADR 0156: 30 Hz to 10 m, 15 to
   25 m, 5 beyond, 15 % hysteresis, slots per pair; no tick while nothing waits); a full control queue disconnects.
+  Seats (#267, ADR 0213): each join carries the client's `SeatKey` (`protocol::seat`, one per `Link`). `instance::run` gives a player
+  back to its key, on a node of a hub to its account; the old connection hears `Refused(Elsewhere)` (`Joined::over`). A lost line
+  (`TimedOut`, `Reset`, closed by the node) sends the `Leave` only after `connection::GRACE` 20 s. Events carry a `Seat` (player and
+  join), so what a replaced connection says counts for nobody (`sits`). `manager::Seats` are taken by the instance, and held by its
+  `Player`. `PlayerJoined::who`: `Identity`, the account or a hash of the key. Tests: `tests/seats.rs`.
   Avatars and the join snapshot (ADR 0141): `AvatarId` = 32-byte BLAKE3 of the package manifest's CBOR bytes;
   `ClientControl::Avatar` after the join and on change, kept per player, announced as `ServerControl::Avatar`;
-  `PlayerJoined { player, avatar, pose }` (flags byte) is the snapshot, its pose a full update from the newcomer's
+  `PlayerJoined { player, who, avatar, pose }` (flags byte) is the snapshot, its pose a full update from the newcomer's
   relay sender (client applies and acks it like a datagram); live joins carry no pose. Tests:
   `tests/loopback.rs` (join, relay, leave, drop, refusals; `receivers_hear_senders_at_rates_by_distance` holds its counts
   against the times at which the poses were sent, not against three seconds, #232). The node's integration tests raise
@@ -912,7 +917,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
   control stream and datagrams; it owns the `pose::Sender` (acked by `ServerDatagram::Ack`) and a `pose::Receiver`
   per player (the newest applied update per player acked every 33 ms in one datagram, snapshot poses too, ADR 0149), pings right after the join and once a second, and sends `Event`s
-  (`Joined`, `Present` (the first pong after the join: the snapshot is complete), `PlayerJoined { player, avatar }`, `Avatar`, `PlayerLeft`, `Pose { player, time, arrival, pose }` in
+  (`Joined`, `Present` (the first pong after the join: the snapshot is complete), `PlayerJoined { player, who, avatar }`, `Avatar`, `PlayerLeft`, `Pose { player, time, arrival, pose }` in
   server µs, `Ended(reason)`; 1,024
   deep, relayed poses dropped when full). `Link::set_avatar` / `Network::set_avatar` (a `watch`, newest wins, sent
   once joined). Dropping the link sends `Leave`. `link::Steady`: a constant 256 KiB congestion window, so a line that lost
@@ -928,8 +933,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Reconnecting (#203, ADR 0190): `net::link::run` repeats `session` (`Far` holds what outlives a connection) until `End::Over` or the
   link is dropped (`Ended`: over for good); `End::Lost` waits `pause` (1 to 15 s). `Event::Lost` / `Status::Lost`, then `Joined`
   again. `Network::held`: players from before, dropped after `HOLD` 5 s, at `Present`, or when numbers start anew.
-  `Link::numbering()` / `Line::numbering()` count that (clock over 1 s behind, or own number not above the last); it triggers
-  `Hearing::forget` and clears the voice thread's speakers. Tests: `tests/reconnect.rs`. The node's side: #267.
+  `Link::numbering()` / `Line::numbering()` count that (clock over 1 s behind, or own number below the last); it triggers
+  `Hearing::renumber` and clears the voice thread's speakers. Volume and mute are kept by `Identity` (`Hearing::meet`), so they hold
+  under new numbers. The same number means that the node kept the seat (ADR 0213). Tests: `tests/reconnect.rs`.
 - `tests/viewer.rs` (#258): two viewers through a node by `view::run_watched`. `load_avatar`, `find_package` and `finder` are in
   `package.rs`.
 - Places on joining (#218, ADR 0167): `spawn::place(world, id, taken, scale)` gives rings of 2 to 11.6 m around the
@@ -962,7 +968,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   than `PLAYERS` 512 others or an impossible time (`Estimator::pong` is `None`) ends the connection; poses of players not
   announced are dropped. `Library::tidy` (each `remote::sync`) takes in finished loads and frees packages nothing else has held
   for `Library::keep` (5 min) through `package::free` on the I/O pool.
-- `protocol::VERSION` 3, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
+- `protocol::VERSION` 4, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
   known tags, bounds, steps); a changed wire needs a new version and a new line, pushed lines are never edited. `Hello` and
   `Refused(Version)` are frozen frames. `Refusal` has a `Display` for players. Node certificate: `Config::identity` /
   `--identity`, default `node.pem` in `%LOCALAPPDATA%\CIVBB` or `~/.local/share/civbb`, made once by `secret::kept` (also the
@@ -975,13 +981,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   table; `accounts.age_status` unused (D6). `error.rs`: every refusal's status and code. A new route goes into `routes()` and
   `openapi.json`. Tests: `tests/api.rs`; `tests/client/mod.rs` checks answers against the description. `BODY` (4 KiB), `patience` and
   `server::AGE` apply to every route but packages'. Clients sign the host they connect to (#276).
-- Instances of a hub (#274, ADR 0204): `protocol::token` (`Claims::sign`, `Token::verify`, `LIFE` 60 s), `protocol::hex`; `VERSION` 3
-  (`ClientControl::Enter`, `Refusal::Token`). Node: `Config::hub` / `hub_key`; `door.rs` (`Door::admit`: signature, node, run, expiry on
+- Instances of a hub (#274, ADR 0204): `protocol::token` (`Claims::sign`, `Token::verify`, `LIFE` 60 s), `protocol::hex`;
+  `ClientControl::Enter`, `Refusal::Token`. Node: `Config::hub` / `hub_key`; `door.rs` (`Door::admit`: signature, node, run, expiry on
   `Clock`, once), `Manager::admit`; the account goes to `instance::Player` and `PlayerInfo`; `PUT /instances/{id}` (`admin::Host` to
   `Ready { run, clock }`). Hub: `nodes.rs` (admin client, 3 s; `Place::token`), `keys.rs` (`join.key`), `db/instances.rs`,
   `api/instances.rs`; `[[nodes]]` in `hub.toml`; `civbb-hub key`. `POST /v1/instances/{id}/tokens` opens the instance on the node if
-  needed and answers token, address, certificate. Client: `net::Place`, `net::ticket`, `view --ticket`; `Far::spent` ends the link after a
-  loss: no reconnect with a used token yet (#276). Tests: `node/tests/tokens.rs`, `client/tests/hub.rs` (uses the hub's test client by
+  needed and answers token, address, certificate. Client: `net::Place`, `net::ticket`, `view --ticket`; once the token is
+  used (`Far::spent`) the link comes back by its key, and ends with `Refused(Token)` when the seat is gone: a new token is #276's. Tests: `node/tests/tokens.rs`, `client/tests/hub.rs` (uses the hub's test client by
   `#[path]`). By hand: `crates/hub/examples/visit.rs`.
 - Packages on the hub (#275, ADR 0210): `api/packages.rs` (upload: length, seat, room, `Store::receive`, `check::run`, `Upload::sign`,
   `Db::add_package`), `packages.rs` (files, `Sending` body, `transfer` time for a size, `PackageConfig` = `[packages]` in `hub.toml`),

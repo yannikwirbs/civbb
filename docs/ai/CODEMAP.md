@@ -304,6 +304,7 @@ Internal deps: civbb-protocol
 - `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
+- `tests/seats.rs`: A player whose line was lost (#267, ADR 0213) stands still for the others and goes on under the same number when its client
 - `tests/tokens.rs`: A node of a hub (#274, ADR 0204): only a token that its hub signed for this node, this start of it and now lets anybody in,
 - `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
 - `tests/voice.rs`: Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it, and
@@ -386,6 +387,7 @@ Internal deps: none
 - `src/lib.rs`: Network messages between clients and nodes (design doc §12, ADR 0137): bounded canonical encoding, framing, versions.
 - `src/message.rs`: The messages of the protocol, one enum per direction and channel, and their canonical encoding.
 - `src/pose.rs`: The avatar pose on the wire (ADR 0139): quantised IK targets, platform values and synced parameter bytes, sent
+- `src/seat.rs`: Seats (ADR 0213): the secret by which a client gets its player back after a lost connection, and who that player is to the
 - `src/token.rs`: Join tokens (ADR 0204): what a hub signs so that a node lets one account into one instance once, checked by the node alone.
 - `src/wire.rs`: The bounded little-endian reader and writer every message is built on: lengths are checked before anything is read or allocated.
 - `tests/golden.rs`: Pins the wire bytes of every message and, with [`WIRE`], the version they belong to (a change needs a new one, ADR 0181),
@@ -697,6 +699,7 @@ Internal deps: none
 - `docs/adr/0209-a-process-keeps-the-pc-awake.md`: 0209: A process that ends by itself keeps the PC awake
 - `docs/adr/0210-packages-on-the-hub.md`: 0210: Uploads are checked in a process that limits itself, then signed over the same manifest
 - `docs/adr/0212-textures-an-emission-needs-are-made-at-import.md`: 0212: The importer makes the textures an emission needs
+- `docs/adr/0213-a-seat-is-kept-for-who-comes-back.md`: 0213: A player whose line was lost keeps its seat for 20 s, and a secret or its account gets it back
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

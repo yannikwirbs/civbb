@@ -7,12 +7,14 @@ pub mod frame;
 pub mod hex;
 pub mod message;
 pub mod pose;
+pub mod seat;
 pub mod token;
 pub mod wire;
 
 pub use message::{
     AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
 };
+pub use seat::{Identity, SeatKey};
 pub use token::{AccountId, NodeId, Token};
 pub use wire::Error;
 
@@ -20,7 +22,7 @@ pub use wire::Error;
 pub const ALPN: &[u8] = b"civbb";
 /// The protocol version this build speaks. It rises with every change of the wire (ADR 0181): `tests/golden.rs` fails
 /// until it does.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 /// The oldest version a node of this build accepts. The codec reads only the newest one, so nobody else can take part; the
 /// previous one follows when there are releases to bridge (design doc §19, ADR 0181).
 pub const OLDEST: u16 = VERSION;

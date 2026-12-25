@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
-    ALPN, AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl,
-    ServerDatagram, Token, VERSION, frame,
+    ALPN, AvatarId, ClientControl, ClientDatagram, Identity, InstanceId, Message, PlayerId, Refusal, SeatKey,
+    ServerControl, ServerDatagram, Token, VERSION, frame,
 };
 use quinn::congestion::{Controller, ControllerFactory};
 use quinn::crypto::rustls::QuicClientConfig;
@@ -77,7 +77,8 @@ pub struct Connect {
 pub enum Place {
     /// This instance, on a node without a hub.
     Instance(InstanceId),
-    /// The instance that a hub's token is for (ADR 0204). It counts once: when the connection is lost, the link ends.
+    /// The instance that a hub's token is for (ADR 0204). It counts once: after a lost connection the link gets its player back
+    /// without it, or ends when the node has given that up.
     Token(Token),
 }
 
@@ -100,6 +101,8 @@ pub enum Event {
     PlayerJoined {
         /// The player.
         player: PlayerId,
+        /// Who it is, whatever its number.
+        who: Identity,
         /// Its avatar.
         avatar: Option<AvatarId>,
     },
@@ -208,8 +211,12 @@ impl Link {
         let (spoken, spoken_rx) = mpsc::channel(SPOKEN);
         let (heard_tx, heard) = mpsc::channel(HEARD);
         let clock = Arc::new(Clock::default());
+        let mut key = [0; 16];
+        let random = rustls::crypto::ring::default_provider().secure_random;
+        (random.fill(&mut key)).map_err(|_| std::io::Error::other("no random numbers"))?;
         let far = Far {
             to,
+            key: SeatKey(key),
             poses: poses_rx,
             avatar: avatar_rx,
             events: events_tx,
@@ -436,6 +443,8 @@ async fn ask(
 /// The network thread's side of the [`Link`], and what it keeps from one connection to the next.
 struct Far {
     to: Connect,
+    /// By which the node knows the player again.
+    key: SeatKey,
     poses: mpsc::Receiver<(i64, Pose)>,
     avatar: watch::Receiver<Option<AvatarId>>,
     events: mpsc::Sender<Event>,
@@ -471,7 +480,6 @@ async fn run(mut far: Far) {
         let why = match session(&mut far).await {
             Ok(()) => break "left".to_owned(),
             Err(End::Over(why)) => break why,
-            Err(End::Lost(why)) if far.spent => break format!("{why}; coming back takes a new token from the hub"),
             Err(End::Lost(why)) => why,
         };
         if began.elapsed() > STEADY {
@@ -524,17 +532,20 @@ async fn session(far: &mut Far) -> Result<(), End> {
             }
             other => return Err(End::Over(format!("node answered the ping with {other:?}"))),
         }
+        let key = far.key;
         let join = match to.place {
-            Place::Instance(instance) => ClientControl::Join { instance },
-            Place::Token(token) => {
-                far.spent = true;
-                ClientControl::Enter { token }
-            }
+            Place::Instance(instance) => ClientControl::Join { instance, key },
+            Place::Token(token) if std::mem::replace(&mut far.spent, true) => ClientControl::Join {
+                instance: token.instance(),
+                key,
+            },
+            Place::Token(token) => ClientControl::Enter { token, key },
         };
         match ask(&mut send, &mut control, &join, ("join", returning)).await? {
             ServerControl::Joined { you, .. } => {
-                // Numbers count up, so one that is not above the last is another count: the instance was opened anew.
-                if far.was.is_some_and(|was| far.restarted || you <= was) {
+                // The same number is the same player, which the node kept (ADR 0213). Else numbers count up, so a lower one is
+                // another count: the instance was opened anew.
+                if far.was.is_some_and(|was| far.restarted || you < was) {
                     clock.renumber();
                 }
                 (far.was, far.restarted) = (Some(you), false);
@@ -649,12 +660,17 @@ async fn relay(
                 }
             }
             m = control.next() => match m? {
-                ServerControl::PlayerJoined { player, avatar, pose } => {
+                ServerControl::PlayerJoined {
+                    player,
+                    who,
+                    avatar,
+                    pose,
+                } => {
                     receivers.entry(player).or_default();
                     if receivers.len() > PLAYERS {
                         return Err(End::Over("the node announced too many players".into()));
                     }
-                    let _ = events.send(Event::PlayerJoined { player, avatar }).await;
+                    let _ = events.send(Event::PlayerJoined { player, who, avatar }).await;
                     // The join snapshot's pose is the first update of the node's relay: applied and acknowledged
                     // like a relayed one (ADR 0141).
                     if let Some((time, update)) = pose {

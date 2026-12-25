@@ -1,11 +1,13 @@
 //! A node of a hub (#274, ADR 0204): only a token that its hub signed for this node, this start of it and now lets anybody in,
 //! once; a hub opens instances only on a node that takes its tokens. A node without a hub takes none.
 
-use crate::client::Client;
+use crate::client::{Client, key};
 use civbb_node::admin::{self, Player, Ready};
 use civbb_node::{Config, Node};
 use civbb_protocol::token::{Claims, LIFE, SigningKey};
-use civbb_protocol::{AccountId, ClientControl, InstanceId, NodeId, Refusal, ServerControl, Token, VERSION, hex};
+use civbb_protocol::{
+    AccountId, ClientControl, Identity, InstanceId, NodeId, PlayerId, Refusal, ServerControl, Token, VERSION, hex,
+};
 
 const ADMIN: &str = "0123456789abcdef0123456789abcdef";
 
@@ -93,13 +95,13 @@ async fn a_token_counts_once_here_now_and_unaltered() {
         id: [id; 16],
         expires: clock + LIFE.as_micros() as u64,
     };
-    let enter = |token: Token| ask(&node, ClientControl::Enter { token });
+    let enter = |token: Token| ask(&node, ClientControl::Enter { token, key: key() });
 
     let good = claims(1).sign(&hub);
     let (_inside, answer) = enter(good).await;
     let joined = ServerControl::Joined {
         instance: InstanceId(5),
-        you: civbb_protocol::PlayerId(0),
+        you: PlayerId(0),
     };
     assert_eq!(answer, joined);
     let (_, players) = api("GET", "/instances/5/players", String::new()).await;
@@ -173,8 +175,62 @@ async fn a_token_counts_once_here_now_and_unaltered() {
     // Without a token nobody comes in, whichever instance it is.
     for instance in [1, 5] {
         let instance = InstanceId(instance);
-        let (_, answer) = ask(&node, ClientControl::Join { instance }).await;
+        let (_, answer) = ask(&node, ClientControl::Join { instance, key: key() }).await;
         assert_eq!(answer, refused(Refusal::Token));
+    }
+}
+
+/// The seat is the account's (ADR 0213): another token brings it back from any client, the key of the last one without a token.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_has_one_seat_which_the_last_to_join_has() {
+    let (hub, node) = (hub(), node(Some(&hub())));
+    let api = api(&node).await;
+    let (_, ready) = api("PUT", "/instances/1", host(&node, &hub)).await;
+    let Ready { run, clock } = serde_json::from_str(&ready).expect("JSON");
+    let instance = InstanceId(1);
+    let enter = |id: u8, account: u8, key| {
+        let claims = Claims {
+            node: NodeId::of(&node.certificate),
+            run,
+            instance,
+            account: AccountId([account; 16]),
+            id: [id; 16],
+            expires: clock + LIFE.as_micros() as u64,
+        };
+        let token = claims.sign(&hub);
+        ask(&node, ClientControl::Enter { token, key })
+    };
+    let back = |instance, key| ask(&node, ClientControl::Join { instance, key });
+    let joined = |you| ServerControl::Joined {
+        instance,
+        you: PlayerId(you),
+    };
+
+    let (first, second) = (key(), key());
+    let (mut one, answer) = enter(1, 0xa, first).await;
+    assert_eq!(answer, joined(0));
+    let (mut two, answer) = enter(2, 0xa, second).await;
+    assert_eq!(answer, joined(0));
+    one.expect(refused(Refusal::Elsewhere)).await;
+    assert_eq!(one.next().await, None);
+    // The first does not get it back, or the two would take it from each other for ever.
+    assert_eq!(back(instance, first).await.1, refused(Refusal::Token));
+
+    // Another account gets a seat of its own, even with that key, and is known by its account.
+    let (_other, answer) = enter(3, 0xb, second).await;
+    assert_eq!(answer, joined(1));
+    let who = Identity([0xb; 16]);
+    let Some(ServerControl::PlayerJoined { player, who: w, .. }) = two.next().await else {
+        panic!("nobody announced");
+    };
+    assert_eq!((player, w), (PlayerId(1), who));
+
+    let (_two, answer) = back(instance, second).await;
+    assert_eq!(answer, joined(0));
+    two.expect(refused(Refusal::Elsewhere)).await;
+    // Without a token nobody learns which instances there are.
+    for instance in [InstanceId(1), InstanceId(6)] {
+        assert_eq!(back(instance, key()).await.1, refused(Refusal::Token));
     }
 }
 
@@ -210,6 +266,6 @@ async fn a_hub_opens_instances_only_where_its_tokens_count() {
 
     // A token for a node without a hub: it cannot check it.
     let token = Token([0; Token::LEN]);
-    let (_, answer) = ask(&open, ClientControl::Enter { token }).await;
+    let (_, answer) = ask(&open, ClientControl::Enter { token, key: key() }).await;
     assert_eq!(answer, refused(Refusal::Denied));
 }

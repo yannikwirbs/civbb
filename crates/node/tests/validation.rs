@@ -55,6 +55,7 @@ impl Client {
         assert_eq!(c.next().await, Some(ServerControl::Welcome { version: VERSION }));
         c.control(ClientControl::Join {
             instance: InstanceId(1),
+            key: client::key(),
         })
         .await;
         match c.next().await {

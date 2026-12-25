@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::VERSION;
 use crate::pose::Update;
+use crate::seat::{Identity, SeatKey};
 use crate::token::Token;
 use crate::wire::{Error, Reader, put_blob, put_u16, put_u32, put_u64, put_varint};
 
@@ -86,6 +87,8 @@ pub enum Refusal {
     /// The node lets in only who has a join token of its hub, and there was none or it doesn't count: expired, used, altered or
     /// for another node. A new one may do.
     Token,
+    /// The same account joined the instance again, from another client: that one has the player now.
+    Elsewhere,
 }
 
 /// What a player is told.
@@ -106,6 +109,7 @@ impl fmt::Display for Refusal {
             Refusal::Protocol => f.write_str("the node did not understand this client"),
             Refusal::Closed => f.write_str("the instance was closed"),
             Refusal::Token => f.write_str("the node wants a new join token from its hub"),
+            Refusal::Elsewhere => f.write_str("you joined this instance from somewhere else"),
         }
     }
 }
@@ -124,6 +128,7 @@ impl Refusal {
             Refusal::Protocol => out.push(5),
             Refusal::Closed => out.push(6),
             Refusal::Token => out.push(7),
+            Refusal::Elsewhere => out.push(8),
         }
     }
 
@@ -139,6 +144,7 @@ impl Refusal {
             5 => Refusal::Protocol,
             6 => Refusal::Closed,
             7 => Refusal::Token,
+            8 => Refusal::Elsewhere,
             tag => return Err(Error::UnknownTag { what: "refusal", tag }),
         })
     }
@@ -157,10 +163,13 @@ pub enum ClientControl {
         /// The client's build, for logs.
         build: String,
     },
-    /// Join an instance on this node, if it belongs to no hub.
+    /// Join an instance on this node, or come back to one after a lost connection: whose key a player there has gets that
+    /// player (ADR 0213). A node of a hub lets in only the latter.
     Join {
         /// The instance.
         instance: InstanceId,
+        /// The client's own.
+        key: SeatKey,
     },
     /// Leave the instance; the connection may close after.
     Leave,
@@ -174,10 +183,12 @@ pub enum ClientControl {
         /// The client's own clock, echoed in the pong.
         time: u64,
     },
-    /// Join the instance that a hub's token names (ADR 0204).
+    /// Join the instance that a hub's token names (ADR 0204), as the player the account has there already, if it has one.
     Enter {
         /// The token, which counts once.
         token: Token,
+        /// The client's own, with which it comes back by [`ClientControl::Join`].
+        key: SeatKey,
     },
 }
 
@@ -189,9 +200,10 @@ impl Message for ClientControl {
                 put_u16(out, *version);
                 put_blob(out, build.as_bytes(), MAX_BUILD, "build");
             }
-            ClientControl::Join { instance } => {
+            ClientControl::Join { instance, key } => {
                 out.push(2);
                 put_u64(out, instance.0);
+                out.extend_from_slice(&key.0);
             }
             ClientControl::Leave => out.push(3),
             ClientControl::Avatar { avatar } => {
@@ -202,9 +214,10 @@ impl Message for ClientControl {
                 out.push(5);
                 put_u64(out, *time);
             }
-            ClientControl::Enter { token } => {
+            ClientControl::Enter { token, key } => {
                 out.push(6);
                 out.extend_from_slice(&token.0);
+                out.extend_from_slice(&key.0);
             }
         }
     }
@@ -217,6 +230,7 @@ impl Message for ClientControl {
             },
             2 => ClientControl::Join {
                 instance: InstanceId(r.u64("instance")?),
+                key: SeatKey(r.array("seat key")?),
             },
             3 => ClientControl::Leave,
             4 => ClientControl::Avatar {
@@ -227,6 +241,7 @@ impl Message for ClientControl {
             },
             6 => ClientControl::Enter {
                 token: Token(r.array("token")?),
+                key: SeatKey(r.array("seat key")?),
             },
             tag => {
                 return Err(Error::UnknownTag {
@@ -250,13 +265,15 @@ pub enum ServerControl {
     Joined {
         /// The instance.
         instance: InstanceId,
-        /// The client's own player.
+        /// The client's own player: the one it had, if that is still there (ADR 0213).
         you: PlayerId,
     },
     /// Another player is in the instance.
     PlayerJoined {
         /// The player.
         player: PlayerId,
+        /// Who it is, whatever its number.
+        who: Identity,
         /// The avatar it wears, once it named one.
         avatar: Option<AvatarId>,
         /// In the join snapshot, its newest pose as a full update of the relay to this client, with the server time
@@ -301,9 +318,15 @@ impl Message for ServerControl {
                 put_u64(out, instance.0);
                 put_u16(out, you.0);
             }
-            ServerControl::PlayerJoined { player, avatar, pose } => {
+            ServerControl::PlayerJoined {
+                player,
+                who,
+                avatar,
+                pose,
+            } => {
                 out.push(3);
                 put_u16(out, player.0);
+                out.extend_from_slice(&who.0);
                 out.push(u8::from(avatar.is_some()) | u8::from(pose.is_some()) << 1);
                 if let Some(avatar) = avatar {
                     out.extend_from_slice(&avatar.0);
@@ -345,12 +368,14 @@ impl Message for ServerControl {
             },
             3 => {
                 let player = PlayerId(r.u16("player")?);
+                let who = Identity(r.array("identity")?);
                 let has = r.u8("player joined flags")?;
                 if has > 3 {
                     return Err(Error::Invalid("player joined flags"));
                 }
                 ServerControl::PlayerJoined {
                     player,
+                    who,
                     avatar: if has & 1 != 0 { Some(AvatarId::read(r)?) } else { None },
                     pose: if has & 2 != 0 {
                         Some((r.u32("pose time")?, Box::new(Update::read(r)?)))

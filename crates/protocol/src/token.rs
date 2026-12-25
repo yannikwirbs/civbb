@@ -85,6 +85,14 @@ impl Token {
     /// Bytes of a token.
     pub const LEN: usize = CLAIMS + Signature::BYTE_SIZE;
 
+    /// The instance it says it is for, unchecked: for whoever got it from the hub itself.
+    pub fn instance(&self) -> InstanceId {
+        const AT: usize = 32 + 8;
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&self.0[AT..AT + 8]);
+        InstanceId(u64::from_le_bytes(bytes))
+    }
+
     /// What it says, if `hub` signed it. Strict: signatures and keys that fit several messages are refused.
     pub fn verify(&self, hub: &VerifyingKey) -> Option<Claims> {
         let (claims, signature) = self.0.split_at(CLAIMS);
@@ -118,6 +126,7 @@ mod tests {
         };
         let token = claims.sign(&hub);
         assert_eq!(token.verify(&hub.verifying_key()), Some(claims));
+        assert_eq!(token.instance(), claims.instance);
         assert_eq!(
             token.verify(&SigningKey::from_bytes(&[8; 32]).verifying_key()),
             None,

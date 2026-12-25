@@ -9,7 +9,7 @@ use civbb_audio::mixer;
 use civbb_audio::spatial::Falloff;
 use civbb_core::math::{length, sub};
 use civbb_format::math::Vec3;
-use civbb_protocol::PlayerId;
+use civbb_protocol::{Identity, PlayerId};
 
 /// With earmuffs on, how far from the player's own head others are heard: full to a metre and a half, nothing past four.
 pub const EARMUFFS: Falloff = Falloff { near: 1.5, far: 4.0 };
@@ -34,14 +34,23 @@ impl Default for Other {
     }
 }
 
+/// Whose settings: of a person, whatever number it has now, or of a number nobody was named for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Whose {
+    Person(Identity),
+    Number(PlayerId),
+}
+
 /// The player's settings for what is heard, for this session.
 #[derive(Resource, Default)]
 pub struct Hearing {
     /// Only people close by are heard ([`EARMUFFS`]), their avatars' sounds likewise.
     pub earmuffs: bool,
-    /// Everyone whose settings were changed, also after they left. The node gives no number twice until it starts anew.
-    others: HashMap<PlayerId, Other>,
-    /// How often that happened ([`Hearing::forget`]).
+    /// Everyone whose settings were changed, also after they left.
+    others: HashMap<Whose, Other>,
+    /// Who has which number, also after they left. The node gives none twice until it starts anew.
+    who: HashMap<PlayerId, Identity>,
+    /// How often that happened ([`Hearing::renumber`]).
     numbering: u32,
     /// The mixer the volume goes to, and what it was set to if not 1.
     mixer: Option<mixer::Control>,
@@ -71,19 +80,29 @@ impl Hearing {
         }
     }
 
+    fn whose(&self, player: PlayerId) -> Whose {
+        (self.who.get(&player)).map_or(Whose::Number(player), |&who| Whose::Person(who))
+    }
+
+    /// The player with this number is `who`: what was set for them before, under whatever number, holds (ADR 0213).
+    pub fn meet(&mut self, player: PlayerId, who: Identity) {
+        self.who.insert(player, who);
+    }
+
     /// How `player` is to be heard.
     pub fn other(&self, player: PlayerId) -> Other {
-        self.others.get(&player).copied().unwrap_or_default()
+        self.others.get(&self.whose(player)).copied().unwrap_or_default()
     }
 
     /// The same, to change it.
     pub fn other_mut(&mut self, player: PlayerId) -> &mut Other {
-        self.others.entry(player).or_default()
+        self.others.entry(self.whose(player)).or_default()
     }
 
     /// The players have new numbers: nobody inherits the settings of another who had the same.
-    pub fn forget(&mut self) {
-        self.others.clear();
+    pub fn renumber(&mut self) {
+        self.who.clear();
+        self.others.retain(|whose, _| matches!(whose, Whose::Person(_)));
         self.numbering += 1;
     }
 

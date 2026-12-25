@@ -9,10 +9,13 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use civbb_protocol::pose::{self, Pose, Update};
-use civbb_protocol::{AccountId, AvatarId, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram};
-use tokio::sync::{mpsc, oneshot};
+use civbb_protocol::{
+    AccountId, AvatarId, Identity, InstanceId, Message, PlayerId, Refusal, SeatKey, ServerControl, ServerDatagram,
+};
+use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
 use crate::interest::{Rate, TICK};
+use crate::manager::Seats;
 use crate::metrics::Metrics;
 use crate::validate::{self, Bucket, Climb, Reason};
 use crate::voice;
@@ -20,23 +23,44 @@ use crate::voice;
 /// QUIC application close code for a client that doesn't take in its control messages.
 pub const CLOSE_SLOW: u32 = 2;
 
+/// Who asks to join.
+pub struct Guest {
+    /// The client's secret: whoever has it is its player (ADR 0213).
+    pub key: SeatKey,
+    /// Who it is by its token, on a node of a hub.
+    pub account: Option<AccountId>,
+    /// Whether it may come in, or only back.
+    pub new: bool,
+}
+
+/// A player as one connection has it. Another connection may take the player over; what the first still says is then for
+/// nobody.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Seat {
+    player: PlayerId,
+    /// Which of the instance's joins it was.
+    join: u64,
+}
+
 /// What connection tasks tell an instance.
 pub enum Event {
-    /// A client asks to join; `out` is its control queue, `reply` gets its id or the refusal.
+    /// A client asks to join; `out` is its control queue, `reply` gets its seat or the refusal.
     Join {
         /// The client's connection, for datagrams and closing.
         conn: quinn::Connection,
-        /// Who it is, on a node of a hub.
-        account: Option<AccountId>,
+        /// Who asks.
+        guest: Guest,
         /// Its control queue.
         out: mpsc::Sender<ServerControl>,
-        /// Its id, or why not.
-        reply: oneshot::Sender<Result<PlayerId, Refusal>>,
+        /// Hears that the seat is another connection's, or closes with the instance.
+        over: oneshot::Sender<Refusal>,
+        /// Its seat, or why not.
+        reply: oneshot::Sender<Result<Seat, Refusal>>,
     },
     /// A player's pose update, decoded and bounded.
     Pose {
         /// Whose.
-        player: PlayerId,
+        seat: Seat,
         /// When it was sampled, in server microseconds (low 32 bits), relayed as is.
         time: u32,
         /// The update.
@@ -45,7 +69,7 @@ pub enum Event {
     /// A frame of a player's voice, bounded.
     Voice {
         /// Whose.
-        player: PlayerId,
+        seat: Seat,
         /// Its count of frames, relayed as is, as are the rest.
         seq: u16,
         /// When it was recorded, in server microseconds (low 32 bits).
@@ -56,21 +80,21 @@ pub enum Event {
     /// The relayed updates a player applied.
     Acks {
         /// Who applied them.
-        player: PlayerId,
+        seat: Seat,
         /// Sender and sequence number.
         acks: Vec<(PlayerId, u16)>,
     },
     /// A player names the avatar it wears.
     Avatar {
         /// Who.
-        player: PlayerId,
+        seat: Seat,
         /// The avatar.
         avatar: AvatarId,
     },
-    /// A player left or its connection ended.
+    /// A player left, or has not come back in time.
     Leave {
         /// Who.
-        player: PlayerId,
+        seat: Seat,
     },
     /// Who is here?
     List {
@@ -119,9 +143,15 @@ struct Relay {
 
 struct Player {
     conn: quinn::Connection,
+    /// Which of the instance's joins that connection made.
+    join: u64,
+    key: SeatKey,
     /// Who it is, on a node of a hub.
     account: Option<AccountId>,
     out: mpsc::Sender<ServerControl>,
+    over: oneshot::Sender<Refusal>,
+    /// Its place on the node.
+    _place: OwnedSemaphorePermit,
     /// The player's own pose stream.
     poses: pose::Receiver,
     /// The other players' poses as this player receives them, by sender.
@@ -141,6 +171,8 @@ struct Player {
     teleports: Bucket,
     /// How far it climbed, for worlds without flight.
     climb: Climb,
+    /// It came back and no pose was accepted since: it may have walked any way meanwhile.
+    back: bool,
 }
 
 impl Player {
@@ -149,6 +181,19 @@ impl Player {
     fn tell(&self, m: ServerControl) {
         if let Err(mpsc::error::TrySendError::Full(_)) = self.out.try_send(m) {
             self.conn.close(CLOSE_SLOW.into(), b"control queue full");
+        }
+    }
+
+    /// Who it is to the others.
+    fn who(&self) -> Identity {
+        self.account.map_or_else(|| self.key.identity(), |a| Identity(a.0))
+    }
+
+    /// Whether it is `guest`'s.
+    fn is(&self, guest: &Guest) -> bool {
+        match guest.account {
+            Some(account) => self.account == Some(account),
+            None => self.key == guest.key,
         }
     }
 
@@ -206,6 +251,10 @@ fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
     let (last, first) = newest.split_at(tick as usize % newest.len().max(1));
     let mut waiting = false;
     for (&receiver, p) in players.iter_mut() {
+        // Its line was lost; it may come back (ADR 0213).
+        if p.conn.close_reason().is_some() {
+            continue;
+        }
         if let Some(seq) = p.applied.take() {
             p.send(ServerDatagram::Ack { seq }.encode());
         }
@@ -246,8 +295,13 @@ fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
     waiting
 }
 
+/// The player that `seat` is, unless another connection has it now.
+fn sits(players: &mut BTreeMap<PlayerId, Player>, seat: Seat) -> Option<&mut Player> {
+    players.get_mut(&seat.player).filter(|p| p.join == seat.join)
+}
+
 /// Runs the instance until [`Event::Close`]; `flight` is whether its world allows flying, `count` is kept at the number
-/// of players.
+/// of players, each of whom has one of the node's `seats`.
 pub async fn run(
     id: InstanceId,
     max_players: usize,
@@ -255,10 +309,11 @@ pub async fn run(
     mut events: mpsc::Receiver<Event>,
     metrics: Arc<Metrics>,
     count: Arc<AtomicUsize>,
+    seats: Seats,
 ) {
     let counters = &metrics.dropped;
     let mut players = BTreeMap::<PlayerId, Player>::new();
-    let mut next = 0u16;
+    let (mut next, mut joins) = (0u16, 0u64);
     let start = tokio::time::Instant::now();
     let mut ticks = tokio::time::interval_at(start, TICK);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -284,35 +339,79 @@ pub async fn run(
         match event {
             Event::Join {
                 conn,
-                account,
+                guest,
                 out,
+                over,
                 reply,
             } => {
-                if players.len() >= max_players.min(usize::from(u16::MAX)) {
-                    let _ = reply.send(Err(Refusal::Full));
-                    continue;
-                }
-                // Ids are not reused right away, so a late datagram is never taken for a newcomer's.
-                while players.contains_key(&PlayerId(next)) {
-                    next = next.wrapping_add(1);
-                }
-                let you = PlayerId(next);
-                next = next.wrapping_add(1);
-                let mut player = Player {
-                    conn,
-                    account,
-                    out,
-                    poses: pose::Receiver::default(),
-                    relays: HashMap::new(),
-                    avatar: None,
-                    newest: None,
-                    moved: Instant::now(),
-                    applied: None,
-                    spoke: None,
-                    hears: Vec::new(),
-                    teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
-                    climb: Climb::default(),
+                joins += 1;
+                let known = players.iter().find(|(_, p)| p.is(&guest)).map(|(&id, _)| id);
+                let known = known.and_then(|id| Some((id, players.remove(&id)?)));
+                let back = known.is_some();
+                let (you, mut player) = match known {
+                    // Its player goes on where the others see it, with what it may still do (ADR 0213). The connection it had,
+                    // silent or not, is over; what goes both ways begins anew.
+                    Some((id, p)) => {
+                        let _ = p.over.send(Refusal::Elsewhere);
+                        let player = Player {
+                            conn,
+                            join: joins,
+                            key: guest.key,
+                            out,
+                            over,
+                            poses: pose::Receiver::default(),
+                            relays: HashMap::new(),
+                            applied: None,
+                            back,
+                            ..p
+                        };
+                        (id, player)
+                    }
+                    None => {
+                        let place = if !guest.new {
+                            Err(Refusal::Token)
+                        } else if players.len() >= max_players.min(usize::from(u16::MAX)) {
+                            Err(Refusal::Full)
+                        } else {
+                            seats.take().ok_or(Refusal::Full)
+                        };
+                        let place = match place {
+                            Ok(place) => place,
+                            Err(reason) => {
+                                let _ = reply.send(Err(reason));
+                                continue;
+                            }
+                        };
+                        // Ids are not reused right away, so a late datagram is never taken for a newcomer's.
+                        while players.contains_key(&PlayerId(next)) {
+                            next = next.wrapping_add(1);
+                        }
+                        let id = PlayerId(next);
+                        next = next.wrapping_add(1);
+                        let player = Player {
+                            conn,
+                            join: joins,
+                            key: guest.key,
+                            account: guest.account,
+                            out,
+                            over,
+                            _place: place,
+                            poses: pose::Receiver::default(),
+                            relays: HashMap::new(),
+                            avatar: None,
+                            newest: None,
+                            moved: Instant::now(),
+                            applied: None,
+                            spoke: None,
+                            hears: Vec::new(),
+                            teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
+                            climb: Climb::default(),
+                            back,
+                        };
+                        (id, player)
+                    }
                 };
+                let who = player.who();
                 // The join snapshot (ADR 0141): every player's avatar and newest pose, the pose as the first update
                 // of the newcomer's relay, so later deltas build on it. Queued before any datagram is relayed.
                 player.tell(ServerControl::Joined { instance: id, you });
@@ -324,49 +423,60 @@ pub async fn run(
                     });
                     player.tell(ServerControl::PlayerJoined {
                         player: other,
+                        who: p.who(),
                         avatar: p.avatar,
                         pose,
                     });
-                    p.tell(ServerControl::PlayerJoined {
-                        player: you,
-                        avatar: None,
-                        pose: None,
-                    });
+                    if !back {
+                        p.tell(ServerControl::PlayerJoined {
+                            player: you,
+                            who,
+                            avatar: None,
+                            pose: None,
+                        });
+                    }
                 }
                 players.insert(you, player);
                 count.store(players.len(), Relaxed);
-                let _ = reply.send(Ok(you));
+                let _ = reply.send(Ok(Seat {
+                    player: you,
+                    join: joins,
+                }));
             }
-            Event::Pose { player, time, update } => {
-                let Some(sender) = players.get_mut(&player) else {
+            Event::Pose { seat, time, update } => {
+                let Some(sender) = sits(&mut players, seat) else {
                     continue;
                 };
                 // Stale updates, those whose base the node no longer has, jumps past the speed limit without a
                 // teleport left (ADR 0146) and climbs past walking and jumping where flight is forbidden (ADR 0147)
-                // are dropped unacknowledged. The first pose and a teleport start a new climb.
+                // are dropped unacknowledged. The first pose and a teleport start a new climb. A client that comes back may have
+                // climbed a stair unseen: that takes a teleport.
                 let Some(pose) = sender.poses.peek(&update) else {
                     counters.count(Reason::Stale);
                     continue;
                 };
-                let climb = match sender.poses.newest() {
+                let climb = match sender.newest.as_ref().map(|n| &*n.pose) {
                     None => Climb::at(&pose),
-                    Some(old) if validate::too_fast(old, &pose, sender.moved.elapsed()) => {
-                        if !sender.teleports.take(1.0) {
-                            counters.count(Reason::Speed);
-                            continue;
-                        }
-                        Climb::at(&pose)
-                    }
-                    Some(old) => match sender.climb.step(old, &pose) {
-                        Some(climb) => climb,
-                        None if flight => Climb::at(&pose),
-                        None => {
+                    Some(old) => {
+                        let climb = sender.climb.step(old, &pose);
+                        let unseen = sender.back && climb.is_none() && !flight;
+                        if unseen || validate::too_fast(old, &pose, sender.moved.elapsed()) {
+                            if !sender.teleports.take(1.0) {
+                                counters.count(Reason::Speed);
+                                continue;
+                            }
+                            Climb::at(&pose)
+                        } else if let Some(climb) = climb {
+                            climb
+                        } else if flight {
+                            Climb::at(&pose)
+                        } else {
                             counters.count(Reason::Flight);
                             continue;
                         }
-                    },
+                    }
                 };
-                sender.climb = climb;
+                (sender.climb, sender.back) = (climb, false);
                 sender.newest = Some(Newest {
                     pose: Arc::new(sender.poses.keep(update.seq, pose).clone()),
                     time,
@@ -377,14 +487,9 @@ pub async fn run(
                 waiting = true;
             }
             // Forwarded at once: a tick would add up to 17 ms to every word.
-            Event::Voice {
-                player,
-                seq,
-                time,
-                frame,
-            } => {
-                let now = Instant::now();
-                let Some(speaker) = players.get_mut(&player) else {
+            Event::Voice { seat, seq, time, frame } => {
+                let (now, player) = (Instant::now(), seat.player);
+                let Some(speaker) = sits(&mut players, seat) else {
                     continue;
                 };
                 let starts = !speaker.talking(now);
@@ -404,8 +509,8 @@ pub async fn run(
                     p.send(bytes.clone());
                 }
             }
-            Event::Acks { player, acks } => {
-                if let Some(p) = players.get_mut(&player) {
+            Event::Acks { seat, acks } => {
+                if let Some(p) = sits(&mut players, seat) {
                     for (sender, seq) in acks {
                         match p.relays.get_mut(&sender) {
                             Some(relay) if relay.poses.sent(seq) => relay.poses.ack(seq),
@@ -414,9 +519,12 @@ pub async fn run(
                     }
                 }
             }
-            Event::Avatar { player, avatar } => {
-                if let Some(p) = players.get_mut(&player) {
-                    p.avatar = Some(avatar);
+            Event::Avatar { seat, avatar } => {
+                let player = seat.player;
+                // Who comes back names the one it wears.
+                if let Some(p) = sits(&mut players, seat)
+                    && p.avatar.replace(avatar) != Some(avatar)
+                {
                     for (&other, p) in &players {
                         if other != player {
                             p.tell(ServerControl::Avatar { player, avatar });
@@ -435,8 +543,10 @@ pub async fn run(
                 });
                 let _ = reply.send(list.collect());
             }
-            Event::Leave { player } => {
-                if players.remove(&player).is_some() {
+            Event::Leave { seat } => {
+                let player = seat.player;
+                if sits(&mut players, seat).is_some() {
+                    players.remove(&player);
                     count.store(players.len(), Relaxed);
                     for p in players.values_mut() {
                         p.relays.remove(&player);
