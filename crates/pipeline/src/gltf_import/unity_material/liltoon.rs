@@ -192,7 +192,8 @@ impl Importer<'_> {
     }
 
     /// lilToon's emission map under its blend mask. The shader multiplies the two, alpha included, which scales the blend
-    /// (`lilEmission`), and the model has one texture for both. A mask that cannot be multiplied in is reported.
+    /// (`lilEmission`), and the model has one texture, without alpha, for both. A mask that cannot be multiplied in is
+    /// reported.
     fn liltoon_emission_tex(&mut self, x: &XToonMaterial) -> Option<TextureSlot> {
         let set = |k: &str| x.textures.get(k).and_then(|t| Some((t.index?, t.scale_offset)));
         let map = set("_EmissionMap");
@@ -204,7 +205,7 @@ impl Importer<'_> {
             let masked = if apart {
                 Err("other texture coordinates than _EmissionMap's".into())
             } else {
-                self.masked(map.map(|m| m.0), mask)
+                self.masked(map.map(|m| m.0), Some(mask))
             };
             match masked {
                 Ok(Some(texture)) => {
@@ -220,17 +221,26 @@ impl Importer<'_> {
                     .push(format!("X_toon_material: _EmissionBlendMask dropped: {e}")),
             }
         }
-        self.uv_slot(x, "_EmissionMap", "_EmissionMap_UVMode", ColorSpace::Srgb)
+        let slot = self.uv_slot(x, "_EmissionMap", "_EmissionMap_UVMode", ColorSpace::Srgb)?;
+        match self.masked(map.map(|m| m.0), None) {
+            Ok(Some(texture)) => Some(TextureSlot { texture, ..slot }),
+            Ok(None) => Some(slot),
+            Err(e) => {
+                self.warnings
+                    .push(format!("X_toon_material: the alpha of _EmissionMap dropped: {e}"));
+                Some(slot)
+            }
+        }
     }
 
-    /// A texture of `map` (white without one) times `mask`, both with their alpha, in linear light and in the size of the
-    /// larger; `None` where the mask is white. Made once for each pair.
-    fn masked(&mut self, map: Option<u32>, mask: u32) -> Result<Option<u32>, String> {
+    /// A texture of `map` times `mask` (each white without one), both with their alpha, in linear light and in the size of the
+    /// larger; `None` where that is `map` as it is. Made once for each pair.
+    fn masked(&mut self, map: Option<u32>, mask: Option<u32>) -> Result<Option<u32>, String> {
         if let Some(done) = self.masked.get(&(map, mask)) {
             return done.clone();
         }
         let done = self.multiplied(map, mask).map(|png| {
-            let name = || self.doc.textures().nth(mask as usize)?.source().name();
+            let name = || self.doc.textures().nth(mask.or(map)? as usize)?.source().name();
             let name = name().unwrap_or("emission").to_owned();
             png.map(|png| self.add_png(name, ColorSpace::Srgb, png))
         });
@@ -238,16 +248,17 @@ impl Importer<'_> {
         done
     }
 
-    fn multiplied(&mut self, map: Option<u32>, mask: u32) -> Result<Option<Vec<u8>>, String> {
-        let mask = self.unity_texels(mask)?;
-        if mask.pixels().all(|p| p.0 == [255; 4]) {
-            return Ok(None);
-        }
+    fn multiplied(&mut self, map: Option<u32>, mask: Option<u32>) -> Result<Option<Vec<u8>>, String> {
+        let mut texels = |t: Option<u32>| t.map(|t| self.unity_texels(t)).transpose();
+        let mask = texels(mask)?.filter(|m| m.pixels().any(|p| p.0 != [255; 4]));
+        let map = texels(map)?;
         let area = |i: &RgbaImage| u64::from(i.width()) * u64::from(i.height());
-        let (large, small) = match map.map(|m| self.unity_texels(m)).transpose()? {
-            None => (mask, None),
-            Some(map) if area(&map) < area(&mask) => (mask, Some(map)),
-            Some(map) => (map, Some(mask)),
+        let (large, small) = match (map, mask) {
+            (None, None) => return Ok(None),
+            (Some(map), None) if map.pixels().all(|p| p[3] == 255) => return Ok(None),
+            (Some(one), None) | (None, Some(one)) => (one, None),
+            (Some(map), Some(mask)) if area(&map) < area(&mask) => (mask, Some(map)),
+            (Some(map), Some(mask)) => (map, Some(mask)),
         };
         let (w, h) = large.dimensions();
         let at = |x: u32, y: u32| match &small {

@@ -348,6 +348,9 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok().filter(|s| !s.contains('\0'))
 }
 
+/// The texture the importer made, `None` where it needed none.
+type Made = Result<Option<u32>, String>;
+
 pub(crate) struct Importer<'a> {
     pub(crate) doc: &'a Gltf,
     resolve: &'a dyn Fn(&str) -> Option<Vec<u8>>,
@@ -376,8 +379,8 @@ pub(crate) struct Importer<'a> {
     texture_map: HashMap<(usize, bool), Option<u32>>,
     /// By image: the texture whose G channel is that image's R channel (`width_from_red`).
     red_widths: HashMap<BlobId, u32>,
-    /// By glTF textures: lilToon's emission map (if any) times its mask (`masked`).
-    masked: HashMap<(Option<u32>, u32), Result<Option<u32>, String>>,
+    /// By glTF textures: lilToon's emission map times its mask, either if any (`masked`).
+    masked: HashMap<(Option<u32>, Option<u32>), Made>,
     blobs: BTreeMap<BlobId, Vec<u8>>,
     warnings: Vec<String>,
     vertices_left: usize,
