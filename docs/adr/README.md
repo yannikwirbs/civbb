@@ -87,5 +87,6 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0205: 0197's table (switches, material slots) and 0063's point 4 (additive body poses).
 - 0206: 0160's merge steps, shared docs and agent type; adds to 0093 (time limit, step times, no second gate on one tree) and 0164.
 - 0207: 0206's "one hanging test held a sprint up for two hours": the PC slept.
+- 0209: 0207's decision (a single call after each tool call does nothing).
 - 0208: `docs/iteration-baseline.md`'s "not pursued: merging each crate's integration tests"; adds to 0093 and 0206.
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).

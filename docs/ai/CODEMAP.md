@@ -669,6 +669,7 @@ Internal deps: none
 - `docs/adr/0206-a-cheaper-sprint-loop.md`: 0206: Sprints refill before they merge, merge with one script, and never gate the same tree twice
 - `docs/adr/0207-the-pc-stays-awake-while-agents-work.md`: 0207: The PC stays awake while agents work
 - `docs/adr/0208-one-test-program-per-crate.md`: 0208: A crate's integration tests are one program
+- `docs/adr/0209-a-process-keeps-the-pc-awake.md`: 0209: A process that ends by itself keeps the PC awake
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

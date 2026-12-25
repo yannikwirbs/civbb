@@ -14,11 +14,12 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 **First for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
 is the guide (ADR 0181). Nothing should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-Code, in this order: #280 (why the gate takes long: alone on the PC, before any worker; its comment has the first numbers), then the hub:
-#275 (packages), #276 (the client's front end; split it first), #279, #277; #267 and #200 are possible now that the node knows accounts.
+Code, in this order, the hub: #275 (packages), #276 (the client's front end; split it first), #279, #277; #267 and #200 are possible now that the node knows accounts.
 Avatar fidelity beside it: #270 (VRChat's default FX mask: check first what runs without the SDK), #281, #278, #283.
 As a sprint: #275 with #278 or #281. #205 needs `corpus/local`: not for a sprint worker. The next sprint is the first with `sprint-worker`,
-`tools/merge.sh` and refill before merge (ADR 0206): compare it with the baseline in `scratch/loop-todo.md` and tick what holds.
+`tools/merge.sh` and refill before merge (ADR 0206): compare it with the baseline in `scratch/loop-todo.md` and tick what holds. #280 stays
+open for its gate median (60 s or less); alone on the PC a gate takes 53 s after a `client` edit, 74 s after a `format` edit (ADR 0208). A
+branch from before 2026-12-25 that adds a test file needs its `mod` line in the crate's `tests/all.rs`; the gate says so.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -113,10 +114,11 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-24 (62): fifth sprint, seven issues closed: #224 (ADR 0187), #243 (ADR 0191), #250 (ADR 0188), #251 (ADR 0186), #253 (ADR 0189),
-  #258 and #203 (ADR 0190). Parity: Megumi's hair better in all four views, the other 924 views equal. Filed #266, #267. Next: #202, #254.
 - 2026-12-24 (63): sixth sprint, seven issues closed: #241, #254 (ADR 0192), #255 (ADR 0193), #264 (ADR 0194), #237 (ADR 0195), #266
   (ADR 0196), #265 (ADR 0197); and a closing node no longer announces leaves (#203). Parity unchanged. Filed #268 to #272. Next: #202, #256.
 - 2026-12-25 (64): seventh sprint, eight issues closed: #256 (ADR 0198), #269 (ADR 0199), #268 (ADR 0200), #273 (ADR 0201), #271 (ADR 0202),
   #239 (ADR 0203), #274 (ADR 0204), #272 (ADR 0205); #212 split into #273 to #276. The loop audit's changes (ADRs 0206, 0207). Filed #273 to
   #283. Next: #202, #280.
+- 2026-12-25 (65): #280, the gate: one integration test program per crate and no empty doctest run (ADR 0208), build work after an edit
+  500 s to 80 s; open until the next sprint's median. #284 fixed: the PC slept despite ADR 0207, a process holds it awake now (ADR 0209).
+  Next: #202, #275.

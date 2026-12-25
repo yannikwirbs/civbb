@@ -1,17 +1,19 @@
 """Context size of the running Claude Code session: a status line, and a hook that says when to wrap up (ADR 0092) and keeps
-the PC awake while agents work (ADR 0207).
+the PC awake while agents work (ADR 0209).
 
 Reads the newest main-thread API usage from the end of the session transcript (input + cache read + cache write
 tokens: what the next call re-reads).
 
     python tools/context.py statusline   # statusLine command: prints "ctx 254k/250k"
     python tools/context.py hook         # PostToolUse hook: one note per 100 k band once the context passes the limit
+    python tools/context.py awake        # what the hook starts: keeps Windows from sleeping for half an hour, then ends
 
 The limit is 250 k tokens (CIVBB_CONTEXT_LIMIT overrides it). Both read Claude Code's JSON on stdin.
 """
 import json
 import os
 import sys
+import time
 
 
 LIMIT = int(os.environ.get("CIVBB_CONTEXT_LIMIT", "250000"))
@@ -40,15 +42,37 @@ def context_tokens(transcript):
     return None
 
 
+AWAKE = 1800  # seconds a holder lives; the hook starts the next one once the last is AWAKE / 3 old
+
+
 def stay_awake():
-    """Restarts Windows' idle timer once, as a key press would. Nothing stays set, so the PC still sleeps after the work ends."""
-    if sys.platform == "win32":
-        import ctypes
-        ctypes.windll.kernel32.SetThreadExecutionState(1)  # ES_SYSTEM_REQUIRED without ES_CONTINUOUS
+    """Has a process of its own keep Windows awake: a request ends with the process that made it, and one without
+    ES_CONTINUOUS does nothing (ADR 0209). So the PC sleeps again half an hour after the work at the latest."""
+    if sys.platform != "win32":
+        return
+    mark = os.path.join(os.environ.get("TEMP", "."), "civbb-awake")
+    try:
+        if time.time() - os.path.getmtime(mark) < AWAKE / 3:
+            return
+    except OSError:
+        pass
+    with open(mark, "w"):
+        pass
+    import subprocess  # 10 ms that most calls don't need
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "awake"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, cwd=os.environ.get("TEMP"))
+
+
+def hold_awake():
+    import ctypes
+    ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    time.sleep(AWAKE)
 
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    if mode == "awake":
+        return hold_awake()
     try:
         data = json.load(sys.stdin)
     except json.JSONDecodeError:
