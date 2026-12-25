@@ -65,7 +65,7 @@ namespace Civbb.Exporter
                 new Dictionary<string, (int, AnimatorControllerParameterType)>();
             readonly Dictionary<AnimationClip, int> clipIndex = new Dictionary<AnimationClip, int>();
             readonly HashSet<string> muscles = Muscles();
-            int states, subMachines, circles, machineBehaviours, mutedTransitions, lostTransitions, syncedLayers, typeClashes,
+            int states, subMachines, circles, mutedTransitions, lostTransitions, syncedLayers, typeClashes,
                 emptyMotions, mirroredClips, offsetClips, curves, objectCurves, slotCurves, componentCurves, bakedSegments,
                 jumps, emptyLayers, sdkClips, behaviours, otherReferences;
             int emptyClip = -1;
@@ -95,7 +95,6 @@ namespace Civbb.Exporter
             public void Lost(Action<string, int> skip)
             {
                 skip("way through sub-state machines that leads back to itself", circles);
-                skip("behaviour of a state machine", machineBehaviours);
                 skip("transition without a target or parameter", lostTransitions);
                 skip("synced animator layer", syncedLayers);
                 skip("parameter with two types", typeClashes);
@@ -182,7 +181,6 @@ namespace Civbb.Exporter
             {
                 var flat = new MachineExport(root, Conditions);
                 subMachines += flat.Machines - 1;
-                machineBehaviours += flat.Behaviours;
                 states += flat.States.Count;
                 var body = new List<string>();
                 foreach (var (s, owner) in flat.States)
@@ -195,7 +193,7 @@ namespace Civbb.Exporter
                         $"\"time_param\":{Param(s.timeParameterActive, s.timeParameter)}," +
                         $"\"write_defaults\":{Bool(s.writeDefaultValues)}," +
                         $"\"mirror\":{Bool(s.mirror)},\"mirror_param\":{Param(s.mirrorParameterActive, s.mirrorParameter)}," +
-                        $"\"transitions\":[{Transitions(s.transitions, t => flat.Dest(t, owner))}],\"behaviours\":[{Behaviours(s.behaviours)}]}}");
+                        $"\"transitions\":[{Transitions(s.transitions, t => flat.Dest(t, owner))}],\"behaviours\":[{Behaviours(flat.Behaviours(s, owner))}]}}");
                 }
                 if (body.Count == 0)
                 {

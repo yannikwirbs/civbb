@@ -156,7 +156,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   to `crates/pipeline/tests/unity/`. The 13 local exports are older: only Ostgaroa has a scaled root (1, 1, 1.2), and once it is exported
   again its references need rendering again too (`Reference.cs` keeps the scale now).
 - Sub-state machines (#278, ADR 0211): `MachineExport.cs` lists their states flat and writes each used entry and exit as a junction
-  (`StateMachine::junctions`). Behaviours of machines are listed as a loss. A layer without them has no junctions and exports as before.
+  (`StateMachine::junctions`), and a machine's behaviours to every state in it. A layer without them has no junctions and exports as before.
   The local exports are older and have them flattened. `Machines.Record` (`tools/unity-truth`) plays controllers written as text.
 
 ## Compiler (`civbb-pipeline`)
