@@ -162,6 +162,10 @@ CREATE TABLE closing (
     node TEXT NOT NULL
 );
 ",
+    "
+-- Since when its node has said without a break that nobody is in it; NULL: somebody is, may be on the way, or nobody knows.
+ALTER TABLE instances ADD COLUMN empty_since BIGINT;
+",
 ];
 
 /// An account as others see it.

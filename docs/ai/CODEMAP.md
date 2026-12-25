@@ -265,7 +265,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/rates.rs`: How often an address or an account may ask, and for how much at once: token buckets and seats in memory, and whose address a
 - `src/server.rs`: Accepts connections and speaks HTTP/1.1 on them, within limits on their number, age and slowness. `axum::serve` has none.
 - `src/settings.rs`: The binary's settings: the config file (`hub.example.toml` lists every key) and the command line's flags over it.
-- `src/tidy.rs`: What the hub does without being asked: it has nodes close the instances that are gone here (ADR 0215).
+- `src/tidy.rs`: What the hub does without being asked: it closes instances that nobody is in (ADR 0216), and has nodes close those that are gone
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/api.rs`: The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
 - `tests/client/mod.rs`: A client for the hub's tests: raw HTTP over loopback, a device key, and a check of every answer against `openapi.json`.
@@ -273,6 +273,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/fetch.rs`: The hub's own client and the game's loader against a hub (#275, ADR 0210): one account uploads, another one's client finds the
 - `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
+- `tests/tidy.rs`: Instances that nobody is in (#279, ADR 0216): the hub closes them after a while, unless their node does not say who is there. With
 
 ## `crates/hub-client` (civbb-hub-client)
 
@@ -708,6 +709,7 @@ Internal deps: none
 - `docs/adr/0213-a-seat-is-kept-for-who-comes-back.md`: 0213: A player whose line was lost keeps its seat for 20 s, and a secret or its account gets it back
 - `docs/adr/0214-what-of-liltoon-and-uts2-is-read-and-what-is-reported.md`: 0214: What of lilToon and UTS2 is read and what is reported
 - `docs/adr/0215-devices-and-the-end-of-an-account.md`: 0215: A new device shows a code, an account's device takes it, and deleting an account waits for no node
+- `docs/adr/0216-empty-instances-close.md`: 0216: An instance closes for good after 15 minutes without anybody in it
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

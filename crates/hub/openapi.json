@@ -183,7 +183,7 @@
       },
       "post": {
         "summary": "Open an instance",
-        "description": "It goes to the first of the hub's nodes that takes it and stays until its owner closes it. Errors: `too_many` (an account has three at most), `node_full`, `node_unreachable`.",
+        "description": "It goes to the first of the hub's nodes that takes it and stays until its owner closes it or nobody has been in it for 15 minutes. Then it is gone from the list, and its links lead nowhere. Errors: `too_many` (an account has three at most), `node_full`, `node_unreachable`.",
         "security": [{ "session": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Open" } } } },
         "responses": {
@@ -220,7 +220,7 @@
     "/v1/guests": {
       "post": {
         "summary": "Use a link's code: become a guest of its instance",
-        "description": "A guest may join until the instance is closed, without the link. Within the link's time the same account can send the code again; that uses nothing up. Error: `link` (unknown, expired, or it has let in as many as it may).",
+        "description": "A guest may join until the instance is closed, without the link. Within the link's time the same account can send the code again; that uses nothing up. Error: `link` (unknown, expired, it has let in as many as it may, or its instance is closed).",
         "security": [{ "session": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Enter" } } } },
         "responses": {
