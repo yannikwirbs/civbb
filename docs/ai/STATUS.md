@@ -11,15 +11,16 @@ recheck (#174) only.
 The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-full-review.md` has the table. All its high findings
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
 
-**First for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
-is the guide (ADR 0181). Nothing should be built on voice, eyes or the mirror before somebody has heard and seen them.
+**First: #285, the toy box**, before #202: the owner wants something to show at the first meeting (2026-12-25). Read the issue's last comment: part 1 is
+a menu page of the host's items, spawning, holding, handing over and putting down; it has to work without a hub, with everything in the zip of
+`cargo xtask pack`. ADR first, then split it. A new wire is protocol version 5.
 
-Code, in this order, the hub: #275 (packages), #276 (the client's front end; split it first), #279, #277; #267 and #200 are possible now that the node knows accounts.
-Avatar fidelity beside it: #270 (VRChat's default FX mask: check first what runs without the SDK), #281, #278, #283.
-As a sprint: #275 with #278 or #281. #205 needs `corpus/local`: not for a sprint worker. The next sprint is the first with `sprint-worker`,
-`tools/merge.sh` and refill before merge (ADR 0206): compare it with the baseline in `scratch/loop-todo.md` and tick what holds. #280 stays
-open for its gate median (60 s or less); alone on the PC a gate takes 53 s after a `client` edit, 74 s after a `format` edit (ADR 0208). A
-branch from before 2026-12-25 that adds a test file needs its `mod` line in the crate's `tests/all.rs`; the gate says so.
+**Then for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
+is the guide (ADR 0181). Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
+
+Code after that, the hub: #276 (the client's front end; split it first; ADRs 0210 and 0213 say what it has to do), #289 (cache limit). Avatar
+fidelity beside it: #270 (VRChat's default FX mask: check first what runs without the SDK), #283, #293. #286 (stall tests on a loaded PC) saves
+sprints a gate. #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
