@@ -685,7 +685,15 @@ impl Importer<'_> {
             // `UCTS_Outline.cginc`: millimetres times the sampler's R channel.
             let width_tex = width_tex.map(|s| self.width_from_red(s));
             let color = p.rgb("_Outline_Color", [0.5, 0.5, 0.5, 1.0]);
-            t.outline = Some(outline(p.f("_Outline_Width", 0.0) * 0.001, color, width_tex));
+            // By position it pushes twice the width away from the renderer's origin, a direction the model has not.
+            let on = |k: &str| x.keywords.iter().any(|w| w == k);
+            let by_position = on("_OUTLINE_POS") && !on("_OUTLINE_NML");
+            let width = p.f("_Outline_Width", 0.0) * if by_position { 0.002 } else { 0.001 };
+            if by_position && width != 0.0 {
+                self.warnings
+                    .push("X_toon_material: UTS2 outline by position (_OUTLINE_POS) is drawn along the normals".into());
+            }
+            t.outline = Some(outline(width, color, width_tex));
         }
         t
     }
