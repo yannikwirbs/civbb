@@ -5,6 +5,7 @@ mod audio;
 mod cli;
 mod collapse;
 mod common;
+mod emission;
 mod exporter;
 mod gltf_import;
 mod gltf_material;
