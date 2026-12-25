@@ -75,3 +75,8 @@ Gbit/s of uplink fills after 7 (crowds) to 11 (spread out). Bandwidth is the lim
 | 80, 8 speakers | 19.8 | 39,757 | 15.58 | 2.15 | 0.81 | voice 0.30 / 1.27 / 3.07 |
 
 As on 2026-12-22, with no player lost.
+
+### 2026-12-25, kept seats (#267, ADR 0213)
+
+`--seconds 10` (8 with speakers); the node without a hub: 80 players 10.50 MB/s out, 0.33 cores, latency 12.6 / 31.5 / 33.9 ms; with all 80 speaking
+17.26 MB/s, 1.60 cores, voice 0.19 / 1.73 / 6.41 ms. As before, with no player lost.

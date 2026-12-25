@@ -20,7 +20,7 @@ is the guide (ADR 0181). Nothing else should be built on voice, eyes or the mirr
 
 Code after that, the hub: #276 (the client's front end; split it first; ADRs 0210 and 0213 say what it has to do), #289 (cache limit). Avatar
 fidelity beside it: #270 (VRChat's default FX mask: check first what runs without the SDK), #283, #293. #286 (stall tests on a loaded PC) saves
-sprints a gate. #205 needs `corpus/local`: not for a sprint worker.
+sprints a gate; #280 stays open for its median (gates on main took 78 to 288 s beside three workers, 60 s wanted). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -46,7 +46,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s64-272` (equal to s63-265 in all 928 views).
+  Last full run: `corpus/local/unity-ref/scores/s66-278` (equal to s64-272 but for 7 views of Tessakuchan, all better).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -70,7 +70,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     `scratch/microphone-before.wav` and `-after.wav`. With a second person and `--voice open`, one on speakers: does the other
     hear themselves, are words swallowed when both talk? On headphones: is the start of a sentence cut? Toggles: Voice, Microphone.
   - Reconnecting (#203): pull one side's Wi-Fi for a minute: after about 10 s the title says "reconnecting", 5 s later the others
-    vanish; back on, within 15 s you are in the same spot, seen and heard. Stop the node for half a minute and start it again:
+    vanish; back on, within 15 s you are in the same spot, seen and heard. For the other side (#267) you stand still, then go on under the same
+    number, still muted if they muted you; after about 30 s away you vanish and come back under a new number, still muted. Stop the node for half a minute and start it again:
     everyone returns by themselves. Let a PC or headset sleep while in an instance. Is the menu's "Voice (reconnecting)" enough in VR?
   - Materials and mirrored parts (#251, #253): AliciaSolid's face is lit, Seed-san's clothes show folds, VRM_COKORO's yellow glows
     less. An accessory mirrored by scale X = -1 with a single-sided material looks as in Unity, and its PhysBones hang and swing like
@@ -98,7 +99,11 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - In the headset (#247, #248): lying on your back and bending far down before the mirror the avatar doesn't spin; Seated, then My
     height keeps the view; hands close to the face stay visible with a small and a large avatar; with the headset off for a
     minute while someone joins, voices go on.
-  - Hub (#274): two accounts meet by an invite link; the steps are in `crates/hub/README.md` and `examples/visit.rs`.
+  - Hub (#274): two accounts meet by an invite link; the steps are in `crates/hub/README.md` and `examples/visit.rs`. Then (#275) `civbb upload`
+    with one account, and join with two viewers, the second with `--cache <dir> --hub <url> --account <key file>`: it shows the first one's avatar by
+    itself. Keep a copy of the hub's `package.key`: without it every package has to be uploaded again.
+  - Sub-state machines (#278): export an avatar with toggles or gestures built from nested machines again and go through its menu. On any
+    avatar change gestures quickly and watch the hands: a gesture within the 0.1 s fade of the last one now waits for its end.
   - An avatar resized by its root, and one with an outfit switched by the Mesh Renderer's checkbox (#256): export both again; size, eye
     height and hands are right, the outfit starts hidden and toggles. An animated Poiyomi or lilToon emission is as bright as in Unity (#239).
     Toggles that fade show both parts during the fade (#272).
@@ -115,11 +120,12 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-24 (63): sixth sprint, seven issues closed: #241, #254 (ADR 0192), #255 (ADR 0193), #264 (ADR 0194), #237 (ADR 0195), #266
-  (ADR 0196), #265 (ADR 0197); and a closing node no longer announces leaves (#203). Parity unchanged. Filed #268 to #272. Next: #202, #256.
 - 2026-12-25 (64): seventh sprint, eight issues closed: #256 (ADR 0198), #269 (ADR 0199), #268 (ADR 0200), #273 (ADR 0201), #271 (ADR 0202),
   #239 (ADR 0203), #274 (ADR 0204), #272 (ADR 0205); #212 split into #273 to #276. The loop audit's changes (ADRs 0206, 0207). Filed #273 to
   #283. Next: #202, #280.
 - 2026-12-25 (65): #280, the gate: one integration test program per crate and no empty doctest run (ADR 0208), build work after an edit
   500 s to 80 s; open until the next sprint's median. #284 fixed: the PC slept despite ADR 0207, a process holds it awake now (ADR 0209).
   Next: #202, #275.
+- 2026-12-25 (66): eighth sprint, the first with `sprint-worker`: eight issues closed: #282, #281 (ADR 0212), #275 (ADR 0210), #267 (ADR 0213),
+  #288 (ADR 0214), #277 (ADR 0215), #279 (ADR 0216), #278 (ADR 0211), and #287 filed for a cloud session. Protocol 4. The PC stayed awake. Filed
+  #286 to #295. Next: #285 (the owner's wish), then #202.
