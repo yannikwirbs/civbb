@@ -3,6 +3,7 @@
 //! outlines around a cube (ADR 0034); and the bloated corpus avatar drawn without validation errors. Skips without a
 //! Vulkan device.
 
+use crate::common::{SIZE, assert_near, context, material, pixel, quad, render, render_views, toon, unlit};
 use civbb_format::Document;
 use civbb_format::material::{
     AlphaMode, ColorAdjust, Emission, LightClamp, Matcap, MatcapBlend, MaterialModel, Outline, Pbr, Rim, RimShade,
@@ -11,8 +12,6 @@ use civbb_format::material::{
 use civbb_format::mesh::{Mesh, Submesh};
 use civbb_render::material::pack;
 use civbb_render::{Capacity, Context, MaterialId, Scene, View, vk};
-mod common;
-use common::{SIZE, assert_near, context, material, pixel, quad, render, render_views, toon, unlit};
 
 #[test]
 fn draws_quads_with_each_shader_depth_textures_and_blending() {

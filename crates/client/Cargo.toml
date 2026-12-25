@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
 
 [dependencies]
 basisu = "0.1.1"
@@ -56,3 +58,15 @@ workspace = true
 name = "civbb-client"
 path = "src/main.rs"
 required-features = ["parity"]
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "alloc"
+path = "tests/alloc.rs"
+
+[[test]]
+name = "decode"
+path = "tests/decode.rs"

@@ -786,7 +786,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - `device::Output::start(mixer, report)`: thread `civbb-audio` holds the cpal stream on the default device, reopens it
   when cpal ends it (WASAPI: `StreamInvalidated` on a new default), steps the mixer by the clock without a device, retries
   each second; `latency()`. The callback thread joins Windows' "Pro Audio" class.
-  Loopback check (audible): `cargo test -p civbb-audio --test device -- --ignored --nocapture` (440 Hz back, 32 ms).
+  Loopback check (audible): `cargo test -p civbb-audio --test all device:: -- --ignored --nocapture` (440 Hz back, 32 ms).
 - Voice (ADR 0161): `opus` (ropus 0.12.18; any bytes decode to one frame within ±1, a panic ends that voice only),
   `capture` (microphone to 20 ms mono frames), `resample`, `playout` (jitter buffer), `speaker` (packets to mixer source,
   `fill` every 5 ms outside the callback), `device::Microphone` (follows the default input).

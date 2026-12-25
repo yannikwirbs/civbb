@@ -1,19 +1,17 @@
 //! The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
 //! instance tells its players, the admin API wants its token, and the metrics move under a session.
 
-mod client;
-
 use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use crate::client::{Client, WAIT, send_until_acked};
 use civbb_node::admin::{self, Instance, Open, Player};
 use civbb_node::manager::{Limits, OpenError};
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{AvatarId, ClientControl, InstanceId, Refusal, ServerControl, VERSION};
-use client::{Client, WAIT, send_until_acked};
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 

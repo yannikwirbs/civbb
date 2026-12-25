@@ -9,5 +9,7 @@ slow-timeout = { period = "60s", terminate-after = 3 }
 stall = { max-threads = 6 }
 
 [[profile.default.overrides]]
-filter = 'package(civbb-client) and binary(stall)'
+filter = 'package(civbb-client) and test(/^stall::/)'
 test-group = 'stall'
+# Long and limited to six at a time: started last, they would run on alone at the end.
+priority = 100

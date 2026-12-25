@@ -1,0 +1,11 @@
+//! Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
+
+mod common;
+mod device;
+mod draw;
+mod forward;
+mod graph;
+mod mirror;
+mod overlay;
+mod select;
+mod skin;

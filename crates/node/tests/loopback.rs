@@ -11,9 +11,7 @@ use civbb_protocol::{
 };
 use tokio::time::timeout;
 
-mod client;
-
-use client::{Client, WAIT, send_until_acked};
+use crate::client::{Client, WAIT, send_until_acked};
 
 fn node(max_players: usize) -> Node {
     Node::start(Config {

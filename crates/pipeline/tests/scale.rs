@@ -2,8 +2,7 @@
 //! (recorded by `tools/unity-truth/Assets/Editor/Scales.cs`), a generated avatar full of such parts drawn like one whose
 //! vertices are where they belong, and the same after every compiler stage.
 
-mod common;
-
+use crate::common::{same_look, valid};
 use base64::Engine;
 use civbb_client::parity::{self, Reference, Side, placed};
 use civbb_client::view::{decode_textures, skin_matrices};
@@ -16,7 +15,6 @@ use civbb_format::math::{Mat4, Vec3};
 use civbb_format::package::Platform;
 use civbb_format::{Document, Package, ReadLimits, SigningKey};
 use civbb_pipeline::{Imported, Limits, collapse, compile, import, lod, merge, prune};
-use common::{same_look, valid};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

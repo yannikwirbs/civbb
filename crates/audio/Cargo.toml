@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
 
 [dependencies]
 # The visemes (ADR 0172).
@@ -45,3 +47,11 @@ harness = false
 
 [lints]
 workspace = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "alloc"
+path = "tests/alloc.rs"

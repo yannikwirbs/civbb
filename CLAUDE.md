@@ -37,7 +37,8 @@ CIVBB is a social VR platform on a custom Rust + Vulkan engine. The product spec
 Use these helpers, not raw command lines: each prints one line on success and only the relevant lines on failure.
 
 - Build: `cargo build --workspace` (dev profile: workspace crates at opt-level 1, dependencies at 2). `--release` only for timings.
-- Quick test: `cargo xtask test` (crates changed since `HEAD` and their dependents). One test file: `cargo test -p <crate> --test <file> --quiet`.
+- Quick test: `cargo xtask test` (crates changed since `HEAD` and their dependents). One test file: `cargo test -p <crate> --test all <file>:: --quiet`
+  (ADR 0208; a new test file is a `mod` line in the crate's `tests/all.rs`).
 - Full gate before every commit: `cargo fmt --all && cargo xtask ci`. `.githooks/pre-push` runs it on push,
   except for exactly the tree it last passed on (ADR 0206; once per clone: `git config core.hooksPath .githooks`).
 - Unity: `tools/unity-batch.sh <project> <Class.Method> [args]` (the method must exit itself; `Muscles.Record` still needs `unity run`).

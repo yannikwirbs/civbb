@@ -74,7 +74,7 @@ while IFS='|' read -r name prefab; do
 done < corpus/local/unity-glb/exports.txt
 ```
 
-Then `cargo test -p civbb-pipeline --test unity_export --test gltf_import`.
+Then `cargo test -p civbb-pipeline --test all -- unity_export:: gltf_import::`.
 
 ## Reference renders and Unity parity (ADR 0048)
 

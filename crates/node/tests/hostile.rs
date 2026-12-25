@@ -9,9 +9,7 @@ use civbb_node::{Config, Node, dev};
 use civbb_protocol::{ClientControl, InstanceId, Refusal, ServerControl, VERSION, frame};
 use tokio::time::timeout;
 
-mod client;
-
-use client::{Client, WAIT, prioritise};
+use crate::client::{Client, WAIT, prioritise};
 
 const JOIN: ClientControl = ClientControl::Join {
     instance: InstanceId(1),

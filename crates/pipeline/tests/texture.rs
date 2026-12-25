@@ -541,7 +541,7 @@ fn compress_caps_per_platform() {
 /// Builds each local VRM avatar (gitignored `corpus/local/vrm/`) as `civbb build` does: atlased texels match
 /// exactly, colours at every vertex UV after KTX2 stay within codec error of the source, and the package shrinks.
 /// Ignored by default: it encodes every local VRM through the codec ladder (about two minutes, and CI has no
-/// corpus/local). Run `cargo test --release -p civbb-pipeline --test texture -- --ignored` after changing the atlas
+/// corpus/local). Run `cargo test --release -p civbb-pipeline --test all texture:: -- --ignored` after changing the atlas
 /// or texture stages.
 #[test]
 #[ignore = "encodes every local VRM (about 2 min): run with --ignored after changing atlas or texture"]

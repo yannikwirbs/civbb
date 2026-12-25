@@ -2,8 +2,7 @@
 //! while the voice stays, also when both sides talk, the clocks drift or a device changes; quiet voices are raised to where
 //! the listener's normaliser leaves them alone; and with everything off nothing changes.
 
-mod made;
-
+use crate::made::{level, random, rms, voice};
 use civbb_audio::capture;
 use civbb_audio::device::{Microphone, Output};
 use civbb_audio::level::Normaliser;
@@ -11,7 +10,6 @@ use civbb_audio::mixer::{Spec, mixer};
 use civbb_audio::opus::FRAME;
 use civbb_audio::process::{Parts, Processor};
 use civbb_audio::{CHANNELS, RATE};
-use made::{level, random, rms, voice};
 
 const SECOND: usize = RATE as usize;
 /// What an output device takes at once: 10 ms.
@@ -411,7 +409,7 @@ fn write_wav(path: &std::path::Path, sound: &[f32]) {
     std::fs::write(path, file).expect("the file is written");
 }
 
-/// `cargo test --release -p civbb-audio --test process by_hand -- --ignored --nocapture`: records the default microphone for 25 s,
+/// `cargo test --release -p civbb-audio --test all by_hand -- --ignored --nocapture`: records the default microphone for 25 s,
 /// from the tenth on with a generated voice on the speakers, and writes what it gave and what would be sent to
 /// `scratch/microphone-before.wav` and `-after.wav`, to be listened to.
 #[test]

@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
 
 [dependencies]
 civbb-core.workspace = true
@@ -17,3 +19,7 @@ workspace = true
 civbb-corpus.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

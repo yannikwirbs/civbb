@@ -31,6 +31,7 @@ Internal deps: civbb-core, civbb-format
 - `src/tracking.rs`: Tracker input and calibration (design doc §7 and §17, ADRs 0113, 0144): device poses by role in tracking space,
 - `tests/action.rs`: Platform values (ADR 0096) and state actions (ADR 0011): names and types, entry operations, owner-only actions,
 - `tests/additive.rs`: Additive layer groups (ADR 0197) where the golden cases cannot look: the rest pose's height and material slots.
+- `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/audio.rs`: Audio events of the animator (ADR 0162): when states enter and exit, as recorded in Unity, and which clip and
 - `tests/bind.rs`: Compile-time binding and clip sampling: slot sharing, defaults, unbound reports, rotation grouping, Euler order,
 - `tests/blend.rs`: Blend tree weights, hand-derived (ADR 0009): 1D, 2D simple directional, freeform cartesian and polar gradient
@@ -73,6 +74,7 @@ Internal deps: civbb-format
 - `src/resample.rs`: A windowed-sinc resampler for one channel (ADR 0161): brings a microphone to 48 kHz and plays a voice a little faster
 - `src/spatial.rs`: Where a source is heard from (design doc §13, ADR 0165): each ear's response to its direction, measured on a dummy head,
 - `src/speaker.rs`: One voice from its packets to the mixer (ADR 0161): jitter buffer, decoder, guard against blasts (ADR 0176), what its mouth
+- `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/alloc.rs`: The audio callback's rule (ADR 0158): rendering allocates and frees nothing, not when sources come or go either. A
 - `tests/capture.rs`: What a device records becomes 20 ms frames of one channel at 48 kHz with the right times (ADR 0161), whatever its format.
 - `tests/clip.rs`: Clips from their packets to the mixer (ADR 0169), stepped by hand: they play whole and from anywhere, loop without a gap,
@@ -138,6 +140,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
 - `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131, 0144): the controllers' sticks move and turn
 - `src/xr.rs`: The headset (ADRs 0122 to 0124): the OpenXR runtime creates the Vulkan instance and device through
+- `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/alloc.rs`: Island steps and whole frames allocate nothing on the heap after warm-up (design doc §5 "Scheduling rules", #135,
 - `tests/bench.rs`: `civbb-client bench` end to end: a tiny run prints a JSON report with one run per worker count, of a corpus
 - `tests/controller.rs`: The character controller over the test world (ADR 0110, #144): stairs and the 30° ramp climb to the platform on
@@ -196,6 +199,7 @@ Internal deps: civbb-core, civbb-format
 - `src/rig.rs`: Compiles an avatar's chains into one flat particle list, parents first, with per-particle parameters (ADR 0049).
 - `src/solver.rs`: Steps an avatar's chains against the animated pose and writes the simulated rotations back into the local pose:
 - `src/world.rs`: Where the solver sees an avatar's nodes: a [`Pose`] each, and below mirrored or uneven scales the shape it lacks, so
+- `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/contact.rs`: Contact conformance, hand-derived from ADR 0017: receiver types, tags, self and others, permits, local-only,
 - `tests/solver.rs`: Chain solver behaviour in closed form or by property (ADR 0049; the SDK replay is `vrc_physbone.rs`): rest,
 - `tests/vrc_contact.rs`: Contacts (ADR 0017, 0047): every case recorded from the VRChat SDK's own contact runtime
@@ -280,6 +284,7 @@ Internal deps: civbb-protocol
 - `src/settings.rs`: The binary's settings: the config file (`node.example.toml` lists every key) and the command line's flags over it.
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
 - `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
+- `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.
 - `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
@@ -327,6 +332,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format
 - `src/renumber.rs`: One remap of curve targets and avatar mask nodes for every stage that renumbers nodes, meshes, blend shapes or
 - `src/report.rs`: The per-avatar report: counts after every compiler stage, the package size and measured times, as JSON and
 - `src/texture.rs`: Compiler stage 4 texture compression: images capped per platform and encoded to KTX2 with Basis Universal, UASTC
+- `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/audio.rs`: Audio through the whole compiler (ADR 0162): a package holds only Opus clips, each where its index says, and a clip
 - `tests/cli.rs`: `civbb` end to end: keygen, build (pruning, atlasing, merging, LOD chain, compression; ADRs 0026, 0027, 0029, 0031)
 - `tests/collapse.rs`: Toggle collapsing (ADR 0028): the corpus avatars' toggle layers become one direct blend tree layer, layers that
@@ -393,6 +399,7 @@ Internal deps: civbb-core, civbb-format
 - `src/skin.rs`: Compute skinning and sparse blendshapes: once per mesh per frame, applying only shapes with non-zero weight
 - `src/swapchain.rs`: The window's swapchain: format and size choice, its images and views, and one "rendered" semaphore per image.
 - `src/texture.rs`: Bindless textures: one descriptor array of sampled images that every draw indexes by number, filled as
+- `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/common/mod.rs`: What the draw tests share: a device, quads and materials, and a frame drawn into an image and read back.
 - `tests/device.rs`: On a real device, headless: a two-pass graph clears an image and clears half of it again, the copy back reads
 - `tests/draw.rs`: The GPU-driven forward pass on a real device (ADR 0023): quads through skinning, shared buffers, bindless
@@ -661,6 +668,7 @@ Internal deps: none
 - `docs/adr/0205-reference-poses-switches-and-materials-in-layers.md`: 0205: Reference poses, switches and materials in animator layers
 - `docs/adr/0206-a-cheaper-sprint-loop.md`: 0206: Sprints refill before they merge, merge with one script, and never gate the same tree twice
 - `docs/adr/0207-the-pc-stays-awake-while-agents-work.md`: 0207: The PC stays awake while agents work
+- `docs/adr/0208-one-test-program-per-crate.md`: 0208: A crate's integration tests are one program
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

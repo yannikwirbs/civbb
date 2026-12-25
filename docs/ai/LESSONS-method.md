@@ -143,3 +143,7 @@ run that takes minutes.
   races (60 clients instead of 2 showed a closing node's leaves in 1 of 9 runs), then count failures before and after the fix (#203).
 - A reference made from our own hand-off proves nothing about what we handed over: Unity "showed" Cokoro's monitor on because our
   `rig` had rounded its default up (#269). Look in `rig.json` before believing a regression, or a match.
+- Never try another linker or `RUSTFLAGS` in the usual `target/`: cargo relinks the macro libraries, which a running rust-analyzer holds
+  open (`permission denied`, `LNK1104`), and then the normal build fails too. Use an own `--target-dir`. Repair: rename the named
+  `.dll` files under `target/debug/build` (Windows allows that for loaded ones) and build again (#280).
+- `cargo test --workspace --no-run --timings` shows why a build is slow: compare the sum of its units with the longest chain (#280).
