@@ -24,6 +24,9 @@ const GROW: f64 = 0.2;
 const SHRINK: f64 = 0.05;
 /// How far past its newest pose a player is extrapolated, in microseconds; it holds after that.
 const EXTRAPOLATE: i64 = 100_000;
+/// How long after its newest pose a player that holds stands still, in microseconds: its line is dead, not late, and it would walk on
+/// the spot until it is back (ADR 0213).
+const STILL: i64 = 1_000_000;
 /// Poses kept at most: a sender at the node's rate limit over the longest delay, and then some.
 const POSES: usize = 64;
 /// Root speed in m/s past which two poses are a teleport, stepped rather than interpolated (the node's limit).
@@ -53,6 +56,8 @@ pub struct Playback<'a> {
     pub b: &'a Pose,
     /// Where between them.
     pub t: f32,
+    /// No pose has come for so long that the player is shown standing still.
+    pub still: bool,
 }
 
 impl Buffer {
@@ -121,10 +126,12 @@ impl Buffer {
             self.poses.pop_front();
         }
         let p = &self.poses;
+        let still = p.back().is_some_and(|(newest, _)| at - newest > STILL);
         let hold = |i: usize| Playback {
             a: &p[i].1,
             b: &p[i].1,
             t: 0.0,
+            still,
         };
         let between = |i: usize, at: i64| {
             let ((ta, a), (tb, b)) = (&p[i], &p[i + 1]);
@@ -132,7 +139,7 @@ impl Buffer {
             let jump = JUMP_SPEED * (tb - ta) as f32 / 1e6 + JUMP_SLACK;
             // A teleport steps at the later pose's time.
             let t = if distance(a, b) > jump { t.floor().min(1.0) } else { t };
-            Playback { a, b, t }
+            Playback { a, b, t, still }
         };
         Some(match p.len() {
             0 => return None,
@@ -156,7 +163,7 @@ fn distance(a: &Pose, b: &Pose) -> f32 {
 impl Playback<'_> {
     /// Writes the pose at `t` into `out`, all but its parameters (which [`super::remote::blend`] interpolates by
     /// type): positions, rotations, angles, weights and speeds blend, choices and flags step at `b`'s time, an
-    /// optional field present on one side only steps.
+    /// optional field present on one side only steps. Who stands still has no speed and says nothing.
     pub fn lerp(&self, out: &mut Pose) {
         let (a, b, t) = (self.a, self.b, self.t);
         let later = t >= 1.0;
@@ -228,6 +235,10 @@ impl Playback<'_> {
             voice: unit(pa.voice, pb.voice),
             ..*choice
         };
+        if self.still {
+            let p = &mut out.platform;
+            (p.velocity, p.angular_y, p.voice) = ([0; 3], 0, 0);
+        }
     }
 }
 
