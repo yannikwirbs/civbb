@@ -984,7 +984,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   slow heads). `api.rs`: the `routes()` table, `guard` around everything (address rate, `patience` 10 s), extractors `Body<T>` and `Me`
   (session). `credentials.rs`: `Challenges` (stateless until used), signed texts, hashes. `rates.rs`: `Limit` buckets in memory, `client`
   (trusted proxies). `db.rs`: all SQL, `STEPS` (never edit one that ran), one row per pair in `friendships`; blocks (#204) get their own
-  table; `accounts.age_status` unused (D6). `error.rs`: every refusal's status and code. A new route goes into `routes()` and
+  table; `accounts.age_status` unused (D6). `Me` holds account and device. `error.rs`: every refusal's status and code. A new route goes into `routes()` and
   `openapi.json`. Tests: `tests/api.rs`; `tests/client/mod.rs` checks answers against the description. `BODY` (4 KiB), `patience` and
   `server::AGE` apply to every route but packages'. Clients sign the host they connect to (#276).
 - Instances of a hub (#274, ADR 0204): `protocol::token` (`Claims::sign`, `Token::verify`, `LIFE` 60 s), `protocol::hex`;
@@ -995,6 +995,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   needed and answers token, address, certificate. Client: `net::Place`, `net::ticket`, `view --ticket`; once the token is
   used (`Far::spent`) the link comes back by its key, and ends with `Refused(Token)` when the seat is gone: a new token is #276's. Tests: `node/tests/tokens.rs`, `client/tests/hub.rs` (uses the hub's test client by
   `#[path]`). By hand: `crates/hub/examples/visit.rs`.
+- Devices and the end of an account (#277, ADR 0215): `db/devices.rs`, `api/devices.rs`. A device without an account posts name, key and
+  signature to `/v1/device-codes` and shows the code (row in `device_requests`); a signed-in one of that account posts it to `/v1/devices`;
+  the new one polls sign-in. `civbb-hub recover` does the same for the operator and removes the other devices. `Db::delete_account` moves
+  the instances to the table `closing`, keeps the name in `freed_names` for 90 days; `tidy.rs` (`Hub::keep_tidy`, every `Config::tidy`, or at
+  once by `Hub::forgotten`) has the nodes close what is in `closing`. A row for an account that is gone fails its foreign key, which
+  `Error::from` turns into `session`. `civbb-hub-client` has all calls. Tests: `hub/tests/devices.rs`; `hub/tests/node.rs` is a stand-in
+  for a node's admin API that can be `away`.
 - Packages on the hub (#275, ADR 0210): `api/packages.rs` (upload: length, seat, room, `Store::receive`, `check::run`, `Upload::sign`,
   `Db::add_package`), `packages.rs` (files, `Sending` body, `transfer` time for a size, `PackageConfig` = `[packages]` in `hub.toml`),
   `db/packages.rs`. `check.rs`: `run` starts `Config::checker` (the binary itself; tests: `CARGO_BIN_EXE_civbb-hub`) as `civbb-hub check

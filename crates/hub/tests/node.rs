@@ -1,0 +1,112 @@
+//! A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
+//! one is in `crates/client/tests/hub.rs`.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use civbb_hub::NodeConfig;
+use serde_json::json;
+
+/// What it has open and how it behaves.
+#[derive(Default)]
+pub struct State {
+    /// The players of each open instance, by its number.
+    pub open: BTreeMap<u64, u32>,
+    /// It takes requests and closes the connection without an answer.
+    pub away: bool,
+}
+
+/// Runs until the test's process ends.
+pub struct Node {
+    pub config: NodeConfig,
+    state: Arc<Mutex<State>>,
+    files: PathBuf,
+}
+
+impl Node {
+    pub fn start() -> Node {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            "civbb-stub-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let files = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&files).unwrap();
+        for file in ["token", "der"] {
+            std::fs::write(files.join(file), "x").unwrap();
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = NodeConfig {
+            name: "home".into(),
+            address: "127.0.0.1:1".into(),
+            admin: listener.local_addr().unwrap(),
+            token_file: files.join("token"),
+            certificate: files.join("der"),
+        };
+        let state = Arc::<Mutex<State>>::default();
+        let shared = state.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                answer(&mut stream.unwrap(), &mut shared.lock().unwrap());
+            }
+        });
+        Node { config, state, files }
+    }
+
+    pub fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.files);
+    }
+}
+
+fn answer(stream: &mut TcpStream, state: &mut State) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let (mut first, mut length) = (String::new(), 0);
+    reader.read_line(&mut first).unwrap();
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap() < 3 {
+            break;
+        }
+        if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+            length = n.trim().parse().unwrap();
+        }
+    }
+    reader.read_exact(&mut vec![0; length]).unwrap();
+    if state.away {
+        return;
+    }
+    let mut words = first.split(' ');
+    let (method, path) = (words.next().unwrap(), words.next().unwrap());
+    let number = path.strip_prefix("/instances/").and_then(|n| n.parse::<u64>().ok());
+    let (status, body) = match (method, number) {
+        ("PUT", Some(n)) => {
+            state.open.entry(n).or_default();
+            (200, json!({ "run": 1, "clock": 1 }).to_string())
+        }
+        ("DELETE", Some(n)) => (if state.open.remove(&n).is_some() { 204 } else { 404 }, String::new()),
+        ("GET", None) => {
+            let all = state.open.iter();
+            let all =
+                all.map(|(n, players)| json!({ "instance": n, "players": players, "max_players": 8, "address": "" }));
+            (200, all.collect::<serde_json::Value>().to_string())
+        }
+        _ => panic!("{first}"),
+    };
+    let length = if status == 204 {
+        String::new()
+    } else {
+        format!("Content-Length: {}\r\n", body.len())
+    };
+    let _ = write!(stream, "HTTP/1.1 {status} X\r\n{length}Connection: close\r\n\r\n{body}");
+}

@@ -24,6 +24,8 @@ pub enum Limit {
     Account,
     /// A new session, per account: each is a row for an hour.
     SignIn,
+    /// Trying a device's code, per account.
+    AddDevice,
     /// Asking somebody to be friends, per account.
     Ask,
     /// Uploading a package, per account: each is checked, which takes a core for seconds.
@@ -40,6 +42,7 @@ impl Limit {
             Limit::Enter => (10.0, 1.0 / 6.0),
             Limit::Account => (60.0, 5.0),
             Limit::SignIn => (10.0, 1.0 / 10.0),
+            Limit::AddDevice => (10.0, 1.0 / 60.0),
             Limit::Ask => (20.0, 1.0 / 60.0),
             Limit::Upload => (10.0, 1.0 / 60.0),
             Limit::Download => (200.0, 1.0),

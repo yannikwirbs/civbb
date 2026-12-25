@@ -47,6 +47,7 @@ impl Server {
             // Only the hub's own tests have it; other crates' upload nothing.
             checker: option_env!("CARGO_BIN_EXE_civbb-hub").unwrap_or_default().into(),
             patience: Duration::from_secs(10),
+            tidy: Duration::from_millis(100),
         };
         change(&mut config);
         if config.host.is_empty() {
@@ -272,6 +273,17 @@ impl Device {
         }))
     }
 
+    /// Asks for a code that adds it to the account called `name`.
+    pub fn ask_for<'a>(&self, name: &str, challenge: &str) -> Request<'a> {
+        let lines = ["civbb-hub new device v1", HOST, challenge, name];
+        Request::new("POST", "/v1/device-codes").body(json!({
+            "name": name,
+            "public_key": self.public_key(),
+            "challenge": challenge,
+            "signature": self.sign(&lines),
+        }))
+    }
+
     pub fn sign_in(&self, challenge: &str) -> Request<'static> {
         self.sign_in_as(challenge, &["civbb-hub sign in v1", HOST, challenge])
     }
@@ -310,6 +322,7 @@ fn check(schema: &'static Value, value: &Value) {
         "array" => value.is_array(),
         "string" => value.is_string(),
         "integer" => value.is_i64(),
+        "boolean" => value.is_boolean(),
         other => panic!("type {other}: teach this function"),
     };
     assert!(fits, "{value} is no {schema}");

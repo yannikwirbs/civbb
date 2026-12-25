@@ -3,6 +3,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
@@ -49,6 +50,14 @@ pub struct Node {
     pub certificate: Vec<u8>,
     admin: SocketAddr,
     token: String,
+    /// It did not answer the last time. The log tells only when that changes.
+    away: AtomicBool,
+}
+
+/// The number on its node of the instance with this id.
+pub fn number(id: &str) -> Result<InstanceId, Error> {
+    let bytes = hex::array(id).ok_or(Error::NotFound)?;
+    Ok(InstanceId(u64::from_be_bytes(bytes)))
 }
 
 /// What a node answers when an instance is open.
@@ -78,6 +87,7 @@ impl Node {
             certificate: read(&config.certificate)?,
             admin: config.admin,
             token: token.trim().to_owned(),
+            away: AtomicBool::new(false),
         })
     }
 
@@ -150,11 +160,18 @@ impl Node {
             answer
         };
         let why = match tokio::time::timeout(WAIT, answer).await {
-            Ok(Ok(answer)) => return Ok(answer),
+            Ok(Ok(answer)) => {
+                if self.away.swap(false, Relaxed) {
+                    eprintln!("civbb-hub: node {:?} answers again", self.name);
+                }
+                return Ok(answer);
+            }
             Ok(Err(e)) => e.to_string(),
             Err(_) => "no answer in time".into(),
         };
-        eprintln!("civbb-hub: node {:?} at {}: {why}", self.name, self.admin);
+        if !self.away.swap(true, Relaxed) {
+            eprintln!("civbb-hub: node {:?} at {}: {why}", self.name, self.admin);
+        }
         Err(Error::NodeUnreachable)
     }
 }

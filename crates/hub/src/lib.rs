@@ -3,7 +3,7 @@
 //!
 //! Everything a client sends is hostile until proven otherwise: `server` bounds connections, `api` requests, `rates` how
 //! many, `credentials` decides who somebody is, `db` keeps it. `nodes` host the instances and believe only what `keys` signs.
-//! `packages` keeps what `check` let pass.
+//! `packages` keeps what `check` let pass. `tidy` does what nobody asks for.
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use civbb_protocol::hex;
 use civbb_protocol::token::SigningKey;
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, Notify, Semaphore};
 
 mod api;
 mod check;
@@ -26,6 +26,7 @@ mod nodes;
 mod packages;
 mod rates;
 mod server;
+mod tidy;
 
 pub use error::Error;
 pub use nodes::NodeConfig;
@@ -50,6 +51,8 @@ pub struct Config {
     pub checker: PathBuf,
     /// How long a request's head may take, and then the rest of it with its answer.
     pub patience: Duration,
+    /// How often it does what nobody asks it for.
+    pub tidy: Duration,
 }
 
 /// A hub's state.
@@ -58,6 +61,9 @@ pub struct Hub {
     trusted_proxies: Vec<IpAddr>,
     invites_per_account: u32,
     patience: Duration,
+    tidy: Duration,
+    /// There are instances to close on their nodes.
+    forgotten: Notify,
     challenges: credentials::Challenges,
     rates: rates::Rates,
     /// Signs join tokens, and nothing else.
@@ -94,6 +100,8 @@ impl Hub {
             trusted_proxies: config.trusted_proxies.iter().map(IpAddr::to_canonical).collect(),
             invites_per_account: config.invites_per_account,
             patience: config.patience,
+            tidy: config.tidy,
+            forgotten: Notify::new(),
             challenges: credentials::Challenges::new()?,
             rates: rates::Rates::default(),
             join_key: keys::kept(&config.data, keys::JOIN)?,
@@ -110,8 +118,11 @@ impl Hub {
 
     /// Answers requests on `listener` until the process ends.
     pub async fn serve(self, listener: TcpListener) -> std::io::Result<()> {
-        let patience = self.patience;
-        server::serve(listener, api::router(Arc::new(self)), patience).await
+        let (patience, hub) = (self.patience, Arc::new(self));
+        tokio::select! {
+            ended = server::serve(listener, api::router(hub.clone()), patience) => ended,
+            never = hub.keep_tidy() => match never {},
+        }
     }
 
     /// Runs queries off the async threads, one request at a time; the others wait without holding a thread.
@@ -139,6 +150,12 @@ impl Hub {
 /// A new invite code from the operator, for the hub with its data in `data`, which may be running.
 pub fn invite(data: &Path, days: u32) -> Result<String, Error> {
     database(data)?.invite(None, i64::from(days) * 24 * 60 * 60, now())
+}
+
+/// The operator's help for who lost the only device: gives the account called `name` to the device that shows `code`, and removes
+/// all others. The hub with its data in `data` may be running.
+pub fn recover(data: &Path, name: &str, code: &str) -> Result<(), Error> {
+    database(data)?.replace_devices(name, code, now())
 }
 
 /// The public half of the key that the hub with its data in `data` signs join tokens with, for its nodes' `hub_key`. Makes the

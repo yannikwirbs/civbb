@@ -64,6 +64,11 @@ pub enum Command {
     Key {
         data: PathBuf,
     },
+    Recover {
+        data: PathBuf,
+        name: String,
+        code: String,
+    },
     /// What `serve` starts for each upload.
     Check {
         memory: u64,
@@ -87,19 +92,17 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
             bytes: parse("bytes", bytes)?,
         }));
     }
-    let (serve, invite) = match command.as_str() {
-        "serve" => (true, false),
-        "invite" => (false, true),
-        "key" => (false, false),
-        _ => return Ok(None),
-    };
+    if !["serve", "invite", "recover", "key"].contains(&command.as_str()) {
+        return Ok(None);
+    }
+    let (serve, recover) = (command == "serve", command == "recover");
     let mut s = Settings::default();
     if let Some(i) = rest.iter().position(|a| a == "--config") {
         let file = rest.get(i + 1).ok_or("--config needs a file")?;
         let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
         s = toml::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
     }
-    let mut days = 14;
+    let (mut days, mut name, mut code) = (14, None, None);
     for pair in rest.chunks(2) {
         let flag = pair[0].as_str();
         let value = pair.get(1).ok_or(format!("{flag} needs a value"));
@@ -108,16 +111,22 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
             "--data" => s.data = Some(value?.into()),
             "--listen" if serve => s.listen = parse(flag, value?)?,
             "--host" if serve => s.host = Some(value?.clone()),
-            "--days" if invite => days = parse(flag, value?)?,
+            "--days" if command == "invite" => days = parse(flag, value?)?,
+            "--name" if recover => name = Some(value?.clone()),
+            "--code" if recover => code = Some(value?.clone()),
             other => return Err(format!("unknown argument {other}")),
         }
     }
     let data = s.data.ok_or("no home folder for the data: name one with --data")?;
-    if invite {
-        return Ok(Some(Command::Invite { data, days }));
-    }
-    if !serve {
-        return Ok(Some(Command::Key { data }));
+    match command.as_str() {
+        "invite" => return Ok(Some(Command::Invite { data, days })),
+        "key" => return Ok(Some(Command::Key { data })),
+        "recover" => {
+            let name = name.ok_or("recover needs --name, the account's")?;
+            let code = code.ok_or("recover needs --code, which the new device shows")?;
+            return Ok(Some(Command::Recover { data, name, code }));
+        }
+        _ => {}
     }
     if s.host.is_none() && s.listen.ip().is_unspecified() {
         return Err(format!(
@@ -134,6 +143,7 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
         packages: s.packages,
         checker: std::env::current_exe().map_err(|e| format!("this program's own path: {e}"))?,
         patience: Duration::from_secs(10),
+        tidy: Duration::from_secs(60),
     };
     Ok(Some(Command::Serve(s.listen, config)))
 }
@@ -194,6 +204,9 @@ mod tests {
             ("serve --listen 0.0.0.0:80", "needs a host"),
             ("serve --days 3", "unknown argument --days"),
             ("key --days 3", "unknown argument --days"),
+            ("recover --name anna", "--code"),
+            ("recover --code ABCD-EFGH", "--name"),
+            ("invite --name anna", "unknown argument --name"),
             ("invite --host a.b", "unknown argument --host"),
             ("invite --config /no/such/file", "/no/such/file"),
         ] {

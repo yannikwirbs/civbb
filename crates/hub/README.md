@@ -1,6 +1,6 @@
 # civbb-hub
 
-The hub (design doc §12b; ADRs 0151, 0201, 0204, 0210): one process with an HTTP API on SQLite that knows accounts, their devices and
+The hub (design doc §12b; ADRs 0151, 0201, 0204, 0210, 0215): one process with an HTTP API on SQLite that knows accounts, their devices and
 their friends, opens instances on nodes and signs the tokens to join them, and checks, signs and serves avatar packages. Glue crate:
 depends on `civbb-protocol`, `civbb-format` and `civbb-texture`. Licence: MIT OR Apache-2.0; no code from `civbb-node`, which is AGPL.
 
@@ -9,6 +9,7 @@ depends on `civbb-protocol`, `civbb-format` and `civbb-texture`. Licence: MIT OR
 - `credentials`: challenges, device signatures, session tokens, invite codes.
 - `nodes`: the configured nodes and what the hub asks of their admin APIs; `keys`: the keys that sign join tokens and packages.
 - `packages`: the files of packages; `check`: the process that checks an upload, within limits it gives itself.
+- `tidy`: what the hub does by itself every minute: has nodes close the instances that are gone here.
 - `rates`: token buckets per address and per account, and whose address a request counts for.
 - `db`: the schema, its versions and every query.
 - `error`: every refusal, with its status and code.
@@ -35,6 +36,13 @@ $proxy_add_x_forwarded_for`). Otherwise all clients share the proxy's rate limit
 The database is `hub.db` in the data folder. To copy it, stop the hub first, or take `hub.db-wal` along. `join.key` beside it
 is secret: whoever has it can join every instance of the hub's nodes as anybody. So is `package.key`, whose packages every client of
 the hub trusts; keep a copy, since without it all packages have to be uploaded again.
+
+Who lost the only device of an account asks for it by name on a new one, which shows a code for 15 minutes. If you are sure who it is, give the
+account to that device; all others lose it:
+
+```sh
+cargo run -p civbb-hub -- recover --name anna --code ABCD-EFGH    # the hub may be running
+```
 
 ## Nodes
 

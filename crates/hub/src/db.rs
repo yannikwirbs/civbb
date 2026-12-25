@@ -10,9 +10,11 @@ use serde::Serialize;
 use crate::credentials;
 use crate::error::Error;
 
+mod devices;
 mod instances;
 mod packages;
 
+pub use devices::{DEVICE_CODE_LIFE, Device};
 pub use instances::{Instance, LINK_LIFE, LINK_USES};
 pub use packages::{Package, Quota};
 
@@ -136,6 +138,30 @@ CREATE TABLE package_owners (
 );
 CREATE INDEX package_owners_account ON package_owners (account);
 ",
+    "
+-- When it last signed in, or was added.
+ALTER TABLE devices ADD COLUMN signed_in BIGINT NOT NULL DEFAULT 0;
+UPDATE devices SET signed_in = created;
+-- Devices that show a code by which an account can add them. Strangers ask for these.
+CREATE TABLE device_requests (
+    code_hash TEXT NOT NULL PRIMARY KEY,
+    public_key TEXT NOT NULL UNIQUE,
+    -- The account it wants, whether or not there is one.
+    name_key TEXT NOT NULL,
+    expires BIGINT NOT NULL
+);
+CREATE INDEX device_requests_expires ON device_requests (expires);
+-- Names of deleted accounts that nobody gets yet.
+CREATE TABLE freed_names (
+    name_key TEXT NOT NULL PRIMARY KEY,
+    until BIGINT NOT NULL
+);
+-- Instances that are gone here, but whose nodes have not confirmed it.
+CREATE TABLE closing (
+    id TEXT NOT NULL PRIMARY KEY,
+    node TEXT NOT NULL
+);
+",
 ];
 
 /// An account as others see it.
@@ -216,7 +242,10 @@ impl Db {
         if !exists(&tx, valid, params![code, now])? {
             return Err(Error::Invite);
         }
-        if exists(&tx, "SELECT 1 FROM accounts WHERE name_key = ?1", params![name_key])? {
+        let kept = "SELECT 1 FROM freed_names WHERE name_key = ?1 AND until > ?2";
+        if exists(&tx, "SELECT 1 FROM accounts WHERE name_key = ?1", [&name_key])?
+            || exists(&tx, kept, params![name_key, now])?
+        {
             return Err(Error::NameTaken);
         }
         if exists(&tx, "SELECT 1 FROM devices WHERE public_key = ?1", params![public_key])? {
@@ -224,7 +253,7 @@ impl Db {
         }
         let sql = "INSERT INTO accounts (id, name, name_key, created) VALUES (?1, ?2, ?3, ?4)";
         tx.execute(sql, params![account, name, name_key, now])?;
-        let sql = "INSERT INTO devices (id, account, public_key, created) VALUES (?1, ?2, ?3, ?4)";
+        let sql = "INSERT INTO devices (id, account, public_key, created, signed_in) VALUES (?1, ?2, ?3, ?4, ?4)";
         tx.execute(sql, params![device, account, public_key, now])?;
         let sql = "UPDATE invite_codes SET used = ?1, used_by = ?2 WHERE code_hash = ?3 AND used IS NULL";
         if tx.execute(sql, params![now, account, code])? != 1 {
@@ -249,16 +278,21 @@ impl Db {
     pub fn sign_in(&mut self, device: &str, token_hash: &str, now: i64) -> Result<(), Error> {
         let tx = self.write()?;
         tx.execute("DELETE FROM sessions WHERE expires <= ?1", [now])?;
+        // Removed since it proved its key.
+        if tx.execute("UPDATE devices SET signed_in = ?1 WHERE id = ?2", params![now, device])? == 0 {
+            return Err(Error::UnknownDevice);
+        }
         let sql = "INSERT INTO sessions (token_hash, device, expires) VALUES (?1, ?2, ?3)";
         tx.execute(sql, params![token_hash, device, now + SESSION_LIFE])?;
         Ok(tx.commit()?)
     }
 
-    /// Whose session it is, if it has not ended.
-    pub fn session(&self, token_hash: &str, now: i64) -> Result<Option<Account>, Error> {
-        let sql = "SELECT a.id, a.name FROM sessions s JOIN devices d ON d.id = s.device
+    /// Whose session it is and of which device, if it has not ended.
+    pub fn session(&self, token_hash: &str, now: i64) -> Result<Option<(Account, String)>, Error> {
+        let sql = "SELECT a.id, a.name, d.id FROM sessions s JOIN devices d ON d.id = s.device
             JOIN accounts a ON a.id = d.account WHERE s.token_hash = ?1 AND s.expires > ?2";
-        Ok((self.0).query_row(sql, params![token_hash, now], account).optional()?)
+        let row = (self.0).query_row(sql, params![token_hash, now], |r| Ok((account(r)?, r.get(2)?)));
+        Ok(row.optional()?)
     }
 
     /// Ends a session.
@@ -450,7 +484,10 @@ mod tests {
         let anna = accounts(&mut db, 1).remove(0);
         let (_, device) = db.device("key0").unwrap().unwrap();
         db.sign_in(&device, "one", 0).unwrap();
-        assert_eq!(db.session("one", SESSION_LIFE - 1).unwrap(), Some(anna));
+        assert_eq!(
+            db.session("one", SESSION_LIFE - 1).unwrap(),
+            Some((anna, device.clone()))
+        );
         assert_eq!(db.session("one", SESSION_LIFE).unwrap(), None);
         db.sign_in(&device, "two", SESSION_LIFE).unwrap();
         let rows: u32 =

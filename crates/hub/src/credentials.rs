@@ -76,6 +76,11 @@ pub fn register_message(host: &str, challenge: &str, name: &str, invite: &str) -
     format!("civbb-hub new account v1\n{host}\n{challenge}\n{name}\n{invite}")
 }
 
+/// What a device signs that wants to be added to the account called `name`, which holds no line break.
+pub fn new_device_message(host: &str, challenge: &str, name: &str) -> String {
+    format!("civbb-hub new device v1\n{host}\n{challenge}\n{name}")
+}
+
 /// Whether `signature` is `public_key`'s over `message`, both in lowercase hex. Strict: keys and signatures that fit
 /// several messages are refused.
 pub fn signed(public_key: &str, signature: &str, message: &str) -> bool {
@@ -96,9 +101,22 @@ pub fn id() -> Result<String, Error> {
 
 /// A new invite code: 80 random bits as `XXXX-XXXX-XXXX-XXXX`.
 pub fn invite() -> Result<String, Error> {
-    let letters = random::<16>()?.map(|b| char::from(ALPHABET[usize::from(b % 32)]));
+    Ok(letters(&random::<16>()?))
+}
+
+/// A new code for a device to show: 40 random bits as `XXXX-XXXX`. Short, as people type it within minutes, and it tells a
+/// request but proves nothing.
+pub fn device_code() -> Result<String, Error> {
+    Ok(letters(&random::<8>()?))
+}
+
+/// A letter for each byte, in groups of four.
+fn letters(random: &[u8]) -> String {
+    let letters: Vec<char> = (random.iter())
+        .map(|b| char::from(ALPHABET[usize::from(b % 32)]))
+        .collect();
     let groups: Vec<String> = letters.chunks(4).map(String::from_iter).collect();
-    Ok(groups.join("-"))
+    groups.join("-")
 }
 
 /// What is stored of a session token. A plain hash is enough for a random secret of this length.
@@ -106,7 +124,7 @@ pub fn token_hash(token: &str) -> String {
     hex(blake3::hash(token.as_bytes()).as_bytes())
 }
 
-/// What is stored of an invite code, the same however somebody typed it.
+/// What is stored of any code that people type, the same however somebody typed it.
 pub fn invite_hash(code: &str) -> String {
     let plain: String = (code.chars().filter(|c| !matches!(c, '-' | ' ')))
         .map(|c| match c.to_ascii_uppercase() {

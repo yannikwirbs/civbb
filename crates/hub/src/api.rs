@@ -21,6 +21,7 @@ use crate::rates::{self, Limit};
 use crate::server::Peer;
 use crate::{Hub, now};
 
+mod devices;
 mod instances;
 mod packages;
 
@@ -44,6 +45,11 @@ fn routes() -> Vec<Route> {
         ("post", "/v1/sessions", post(sign_in)),
         ("delete", "/v1/session", delete(sign_out)),
         ("get", "/v1/account", get(account)),
+        ("delete", "/v1/account", delete(devices::delete_account)),
+        ("post", "/v1/device-codes", post(devices::ask)),
+        ("get", "/v1/devices", get(devices::list)),
+        ("post", "/v1/devices", post(devices::add)),
+        ("delete", "/v1/devices/{id}", delete(devices::remove)),
         ("post", "/v1/invite-codes", post(invite)),
         ("get", "/v1/friends", get(friends)),
         ("post", "/v1/friends", post(ask)),
@@ -116,6 +122,8 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Body<T> {
 /// The account whose session a request carries.
 struct Me {
     account: Account,
+    /// The id of the device it asks from.
+    device: String,
     token_hash: String,
 }
 
@@ -127,12 +135,16 @@ impl FromRequestParts<Arc<Hub>> for Me {
         let token = header.and_then(|v| v.strip_prefix("Bearer ")).ok_or(Error::Session)?;
         let token_hash = credentials::token_hash(token);
         let hash = token_hash.clone();
-        let account = hub
+        let (account, device) = hub
             .db(move |db| db.session(&hash, now()))
             .await?
             .ok_or(Error::Session)?;
         hub.rates.take(Limit::Account, &account.id, Instant::now())?;
-        Ok(Me { account, token_hash })
+        Ok(Me {
+            account,
+            device,
+            token_hash,
+        })
     }
 }
 

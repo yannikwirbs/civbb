@@ -1,4 +1,4 @@
-//! The other end of the hub's API: signing in with a device key, and packages (ADRs 0201, 0210). Blocking: callers have threads
+//! The other end of the hub's API: signing in with a device key, an account's devices, and packages (ADRs 0201, 0210, 0215). Blocking: callers have threads
 //! for it. An answer is a stranger's until checked: sizes are bounded, and packages verified by whoever asked.
 
 use std::net::IpAddr;
@@ -74,6 +74,9 @@ impl std::fmt::Display for Error {
                     "too_large" => "the package is larger than the hub takes",
                     "full" => "the account has as many packages, or as large ones, as it may: remove one first",
                     "package" => "the package did not pass the hub's checks",
+                    "device_code" => "no new device shows this code for this account: ask for another one there",
+                    "last_device" => "it is the account's only device",
+                    "device_taken" => "this device has an account already",
                     "unknown_device" => "no account at this hub has this key",
                     "not_found" => "the hub does not have it",
                     "rate" => "too often: wait a little",
@@ -115,6 +118,28 @@ pub struct Package {
     pub created: i64,
 }
 
+/// What a new device shows, to be typed on one that the account has.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DeviceCode {
+    /// As `XXXX-XXXX`.
+    pub code: String,
+    /// Seconds in which it counts.
+    pub expires_in: u64,
+}
+
+/// A device of the account.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Device {
+    /// Its id.
+    pub id: String,
+    /// When it was added, in seconds since 1970.
+    pub created: i64,
+    /// When it last signed in, or was added.
+    pub signed_in: i64,
+    /// Whether it is this one.
+    pub current: bool,
+}
+
 /// A hub and an account there.
 pub struct Hub {
     agent: Agent,
@@ -152,6 +177,41 @@ impl Hub {
         })
     }
 
+    /// Asks for a code that adds this device, whose key has no account yet, to the account called `name`. Once that was typed on a
+    /// device of the account, this one can sign in.
+    pub fn ask_to_be_added(&self, name: &str) -> Result<DeviceCode, Error> {
+        let mut new = self.proof("civbb-hub new device v1", &[name])?;
+        new["name"] = name.into();
+        read(self.post("/v1/device-codes", Some(&new), "")?)
+    }
+
+    /// Adds the device that shows `code` to the account: it can do all that this one can.
+    pub fn add_device(&self, code: &str) -> Result<Device, Error> {
+        let code = json!({ "code": code });
+        self.signed_in(|token| read(self.post("/v1/devices", Some(&code), token)?))
+    }
+
+    /// The account's devices, oldest first.
+    pub fn devices(&self) -> Result<Vec<Device>, Error> {
+        #[derive(Deserialize)]
+        struct Devices {
+            devices: Vec<Device>,
+        }
+        let all: Devices = self.signed_in(|token| read(self.ask("GET", "/v1/devices", token)?))?;
+        Ok(all.devices)
+    }
+
+    /// Removes the device `id` from the account. The last one stays.
+    pub fn remove_device(&self, id: &str) -> Result<(), Error> {
+        let path = path::<16>("devices", id)?;
+        self.signed_in(|token| self.ask("DELETE", &path, token).map(|_| ()))
+    }
+
+    /// Deletes the account for good, with everything it has at the hub.
+    pub fn delete_account(&self) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("DELETE", "/v1/account", token).map(|_| ()))
+    }
+
     /// The account's packages, newest first.
     pub fn packages(&self) -> Result<Vec<Package>, Error> {
         #[derive(Deserialize)]
@@ -177,13 +237,13 @@ impl Hub {
 
     /// Takes the package `id` from the account.
     pub fn remove(&self, id: &str) -> Result<(), Error> {
-        let path = package(id)?;
+        let path = path::<32>("packages", id)?;
         self.signed_in(|token| self.ask("DELETE", &path, token).map(|_| ()))
     }
 
     /// The bytes of the package `id`, whoever uploaded it. Nothing about them is checked but their number.
     pub fn download(&self, id: &str) -> Result<Vec<u8>, Error> {
-        let path = package(id)?;
+        let path = path::<32>("packages", id)?;
         self.signed_in(|token| {
             let request = self.request("GET", &path, token);
             body(self.send(request, None, DOWNLOAD)?, PACKAGE)
@@ -217,10 +277,6 @@ impl Hub {
     /// The session's token, of a new session if there is none but `ended`.
     fn token(&self, ended: &str) -> Result<String, Error> {
         #[derive(Deserialize)]
-        struct Challenge {
-            challenge: String,
-        }
-        #[derive(Deserialize)]
         struct Session {
             token: String,
         }
@@ -229,14 +285,8 @@ impl Hub {
         if let Some(token) = session.as_ref().filter(|t| *t != ended) {
             return Ok(token.clone());
         }
-        let Challenge { challenge } = read(self.post("/v1/challenges", None)?)?;
-        let text = format!("civbb-hub sign in v1\n{}\n{challenge}", self.host);
-        let proof = json!({
-            "public_key": hex::encode(self.device.verifying_key().as_bytes()),
-            "challenge": challenge,
-            "signature": hex::encode(&self.device.sign(text.as_bytes()).to_bytes()),
-        });
-        let Session { token } = read(self.post("/v1/sessions", Some(&proof))?)?;
+        let proof = self.proof("civbb-hub sign in v1", &[])?;
+        let Session { token } = read(self.post("/v1/sessions", Some(&proof), "")?)?;
         // It goes into a header.
         if !token.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(Error::NoHub("its session is none".into()));
@@ -244,9 +294,24 @@ impl Hub {
         Ok(session.insert(token).clone())
     }
 
-    fn post(&self, path: &str, json: Option<&Value>) -> Result<Response<Body>, Error> {
+    /// What proves the device's key to this hub for one `purpose`: a signature over that, the host, a new challenge and `more`.
+    fn proof(&self, purpose: &str, more: &[&str]) -> Result<Value, Error> {
+        #[derive(Deserialize)]
+        struct Challenge {
+            challenge: String,
+        }
+        let Challenge { challenge } = read(self.post("/v1/challenges", None, "")?)?;
+        let text = [&[purpose, &self.host, &challenge], more].concat().join("\n");
+        Ok(json!({
+            "public_key": hex::encode(self.device.verifying_key().as_bytes()),
+            "challenge": challenge,
+            "signature": hex::encode(&self.device.sign(text.as_bytes()).to_bytes()),
+        }))
+    }
+
+    fn post(&self, path: &str, json: Option<&Value>, token: &str) -> Result<Response<Body>, Error> {
         let request = self
-            .request("POST", path, "")
+            .request("POST", path, token)
             .header("Content-Type", "application/json");
         let body = json.map(Value::to_string).unwrap_or_default();
         self.send(request, Some(body.as_bytes()), PATIENCE)
@@ -323,15 +388,15 @@ fn read<T: DeserializeOwned>(answer: Response<Body>) -> Result<T, Error> {
     serde_json::from_slice(&body(answer, ANSWER)?).map_err(|e| Error::NoHub(e.to_string()))
 }
 
-/// The path of the package `id`, if that is an id.
-fn package(id: &str) -> Result<String, Error> {
+/// The path of the one of `all` with this `id`, if that is an id of `N` bytes.
+fn path<const N: usize>(all: &str, id: &str) -> Result<String, Error> {
     let not_found = || Error::Refused {
         code: "not_found".into(),
         reason: None,
         after: None,
     };
-    let id = hex::encode(&hex::array::<32>(id).ok_or_else(not_found)?);
-    Ok(format!("/v1/packages/{id}"))
+    let id = hex::encode(&hex::array::<N>(id).ok_or_else(not_found)?);
+    Ok(format!("/v1/{all}/{id}"))
 }
 
 /// The start of every request's URL, and the host that a device signs, from what people write: `https://hub.example.org`.
