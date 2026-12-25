@@ -1,0 +1,18 @@
+[package]
+name = "civbb-texture"
+description = "Decodes the texture blobs of strangers' packages within bounds, the same in the client that shows them and the hub that checks them (ADRs 0029, 0210)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+basisu = "0.1.1"
+civbb-format.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[dev-dependencies]
+civbb-corpus.workspace = true
+
+[lints]
+workspace = true

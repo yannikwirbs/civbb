@@ -9,7 +9,6 @@ publish.workspace = true
 autotests = false
 
 [dependencies]
-basisu = "0.1.1"
 bevy_ecs.workspace = true
 bevy_tasks.workspace = true
 civbb-anim.workspace = true
@@ -20,6 +19,7 @@ civbb-dynamics.workspace = true
 civbb-format.workspace = true
 civbb-protocol.workspace = true
 civbb-render.workspace = true
+civbb-texture.workspace = true
 civbb-ui.workspace = true
 civbb-xr.workspace = true
 flip-rs = { version = "0.1.2", optional = true }

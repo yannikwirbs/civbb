@@ -1,16 +1,17 @@
-//! Texture blobs decoded for the renderer with bounded sizes: PNG and JPEG to RGBA8, Basis Universal KTX2 to BC7.
+//! Texture blobs decoded for the renderer with bounded sizes: PNG and JPEG to RGBA8, Basis Universal KTX2 to BC7. The hub
+//! decodes the same way before it signs a package (ADR 0210).
 
 use std::io::Cursor;
 
 use civbb_format::Document;
 use civbb_format::material::{ImageFormat, Texture};
 
-/// Largest texture side the viewer decodes; larger textures are left out.
-const MAX_TEXTURE_SIDE: u32 = 8192;
+/// Largest texture side that is decoded.
+pub const MAX_TEXTURE_SIDE: u32 = 8192;
 
-/// Most bytes one avatar's textures may decode to; those past it are left out. A package of a few megabytes could
+/// Most bytes one avatar's textures may decode to together; the client leaves out those past it, the hub refuses the package. A package of a few megabytes could
 /// otherwise claim 128 GiB (512 textures of the largest size). Real avatars take up to 1 GiB, uncompressed.
-const MAX_TEXTURE_BYTES: usize = 2 << 30;
+pub const MAX_TEXTURE_BYTES: usize = 2 << 30;
 
 /// A decoded texture image.
 #[derive(Clone)]
@@ -25,7 +26,7 @@ pub struct TextureImage {
 
 impl TextureImage {
     /// Size of its texels in memory.
-    fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         match &self.texels {
             Texels::Rgba8(texels) => texels.len(),
             Texels::Bc7(levels) => levels.iter().map(Vec::len).sum(),
@@ -62,12 +63,10 @@ fn decode_within<'b>(
         .textures
         .iter()
         .map(|t| {
-            let image = decode(t, blob(t.blob)?)?;
+            let left_out = |why: &str| eprintln!("texture {:?} left out: {why}", t.name);
+            let image = decode(t, blob(t.blob)?).map_err(|e| left_out(&e)).ok()?;
             let Some(left) = budget.checked_sub(image.bytes()) else {
-                eprintln!(
-                    "civbb-client: texture {:?} left out: the avatar's textures are too large",
-                    t.name
-                );
+                left_out("the avatar's textures are too large");
                 budget = 0;
                 return None;
             };
@@ -77,15 +76,13 @@ fn decode_within<'b>(
         .collect()
 }
 
-/// One texture blob decoded, or `None` with the reason on stderr.
-fn decode(t: &Texture, bytes: &[u8]) -> Option<TextureImage> {
+/// One texture blob decoded, or why it cannot be.
+pub fn decode(t: &Texture, bytes: &[u8]) -> Result<TextureImage, String> {
     let format = match t.format {
         ImageFormat::Png => image::ImageFormat::Png,
         ImageFormat::Jpeg => image::ImageFormat::Jpeg,
         ImageFormat::Ktx2 => {
-            return transcode_ktx2(bytes)
-                .map_err(|e| eprintln!("civbb-client: texture {:?} left out: {e}", t.name))
-                .ok();
+            return transcode_ktx2(bytes);
         }
     };
     let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
@@ -93,20 +90,12 @@ fn decode(t: &Texture, bytes: &[u8]) -> Option<TextureImage> {
     limits.max_image_width = Some(MAX_TEXTURE_SIDE);
     limits.max_image_height = Some(MAX_TEXTURE_SIDE);
     reader.limits(limits);
-    match reader.decode() {
-        Ok(image) => {
-            let rgba = image.into_rgba8();
-            Some(TextureImage {
-                width: rgba.width(),
-                height: rgba.height(),
-                texels: Texels::Rgba8(rgba.into_raw()),
-            })
-        }
-        Err(e) => {
-            eprintln!("civbb-client: texture {:?} left out: {e}", t.name);
-            None
-        }
-    }
+    let rgba = reader.decode().map_err(|e| e.to_string())?.into_rgba8();
+    Ok(TextureImage {
+        width: rgba.width(),
+        height: rgba.height(),
+        texels: Texels::Rgba8(rgba.into_raw()),
+    })
 }
 
 /// Transcodes a Basis Universal KTX2 texture to BC7, every mip level (ADR 0029). Untrusted input: the container

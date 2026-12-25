@@ -28,7 +28,6 @@ pub mod sounds;
 pub mod spawn;
 pub mod station;
 pub mod talking;
-pub mod texture;
 pub mod touch;
 pub mod tracking;
 pub mod view;
