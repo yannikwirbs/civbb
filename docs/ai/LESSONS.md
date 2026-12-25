@@ -90,3 +90,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   code (#254).
 - A `FORMAT_VERSION` bump changes `report-lean.json`: rerun its test with `CIVBB_BLESS=1` and check that only the version differs.
 - Changing a `pub fn` of the client: its callers are also in `crates/pipeline/tests` (#269). Search all of `crates/` and `tools/`.
+- Commit, then gate, then push: the gate remembers its tree only when nothing is uncommitted. Gating first makes the push hook run a second
+  whole gate (#282).
