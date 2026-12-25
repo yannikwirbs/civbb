@@ -56,6 +56,7 @@ fn play(doc: &mut Document, clips: [Vec<(CurveTarget, f32)>; 2], weight: f32, ta
             default_state: 0,
             entry_transitions: Vec::new(),
             any_state_transitions: Vec::new(),
+            junctions: Vec::new(),
         },
     };
     doc.animator = Some(Animator {

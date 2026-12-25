@@ -156,7 +156,8 @@ pub fn stats(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> Stats {
         s.transitions = machines
             .map(|m| {
                 let per_state: usize = m.states.iter().map(|st| st.transitions.len()).sum();
-                per_state + m.entry_transitions.len() + m.any_state_transitions.len()
+                let branches: usize = m.junctions.iter().map(|j| 1 + j.branches.len()).sum();
+                per_state + m.entry_transitions.len() + m.any_state_transitions.len() + branches
             })
             .sum();
         s.animator_bytes = cbor::to_vec(anim).len();

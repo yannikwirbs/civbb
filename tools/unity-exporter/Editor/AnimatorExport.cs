@@ -1,6 +1,6 @@
 // Animator controllers and their clips as X_animator (ADR 0041): format `Animator` and `Clip` JSON. Sub-state
-// machines are flattened, muted transitions dropped, curves converted per ADR 0039 (bake weighted segments, split
-// equal key times, X mirror).
+// machines are flattened (`MachineExport`), muted transitions dropped, curves converted per ADR 0039 (bake weighted
+// segments, split equal key times, X mirror).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -65,9 +65,9 @@ namespace Civbb.Exporter
                 new Dictionary<string, (int, AnimatorControllerParameterType)>();
             readonly Dictionary<AnimationClip, int> clipIndex = new Dictionary<AnimationClip, int>();
             readonly HashSet<string> muscles = Muscles();
-            int states, subMachines, machineTransitions, machineEntries, machineExits, machineBehaviours, mutedTransitions,
-                lostTransitions, syncedLayers, typeClashes, emptyMotions, mirroredClips, offsetClips, curves, objectCurves,
-                slotCurves, componentCurves, bakedSegments, jumps, emptyLayers, sdkClips, behaviours, otherReferences;
+            int states, subMachines, circles, machineBehaviours, mutedTransitions, lostTransitions, syncedLayers, typeClashes,
+                emptyMotions, mirroredClips, offsetClips, curves, objectCurves, slotCurves, componentCurves, bakedSegments,
+                jumps, emptyLayers, sdkClips, behaviours, otherReferences;
             int emptyClip = -1;
             readonly List<string> groupNames;
             /// Index of each group's first layer in the flattened layer list.
@@ -94,9 +94,7 @@ namespace Civbb.Exporter
             /// Counts what Unity plays and the export does not have. Muted transitions are not among it: Unity ignores them too.
             public void Lost(Action<string, int> skip)
             {
-                skip("transition of a sub-state machine", machineTransitions);
-                skip("entry transition inside a sub-state machine", machineEntries);
-                skip("exit from a sub-state machine (leaves the layer)", machineExits);
+                skip("way through sub-state machines that leads back to itself", circles);
                 skip("behaviour of a state machine", machineBehaviours);
                 skip("transition without a target or parameter", lostTransitions);
                 skip("synced animator layer", syncedLayers);
@@ -116,7 +114,7 @@ namespace Civbb.Exporter
                 $"({sdkClips} SDK clips referenced), {behaviours} behaviours ({behaviourWriter.Report()}), " +
                 $"{curves} curves ({componentCurves} other component, {slotCurves} material-slot curves, {objectCurves} object curves skipped, " +
                 $"{bakedSegments} weighted segments baked, {jumps} jumps split), {subMachines} sub-state machines, " +
-                $"{machineTransitions} state machine transitions skipped, {mutedTransitions} muted and {lostTransitions} other transitions dropped, " +
+                $"{mutedTransitions} muted and {lostTransitions} other transitions dropped, " +
                 $"{syncedLayers} synced layers, {typeClashes} parameter type clashes, {emptyMotions} empty motions, " +
                 $"{emptyLayers} layers without states";
 
@@ -182,18 +180,12 @@ namespace Civbb.Exporter
 
             string Machine(AnimatorStateMachine root)
             {
-                var all = new List<AnimatorState>();
-                var machines = new List<AnimatorStateMachine>();
-                Gather(root, all, machines);
-                subMachines += machines.Count - 1;
-                states += all.Count;
-                var index = new Dictionary<AnimatorState, int>();
-                for (int i = 0; i < all.Count; i++)
-                {
-                    index[all[i]] = i;
-                }
+                var flat = new MachineExport(root, Conditions);
+                subMachines += flat.Machines - 1;
+                machineBehaviours += flat.Behaviours;
+                states += flat.States.Count;
                 var body = new List<string>();
-                foreach (var s in all)
+                foreach (var (s, owner) in flat.States)
                 {
                     var motion = s.motion != null ? Motion(s.motion) : "null";
                     body.Add($"{{\"name\":{Str(s.name)},\"motion\":{motion},\"speed\":{Num(s.speed)}," +
@@ -203,20 +195,7 @@ namespace Civbb.Exporter
                         $"\"time_param\":{Param(s.timeParameterActive, s.timeParameter)}," +
                         $"\"write_defaults\":{Bool(s.writeDefaultValues)}," +
                         $"\"mirror\":{Bool(s.mirror)},\"mirror_param\":{Param(s.mirrorParameterActive, s.mirrorParameter)}," +
-                        $"\"transitions\":[{Transitions(s.transitions, index)}],\"behaviours\":[{StateBehaviours(s)}]}}");
-                }
-                foreach (var m in machines)
-                {
-                    foreach (var sub in m.stateMachines)
-                    {
-                        machineTransitions += m.GetStateMachineTransitions(sub.stateMachine).Length;
-                    }
-                    machineBehaviours += m.behaviours.Length;
-                    if (m != root)
-                    {
-                        machineEntries += Live(m.entryTransitions).Count;
-                        machineExits += m.states.Sum(s => Live(s.state.transitions).Count(t => t.isExit));
-                    }
+                        $"\"transitions\":[{Transitions(s.transitions, t => flat.Dest(t, owner))}],\"behaviours\":[{Behaviours(s.behaviours)}]}}");
                 }
                 if (body.Count == 0)
                 {
@@ -227,26 +206,20 @@ namespace Civbb.Exporter
                 }
                 // Unity ignores any-state transitions to the exit, and those of sub-state machines (recorded, ADR 0211).
                 var any = root.anyStateTransitions.Where(t => !t.isExit).ToArray();
-                int defaultState = root.defaultState != null && index.TryGetValue(root.defaultState, out int d) ? d : 0;
-                return $"{{\"states\":[{string.Join(",", body)}],\"default_state\":{defaultState}," +
-                    $"\"entry_transitions\":[{Transitions(root.entryTransitions, index)}]," +
-                    $"\"any_state_transitions\":[{Transitions(any, index)}]}}";
+                var entry = Transitions(root.entryTransitions, t => flat.Dest(t, root));
+                var anyState = Transitions(any, t => flat.Dest(t, root));
+                circles += flat.Circles;
+                lostTransitions += flat.Nowhere;
+                // After everything that leads to them.
+                var junctions = flat.Junctions.Count == 0 ? "" : $",\"junctions\":[{string.Join(",", flat.Junctions)}]";
+                return $"{{\"states\":[{string.Join(",", body)}],\"default_state\":{flat.Default}," +
+                    $"\"entry_transitions\":[{entry}],\"any_state_transitions\":[{anyState}]{junctions}}}";
             }
 
-            static void Gather(AnimatorStateMachine m, List<AnimatorState> states, List<AnimatorStateMachine> machines)
-            {
-                machines.Add(m);
-                states.AddRange(m.states.Select(s => s.state));
-                foreach (var sub in m.stateMachines)
-                {
-                    Gather(sub.stateMachine, states, machines);
-                }
-            }
-
-            string StateBehaviours(AnimatorState s)
+            string Behaviours(IEnumerable<StateMachineBehaviour> all)
             {
                 var list = new List<string>();
-                foreach (var b in s.behaviours)
+                foreach (var b in all)
                 {
                     var json = behaviourWriter.Write(b, name => paramIndex.TryGetValue(name ?? "", out var p) ? p.index : -1,
                         group => groupNames.IndexOf(group), (group, layer) =>
@@ -266,54 +239,22 @@ namespace Civbb.Exporter
             string Param(bool active, string name) =>
                 active && paramIndex.TryGetValue(name, out var p) ? p.index.ToString() : "null";
 
-            /// Unmuted transitions, only the solo ones when any is solo, be that one muted.
-            static List<AnimatorTransitionBase> Live(AnimatorTransitionBase[] list)
+            /// The `Live` ones as format `Transition`s; `leads` writes where one goes, null for nowhere.
+            string Transitions(AnimatorTransitionBase[] list, Func<AnimatorTransitionBase, string> leads)
             {
-                bool solo = list.Any(t => t.solo);
-                return list.Where(t => !t.mute && (t.solo || !solo)).ToList();
-            }
-
-            /// The `Live` ones as format `Transition`s.
-            string Transitions(AnimatorTransitionBase[] list, Dictionary<AnimatorState, int> index)
-            {
-                var live = Live(list);
+                var live = MachineExport.Live(list);
                 mutedTransitions += list.Length - live.Count;
                 var out_ = new List<string>();
                 foreach (var t in live)
                 {
-                    string dest;
-                    var target = t.destinationState ?? t.destinationStateMachine?.defaultState;
-                    if (t.isExit)
+                    var dest = leads(t);
+                    var conditions = dest == null ? null : Conditions(t);
+                    if (conditions == null)
                     {
-                        dest = "\"Exit\"";
-                    }
-                    else if (target != null && index.TryGetValue(target, out int i))
-                    {
-                        dest = $"{{\"State\":{i}}}";
-                    }
-                    else
-                    {
-                        lostTransitions++;
-                        continue;
-                    }
-                    var conds = new List<string>();
-                    bool ok = true;
-                    foreach (var c in t.conditions)
-                    {
-                        if (!paramIndex.TryGetValue(c.parameter, out var p))
-                        {
-                            ok = false;
-                            break;
-                        }
-                        conds.Add($"{{\"param\":{p.index},\"mode\":\"{c.mode}\",\"threshold\":{Num(c.threshold)}}}");
-                    }
-                    if (!ok)
-                    {
-                        lostTransitions++;
                         continue;
                     }
                     var s = t as AnimatorStateTransition;
-                    out_.Add($"{{\"dest\":{dest},\"conditions\":[{string.Join(",", conds)}]," +
+                    out_.Add($"{{\"dest\":{dest},\"conditions\":[{conditions}]," +
                         $"\"has_exit_time\":{Bool(s != null && s.hasExitTime)},\"exit_time\":{Num(s?.exitTime ?? 0)}," +
                         $"\"fixed_duration\":{Bool(s == null || s.hasFixedDuration)},\"duration\":{Num(s?.duration ?? 0)}," +
                         $"\"offset\":{Num(s?.offset ?? 0)},\"interruption\":\"{s?.interruptionSource ?? TransitionInterruptionSource.None}\"," +
@@ -321,6 +262,22 @@ namespace Civbb.Exporter
                         $"\"can_transition_to_self\":{Bool(s != null && s.canTransitionToSelf)}}}");
                 }
                 return string.Join(",", out_);
+            }
+
+            /// A transition's conditions, or null, counted as lost, when one is on a parameter that does not exist.
+            string Conditions(AnimatorTransitionBase t)
+            {
+                var list = new List<string>();
+                foreach (var c in t.conditions)
+                {
+                    if (!paramIndex.TryGetValue(c.parameter, out var p))
+                    {
+                        lostTransitions++;
+                        return null;
+                    }
+                    list.Add($"{{\"param\":{p.index},\"mode\":\"{c.mode}\",\"threshold\":{Num(c.threshold)}}}");
+                }
+                return string.Join(",", list);
             }
 
             string Motion(Motion m)

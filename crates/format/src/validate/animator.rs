@@ -3,8 +3,8 @@
 
 use crate::Document;
 use crate::animator::{
-    Action, Animator, BlendTreeKind, Clip, EntryOp, HumanoidProperty, MeshProperty, Motion, NodeProperty, Target,
-    Transition, TransitionDest,
+    Action, Animator, BlendTreeKind, Clip, Condition, EntryOp, HumanoidProperty, MeshProperty, Motion, NodeProperty,
+    Target, TransitionDest,
 };
 
 use super::V;
@@ -123,7 +123,23 @@ impl V {
             for t in all {
                 transitions += 1;
                 conditions += t.conditions.len();
-                self.transition(t, n, params, p);
+                self.leads(t.dest, &t.conditions, n, sm.junctions.len(), params, p);
+                self.finite(&[t.exit_time, t.duration, t.offset], p);
+            }
+            for (ji, j) in sm.junctions.iter().enumerate() {
+                let jp = || format!("animator.layers[{li}].junctions[{ji}]");
+                transitions += 1 + j.branches.len();
+                self.index(j.default_state as usize, n, jp, "default state");
+                for b in &j.branches {
+                    conditions += b.conditions.len();
+                    self.ensure(
+                        b.dest != TransitionDest::Exit,
+                        jp,
+                        "a junction leads to the layer's exit",
+                    );
+                    // Only to earlier ones, so every way ends.
+                    self.leads(b.dest, &b.conditions, n, ji, params, jp);
+                }
             }
             for (si, s) in sm.states.iter().enumerate() {
                 let sp = || format!("animator.layers[{li}].states[{si}]");
@@ -176,14 +192,23 @@ impl V {
         self.cap(audio_actions, c.audio_actions, "total audio actions");
     }
 
-    fn transition(&mut self, t: &Transition, states: usize, params: usize, path: impl Fn() -> String) {
-        if let TransitionDest::State { state: s } = t.dest {
-            self.index(s as usize, states, &path, "transition destination");
+    fn leads(
+        &mut self,
+        dest: TransitionDest,
+        conditions: &[Condition],
+        states: usize,
+        junctions: usize,
+        params: usize,
+        path: impl Fn() -> String,
+    ) {
+        match dest {
+            TransitionDest::State { state: s } => self.index(s as usize, states, &path, "transition destination"),
+            TransitionDest::Junction { junction: j } => self.index(j as usize, junctions, &path, "junction"),
+            TransitionDest::Exit => {}
         }
-        for cond in &t.conditions {
+        for cond in conditions {
             self.index(cond.param as usize, params, &path, "condition parameter");
         }
-        self.finite(&[t.exit_time, t.duration, t.offset], path);
     }
 
     /// Adds what `m` plays to `played`.

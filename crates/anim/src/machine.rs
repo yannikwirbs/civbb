@@ -147,7 +147,7 @@ impl Ctx<'_> {
         };
     }
 
-    /// The state `t` leads to now, through the entry transitions after an exit. All conditions passed are
+    /// The state `t` leads to now, through the entry transitions and junctions on its way. All conditions passed are
     /// tested first, then their triggers consumed (recorded, ADR 0211).
     fn follow(&self, t: &Transition, params: &mut [f32]) -> StateIndex {
         let mut used: Vec<EntryIndex> = Vec::new();
@@ -158,7 +158,7 @@ impl Ctx<'_> {
         take(&t.conditions);
         let met = |conditions: &[Condition]| conditions.iter().all(|c| holds(c, params));
         let mut dest = t.dest;
-        // Ends: entry transitions don't lead to the exit.
+        // Ends: entry transitions don't lead to the exit, and a junction only to earlier ones.
         let state = loop {
             let (next, default) = match dest {
                 TransitionDest::State { state } => break state,
@@ -170,6 +170,11 @@ impl Ctx<'_> {
                         .filter(|t| t.dest != TransitionDest::Exit);
                     let next = entries.find(|t| met(&t.conditions)).map(|t| (t.dest, &t.conditions));
                     (next, self.sm.default_state)
+                }
+                TransitionDest::Junction { junction } => {
+                    let j = &self.sm.junctions[junction as usize];
+                    let next = j.branches.iter().find(|b| met(&b.conditions));
+                    (next.map(|b| (b.dest, &b.conditions)), j.default_state)
                 }
             };
             let Some((next, conditions)) = next else { break default };

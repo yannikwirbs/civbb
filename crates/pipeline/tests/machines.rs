@@ -1,5 +1,6 @@
-//! Transitions as Unity plays them (#278, ADR 0211): the cases of `tests/unity/transitions.txt`, exported and recorded by
-//! `tools/unity-truth/Assets/Editor/Machines.cs`, go through the same states here, frame by frame.
+//! Transitions and sub-state machines as Unity plays them (#278, ADR 0211): the cases of `tests/unity/transitions.txt` and
+//! `machines.txt`, exported and recorded by `tools/unity-truth/Assets/Editor/Machines.cs`, go through the same states here,
+//! frame by frame.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -96,6 +97,11 @@ fn goes_through_the_states_unity_goes_through(recording: &str) {
 #[test]
 fn transitions_go_as_in_unity() {
     goes_through_the_states_unity_goes_through("transitions");
+}
+
+#[test]
+fn sub_state_machines_go_as_in_unity() {
+    goes_through_the_states_unity_goes_through("machines");
 }
 
 /// The same for recordings outside the repo: `CIVBB_MACHINES=<path without extension>`.

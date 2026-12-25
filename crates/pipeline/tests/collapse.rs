@@ -163,6 +163,7 @@ fn layers_that_are_not_plain_toggles_stay() {
                 default_state: 0,
                 entry_transitions: Vec::new(),
                 any_state_transitions: Vec::new(),
+                junctions: Vec::new(),
             },
         },
     );

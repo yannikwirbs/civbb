@@ -539,7 +539,7 @@ fn drawn(submeshes: &[Submesh]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::animator::TransitionDest;
+    use crate::animator::{Branch, Junction, TransitionDest};
     use crate::constraint::ConstraintKind;
     use crate::dynamics::{ContactShape, Shape};
     use crate::expressions::{ControlKind, Menu};
@@ -548,6 +548,18 @@ mod tests {
 
     fn check(a: &Document) -> Result<(), Vec<ValidationError>> {
         validate(a, &Caps::default(), |_| true)
+    }
+
+    /// Gives the first layer a junction to `dest`, else to `default_state`.
+    fn junction(a: &mut Document, dest: TransitionDest, default_state: u32) {
+        let branches = vec![Branch {
+            dest,
+            conditions: vec![],
+        }];
+        a.animator.as_mut().unwrap().layers[0].state_machine.junctions = vec![Junction {
+            branches,
+            default_state,
+        }];
     }
 
     fn expect_error(a: &Document, path_part: &str) {
@@ -689,6 +701,20 @@ mod tests {
             }),
             ("animator.layers[0]", |a| {
                 a.animator.as_mut().unwrap().layers[0].state_machine.states[0].transitions[0].conditions[0].param = 9
+            }),
+            // A junction leads to earlier ones only, so it cannot lead to itself.
+            ("animator.layers[0].junctions[0]", |a| {
+                junction(a, TransitionDest::Junction { junction: 0 }, 0)
+            }),
+            ("animator.layers[0].junctions[0]", |a| {
+                junction(a, TransitionDest::Exit, 0)
+            }),
+            ("animator.layers[0].junctions[0]", |a| {
+                junction(a, TransitionDest::State { state: 0 }, 9)
+            }),
+            ("animator.layers[0]", |a| {
+                a.animator.as_mut().unwrap().layers[0].state_machine.states[0].transitions[0].dest =
+                    TransitionDest::Junction { junction: 0 }
             }),
             ("animator.layers[0].states[0]", |a| {
                 a.animator.as_mut().unwrap().layers[0].state_machine.states[0].mirror_param = Some(9)

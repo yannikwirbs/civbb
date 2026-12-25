@@ -183,6 +183,7 @@ fn toggle(an: &Animator, entries: &[Entry], clips: &[Clip], li: usize) -> Option
         || sm.states.len() != 2
         || !sm.entry_transitions.is_empty()
         || !sm.any_state_transitions.is_empty()
+        || !sm.junctions.is_empty()
     {
         return None;
     }
@@ -289,6 +290,7 @@ fn single(name: &str, group: u32, state: State) -> Layer {
             default_state: 0,
             entry_transitions: Vec::new(),
             any_state_transitions: Vec::new(),
+            junctions: Vec::new(),
         },
     }
 }

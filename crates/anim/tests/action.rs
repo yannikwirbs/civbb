@@ -45,6 +45,7 @@ fn layer(states: Vec<State>, group: u32) -> Layer {
             default_state: 0,
             entry_transitions: Vec::new(),
             any_state_transitions: Vec::new(),
+            junctions: Vec::new(),
         },
     }
 }

@@ -185,15 +185,6 @@ public static class ExporterCase
         Set("Slots", typeof(MeshRenderer), "m_Materials.Array.data[2]", swap);
         Set("Off", typeof(MeshFilter), "m_Mesh", Asset(fx, new Mesh { name = "Other" }));
 
-        // A sub-state machine that nothing leads to, a transition on a missing parameter, and a muted one, which is no loss.
-        var sub = machine.AddStateMachine("Sub");
-        var inside = sub.AddState("Inside");
-        sub.AddEntryTransition(inside);
-        inside.AddExitTransition();
-        machine.AddStateMachineTransition(sub, machine.defaultState);
-        inside.AddTransition(machine.defaultState).AddCondition(AnimatorConditionMode.If, 0, "Gone");
-        inside.AddTransition(machine.defaultState).mute = true;
-
         other.AddParameter("Show", AnimatorControllerParameterType.Int);
         var clip = Asset(other, Body());
         var settings = AnimationUtility.GetAnimationClipSettings(clip);
@@ -211,6 +202,18 @@ public static class ExporterCase
         from.name = "From another";
         AnimationUtility.SetAdditiveReferencePose(from, clip, 0.5f);
         Layer(other, "From another", from);
+
+        // A sub-state machine with a behaviour that is not VRChat's and an entry that leads back to itself, where Unity hangs; in
+        // it a transition on a missing parameter, and a muted one, which is no loss.
+        var states = Layer(other, "Machines", null);
+        var sub = states.AddStateMachine("Sub");
+        var inside = sub.AddState("Inside");
+        sub.AddState("Beside");
+        sub.AddStateMachineBehaviour<Noted>();
+        sub.AddEntryTransition(sub);
+        states.defaultState.AddTransition(sub).hasExitTime = true;
+        inside.AddTransition(states.defaultState).AddCondition(AnimatorConditionMode.If, 0, "Gone");
+        inside.AddTransition(states.defaultState).mute = true;
     }
 
     /// A mask that passes the left leg only.

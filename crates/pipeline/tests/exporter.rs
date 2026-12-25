@@ -117,17 +117,16 @@ fn what_is_left_out_is_listed() {
         "Mirror setting of a clip (1)",
         "PositionConstraint (disabled) (1)",
         "additive reference pose from another clip (1)",
+        "behaviour of a state machine (1)",
         "blendshape frames before the last (1)",
         "constraint source outside the avatar (1)",
-        "entry transition inside a sub-state machine (1)",
-        "exit from a sub-state machine (leaves the layer) (1)",
         "material beyond the mesh's submeshes (1)",
         "object reference curve (2)",
         "parameter with two types (1)",
         "submesh without triangles or a material (1)",
         "synced animator layer (1)",
-        "transition of a sub-state machine (1)",
         "transition without a target or parameter (1)",
+        "way through sub-state machines that leads back to itself (1)",
     ];
     assert_eq!(lost, expected);
 }

@@ -575,6 +575,7 @@ fn layer(clip: u32, mask: Option<Mask>) -> Layer {
             default_state: 0,
             entry_transitions: Vec::new(),
             any_state_transitions: Vec::new(),
+            junctions: Vec::new(),
         },
     }
 }
