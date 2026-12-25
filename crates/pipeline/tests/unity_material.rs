@@ -325,6 +325,22 @@ fn uts2_maps_shade_step_feather_and_outline() {
     assert!(close(outline_width(t), 0.002) && rim_color(t) == [1.0, 0.0, 0.0] && m.double_sided);
 }
 
+/// `_OUTLINE_POS` doubles the width (`UCTS_Outline.cginc`); its direction is reported.
+#[test]
+fn uts2_outline_by_position_is_twice_as_wide() {
+    let outline = |keywords: &[&str], width: f32| {
+        let i = import_material(
+            json!({"shader": "UnityChanToonShader/Toon_DoubleShadeWithFeather", "keywords": keywords,
+            "floats": {"_Outline_Width": width}}),
+        );
+        (outline_width(toon(&i.avatar.materials[0])), i.warnings.len())
+    };
+    assert_eq!(outline(&["_OUTLINE_NML"], 1.0), (0.001, 0));
+    assert_eq!(outline(&["_OUTLINE_POS"], 1.0), (0.002, 1));
+    assert_eq!(outline(&["_OUTLINE_POS"], 0.0), (0.0, 0));
+    assert_eq!(outline(&["_OUTLINE_NML", "_OUTLINE_POS"], 1.0), (0.001, 0));
+}
+
 #[test]
 fn standard_vrchat_mobile_unlit_and_unknown_shaders() {
     let m = material(json!({
