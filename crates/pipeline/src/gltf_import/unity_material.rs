@@ -4,18 +4,20 @@
 //! The extension holds a material as Unity saved it (colours sRGB-encoded, tiling V-up), so shaders missing from the
 //! exporter's project still map. Mappings are approximations of each family's look; parity scores measure them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use civbb_anim::material::to_linear;
+use civbb_format::animator::{Clip, MeshProperty, Target};
 use civbb_format::material::{
-    AlphaMode, ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Material, MaterialModel, Normal,
-    Outline, Pbr, Rim, RimShade, Shade, TextureSlot, Toon, Unlit,
+    AlphaMode, ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Material, MaterialField,
+    MaterialModel, Normal, Outline, Pbr, Rim, RimShade, Shade, TextureSlot, Toon, Unlit,
 };
 use civbb_format::math::Vec3;
+use image::ExtendedColorType;
 use serde::Deserialize;
 
 use super::Importer;
-use super::material::{mtoon0_shade, texels};
+use super::material::{mtoon0_shade, png, texels};
 use super::unity_clip::{Emitted, bound_hdr};
 use family::{Alpha, lil_multi};
 pub(super) use family::{Family, curve_field, family};
@@ -205,6 +207,40 @@ impl Importer<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Gives the Standard materials without `_EMISSION` a black emission texture where `clips` animate the emission of
+    /// another material of their renderer: a curve drives them all, and Unity shows it on that one only.
+    pub(super) fn keep_dark(&mut self, clips: &[Clip]) {
+        let targets = clips.iter().flat_map(|c| &c.curves).filter_map(|c| match c.target {
+            Target::Mesh {
+                mesh,
+                property:
+                    MeshProperty::Material {
+                        field: MaterialField::Emission,
+                        ..
+                    },
+            } => Some(mesh),
+            _ => None,
+        });
+        let meshes: BTreeSet<u32> = targets.collect();
+        let drawn = meshes.iter().flat_map(|&m| &self.meshes[m as usize].submeshes);
+        let dark = |m: &u32| self.families.get(*m as usize) == Some(&Some(Family::Standard { glows: false }));
+        let materials: BTreeSet<u32> = drawn.map(|s| s.material).filter(dark).collect();
+        if materials.is_empty() {
+            return;
+        }
+        let black = png(&[0; 3], 1, 1, ExtendedColorType::Rgb8).expect("one texel into memory");
+        let texture = self.add_png("black".into(), ColorSpace::Srgb, black);
+        for m in materials {
+            if let MaterialModel::Pbr(p) = &mut self.materials[m as usize].model {
+                p.emissive_tex = Some(TextureSlot {
+                    texture,
+                    uv_set: 0,
+                    scale_offset: [1.0, 1.0, 0.0, 0.0],
+                });
+            }
+        }
     }
 
     /// A texture property as a slot, or `None` when unset or unusable.
@@ -442,8 +478,7 @@ impl Importer<'_> {
                 let alpha = queue_alpha.unwrap_or_else(|| mode_alpha(p.f("_BlendMode", 0.0)));
                 (MaterialModel::Toon(t), alpha, p.f("_CullMode", 2.0))
             }
-            Family::Standard => {
-                let emission = x.keywords.iter().any(|k| k == "_EMISSION");
+            Family::Standard { glows } => {
                 if x.textures.get("_MetallicGlossMap").is_some_and(|t| t.index.is_some()) {
                     self.warnings
                         .push("X_toon_material: Standard metallic-gloss map (R metal, A smooth) dropped".into());
@@ -457,12 +492,12 @@ impl Importer<'_> {
                     normal_tex: self.unity_slot(x, "_BumpMap", ColorSpace::Linear),
                     normal_scale: p.f("_BumpScale", 1.0),
                     occlusion_tex: self.unity_slot(x, "_OcclusionMap", ColorSpace::Linear),
-                    emissive: if emission {
+                    emissive: if glows {
                         p.rgb("_EmissionColor", BLACK)
                     } else {
                         [0.0; 3]
                     },
-                    emissive_tex: if emission {
+                    emissive_tex: if glows {
                         self.unity_slot(x, "_EmissionMap", srgb)
                     } else {
                         None

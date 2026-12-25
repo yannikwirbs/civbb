@@ -13,7 +13,10 @@ pub(in crate::gltf_import) enum Family {
     Poiyomi,
     Uts2,
     MToon,
-    Standard,
+    /// Unity's Standard shader, which `glows` with its `_EMISSION` keyword only.
+    Standard {
+        glows: bool,
+    },
     /// VRChat Mobile Toon Lit: unshaded, albedo times (light + ambient).
     MobileToon,
     /// VRChat Mobile Toon Standard.
@@ -129,7 +132,7 @@ const CURVE_NAMES: &[(&str, MaterialField, Reads)] = {
     &[
         ("_Color", F::BaseColor, |f| !matches!(f, Fa::Uts2)),
         ("_BaseColor", F::BaseColor, |f| matches!(f, Fa::Uts2)),
-        ("_EmissionColor", F::Emission, |f| matches!(f, Fa::Standard | Fa::LilToon(_) | Fa::Poiyomi | Fa::MToon)),
+        ("_EmissionColor", F::Emission, |f| matches!(f, Fa::Standard { glows: true } | Fa::LilToon(_) | Fa::Poiyomi | Fa::MToon)),
         ("_Emissive_Color", F::Emission, |f| matches!(f, Fa::Uts2)),
         ("_ShadeColor", F::ShadeColor, |f| matches!(f, Fa::MToon)),
         ("_ShadowColor", F::ShadeColor, |f| matches!(f, Fa::LilToon(_))),
@@ -139,10 +142,10 @@ const CURVE_NAMES: &[(&str, MaterialField, Reads)] = {
         ("_OutlineColor", F::OutlineColor, |f| matches!(f, Fa::LilToon(_) | Fa::MToon)),
         ("_LineColor", F::OutlineColor, |f| matches!(f, Fa::Poiyomi)),
         ("_Outline_Color", F::OutlineColor, |f| matches!(f, Fa::Uts2)),
-        ("_Metallic", F::Metallic, |f| matches!(f, Fa::Standard)),
-        ("_Glossiness", F::Roughness, |f| matches!(f, Fa::Standard)),
+        ("_Metallic", F::Metallic, |f| matches!(f, Fa::Standard { .. })),
+        ("_Glossiness", F::Roughness, |f| matches!(f, Fa::Standard { .. })),
         ("_Smoothness", F::Roughness, |_| false), // URP
-        ("_BumpScale", F::NormalScale, |f| matches!(f, Fa::Standard | Fa::LilToon(_) | Fa::MToon)),
+        ("_BumpScale", F::NormalScale, |f| matches!(f, Fa::Standard { .. } | Fa::LilToon(_) | Fa::MToon)),
         ("_Cutoff", F::Cutoff, |_| true),
         ("_ShadeShift", F::ShadeShift, |f| matches!(f, Fa::MToon)),
         ("_ShadeToony", F::ShadeToony, |f| matches!(f, Fa::MToon)),
@@ -201,7 +204,8 @@ pub(in crate::gltf_import) fn family(x: &XToonMaterial) -> Family {
             return Family::MToon;
         }
         if name == "standard" {
-            return Family::Standard;
+            let glows = x.keywords.iter().any(|k| k == "_EMISSION");
+            return Family::Standard { glows };
         }
         return Family::Unknown;
     }

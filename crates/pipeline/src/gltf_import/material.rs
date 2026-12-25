@@ -78,11 +78,16 @@ fn red_as_grey(bytes: &[u8], format: ImageFormat) -> Result<Option<Vec<u8>>, Str
         return Ok(None);
     }
     let red: Vec<u8> = image.pixels().map(|p| p[0]).collect();
+    png(&red, image.width(), image.height(), ExtendedColorType::L8).map(Some)
+}
+
+/// `texels` as a PNG.
+pub(super) fn png(texels: &[u8], width: u32, height: u32, color: ExtendedColorType) -> Result<Vec<u8>, String> {
     let mut png = Vec::new();
     PngEncoder::new_with_quality(&mut png, CompressionType::Best, FilterType::Adaptive)
-        .write_image(&red, image.width(), image.height(), ExtendedColorType::L8)
+        .write_image(texels, width, height, color)
         .map_err(|e| e.to_string())?;
-    Ok(Some(png))
+    Ok(png)
 }
 
 impl Importer<'_> {
@@ -139,16 +144,7 @@ impl Importer<'_> {
             None => {
                 let i = match red_as_grey(&self.blobs[&t.blob], t.format) {
                     Ok(None) => slot.texture,
-                    Ok(Some(png)) => {
-                        let blob = BlobId::of(&png);
-                        self.blobs.insert(blob, png);
-                        self.textures.push(Texture {
-                            format: ImageFormat::Png,
-                            blob,
-                            ..t.clone()
-                        });
-                        self.textures.len() as u32 - 1
-                    }
+                    Ok(Some(png)) => self.add_png(t.name.clone(), t.color_space, png),
                     Err(e) => {
                         self.warnings.push(format!(
                             "outline width texture `{}`: {e}; its G channel is read",
@@ -162,6 +158,19 @@ impl Importer<'_> {
             }
         };
         TextureSlot { texture, ..slot }
+    }
+
+    /// Adds a texture the importer made.
+    pub(super) fn add_png(&mut self, name: String, color_space: ColorSpace, png: Vec<u8>) -> u32 {
+        let blob = BlobId::of(&png);
+        self.blobs.insert(blob, png);
+        self.textures.push(Texture {
+            name,
+            format: ImageFormat::Png,
+            color_space,
+            blob,
+        });
+        self.textures.len() as u32 - 1
     }
 
     pub(super) fn material(&mut self, m: &gltf::Material) -> Material {

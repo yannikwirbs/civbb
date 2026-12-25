@@ -72,6 +72,9 @@ pub(super) fn emission(
 ) -> (Option<[bool; 4]>, Option<String>) {
     let renderer = &s.meshes[mesh as usize];
     let emits = |m: u32| {
+        if s.families.get(m as usize) == Some(&Some(Family::Standard { glows: false })) {
+            return None; // It stays dark (`Importer::keep_dark`).
+        }
         let color = get(&s.materials[m as usize], MaterialField::Emission)?;
         let plain = Emitted {
             color: [color[0], color[1], color[2]],

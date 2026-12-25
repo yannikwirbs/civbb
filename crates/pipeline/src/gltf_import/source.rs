@@ -242,6 +242,7 @@ impl Importer<'_> {
             string_len: self.caps.string_len,
         };
         let (clips, warnings, bakes) = unity_clip::lower(clips, &scope);
+        self.keep_dark(&clips);
         unity_clip::bake(&bakes, &self.bound_hdr, &mut self.meshes, &mut self.materials);
         s.clips = clips;
         self.warnings.extend(warnings);

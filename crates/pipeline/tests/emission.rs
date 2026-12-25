@@ -5,7 +5,7 @@ use civbb_anim::curve::eval;
 use civbb_anim::material::{get, to_linear};
 use civbb_format::Document;
 use civbb_format::animator::{MeshProperty, Target};
-use civbb_format::material::{Material, MaterialField};
+use civbb_format::material::{Material, MaterialField, MaterialModel};
 use civbb_format::math::Vec3;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -66,9 +66,6 @@ fn emission_curves_show_what_unity_shows() {
     // Clips of two layers combine with each other's defaults here (ADR 0203), not as in Unity.
     for case in r.cases.iter().filter(|c| c.clips.len() < 2) {
         let standard = case.shader == "Standard";
-        if standard && !case.keyword && !case.clips.is_empty() {
-            continue; // Ours glows (#281).
-        }
         let x = if standard {
             let keywords = if case.keyword { vec!["_EMISSION"] } else { vec![] };
             json!({"shader": "Standard", "keywords": keywords, "colors": {"_EmissionColor": r.saved}})
@@ -92,4 +89,32 @@ fn emission_curves_show_what_unity_shows() {
             );
         }
     }
+}
+
+/// A curve drives every material of a renderer. One of the Standard shader without its keyword stays dark all the same.
+#[test]
+fn a_standard_material_without_its_keyword_stays_dark_beside_one_that_glows() {
+    let standard = |keywords: &[&str]| json!({"shader": "Standard", "keywords": keywords, "colors": {"_EmissionColor": [1, 1, 1, 1]}});
+    let clip = json!({"_EmissionColor.r": flat_key(1.0)});
+    let (a, lost) = emission_clips(&[standard(&["_EMISSION"]), standard(&[])], std::slice::from_ref(&clip));
+    assert!(lost.is_empty(), "{lost:?}");
+    assert_eq!([shown(&a, 0), shown(&a, 1)], [[1.0, 0.0, 0.0]; 2]);
+    let dark = |m: &Material| match &m.model {
+        MaterialModel::Pbr(p) => p.emissive_tex.map(|t| a.textures[t.texture as usize].name.clone()),
+        other => panic!("{other:?}"),
+    };
+    let m = materials(&a);
+    assert_eq!([dark(m[0]), dark(m[1])], [None, Some("black".into())]);
+
+    // Its saved colour is none of the renderer's.
+    let poiyomi = json!({"shader": "Hidden/.poiyomi/Poiyomi Toon/Body", "floats": {"_EnableEmission": 1, "_EmissionStrength": 3},
+        "colors": {"_EmissionColor": [1, 1, 1, 1]}});
+    let strength = json!({"_EmissionStrength": flat_key(2.0)});
+    let (a, lost) = emission_clips(&[standard(&[]), poiyomi], &[strength]);
+    assert!(lost.is_empty(), "{lost:?}");
+    assert_eq!(shown(&a, 1), [2.0; 3]);
+
+    // Alone it takes no curves.
+    let (a, _) = emission_clips(&[standard(&[])], &[clip]);
+    assert_eq!((a.clips[1].curves.len(), a.textures.len()), (0, 0));
 }
