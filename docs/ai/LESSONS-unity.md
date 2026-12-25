@@ -153,3 +153,7 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - `unity editors path` prints backslashes, which breaks shell globs: pipe it through `tr '\\' '/'`.
 - A recorder that needs linear colour can set `PlayerSettings.colorSpace` for its run, but must put it back: the generated `ProjectSettings` are
   shared by the other recorders of that worktree (#281).
+- A circle of entry transitions between sub-state machines hangs Unity (#278).
+- A batch run can also end with a `StackOverflowException` in `EditorApplication.Exit` after its files were written: check the files (#278).
+- A `StateMachineBehaviour` in an `Editor` folder is dropped from controllers (#278).
+- Keep `Machines.Record` files to 512 layers and 2,048 state entries (about 340 random cases), or our importer refuses them (#278).
