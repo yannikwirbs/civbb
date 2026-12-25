@@ -225,7 +225,8 @@ namespace Civbb.Exporter
                     body.Add("{\"name\":\"(empty)\",\"motion\":null,\"speed\":1,\"speed_param\":null,\"cycle_offset\":0," +
                         "\"cycle_offset_param\":null,\"time_param\":null,\"write_defaults\":false,\"transitions\":[],\"behaviours\":[]}");
                 }
-                var any = machines.SelectMany(m => m.anyStateTransitions).ToArray();
+                // Unity ignores any-state transitions to the exit, and those of sub-state machines (recorded, ADR 0211).
+                var any = root.anyStateTransitions.Where(t => !t.isExit).ToArray();
                 int defaultState = root.defaultState != null && index.TryGetValue(root.defaultState, out int d) ? d : 0;
                 return $"{{\"states\":[{string.Join(",", body)}],\"default_state\":{defaultState}," +
                     $"\"entry_transitions\":[{Transitions(root.entryTransitions, index)}]," +
@@ -265,11 +266,11 @@ namespace Civbb.Exporter
             string Param(bool active, string name) =>
                 active && paramIndex.TryGetValue(name, out var p) ? p.index.ToString() : "null";
 
-            /// Unmuted transitions, only the solo ones when any is solo.
+            /// Unmuted transitions, only the solo ones when any is solo, be that one muted.
             static List<AnimatorTransitionBase> Live(AnimatorTransitionBase[] list)
             {
-                var live = list.Where(t => !t.mute).ToList();
-                return live.Any(t => t.solo) ? live.Where(t => t.solo).ToList() : live;
+                bool solo = list.Any(t => t.solo);
+                return list.Where(t => !t.mute && (t.solo || !solo)).ToList();
             }
 
             /// The `Live` ones as format `Transition`s.

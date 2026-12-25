@@ -728,7 +728,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   when the cross-fade out of it ends; an interrupted fade's destination exits at once, its source when the new fade ends.
 - `civbb-anim`: curve binding, clip sampling, state machines, blend trees, Write Defaults, built-ins, behaviours,
   humanoid muscles and constraints (ADRs 0007 to 0011, 0014, 0018, 0019). Muscles default to 0 (Unity's default
-  human pose) and Write Defaults off never holds them; exit times below 1 recur every cycle (ADR 0056), the start time does not reach one and a transition fired at its exit time starts with the overshoot elapsed; the first update advances like any other; no transition starts in the update a fade ends (ADR 0185); instances start entries at `Entry::default` (`Controller::start`; the expression default for lowered Unity content,
+  human pose) and Write Defaults off never holds them; exit times below 1 recur every cycle (ADR 0056), a transition fired at its exit time starts with the overshoot elapsed; the first update advances like any other. ADR 0211 has the rules of transitions (default state at the start, what interrupts a fade, exit times of a destination an update late) (`machine.rs`); `crates/pipeline/tests/machines.rs` compares them with Unity; instances start entries at `Entry::default` (`Controller::start`; the expression default for lowered Unity content,
   #85) and Write Defaults restores a curve-written entry to `Entry::rest` (the animator default, ADR 0095) and platform
   values standing on the ground (`action::at_rest`, `Instance::set_platform`, ADR 0055). Material slots swap per island
   (`Target::MaterialSlot`, `Island::submesh_materials`, a per-submesh override in `MeshData::draws`; ADR 0059).

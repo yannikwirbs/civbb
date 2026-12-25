@@ -42,6 +42,10 @@ A minimal Unity project that records Unity's behaviour as JSON test data (ADR 00
 - `Assets/Editor/ExporterCase.cs`: exports a generated avatar with `tools/unity-exporter` (a package of this project) and
   records what Unity shows of it (#256, ADR 0198): `tools/unity-batch.sh tools/unity-truth ExporterCase.Record -civbbOut
   <abs path>/crates/pipeline/tests/unity`; `crates/pipeline/tests/exporter.rs` compares them. Run it after exporter changes.
+- `Assets/Editor/Machines.cs`: which state each layer is in after every update, for controllers written as text (#278, ADR 0211;
+  the format is at its top): `tools/unity-batch.sh tools/unity-truth Machines.Record -civbbCases <abs path>/<name>.txt -civbbOut
+  <abs path>/<name>` writes `<name>.glb` and `<name>.json`; `crates/pipeline/tests/machines.rs` replays `transitions` and
+  `machines`, and others with `CIVBB_MACHINES`. At most 512 layers a file. It may end with an error after both files are written.
 - `Assets/Editor/Goldens.cs`: the animator golden cases (#54, ADR 0065): builds each `crates/anim/tests/golden/*.json`
   controller with the AnimatorController API, plays its frames (parameters set, then one evaluation of `dt`) and
   records every expected value and current state. Nodes with `materials` get a renderer (`Unlit/Color` or `Standard`);

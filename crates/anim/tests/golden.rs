@@ -873,7 +873,7 @@ fn run(path: &Path, unity: &Value) {
                     .iter()
                     .position(|l| l.name == *key)
                     .unwrap_or_else(|| panic!("no layer {key}"));
-                let got = &case.layers[li].states[inst.layer(li).unwrap().leaving as usize].name;
+                let got = &case.layers[li].states[inst.layer(li).unwrap().current as usize].name;
                 assert_eq!(got, state, "{name}: frame {f}: layer {key}");
             } else {
                 let want = want.as_f64().unwrap_or_else(|| panic!("{name}: bad expectation {key}")) as f32;

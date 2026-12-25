@@ -1,6 +1,6 @@
 //! Layer pose mixing: weighted sources, Write Defaults fill, override and additive layers, masks (ADRs 0008 to 0010, 0185).
 
-use civbb_format::animator::{LayerBlending, State, Unwritten};
+use civbb_format::animator::{LayerBlending, State, StateIndex, Unwritten};
 use civbb_format::math::Quat;
 
 use crate::bind::{Slot, Target};
@@ -125,27 +125,30 @@ impl Mixer {
         let defaults = c.rest(c.animator.layers[li].group as usize);
         let states = &c.animator.layers[li].state_machine.states;
         let progress = run.active.map_or(0.0, |a| a.progress.clamp(0.0, 1.0));
-        let source = |f: &'_ From| match f {
+        let source = |f: &'_ From, left: StateIndex| match f {
             From::State(p) => (Src::State(*p), Fill::of(&states[p.state as usize])),
             // A snapshot keeps the Write Defaults of the state it was taken in.
-            From::Snapshot(_) => (Src::Snapshot, Fill::of(&states[run.current as usize])),
+            From::Snapshot(_) => (Src::Snapshot, Fill::of(&states[left as usize])),
         };
         let mut from = &run.from;
         let to = run
             .active
             .map(|a| (Src::State(a.to), Fill::of(&states[a.to.state as usize])));
-        let mut sources = [Some((1.0 - progress, source(from))), to.map(|t| (progress, t))];
+        let mut sources = [
+            Some((1.0 - progress, source(from, run.current))),
+            to.map(|t| (progress, t)),
+        ];
         // The first layer of a group has nothing below: a motionless Write Defaults on state leaves the other source
         // alone, whatever its weight, also in the update in which the transition ends.
         if c.first_in_group[li] {
             let below = |s: &Option<(f32, (Src, Fill))>| matches!(s, Some((_, (Src::State(_), Fill::Below))));
             match (below(&sources[0]), &sources[1], &run.past) {
                 (true, Some((_, t)), _) => sources = [None, Some((1.0, *t))],
-                (true, None, Some(past)) => {
+                (true, None, Some((past, left))) => {
                     from = past;
-                    sources[0] = Some((1.0, source(past)));
+                    sources[0] = Some((1.0, source(past, *left)));
                 }
-                (false, ..) if below(&sources[1]) => sources = [Some((1.0, source(from))), None],
+                (false, ..) if below(&sources[1]) => sources = [Some((1.0, source(from, run.current))), None],
                 _ => {}
             }
         }

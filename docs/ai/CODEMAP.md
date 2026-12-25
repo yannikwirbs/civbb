@@ -366,6 +366,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/gltf_import.rs`: glTF importer conformance: corpus round trip, hand-written edge cases, hostile input, Khronos samples.
 - `tests/gltf_material.rs`: glTF and VRM materials: MToon 0.x values as MToon 1.0 has them (UniVRM's migration and `MToonCore.cginc`), texture
 - `tests/lod.rs`: LOD chain (ADR 0031): levels fall in triangles within their error caps, keep submesh borders and UV seams, keep
+- `tests/machines.rs`: Transitions as Unity plays them (#278, ADR 0211): the cases of `tests/unity/transitions.txt`, exported and recorded by
 - `tests/material_records.rs`: The material records the renderer uploads (`civbb_render::material::pack`), pinned so a restructuring of the
 - `tests/merge.rs`: Mesh merging (ADR 0027): meshes always visible together merge and same-material submeshes join, everything
 - `tests/native_fixtures.rs`: Frozen `CIVBB_*` fixtures (ADR 0087 point 2): every version of every extension, with the newest of the others,
@@ -705,6 +706,7 @@ Internal deps: none
 - `docs/adr/0208-one-test-program-per-crate.md`: 0208: A crate's integration tests are one program
 - `docs/adr/0209-a-process-keeps-the-pc-awake.md`: 0209: A process that ends by itself keeps the PC awake
 - `docs/adr/0210-packages-on-the-hub.md`: 0210: Uploads are checked in a process that limits itself, then signed over the same manifest
+- `docs/adr/0211-transitions-and-sub-state-machines-as-recorded.md`: 0211: Transitions and sub-state machines as recorded in Unity
 - `docs/adr/0212-textures-an-emission-needs-are-made-at-import.md`: 0212: The importer makes the textures an emission needs
 - `docs/adr/0213-a-seat-is-kept-for-who-comes-back.md`: 0213: A player whose line was lost keeps its seat for 20 s, and a secret or its account gets it back
 - `docs/adr/0214-what-of-liltoon-and-uts2-is-read-and-what-is-reported.md`: 0214: What of lilToon and UTS2 is read and what is reported
