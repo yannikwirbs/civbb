@@ -630,6 +630,20 @@ fn liltoon_and_uts2_outline_widths_are_the_red_channel() {
     }
 }
 
+/// lilToon tiles the normal map and the matcap's mask on top of the main texture's tiling (`LIL_SAMPLE_2D_ST` of `uvMain`):
+/// here V-up `(v * 3 + 0.5) * 5 + 0.25`.
+#[test]
+fn liltoon_normal_map_and_matcap_mask_are_tiled_over_the_main_tiling() {
+    let own = tex([4.0, 5.0, 0.5, 0.25]);
+    let m = material(
+        json!({"shader": "lilToon", "floats": {"_UseBumpMap": 1, "_UseMatCap": 1},
+        "textures": {"_MainTex": tex([2.0, 3.0, 0.25, 0.5]), "_BumpMap": own, "_MatCapBlendMask": own}}),
+    );
+    let t = toon(&m);
+    let slots = [t.normal.unwrap().tex, t.matcaps[0].mask_tex.unwrap()];
+    assert_eq!(slots.map(|s| s.scale_offset), [[8.0, 15.0, 1.5, 1.0 - 15.0 - 2.75]; 2]);
+}
+
 /// lilToon samples the shadow colour texture at the main texture's coordinates (`lilGetShading`).
 #[test]
 fn liltoon_shadow_colour_texture_takes_the_main_tiling() {

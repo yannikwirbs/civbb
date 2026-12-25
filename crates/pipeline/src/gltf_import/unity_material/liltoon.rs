@@ -14,6 +14,15 @@ use super::super::unity_clip::Emitted;
 use super::family::lil_multi;
 use super::{Props, WHITE, XToonMaterial, main_st, mul, normal, plain_toon, scale, st_to_gltf};
 
+/// A slot whose own tiling the shader applies to the tiled coordinates of the main texture (`LIL_SAMPLE_2D_ST` of `uvMain`).
+fn over_main(x: &XToonMaterial, slot: TextureSlot) -> TextureSlot {
+    let ([sx, sy, ox, oy], main) = (slot.scale_offset, main_st(x));
+    TextureSlot {
+        scale_offset: [main[0] * sx, main[1] * sy, main[2] * sx + ox, main[3] * sy + oy],
+        ..slot
+    }
+}
+
 impl Importer<'_> {
     /// lilToon: main colour, normal map, first shadow, rim, first matcap, emission and outline when enabled.
     pub(super) fn liltoon(&mut self, x: &XToonMaterial, main: Option<TextureSlot>, outline: bool) -> Toon {
@@ -41,7 +50,7 @@ impl Importer<'_> {
         }
         if p.on("_UseBumpMap") {
             let tex = self.unity_slot(x, "_BumpMap", ColorSpace::Linear);
-            t.normal = normal(tex, p.f("_BumpScale", 1.0));
+            t.normal = normal(tex.map(|s| over_main(x, s)), p.f("_BumpScale", 1.0));
         }
         if p.on("_UseShadow") {
             // Shadowed albedo is the albedo times the shadow colour, mixed in by strength; the shadow texture replaces
@@ -116,7 +125,7 @@ impl Importer<'_> {
                 strength: strength * tint[3],
                 blend,
                 color: [tint[0], tint[1], tint[2]],
-                mask_tex,
+                mask_tex: mask_tex.map(|s| over_main(x, s)),
                 emission: 0.0,
             });
         }
