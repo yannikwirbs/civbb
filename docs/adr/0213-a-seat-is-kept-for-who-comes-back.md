@@ -33,7 +33,8 @@ only when it belongs to a hub; friends' playtests (#202) run without one. Player
 8. **Each player is announced with an identity:** the account at a hub, else half the BLAKE3 hash of its key, which does not tell the
    key and lasts while the client runs. Volume and mute are kept by it, so they hold after a restart of the node or a new number too.
    This supersedes ADR 0172's point 5 and ADR 0190's point 7 for settings; a menu page open across new numbers still sets nothing.
-9. `protocol::VERSION` is 4: the key in `Join` and `Enter`, the identity in `PlayerJoined`, `Refusal::Elsewhere`.
+9. **Who has sent no pose for 1 s is shown without speed,** or it would walk on the spot for as long as it is away.
+10. `protocol::VERSION` is 4: the key in `Join` and `Enter`, the identity in `PlayerJoined`, `Refusal::Elsewhere`.
 
 Not chosen: knowing somebody again by address, avatar or place, which others can see or share; giving the seat of a lost player to
 somebody who waits; a mark that somebody's line is lost.

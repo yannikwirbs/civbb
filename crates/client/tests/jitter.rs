@@ -277,6 +277,27 @@ fn a_teleport_steps_instead_of_sliding() {
     assert!((pose.root_metres()[0] - 0.15).abs() < 1e-3, "{pose:?}");
 }
 
+/// Whose line dies while it walks does not walk on the spot until it is back (#267).
+#[test]
+fn who_is_not_heard_for_a_second_stands_still() {
+    let mut walking = Pose::default();
+    (walking.platform.velocity, walking.platform.angular_y) = ([0, 0, 512], 64);
+    let mut buffer = Buffer::default();
+    buffer.push(0, 1_000, Box::new(walking.clone()));
+    buffer.push(33_333, 34_000, Box::new(walking.clone()));
+    let mut pose = Pose::default();
+    let mut at = |buffer: &mut Buffer, now| {
+        buffer.play(now).expect("poses").lerp(&mut pose);
+        (pose.platform.velocity, pose.platform.angular_y)
+    };
+    // 100 ms behind: a stall shorter than a second changes nothing.
+    assert_eq!(at(&mut buffer, 1_100_000), ([0, 0, 512], 64));
+    assert_eq!(at(&mut buffer, 1_200_000), ([0; 3], 0));
+    // And on it goes, with where it is now.
+    buffer.push(20_000_000, 20_001_000, Box::new(walking));
+    assert_eq!(at(&mut buffer, 20_110_000), ([0, 0, 512], 64));
+}
+
 #[test]
 fn floats_blend_and_other_parameters_step() {
     let mut float = Entry::new("f", EntryKind::Float, 0.0);

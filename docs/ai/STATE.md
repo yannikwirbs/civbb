@@ -954,7 +954,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   time. `Remote::buffer` (`net::buffer::Buffer`): poses by sample time, played at `now − delay`; target = 95th
   percentile of the last 64 needs (arrival minus the previous pose's time) + 10 ms, clamped 100 ms to 1 s, slewed
   at +0.2/−0.05 s/s (direct for the first 30); extrapolates ≤ 100 ms then holds; teleports (over 50 m/s × Δt + 2 m)
-  step. `Playback::lerp` blends or steps per field into a reused `Pose`; `remote::blend` blends float params,
+  step. `Playback::lerp` blends or steps per field into a reused `Pose`, without speed
+  once no pose came for 1 s (ADR 0213); `remote::blend` blends float params,
   steps the rest. `remote_system` plays each buffer at `Network::server_time()`. Tests: `tests/jitter.rs`
   (simulated delay, jitter and loss; numbers in the ADR).
   `Library`: `add` packages shown here (by
