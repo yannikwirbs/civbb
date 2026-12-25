@@ -55,7 +55,7 @@ Use these helpers, not raw command lines: each prints one line on success and on
 
 ## Hard rules (from the design doc; it wins on conflict, except where an accepted ADR supersedes it)
 
-- Layering (enforced by `cargo xtask arch`): `format`, `protocol`, `wit` depend on nothing internal. Engine crates (`core`, `render`, `anim`, `dynamics`, `audio`, `xr`, `ui`, `script-host`) depend only on `core` and `format`. `client`, `node`, `pipeline` are glue; nothing depends on them. `node` never depends on `render`.
+- Layering (enforced by `cargo xtask arch`): `format`, `protocol`, `wit` depend on nothing internal. Engine crates (`core`, `render`, `anim`, `dynamics`, `audio`, `xr`, `ui`, `script-host`) depend only on `core` and `format`. Shared libraries (`hub-client`, `texture`; ADR 0210) depend only on the leaf crates `format`, `protocol`, `wit`; glue may use them. `client`, `hub`, `node`, `pipeline` are glue; nothing depends on them. `node` never depends on `render`.
 - Untrusted content is data, never code. Parsers of untrusted input are Rust, bounded, and fuzzable.
 - No VRChat code, SDK, branding or UI copies. Never accept or fetch built bundles (`.vrca`, `.vrcw`) or anything from VRChat's API/CDN.
 - Third-party avatars live in `corpus/local/` (gitignored) and never get committed. Only CC0 or generated assets go in the repo.
