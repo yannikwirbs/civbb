@@ -10,6 +10,7 @@ mod exporter;
 mod gltf_import;
 mod gltf_material;
 mod lod;
+mod machines;
 mod material_records;
 mod merge;
 mod native_fixtures;

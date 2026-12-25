@@ -172,7 +172,7 @@ fn close(a: f32, b: f32) {
 }
 
 #[test]
-fn starts_in_the_default_state_or_the_first_matching_entry() {
+fn starts_in_the_default_state_whatever_the_entry_transitions_say() {
     let (c, mut i) = single(vec![state(0), state(1), state(2)], false);
     i.update(&c, 0.1);
     assert_eq!((current(&i), x(&i)), (0, 1.0));
@@ -182,7 +182,7 @@ fn starts_in_the_default_state_or_the_first_matching_entry() {
     let (c, mut i) = run(avatar(vec![l], (0..3).map(|k| value_clip(k, false)).collect()));
     i.params[1] = 1.0;
     i.update(&c, 0.1);
-    assert_eq!((current(&i), x(&i)), (2, 3.0));
+    assert_eq!((current(&i), x(&i)), (0, 1.0));
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn interrupted_to(i: &Instance) -> Option<u32> {
 }
 
 #[test]
-fn interruption_source_none_lets_nothing_but_any_state_interrupt() {
+fn interruption_source_none_lets_nothing_interrupt() {
     let (c, mut i) = interruptible(InterruptionSource::None, true);
     i.params[0] = 1.0;
     i.params[3] = 1.0;
@@ -640,19 +640,30 @@ fn rotations_cross_fade_in_one_hemisphere() {
 }
 
 #[test]
-fn only_an_any_state_transition_interrupts_itself() {
-    let mut l = layer(vec![state(0), state(1)]);
-    l.state_machine.any_state_transitions = vec![Transition {
-        duration: 1.0,
-        can_transition_to_self: true,
-        ..to(1, vec![when(0)])
-    }];
-    let (c, mut i) = run(avatar(vec![l], (0..2).map(|k| value_clip(k, false)).collect()));
-    i.update(&c, 0.1);
-    i.params[0] = 1.0;
-    i.update(&c, 0.1);
-    assert!(matches!(i.layer(0).unwrap().from, From::State(_)));
-    i.update(&c, 0.1);
-    assert_eq!(interrupted_to(&i), Some(1));
-    close(i.layer(0).unwrap().active.unwrap().progress, 0.0);
+fn an_any_state_transition_interrupts_itself_only_when_unordered_and_with_a_source() {
+    for (interruption, ordered_interruption) in [
+        (InterruptionSource::None, false),
+        (InterruptionSource::Source, true),
+        (InterruptionSource::Source, false),
+    ] {
+        let mut l = layer(vec![state(0), state(1)]);
+        l.state_machine.any_state_transitions = vec![Transition {
+            duration: 1.0,
+            interruption,
+            ordered_interruption,
+            ..to(1, vec![when(0)])
+        }];
+        let (c, mut i) = run(avatar(vec![l], (0..2).map(|k| value_clip(k, false)).collect()));
+        i.update(&c, 0.1);
+        i.params[0] = 1.0;
+        i.update(&c, 0.1);
+        assert!(matches!(i.layer(0).unwrap().from, From::State(_)));
+        i.update(&c, 0.1);
+        let restarts = interruption != InterruptionSource::None && !ordered_interruption;
+        assert_eq!(interrupted_to(&i), restarts.then_some(1));
+        close(
+            i.layer(0).unwrap().active.unwrap().progress,
+            if restarts { 0.0 } else { 0.1 },
+        );
+    }
 }

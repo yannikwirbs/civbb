@@ -436,7 +436,7 @@ impl Instance {
             };
             // The first update enters the start state and then advances like any other (recorded, #54).
             let started = self.runs[li].is_none().then(|| {
-                let run = LayerRun::start(&ctx, &mut self.params);
+                let run = LayerRun::start(&ctx, &self.params);
                 let s = run.current;
                 self.runs[li] = Some(run);
                 s
@@ -450,10 +450,15 @@ impl Instance {
             let snapshot = (self.memory[li].as_ref())
                 .filter(|_| interruptible)
                 .map(Memory::snapshot);
-            let left = run.advance(&ctx, &self.params, dt);
+            run.advance(&ctx, &self.params, dt);
             let fired = run
                 .select(&ctx, &self.params)
                 .map(|t| run.fire(&ctx, &mut self.params, t, snapshot));
+            let left = if fired.is_none() {
+                run.settle(&ctx, &self.params, dt)
+            } else {
+                None
+            };
             for s in left
                 .into_iter()
                 .chain(fired.into_iter().flat_map(|f| f.exited).flatten())

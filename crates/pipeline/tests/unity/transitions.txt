@@ -1,0 +1,951 @@
+# Transitions of a layer without sub-state machines; see Machines.cs. The random ones are from a generator.
+case exit_root_entry_trigger
+  root: S0 S1 S2
+  entry root > S2 if t0
+  S0 > S1 if b0
+  S1 > exit if t0
+  play 0.1: | b0 | t0 -b0 | |
+case trig_control
+  root: S0 S1
+  S0 > S1 if t0 b0
+  play 0.1: | t0 | | b0 | |
+case plain_any_control
+  root: S0 S1 A0
+  any > A0 if b0
+  any > S1 if b0
+  play 0.1: | b0 | | | | |
+case plain_any_own
+  root: S0 S1 A0 A1
+  any > A0 if b0
+  A0 > A1 if b1
+  play 0.1: | b0 | | b1 | | | |
+case plain_any_exit
+  root: S0 S1 S2
+  entry root > S2 if b1
+  any > exit if b0
+  play 0.1: | b0 b1 | | -b1 | | | |
+case any_exit_then
+  root: S0 S1 S2
+  entry root > S2 if b1
+  any > exit if b0
+  any > S1 if b0
+  play 0.1: | b0 b1 | | -b1 | | | |
+case any_exit_fade
+  root: S0 S1 S2
+  entry root > S2 if b1
+  any > exit dur=0.35 if b0
+  play 0.1: | b0 b1 | | -b1 | | | | | | | |
+case mute_root_entry
+  root: S0 S1 S2
+  entry root > S1 mute
+  entry root > S2
+  play 0.1: | |
+case solo_root_entry
+  root: S0 S1 S2
+  entry root > S1
+  entry root > S2 solo
+  play 0.1: | |
+case root_entry_later
+  root: S0 S1 S2
+  entry root > S1 if b0
+  entry root > S2 if b1
+  S0 > exit if b2
+  play 0.1: | b1 | b2 | -b1 b0 | | |
+case any_back_plain
+  root: S0 S1 A0
+  default root A0
+  any > A0 dur=0.35 if b0
+  A0 > S1 dur=0.95 if b1
+  play 0.1: | b1 | | | b0 | | | | | | |
+case any_to_root
+  root: S0 S1
+  entry root > S1 if b1
+  any > root if b0
+  play 0.1: | b1 b0 | | -b1 | | |
+case start_root_entry
+  root: S0 S1 S2
+  entry root > S1
+  S0 > exit if b0
+  play 0.1: | | b0 | |
+case start_root_entry_param
+  root: S0 S1 S2
+  entry root > S1 if -b1
+  S0 > exit if b0
+  play 0.1: | | b0 | |
+case any_self_plain
+  root: S0 A1
+  any > A1 self dur=0.35 if b0
+  play 0.1: | b0 | | | | | | | |
+case any_self_plain_src
+  root: S0 A1
+  any > A1 self dur=0.35 int=Source if b0
+  play 0.1: | b0 | | | | | | | |
+case any_self_plain_unord
+  root: S0 A1
+  any > A1 self dur=0.35 unordered int=Source if b0
+  play 0.1: | b0 | | | | | | | |
+case any_self_plain_unord_none
+  root: S0 A1
+  any > A1 self dur=0.35 unordered if b0
+  play 0.1: | b0 | | | | | | | |
+case any_self_plain_dest
+  root: S0 A1
+  any > A1 self dur=0.35 int=Destination if b0
+  play 0.1: | b0 | | | | | | | |
+case any_later_none
+  root: S0 S1 A0
+  any > A0 dur=0.55 if b0
+  any > S1 dur=0.55 if b1
+  play 0.1: | b0 | | b1 | | | | | | | |
+case any_later_src
+  root: S0 S1 A0
+  any > A0 dur=0.55 int=Source if b0
+  any > S1 dur=0.55 if b1
+  play 0.1: | b0 | | b1 | | | | | | | |
+case any_later_src_unord
+  root: S0 S1 A0
+  any > A0 dur=0.55 int=Source unordered if b0
+  any > S1 dur=0.55 if b1
+  play 0.1: | b0 | | b1 | | | | | | | |
+case any_earlier_none
+  root: S0 S1 A0
+  any > S1 dur=0.55 if b1
+  any > A0 dur=0.55 if b0
+  play 0.1: | b0 | | b1 | | | | | | | |
+case any_earlier_none_unord
+  root: S0 S1 A0
+  any > S1 dur=0.55 if b1
+  any > A0 dur=0.55 unordered if b0
+  play 0.1: | b0 | | b1 | | | | | | | |
+case any_over_state
+  root: S0 S1 S2
+  any > S2 dur=0.55 if b1
+  S0 > S1 dur=0.95 if b0
+  play 0.1: | b0 | | b1 | | | | | | | |
+case any_over_state_src
+  root: S0 S1 S2
+  any > S2 dur=0.55 if b1
+  S0 > S1 dur=0.95 int=Source if b0
+  play 0.1: | b0 | | b1 | | | | | | | |
+case any_over_state_back_src
+  root: S0 S1 S2
+  any > S0 dur=0.55 if b1
+  S0 > S1 dur=0.95 int=Source if b0
+  play 0.1: | b0 | | b1 -b0 | | | | | | | |
+case any_over_state_back_src_self
+  root: S0 S1 S2
+  any > S0 self dur=0.55 if b1
+  S0 > S1 dur=0.95 int=Source if b0
+  play 0.1: | b0 | | b1 -b0 | | -b1 | | | | | |
+case any_over_state_back_dest
+  root: S0 S1 S2
+  any > S0 dur=0.55 if b1
+  S0 > S1 dur=0.95 int=Destination if b0
+  play 0.1: | b0 | | b1 -b0 | | | | | | | |
+case any_trigger_self_plain
+  root: S0 A0
+  default root A0
+  any > A0 if t0
+  play 0.1: | t0 | | | t0 | |
+case any_fade_from
+  root: S0 S1 S2
+  any > S0 dur=0.35 if b1
+  any > S1 dur=0.95 if b0
+  play 0.1: | b0 | | b1 -b0 | | | | | | | |
+case int_eq
+  root: S0 S1
+  S0 > S1 if i0=2
+  play 0.1: | i0=2 | | |
+case int_ne
+  root: S0 S1
+  S0 > S1 if i0!=1
+  play 0.1: | i0=2 | | |
+case int_gt
+  root: S0 S1
+  S0 > S1 if i0>0
+  play 0.1: | i0=2 | | |
+case int_gt_state_self
+  root: S0
+  S0 > S0 dur=0.35 if i0>0
+  play 0.1: | i0=2 | | |
+case state_self
+  root: S0
+  S0 > S0 dur=0.35 if b0
+  play 0.1: | b0 | | |
+case state_self_on
+  root: S0
+  S0 > S0 dur=0.35 self if b0
+  play 0.1: | b0 | | |
+case float_gt
+  root: S0 S1
+  S0 > S1 if f0>0.5
+  play 0.1: | f0=0.7 | | |
+case state_exit_trig
+  root: S0
+  S0 > S0 dur=0.75 exit=0.25 unordered if t0
+  play 0.1: | t0 | | | | | | | | | | |
+case state_exit_trig_b
+  root: S0 S1
+  S0 > S1 dur=0.75 exit=0.25 unordered if t0
+  play 0.1: | t0 | | | | | | | | | | |
+case state_exit_int
+  root: S0 S1
+  S0 > S1 dur=0.75 exit=0.25 if i0>0
+  play 0.1: | i0=1 | | | | | | | | | | |
+case dst_exit0_late
+  root: S0 S1 S2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S2 exit=0 dur=0.35 if b1
+  play 0.1: | b0 | | | b1 | | | | | | | | | | |
+case dst_exit0_early
+  root: S0 S1 S2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S2 exit=0 dur=0.35 if b1
+  play 0.1: b1 | b0 | | | | | | | | | | | | | |
+case dst_exit25
+  root: S0 S1 S2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S2 exit=0.25 dur=0.35 if b1
+  play 0.1: b1 | b0 | | | | | | | | | | | | | |
+case dst_exit25_late
+  root: S0 S1 S2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S2 exit=0.25 dur=0.35 if b1
+  play 0.1: | b0 | | | | | b1 | | | | | | | | | | | |
+case dst_exit25_offset
+  root: S0 S1 S2
+  S0 > S1 dur=1.95 int=Destination offset=0.2 if b0
+  S1 > S2 exit=0.25 dur=0.35 if b1
+  play 0.1: b1 | b0 | | | | | b1 | | | | | | | | | | | |
+case dst_exit25_offset_over
+  root: S0 S1 S2
+  S0 > S1 dur=1.95 int=Destination offset=0.5 if b0
+  S1 > S2 exit=0.25 dur=0.35 if b1
+  play 0.1: b1 | b0 | | | | | b1 | | | | | | | | | | | |
+case dst_exit5_offset_same
+  root: S0 S1 S2
+  S0 > S1 dur=1.95 int=Destination offset=0.5 if b0
+  S1 > S2 exit=0.5 dur=0.35 if b1
+  play 0.1: b1 | b0 | | | | | b1 | | | | | | | | | | | |
+case src_exit25
+  root: S0 S1 S2
+  S0 > S2 exit=0.25 dur=0.35 if b1
+  S0 > S1 dur=1.95 int=Source if b0
+  play 0.1: b1 b0 | | | | | | | | | | | | | |
+case src_exit125
+  root: S0 S1 S2
+  S0 > S2 exit=1.25 dur=0.35 if b1
+  S0 > S1 dur=1.95 int=Source if b0
+  play 0.1: b1 b0 | | | | | | | | | | | | | |
+case from_exit0
+  root: S0 S1 S2
+  S0 > S1 if b0
+  S1 > S2 exit=0 dur=0.35 if b1
+  play 0.1: b1 | b0 | | | | | | | | | | | | | | |
+case from_exit0_faded
+  root: S0 S1 S2
+  S0 > S1 dur=0.25 if b0
+  S1 > S2 exit=0 dur=0.35 if b1
+  play 0.1: b1 | b0 | | | | | | | | | | | | | | |
+case from_exit0_start
+  root: S0 S1 S2
+  S0 > S2 exit=0 dur=0.35 if b1
+  play 0.1: b1 | b0 | | | | | | | | | | | | | | |
+case any_int_over
+  root: S0 S1 S2
+  any > S2 exit=0.25 dur=0.35 if b1
+  S0 > S1 dur=1.95 int=Source if b0
+  play 0.1: b1 b0 | | | | | | | | | | | | | |
+case any_after_int
+  root: S0 S1 S2 S3
+  any > S3 exit=0.75 dur=0.35 int=Source if b2
+  S0 > S1 dur=0.55 int=Source if b0
+  S0 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b1 | | b0 | | b2 | | | | | | | | | |
+case src_after_int
+  root: S0 S1 S2 S3
+  S0 > S3 exit=0.75 dur=0.35 int=Source if b2
+  S0 > S1 dur=0.95 int=Source if b0
+  S0 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b1 | | b0 | | b2 | | | | | | | | | |
+case leak_any
+  root: S0 S1 S2 S3
+  any > S3 exit=0.25 dur=0.35 if b2
+  S0 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b1 | | b0 | | | | | | | | | | | |
+case leak_two
+  root: S0 S1 S2 S3
+  any > S3 exit=0.25 dur=0.35 if b2
+  S0 > S3 exit=0.27 dur=0.35 if b2
+  S0 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b1 | | b0 | | | | | | | | | | | |
+case leak_two_swapped
+  root: S0 S1 S2 S3
+  any > S3 exit=0.27 dur=0.35 if b2
+  S0 > S3 exit=0.25 dur=0.35 if b2
+  S0 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b1 | | b0 | | | | | | | | | | | |
+case leak_after
+  root: S0 S1 S2 S3
+  S0 > S2 dur=1.95 int=Source if b1
+  S0 > S3 exit=0.25 dur=0.35 if b2
+  play 0.1: | b1 | | b0 | | | | | | | | | | | |
+case leak_none
+  root: S0 S1 S2 S3
+  S0 > S3 exit=0.25 dur=0.35 if b2
+  S0 > S2 dur=1.95 if b1
+  play 0.1: | b1 | | b0 | | | | | | | | | | | |
+case leak_fires
+  root: S0 S1 S2 S3
+  S0 > S3 exit=0.25 dur=0.35 if b2
+  S0 > S1 dur=0.35 if b0
+  S0 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b1 | b0 | | | | | | | | | | | | |
+case leak_fires_same
+  root: S0 S1 S2 S3
+  S0 > S3 exit=0.25 dur=0.35 if b2
+  S0 > S1 dur=0.35 if b0
+  S0 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b1 | | b0 | | | | | | | | | | | | |
+case leak_idle
+  root: S0 S1 S2 S3
+  S0 > S3 exit=0.25 dur=0.35 if b2
+  S0 > S1 dur=0.35 if b0
+  play 0.1: | | | b0 | | | | | | | | | | | | |
+case leak_idle_late
+  root: S0 S1 S2 S3
+  S0 > S3 exit=0.25 dur=0.35 if b2
+  S0 > S1 dur=0.35 if b0
+  play 0.1: | | b0 | | | | | | | | | | | | | |
+case leak_idle_exit
+  root: S0 S1 S2 S3
+  S0 > S3 exit=0.25 dur=0.35 if b2
+  S0 > S1 dur=0.35 exit=0.27
+  play 0.1: | | | | | | | | | | | | | | | |
+case leak_self_unordered
+  root: S0 S1 S2 S3
+  S0 > S2 exit=0.25 dur=1.95 int=Source unordered if b1
+  play 0.1: b1 | | | | | | | | | | | | | | | |
+case after_dest_src_earlier
+  root: S0 S1 S2 S3 S4
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_src_earlier_unordered
+  root: S0 S1 S2 S3 S4
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=Source unordered if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_src_later
+  root: S0 S1 S2 S3 S4
+  S0 > S4 if b3
+  S0 > S4 if b3
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=Source if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_src_later_unordered
+  root: S0 S1 S2 S3 S4
+  S0 > S4 if b3
+  S0 > S4 if b3
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=Source unordered if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_src_dst_earlier
+  root: S0 S1 S2 S3 S4
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=SourceThenDestination if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_src_dst_earlier_unordered
+  root: S0 S1 S2 S3 S4
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=SourceThenDestination unordered if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_src_dst_later
+  root: S0 S1 S2 S3 S4
+  S0 > S4 if b3
+  S0 > S4 if b3
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=SourceThenDestination if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_src_dst_later_unordered
+  root: S0 S1 S2 S3 S4
+  S0 > S4 if b3
+  S0 > S4 if b3
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=SourceThenDestination unordered if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_dst_src_earlier
+  root: S0 S1 S2 S3 S4
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=DestinationThenSource if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_dst_src_earlier_unordered
+  root: S0 S1 S2 S3 S4
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=DestinationThenSource unordered if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_dst_src_later
+  root: S0 S1 S2 S3 S4
+  S0 > S4 if b3
+  S0 > S4 if b3
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=DestinationThenSource if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case after_dest_dst_src_later_unordered
+  root: S0 S1 S2 S3 S4
+  S0 > S4 if b3
+  S0 > S4 if b3
+  S0 > S3 dur=0.95 if b2
+  S0 > S1 dur=1.95 int=Destination if b0
+  S1 > S4 if b3
+  S1 > S2 dur=1.95 int=DestinationThenSource unordered if b1
+  play 0.1: | b0 | | b1 | | -b1 b2 | | |
+case random0
+  root: S0 S1
+  any > S0 dur=0.75 if t1 t1
+  entry root > S0 if i0=2
+  entry root > S1 if t0 b0
+  S1 > exit dur=0.15 int=Source self if t0 i0<1
+  entry root > S0 if -b2
+  S0 > S1 exit=0 if i0=2 -b1
+  play 0.1:  | b0 t1 |  | t1 b2 |  | b0 |  |  | b1 -b2 | t0 | i0=2 i0=2 | t0 i0=2 |  |  | t1 -b2 | t1 b2 | -b0 |  |  | i0=1 b0 |  | -b2 -b2 | -b2 |  | b0 t1 |  | i0=1 | i0=1 |  | b2 t0 |  |  | t1 |  | b0
+case random1
+  root: S0 S1 S2
+  S1 > S2 if t1 b2
+  S0 > exit dur=0.15 int=Destination if b0 b1
+  S2 > exit exit=0.25 int=Destination mute if -b1 -b0
+  play 0.1:  | t1 -b0 | b0 | b1 t1 |  |  | -b1 t1 | b0 b1 | t1 |  |  | b2 b2 | -b2 b2 |  | -b0 |  |  | t1 -b0 | -b2 t1 |  | -b0 -b1 | -b2 |  |  |  | t1 |  |  |  | t1 | b0 -b0 | b2 | t1 |  |
+case random2
+  root: S0 S1 S2
+  S1 > S0 if b0 t0
+  S2 > exit exit=1.35 if b0
+  S2 > S2 dur=0.45 if t0
+  S1 > S2 dur=0.45 if -b1 t0
+  S1 > exit dur=0.15 if t1
+  any > S1 int=SourceThenDestination if b0 i0<1
+  S0 > exit dur=0.25 exit=0 unordered if t0
+  S2 > exit dur=0.75 unordered if b2
+  any > S1 dur=0.45 exit=0.55 int=DestinationThenSource if b0 -b0
+  play 0.1:  | b0 t1 | i0=2 i0=2 | i0=0 t0 |  |  |  | t1 |  |  | -b2 b0 | -b1 -b2 | -b2 |  | t1 b0 |  |  | t1 | i0=0 t1 |  |  |  |  | -b1 | -b0 t0 |  | i0=1 t1 |  | b0 i0=2 | t0 | b1 t1 | -b0 i0=0 | t1 |  | t1
+case random3
+  root: S0
+  S0 > exit dur=0.45 int=Source if i0=2 t0
+  entry root > S0 if b2 t1
+  any > S0 unordered solo if i0>0 t0
+  play 0.1:  | t0 | t0 i0=2 | b2 |  |  |  | i0=1 | i0=1 | b2 | i0=0 t0 | i0=0 t0 | t1 |  |  |  | t1 i0=0 |  | t1 t1 | b2 b2 |  | i0=0 | t0 i0=1 |  |  |  | i0=0 t1 | -b2 t1 |  |  | t1 t0 | i0=0 i0=2 |  | i0=1 | -b2
+case random4
+  root: S0
+  any > S0 dur=0.15 unordered if i0>0
+  any > S0 dur=0.75 int=DestinationThenSource if b2
+  S0 > S0 int=SourceThenDestination self if b0 -b0
+  any > S0 exit=0 int=SourceThenDestination if t1 b1
+  entry root > S0 if t0 i0=1
+  play 0.1:  |  | t0 | -b1 b1 |  |  |  |  |  |  | t1 |  |  |  | b2 | b0 | i0=1 | -b2 | t0 i0=0 |  | t0 | t0 b0 | t0 i0=1 |  | t0 t1 |  | b2 t0 | b2 t1 | i0=2 | b1 | -b2 t1 | b1 | b0 t0 | i0=1 | b2 -b0
+case random5
+  root: S0
+  any > S0 dur=0.15 if i0>0
+  entry root > S0 if -b2 t0
+  any > S0 dur=0.25 int=Destination if t0 -b2
+  entry root > S0 if i0=1
+  any > S0 dur=0.15 mute if t0
+  S0 > exit int=DestinationThenSource if t0
+  entry root > S0 if t0
+  play 0.1:  |  |  | b2 |  | i0=0 |  |  | -b2 | t0 | b2 |  | t0 |  | -b2 | -b2 | i0=0 b2 |  |  |  | i0=1 -b2 |  |  |  |  | t0 i0=2 | i0=1 |  | i0=2 -b2 |  |  | b2 b2 | b2 | t0 |
+case random6
+  root: S0 S1 S2
+  S1 > S0 dur=0.75 int=SourceThenDestination if b1 b1
+  S2 > S0 dur=0.25 if b0 t0
+  S1 > exit dur=0.75 self if -b0
+  entry root > S2 if -b1 t0
+  entry root > S0 if i0=1 i0!=1
+  S1 > S2 dur=0.15 int=Destination unordered if t0
+  S2 > S0 dur=0.75 int=SourceThenDestination unordered if t0 b0
+  S0 > S2 dur=0.45 exit=1.35 int=DestinationThenSource if i0!=1
+  S0 > S1 dur=0.15 int=SourceThenDestination if t1
+  play 0.1:  | i0=1 t0 | i0=0 -b1 | i0=2 | t0 i0=2 |  | t1 |  |  |  |  | t1 | -b1 b1 | t1 |  |  |  | t1 b1 | t0 -b0 |  | t1 b1 | -b1 |  | i0=2 t1 |  |  | -b0 |  |  | t1 -b1 |  |  | b1 t1 | i0=1 | t0
+case random7
+  root: S0 S1 S2 S3
+  any > S1 dur=0.25 self if b0
+  S2 > S0 dur=0.45 int=Destination if i0=2
+  S0 > exit dur=0.75 exit=0.55 unordered self if t1 b2
+  S1 > S1 int=Source if t0
+  S1 > exit dur=0.45 int=Destination unordered if i0>0 -b1
+  S2 > S2 unordered if b1
+  entry root > S0 if -b0
+  S3 > S2 exit=0.95 if b1 b0
+  play 0.1:  |  |  | i0=0 |  |  |  |  |  | i0=0 | b1 -b0 |  | b0 -b1 | i0=2 b2 | -b0 | t0 | b2 t1 |  | -b0 | b1 t0 |  | i0=2 -b1 |  |  | t1 t1 | t0 |  | -b1 |  | t0 | i0=1 | t0 |  | b0 -b2 | t0 -b2
+case random8
+  root: S0 S1
+  entry root > S1 if t0 t0
+  any > S1 int=SourceThenDestination if b1 -b0
+  S1 > S1 solo if t0 i0!=1
+  S0 > S0 dur=0.25 int=DestinationThenSource if t0
+  play 0.1:  | t0 b1 | -b0 |  | i0=1 i0=2 |  | i0=1 | b0 |  |  |  | i0=2 |  | t0 |  | i0=0 b1 |  |  |  |  |  | t0 | b1 t0 | i0=0 |  |  | t0 |  |  |  | -b0 b1 |  |  | t0 -b1 | b1
+case random9
+  root: S0 S1 S2 S3
+  S3 > exit int=SourceThenDestination offset=0.25
+  S1 > S0 dur=0.45 int=SourceThenDestination unordered if t0
+  S2 > S1 unordered if t0
+  S2 > S3 exit=0 int=Destination if -b2 -b2
+  S2 > S2 dur=0.75 int=Source if b2 -b2
+  entry root > S3 if b2 b2
+  entry root > S3 if b1 i0!=1
+  S3 > S3 dur=0.45 self if -b1
+  S3 > exit dur=0.15 exit=0 unordered self offset=0.25 if b0 t1
+  entry root > S2 if i0!=1
+  S0 > S3 dur=0.45 if i0<1 b1
+  play 0.1:  |  |  |  |  |  |  | t0 |  | -b1 |  |  |  | b1 |  |  | t1 |  | -b2 t1 | b2 i0=1 |  |  |  |  | b1 | b2 | -b1 b0 |  |  | b0 |  | t1 -b1 |  |  |
+case random10
+  root: S0 S1
+  S1 > S0 int=SourceThenDestination unordered if i0!=1
+  any > S1 dur=0.45 exit=1.35 int=Destination if i0<1
+  any > S0 unordered if t1
+  entry root > S1
+  S0 > S1 int=Source self if i0=1 -b1
+  entry root > S1 if -b2 -b1
+  S1 > S1 if t1
+  any > S1 dur=0.45 exit=1.35 if b2 i0<1
+  S1 > exit if b0 t0
+  S0 > S0 int=SourceThenDestination unordered if b1 t1
+  S0 > S1 if t0
+  entry root > S0 if b2 i0=1
+  play 0.1:  | b0 b2 | b1 b0 |  |  | -b1 | -b0 t1 |  | i0=1 | -b1 |  | i0=0 | t0 | b0 |  |  |  |  |  | b2 | b1 t0 |  |  |  |  | b0 t0 |  |  |  | b0 t1 | b0 |  | -b1 |  |
+case random11
+  root: S0 S1 S2
+  S2 > S1 dur=0.75 if b0
+  S0 > S1 dur=0.45 exit=1.35 int=Source if t0
+  S0 > S0 unordered offset=0.25 if i0=1 t0
+  any > S2 dur=0.45 int=Source if b2
+  S2 > S2 int=DestinationThenSource if b1 t1
+  S0 > S0 dur=0.15 if i0!=1 i0=2
+  any > S1 int=Source if i0!=1
+  S1 > S2 int=DestinationThenSource if t1 t0
+  play 0.1:  |  | -b2 |  |  | b1 t0 |  | b0 |  | -b2 t1 | -b0 | t0 | -b1 -b2 |  |  | b2 | -b1 |  |  |  |  | b0 |  |  | b1 |  |  |  |  |  |  | b1 i0=0 | -b1 |  | -b2 t1
+case random12
+  root: S0 S1 S2
+  S2 > S1 int=Destination unordered if b0 i0=1
+  S0 > S0 dur=0.25 exit=0 unordered if b1
+  S0 > S0 int=SourceThenDestination if b0 -b0
+  entry root > S0 if i0!=1 t0
+  S2 > S2 dur=0.75 if b2
+  any > S1 dur=0.15 int=Source unordered if b2
+  S2 > S0 exit=0 int=DestinationThenSource unordered if t1
+  any > S0 int=Destination offset=0.25 mute if -b2 t1
+  S1 > S1 int=Source self if t1
+  entry root > S1 if -b0
+  any > S1 int=Source offset=0.25 if b2 b1
+  entry root > S0 solo
+  S0 > S1 dur=0.25 if -b1
+  play 0.1:  |  | i0=2 t1 |  |  | -b1 i0=1 |  | t0 i0=1 | t0 |  |  |  |  | b2 i0=1 | b0 | -b2 t1 |  |  |  | -b1 |  |  |  |  | t0 b2 |  |  |  |  |  |  | i0=1 |  |  |
+case random13
+  root: S0 S1
+  S1 > S1 unordered if b1 i0=2
+  S0 > S1 int=Source self if -b0 -b2
+  S0 > S0 dur=0.15 self if t0 t1
+  S0 > exit dur=0.75 int=Source offset=0.25 if b1 i0=1
+  play 0.1:  |  | i0=0 |  |  | b2 i0=2 |  |  |  | t0 b1 | -b0 |  |  | -b2 | -b1 t1 | -b2 t0 |  |  |  |  | i0=2 t0 |  |  | t0 |  |  | t0 -b2 |  |  | t1 t0 |  |  |  |  | t1 b0
+case random14
+  root: S0 S1
+  default root S1
+  S1 > exit dur=0.15 exit=1.35 if b1
+  S1 > S1 dur=0.15 exit=0.95 int=DestinationThenSource unordered if i0!=1 t1
+  entry root > S1 if t1
+  S0 > exit int=SourceThenDestination
+  entry root > S0 if b0
+  S0 > S0 dur=0.45 self if t1
+  play 0.1:  |  | b0 t1 |  |  | i0=2 -b1 |  |  | -b0 i0=1 |  |  |  | b0 b0 |  | b0 b1 |  |  | t1 | i0=1 |  |  | i0=1 t1 | -b0 |  | b1 |  | b0 -b1 | b0 t1 | t1 b0 | i0=0 t1 |  | i0=0 | i0=1 |  |
+case random15
+  root: S0 S1
+  default root S1
+  S1 > exit dur=0.45 exit=0.25 solo if i0!=1
+  entry root > S1 if i0!=1
+  any > S1 dur=0.25 int=Destination if t0 i0>0
+  S1 > S1 dur=0.25 unordered self if -b0
+  entry root > S1 if t0 i0<1
+  S0 > S0 dur=0.45 int=Source unordered if t0
+  play 0.1:  | t0 |  |  |  |  | -b0 -b0 |  |  |  |  | t0 |  |  |  | b0 |  |  | i0=1 t0 | i0=2 | -b0 t0 |  | i0=2 | t0 i0=0 |  | i0=0 | i0=0 i0=2 |  | -b0 i0=0 | t0 |  | t0 |  |  | i0=0 t0
+case random16
+  root: S0 S1
+  default root S0
+  entry root > S0 if t1 b2
+  S0 > S1 dur=0.45 int=Destination if i0=1
+  S1 > S0 dur=0.15 self if t1
+  any > S0 unordered offset=0.25 if t0 -b2
+  any > S1 dur=0.45 int=Source if -b1
+  any > S1 dur=0.15 int=DestinationThenSource if t1 b1
+  play 0.1:  | t0 |  |  | b2 |  | i0=0 -b1 |  |  | i0=0 |  |  |  | i0=1 b1 | t1 |  |  | t0 t1 |  | t1 |  | t1 | i0=0 |  |  | -b1 b1 | t1 |  |  | t1 -b1 |  | t0 t1 | b1 | t1 -b1 | i0=0 t1
+case random17
+  root: S0 S1 S2
+  S0 > exit dur=0.75 int=Destination unordered if -b2
+  S0 > S2 dur=0.45 int=DestinationThenSource offset=0.25 if i0=2 t0
+  entry root > S1 if b0
+  any > S2 dur=0.75 if -b0 -b2
+  S1 > S2 exit=1.35 int=Source self if i0>0 t0
+  S2 > exit int=SourceThenDestination if t0 t0
+  play 0.1:  | i0=2 b2 |  |  | -b2 |  | i0=1 -b0 |  |  |  | -b2 i0=1 |  | -b0 -b2 |  | t0 | t0 | b0 | b2 b0 |  |  | t0 b0 | b2 b2 | -b2 | b0 | -b2 -b0 |  | i0=0 |  |  |  | t0 |  |  | b2 t0 | t0 t0
+case random18
+  root: S0 S1 S2
+  S1 > S1 dur=0.15 int=SourceThenDestination if b0 t0
+  S2 > exit exit=0 if b0
+  entry root > S2
+  any > S2 dur=0.75 int=Source if b0
+  S0 > exit dur=0.15 int=Source offset=0.25 if t1
+  any > S1 dur=0.25 exit=0 int=DestinationThenSource unordered if -b2
+  any > S1 int=Source if t1 -b2
+  entry root > S0 if b2
+  entry root > S0 if t0
+  play 0.1:  |  |  | t0 b2 | b0 |  | t0 |  | -b0 t0 | t1 t1 |  |  |  | -b2 |  |  | t1 |  | t0 t1 | t0 b2 |  |  |  |  |  | -b2 |  |  | t1 |  | t1 t1 |  |  |  | t1
+case random19
+  root: S0 S1
+  S0 > S0 int=DestinationThenSource unordered self solo if t0
+  entry root > S1 if -b1 i0=2
+  S0 > S1 dur=0.45 exit=0.25 int=SourceThenDestination unordered self if b0
+  S1 > S1 dur=0.25 int=SourceThenDestination unordered offset=0.25 if b1 t1
+  S0 > S1 exit=1.35 self if b1
+  S1 > S1 dur=0.75 int=Source offset=0.25 if i0!=1 t1
+  play 0.1:  |  | -b0 t0 |  | -b1 |  | t0 -b1 | i0=1 | t1 | t1 -b1 | i0=2 | b1 i0=0 | -b0 |  | b0 -b1 | t1 |  | b1 -b1 |  |  |  | -b1 | t1 | -b1 | -b0 b1 | t0 |  |  |  | i0=2 t1 |  | t0 t0 |  | t1 |
+case random20
+  root: S0 S1 S2 S3
+  S0 > S2 exit=0.55 int=SourceThenDestination if b0 t1
+  S0 > S0 mute if i0=2 t0
+  S1 > S1 int=Destination unordered offset=0.25 if i0>0 b1
+  entry root > S3 if b1 b0
+  S1 > S3 dur=0.15 if t1 t0
+  S0 > S3 dur=0.45 solo if b2
+  S3 > S2 dur=0.25 unordered if b2 i0=2
+  S2 > S1 int=Destination unordered if -b1 b2
+  S1 > exit dur=0.25 int=DestinationThenSource unordered self if i0<1 i0=2
+  play 0.1:  |  |  |  |  | t1 | b2 | b1 | -b2 b1 |  |  | t1 |  |  |  |  | t0 |  | t1 | i0=2 t1 | -b0 i0=2 | t1 t1 | t0 |  |  | t0 | i0=1 -b0 | t0 |  |  | t0 -b0 |  | b2 |  |
+case random21
+  root: S0 S1 S2 S3
+  S1 > S2 int=Destination unordered offset=0.25 if t0
+  S0 > S1 dur=0.15 if t0
+  S0 > S2 dur=0.15 offset=0.25 if t0
+  S3 > S3 exit=1.35 unordered if t0 t0
+  S2 > S3
+  S0 > S0 dur=0.25 int=Destination if -b2
+  S1 > S0 dur=0.25 int=DestinationThenSource self if t1
+  S1 > S1 dur=0.25 exit=0.25 int=Destination self if t0
+  S2 > S0 dur=0.15 exit=1.35 int=DestinationThenSource if t0 b1
+  play 0.1:  |  | -b2 t1 |  | t0 |  | b2 t1 |  | -b2 -b2 |  |  |  | b1 t1 | -b2 |  |  | t0 |  |  | t0 -b1 | t0 t1 |  | -b1 |  |  |  | b1 -b1 |  | t0 b1 |  |  |  |  |  | b2 t0
+case random22
+  root: S0 S1 S2
+  entry root > S0 if -b1
+  entry root > S0 if b1
+  entry root > S1 if -b0
+  any > S2 offset=0.25 if t1
+  S2 > S1 dur=0.45 exit=1.35 int=SourceThenDestination unordered if b2 i0!=1
+  S1 > S2 int=SourceThenDestination if b0
+  S0 > S0 dur=0.75 if i0=2 i0=1
+  S1 > exit int=Source unordered if -b2 b1
+  play 0.1:  |  | b2 |  | t1 |  | -b0 -b0 | t1 -b1 |  | -b2 t1 | b1 |  | b2 |  |  | b1 t1 |  |  | b2 |  |  |  |  |  | -b1 -b2 |  |  |  | t1 | -b1 | t1 |  | b1 |  | b1
+case random23
+  root: S0
+  default root S0
+  any > S0 dur=0.15 int=Destination if t0 b2
+  S0 > S0 int=DestinationThenSource unordered if -b0
+  S0 > S0 int=SourceThenDestination self mute if i0=1 t1
+  entry root > S0 if -b2
+  entry root > S0 if -b2 b2
+  play 0.1:  | t0 -b0 | i0=1 t1 |  |  | t1 t1 | t1 | b2 -b2 |  | t1 t0 | t1 | i0=1 |  | t1 i0=0 | -b2 i0=1 | t0 |  | t1 t0 | -b0 |  |  |  |  | b2 i0=2 |  |  |  | -b0 | b2 |  | b0 | t1 b0 |  |  | t0 t0
+case random24
+  root: S0 S1 S2 S3
+  S3 > exit dur=0.45 if b1 t1
+  S2 > S3 exit=0.25 int=DestinationThenSource unordered if t0 b0
+  entry root > S1 if i0=2 i0!=1
+  S3 > exit dur=0.75 if b0
+  S1 > S3 dur=0.15 int=Source
+  S3 > S3 int=Source if -b0 t0
+  S2 > S2 unordered if b2 t0
+  entry root > S0 if t1 -b2
+  entry root > S2 if t0
+  S0 > S0 unordered if -b0
+  play 0.1:  | -b1 t0 |  |  | b0 | -b2 t1 |  |  |  | t1 |  | t1 |  | b2 i0=0 |  | -b2 | i0=0 | t0 t0 | i0=2 | b0 |  | t1 |  | t1 |  | -b0 | -b2 b2 | t1 | -b2 | t1 |  |  | -b1 -b2 |  |
+case random25
+  root: S0 S1 S2 S3
+  S3 > exit int=Source if b1 i0<1
+  any > S2 dur=0.45 int=Source offset=0.25 if -b0
+  S3 > S1 int=Source if t0 b2
+  S2 > S2 dur=0.45 int=SourceThenDestination self if b0
+  entry root > S1 if b0
+  entry root > S2 if b2 t1
+  S3 > S3 int=DestinationThenSource if t1
+  S0 > S2 dur=0.75 int=Destination self if i0=2 -b2
+  S1 > S0 dur=0.75 int=SourceThenDestination unordered if -b1 i0=1
+  play 0.1:  |  | b1 | t0 i0=0 |  |  |  |  | -b1 |  | -b1 |  |  |  | -b0 t1 |  |  |  |  |  |  | i0=1 b0 | -b1 -b2 |  | -b1 b0 |  |  | -b1 |  | b0 b0 |  |  | t0 -b0 | t0 t1 |
+case random26
+  root: S0 S1 S2
+  any > S1 exit=0.25 int=DestinationThenSource if t1
+  S2 > exit dur=0.25 unordered if b1
+  S0 > S1 int=DestinationThenSource if b2 b0
+  S2 > S1 dur=0.25 exit=1.35 int=DestinationThenSource if -b1
+  S2 > S2 dur=0.45 exit=0.25 unordered self if i0=1
+  S1 > S1 dur=0.75 int=Destination unordered if t0
+  any > S1 dur=0.75 int=DestinationThenSource if b2
+  play 0.1:  | t0 | b1 |  |  |  | -b2 | -b0 |  | -b1 | i0=2 t0 | b1 | t1 | i0=0 |  |  |  | i0=1 -b2 | -b1 | b1 |  |  |  |  |  | b1 |  | -b1 |  |  |  | t1 |  |  |
+case random27
+  root: S0 S1 S2
+  entry root > S0 if b1
+  any > S0 dur=0.15 int=Source unordered self if b1 -b0
+  entry root > S1 if -b1 b1
+  S0 > S1 if t1
+  any > S0 int=DestinationThenSource if t0 -b0
+  S2 > S1 dur=0.15 int=Source unordered if -b1 -b0
+  S0 > S2 dur=0.25 exit=0.55 int=Source unordered offset=0.25 mute if i0=1 b0
+  any > S2 int=Source self if t1
+  S1 > S2 dur=0.25 self if b1
+  play 0.1:  |  | t0 | t0 b1 |  |  | t1 t0 | i0=1 |  |  | i0=0 |  |  |  |  |  | t0 |  | t0 |  |  | b1 |  |  | t1 b0 |  |  |  |  |  |  |  |  |  | i0=2
+case random28
+  root: S0 S1 S2 S3
+  S1 > S2 dur=0.75 offset=0.25 if -b0 b2
+  S0 > S2 dur=0.75 int=Destination if b2
+  entry root > S2 if t1 b2
+  S0 > S2 dur=0.45 exit=0.55 if b0
+  S1 > S3 dur=0.45 exit=0.95 unordered if i0>0
+  S3 > S3 dur=0.75 unordered if -b2 b2
+  entry root > S1 if -b2
+  entry root > S1 if t0
+  S2 > S0 dur=0.15 if -b0
+  S0 > S3 if -b2
+  S2 > S0 dur=0.45 exit=1.35 int=Destination unordered if b1 b0
+  S1 > S1 int=Source self if t0 b2
+  S2 > S2 exit=1.35 offset=0.25 if b2
+  play 0.1:  |  |  |  | -b0 |  | b1 |  |  |  |  |  | b1 | t1 |  | -b2 -b1 | -b0 t1 | t1 b2 | t1 b1 | -b2 -b2 | -b1 t0 | t0 |  | i0=2 |  |  |  | t0 |  |  | -b0 b0 | t0 |  | i0=2 |
+case random29
+  root: S0 S1 S2 S3
+  S2 > S2 dur=0.25 self if i0=1 t1
+  S3 > exit dur=0.25 exit=0.25 int=Destination offset=0.25 if b2
+  any > S3 if -b2 b1
+  S3 > exit int=DestinationThenSource if -b0 t0
+  entry root > S0 if b1 t0
+  any > S1 dur=0.15 if t0
+  any > S3 dur=0.15 exit=0.95 unordered if b1
+  S1 > S0 dur=0.15 self if t0 -b0
+  entry root > S3 if b0 i0>0
+  S0 > S3 exit=0.55 int=DestinationThenSource if b2
+  S3 > S0 dur=0.75 exit=0 unordered self if t0 t0
+  S1 > S2 int=DestinationThenSource self offset=0.25 if b2 t1
+  play 0.1:  |  | b1 -b0 |  | -b0 |  | t1 | -b2 b0 | t0 | b0 t1 | -b1 b2 |  |  | i0=1 -b0 |  | -b1 |  | i0=2 -b0 |  | i0=1 t1 |  | -b0 | -b0 -b1 |  |  | t1 | -b2 t0 | i0=2 |  |  |  |  | t0 |  |
+case random30
+  root: S0 S1
+  default root S0
+  any > S0 dur=0.45 if b0
+  S0 > S0 if t0
+  S0 > S1 offset=0.25 if t0
+  S1 > S1 exit=0.55 int=Source if -b2 t0
+  S0 > S0 int=Destination unordered if -b2
+  any > S0 dur=0.45 int=Destination self if b1
+  play 0.1:  | t0 | -b2 | -b2 | -b0 | b1 |  |  |  |  |  |  | b1 b0 | -b1 b0 |  |  |  |  |  | b2 t0 |  |  |  | t0 b1 | -b0 -b0 | t0 -b2 |  |  | t0 -b0 |  | -b2 | b2 b1 |  |  | b2
+case random31
+  root: S0
+  default root S0
+  S0 > S0 dur=0.45 int=Source if t0
+  entry root > S0 if t0
+  entry root > S0 if i0=1 t1
+  play 0.1:  |  |  |  | i0=2 t1 | t0 i0=0 |  | t1 t1 |  |  |  | t0 t0 | t1 t0 | t1 i0=1 | t0 i0=0 | t1 |  |  |  |  |  | t0 t1 |  |  |  |  | t0 | i0=2 | i0=2 t1 |  |  |  |  |  | i0=0 t1
+case random32
+  root: S0 S1
+  default root S0
+  S1 > exit dur=0.75 offset=0.25 if -b2 i0>0
+  S0 > S1 unordered if t1
+  entry root > S0 if t0
+  entry root > S0 if t0 i0!=1
+  any > S0 dur=0.15 if t0 b2
+  play 0.1:  | i0=1 -b2 | t0 i0=0 | b2 t0 | t0 b2 |  |  | t1 i0=0 |  |  |  | b2 | i0=2 b2 |  |  |  | t0 | b2 |  | t1 t0 |  | t0 | b2 | t1 |  |  |  |  |  | t1 i0=1 |  |  | t0 i0=1 | i0=0 |
+case random33
+  root: S0 S1 S2 S3
+  any > S2 dur=0.25 exit=0.55 int=Destination unordered self offset=0.25 if b1 -b0
+  S0 > S0 int=SourceThenDestination self if b1 b1
+  S3 > S3 dur=0.75 if -b1 -b1
+  entry root > S3 if -b1 t0
+  any > S0 int=SourceThenDestination offset=0.25 if i0=2
+  S0 > S0 int=DestinationThenSource unordered if b0
+  S3 > S2 int=DestinationThenSource self if t1 t1
+  S1 > exit dur=0.75 int=SourceThenDestination if t1
+  S2 > exit dur=0.15 if b0
+  any > S0 if b2
+  play 0.1:  |  |  | b2 -b2 | -b1 -b0 |  | -b1 b0 |  |  | i0=2 t0 |  |  |  |  | b2 t0 | t1 t1 |  |  |  | b2 -b0 |  |  | t1 |  |  |  | t1 | t1 i0=0 | t1 | t0 b1 | -b1 |  | t1 -b2 |  |
+case random34
+  root: S0
+  default root S0
+  S0 > exit exit=0.55 int=Source if b0 t1
+  any > S0 dur=0.25 int=Source if i0=1
+  S0 > S0 int=DestinationThenSource if t1 b2
+  play 0.1:  | t1 | -b0 |  | -b0 -b2 | -b2 |  | b0 |  |  | i0=2 |  | t1 t1 |  |  | b0 |  |  |  |  | -b2 |  |  | t1 | t1 | i0=0 i0=0 |  |  | -b2 i0=0 |  | -b0 |  |  |  | t1
+case random35
+  root: S0 S1 S2 S3
+  entry root > S2 if -b0
+  S1 > exit dur=0.15 unordered if b1
+  entry root > S3 if t0 b0
+  S2 > S3 dur=0.15 unordered if t0
+  any > S3 dur=0.25 self if -b0 b1
+  S0 > S3 exit=1.35 self if b0
+  S0 > S3 dur=0.75 int=DestinationThenSource if t1
+  entry root > S2 if t0 b0
+  S0 > exit dur=0.45 exit=1.35 if b2
+  any > S3 if b2 b1
+  S1 > S1 exit=0.55 unordered if t0
+  S1 > S0 int=SourceThenDestination unordered self if -b0
+  S3 > S0 if i0!=1
+  any > S1 offset=0.25 if b0 b1
+  play 0.1:  |  | i0=0 | b2 t0 |  |  |  |  |  |  | t1 t1 |  | i0=2 |  |  | -b1 t0 | b1 b0 | b2 b2 |  |  |  |  | -b1 b2 |  |  | b2 b1 | t1 b1 |  | b1 t0 |  |  |  |  | b0 |
+case random36
+  root: S0 S1 S2
+  default root S2
+  S1 > exit int=Source offset=0.25 if b2 t1
+  S2 > S1 dur=0.75 int=Destination unordered if t0 b0
+  S1 > exit dur=0.25 exit=0.25 if i0>0 t1
+  S0 > S1 dur=0.15 if b2 -b1
+  entry root > S2 if i0=2
+  play 0.1:  |  | t0 |  | -b2 b1 | -b1 -b1 |  | i0=1 b2 | t1 b2 |  |  | t0 | i0=1 |  | -b1 b0 |  | b2 |  | -b0 t1 | t1 | b0 -b1 |  |  |  | -b0 t0 | i0=0 t1 | -b0 |  | t0 b1 |  |  |  | t0 i0=1 |  |
+case random37
+  root: S0 S1 S2
+  default root S1
+  S1 > S1 dur=0.15 self if i0=1
+  entry root > S0 if -b2
+  S1 > S1 int=SourceThenDestination if t1 t1
+  S1 > S2 if t1
+  S0 > S0 if t0
+  S2 > exit dur=0.15 unordered if -b0 b2
+  entry root > S2 if b0 b1
+  S0 > S2 int=Destination if b0
+  play 0.1:  |  | i0=2 |  | i0=1 | -b1 |  | t1 -b0 | t1 | -b0 -b1 |  |  | t0 -b2 | b1 |  |  | -b0 t0 | b1 i0=1 |  |  |  |  |  | t0 -b1 |  |  |  | t0 |  | t1 |  |  |  |  | b2
+case random38
+  root: S0
+  default root S0
+  entry root > S0 if i0<1
+  S0 > S0 dur=0.75 if -b2
+  play 0.1:  |  |  | i0=2 |  |  | -b2 |  | i0=1 i0=2 |  | -b2 | i0=0 i0=0 | -b2 i0=0 |  |  |  |  | b2 |  | b2 |  |  | i0=1 -b2 |  | b2 b2 |  |  | i0=2 |  | i0=1 i0=0 |  | -b2 |  | -b2 -b2 |
+case random39
+  root: S0
+  default root S0
+  any > S0 dur=0.45 solo if t1
+  S0 > S0 dur=0.75 unordered
+  entry root > S0 if -b0
+  any > S0 dur=0.75 exit=0.55 if t0
+  entry root > S0 if t0
+  any > S0 dur=0.45 if t1
+  play 0.1:  |  |  | -b0 | t1 | t0 b0 | t1 |  |  |  | t1 |  | t1 |  | -b0 t1 |  |  |  | b0 |  |  |  |  | -b0 | t1 |  | -b0 t1 |  | -b0 | t1 t1 |  |  | t1 | -b0 |
+case random40
+  root: S0 S1 S2 S3
+  default root S3
+  S0 > exit int=Source if t1
+  any > S1 dur=0.45 if b0 t0
+  S2 > S3 dur=0.15 exit=0 int=SourceThenDestination unordered if i0=1 -b0
+  any > S2 dur=0.15 int=Destination unordered if b0 t0
+  S3 > S3 dur=0.45 int=Destination if t1
+  entry root > S2 if b2
+  S1 > S2 int=DestinationThenSource unordered if t0
+  S0 > exit unordered if b2 t0
+  S3 > S0 dur=0.25 int=Destination if -b1
+  S3 > exit dur=0.25 if i0>0
+  entry root > S2 mute if -b2 -b1
+  play 0.1:  |  |  |  |  | b1 b1 |  |  | t0 b2 | t0 |  |  |  | -b2 -b2 | b2 | -b1 -b0 | i0=2 |  |  |  | b1 |  |  | t0 b2 | b0 t0 | b0 -b2 |  | b2 b2 |  | -b1 b1 |  |  |  | -b2 t1 |
+case random41
+  root: S0 S1
+  entry root > S0 if b2 i0>0
+  entry root > S0 if t1
+  S0 > S0
+  S1 > S0 exit=0.55 int=Destination if t0
+  entry root > S0 if i0<1
+  play 0.1:  | t0 t1 | i0=1 t1 |  |  |  | t1 | t1 |  |  |  | i0=1 |  | t1 t0 |  |  | b2 |  |  | t1 t0 | t0 t0 |  | i0=0 | t1 | -b2 b2 |  |  |  | i0=2 t1 | i0=0 |  |  |  | i0=2 t1 |
+case random42
+  root: S0
+  S0 > S0 int=Source unordered if t0 b2
+  S0 > S0 dur=0.15 if b1
+  S0 > S0 dur=0.15 unordered if t1
+  entry root > S0 if b1 -b0
+  play 0.1:  | t0 | b1 -b1 |  |  | t1 | t0 | -b1 | b2 |  |  |  |  | t0 | t1 -b1 |  | -b1 | t0 -b0 | t1 | -b0 |  |  | b0 |  | -b2 | t1 | t1 t1 | t0 |  | t0 t1 |  | b2 b0 | t1 t0 |  | -b0
+case random43
+  root: S0 S1 S2
+  S2 > S1 dur=0.15 exit=0.95 int=Source if b0
+  S0 > S1 dur=0.75 int=DestinationThenSource if i0=1
+  S0 > S1 dur=0.25 int=SourceThenDestination unordered if t1 i0=1
+  S1 > S1 dur=0.15 self if t1
+  S0 > exit dur=0.75 if t0 t0
+  play 0.1:  | i0=2 t1 |  | -b0 t0 |  | b0 | t0 |  |  |  |  | t1 t0 |  | t1 i0=2 |  | t1 t1 | b0 t1 |  |  |  | b0 | b0 t0 | t0 -b0 | t1 i0=0 |  | t1 -b0 |  | i0=2 |  |  | t1 t0 |  | b0 | t0 | b0 t1
+case random44
+  root: S0 S1 S2 S3
+  S2 > S1 dur=0.25 unordered self offset=0.25 if t0 t1
+  S3 > exit if -b2
+  entry root > S0 if b2 b1
+  S1 > S2 dur=0.25 if -b1 b0
+  S0 > S2 dur=0.15 unordered if i0>0 b0
+  S2 > S2 dur=0.25 int=SourceThenDestination if b0
+  play 0.1:  | t0 | t0 t0 |  | b1 | b1 t1 | b1 | b2 -b0 |  |  | -b2 | t0 -b1 | i0=0 t1 |  |  | t0 -b1 | -b1 |  | t0 | i0=1 |  |  |  | i0=2 b1 |  |  | t0 |  |  |  | t0 t1 |  |  | -b0 |
+case random45
+  root: S0 S1 S2 S3
+  S0 > S3 if -b1
+  any > S1 dur=0.15 unordered if i0=1 i0>0
+  S3 > S1 int=SourceThenDestination unordered if t0
+  S3 > exit if -b2
+  S0 > S2 dur=0.75 exit=0.95 int=SourceThenDestination if b1
+  any > S3 dur=0.75 int=SourceThenDestination unordered if b0 i0<1
+  S0 > S2 if -b0 b0
+  S1 > S3 int=SourceThenDestination self solo if -b1
+  any > S3 dur=0.45 int=SourceThenDestination unordered mute if t0 t0
+  S3 > S1 dur=0.25 int=SourceThenDestination unordered solo if b1
+  S2 > S1 if t1 i0=2
+  play 0.1:  |  | b1 i0=0 | i0=2 | t1 b2 |  |  |  | -b0 i0=0 |  |  | i0=1 b1 |  |  | t0 b1 |  | i0=0 -b1 |  |  |  |  | -b2 b0 |  | b2 |  |  | t0 i0=2 | t1 | b2 b0 | -b1 | -b0 | b1 t0 | -b2 | -b1 t1 |
+case random46
+  root: S0 S1 S2 S3
+  any > S2 int=Source self if -b2 i0=2
+  S2 > exit dur=0.25 int=Destination if t1
+  any > S2 int=SourceThenDestination if -b1
+  S3 > exit dur=0.75 if b2
+  S0 > S3 dur=0.15 int=DestinationThenSource if b0 b2
+  S1 > S1 dur=0.25 exit=0.25 int=Destination if b0 b0
+  S3 > S1 dur=0.45 int=SourceThenDestination self if -b0
+  S1 > S2 dur=0.45 if b0
+  S2 > S2 int=Destination if b0 t0
+  play 0.1:  |  |  | t1 -b1 | -b0 | i0=2 t0 | b1 i0=2 |  | -b0 -b2 | i0=2 | b2 | -b2 | t1 t0 | b2 t1 | b1 |  | i0=0 |  | b0 |  | i0=0 -b1 | -b2 t0 |  | -b2 -b1 | t0 | t1 i0=1 |  | t1 |  | b2 |  |  |  |  |
+case random47
+  root: S0 S1 S2
+  any > S0 dur=0.45 exit=0.95 if b1
+  S2 > S2 dur=0.75 int=DestinationThenSource if i0!=1
+  S1 > S2 dur=0.75 int=Source unordered if b0
+  entry root > S0 if t0
+  S1 > S1 dur=0.45 int=SourceThenDestination unordered if t0 b2
+  S1 > S0 exit=0.55 if i0>0
+  entry root > S0 if t1
+  entry root > S0 solo if t1 t1
+  S0 > S0 dur=0.25 int=SourceThenDestination if i0=2
+  play 0.1:  |  |  | b0 | -b0 |  |  | -b0 b2 | i0=0 t0 |  |  | -b0 |  |  |  | b0 t1 |  | b2 b1 | i0=2 | -b0 -b1 | -b0 | b1 -b0 |  |  | -b2 b1 |  |  |  |  | i0=1 b2 |  | t0 -b1 |  |  | -b1
+case random48
+  root: S0 S1
+  entry root > S1 if t1 i0=2
+  S1 > S0 mute if i0=1
+  S1 > S0 dur=0.45 self offset=0.25 if -b0 t1
+  S0 > exit int=SourceThenDestination unordered if i0!=1
+  any > S0 unordered if t0 t1
+  S1 > exit dur=0.25 int=Destination
+  S0 > S1 if b0
+  play 0.1:  |  | i0=1 | t0 | b0 | i0=2 |  |  |  |  |  | i0=1 | -b0 i0=2 | t1 b0 | i0=0 i0=1 | i0=0 t0 |  |  | t0 |  | t0 | t0 |  |  |  |  | t0 | i0=0 i0=0 | i0=0 b0 | t1 | t0 t1 |  | t0 t1 |  |
+case random49
+  root: S0
+  default root S0
+  any > S0 dur=0.75 exit=0.25 int=DestinationThenSource offset=0.25 if b0
+  S0 > S0 int=Source self if b0 b2
+  play 0.1:  |  |  |  | b0 b2 | -b2 |  |  |  | -b2 b0 |  |  | -b2 -b0 |  |  | -b0 -b2 |  | -b0 -b0 | -b2 -b2 | -b2 | -b2 | b0 |  |  |  |  |  | b0 | b2 -b2 |  | b0 | b2 |  |  |

@@ -9,7 +9,7 @@ The avatar animation runtime (design doc §7 "Animation"). Engine crate: depends
 - `clip`: samples a bound clip into the slot buffer.
 - `motion`: what a state plays: blend tree weights (1D, 2D simple directional, freeform cartesian and polar
   gradient bands, direct; ADR 0009), synced times and lengths.
-- `machine`: per-layer Mecanim state machines (entry, any-state, exit, exit time, interruption, triggers; ADR 0008).
+- `machine`: per-layer Mecanim state machines (entry, any-state, exit, exit time, interruption, triggers; ADRs 0008, 0211).
 - `action`: platform values at rest and state actions (entry operations, pose sources, layer and group weights,
   locomotion; ADRs 0011, 0085).
 - `muscle`: Unity's 95 humanoid muscles and muscle space: muscle values to local bone rotations through each bone's
