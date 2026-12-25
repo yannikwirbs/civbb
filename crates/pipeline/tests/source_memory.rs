@@ -222,11 +222,11 @@ fn a_spring_that_names_one_joint_many_times_stops_at_the_cap() {
     );
 }
 
-/// Images whose texels the importer reads: MToon's outline width texture and Unity's ramps. One colour compresses to next
+/// Images whose texels the importer reads: MToon's outline width texture, Unity's ramps, lilToon's emission masks. One colour compresses to next
 /// to nothing, so what they take is limited on its own, from the header.
 #[test]
 fn a_texture_read_at_import_is_limited_before_it_is_decoded() {
-    // An outline width texture through VRM 0.x and a ramp through a Unity material.
+    // An outline width texture through VRM 0.x, and a ramp and an emission map with its mask through Unity materials.
     let files = |image: &DynamicImage, format| {
         let mut bin = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bin, format).unwrap();
@@ -242,12 +242,16 @@ fn a_texture_read_at_import_is_limited_before_it_is_decoded() {
             "textureProperties": {"_OutlineWidthTexture": 0}});
         let ramp = json!({"shader": "VRChat/Mobile/Toon Standard",
             "textures": {"_Ramp": {"index": 0, "scale_offset": [1, 1, 0, 0]}}});
+        let slot = json!({"index": 0, "scale_offset": [1, 1, 0, 0]});
+        let masked = json!({"shader": "lilToon", "floats": {"_UseEmission": 1},
+            "textures": {"_EmissionMap": slot, "_EmissionBlendMask": slot}});
         [
             doc(
                 json!({}),
                 json!({"VRM": {"humanoid": {"humanBones": []}, "materialProperties": [outline]}}),
             ),
             doc(json!({"extensions": {"X_toon_material": ramp}}), json!({})),
+            doc(json!({"extensions": {"X_toon_material": masked}}), json!({})),
         ]
     };
     // Red alone differs from green, so the outline gets its grey copy.
@@ -279,6 +283,6 @@ fn a_texture_read_at_import_is_limited_before_it_is_decoded() {
             }
         }
     }
-    // As stored and as RGBA8 (64 MiB each at most), and what the decoder holds itself.
-    assert!(worst < 160 << 20, "{worst} bytes");
+    // The emission map as RGBA8, its mask as stored and as RGBA8 (64 MiB each at most), and what the decoder holds itself.
+    assert!(worst < 224 << 20, "{worst} bytes");
 }

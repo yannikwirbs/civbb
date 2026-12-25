@@ -20,7 +20,7 @@ pub(in crate::gltf_import) struct Emitted {
     pub weight: f32,
     /// Whether the weight is the colour's alpha, which Unity writes with the colour: 0 unless a curve animates it.
     pub alpha: bool,
-    /// lilToon's gradient at its start.
+    /// What no clip changes: lilToon's `_EmissionBlend`, and its gradient at its start.
     pub tint: Vec3,
 }
 

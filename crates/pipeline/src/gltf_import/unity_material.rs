@@ -6,14 +6,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use civbb_anim::material::to_linear;
+use civbb_anim::material::{to_linear, to_srgb};
 use civbb_format::animator::{Clip, MeshProperty, Target};
 use civbb_format::material::{
     AlphaMode, ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Material, MaterialField,
     MaterialModel, Normal, Outline, Pbr, Rim, RimShade, Shade, TextureSlot, Toon, Unlit,
 };
 use civbb_format::math::Vec3;
-use image::ExtendedColorType;
+use image::imageops::sample_bilinear;
+use image::{ExtendedColorType, RgbaImage};
 use serde::Deserialize;
 
 use super::Importer;
@@ -341,12 +342,8 @@ impl Importer<'_> {
 
     /// The middle row of a texture property's image as RGBA8; `None` when unset or undecodable (with a warning).
     fn unity_middle_row(&mut self, x: &XToonMaterial, key: &str) -> Option<Vec<[u8; 4]>> {
-        let index = x.textures.get(key)?.index? as usize;
-        let image = self.doc.textures().nth(index)?.source().index();
-        let decoded = self
-            .image_bytes(image)
-            .and_then(|(bytes, format)| texels(&bytes, format));
-        let img = match decoded {
+        let index = x.textures.get(key)?.index?;
+        let img = match self.unity_texels(index) {
             Ok(img) => img,
             Err(e) => {
                 self.warnings.push(format!("X_toon_material: {key}: {e}; ignored"));
@@ -356,6 +353,91 @@ impl Importer<'_> {
         let y = img.height() / 2;
         let row: Vec<_> = (0..img.width()).map(|i| img.get_pixel(i, y).0).collect();
         (!row.is_empty()).then_some(row)
+    }
+
+    /// The decoded image of a texture.
+    fn unity_texels(&mut self, texture: u32) -> Result<RgbaImage, String> {
+        let t = self.doc.textures().nth(texture as usize).ok_or("no such texture")?;
+        let (bytes, format) = self.image_bytes(t.source().index())?;
+        texels(&bytes, format)
+    }
+
+    /// lilToon's emission map under its blend mask. The shader multiplies the two, alpha included, which scales the blend
+    /// (`lilEmission`), and the model has one texture for both. A mask that cannot be multiplied in is reported.
+    fn liltoon_emission_tex(&mut self, x: &XToonMaterial) -> Option<TextureSlot> {
+        let set = |k: &str| x.textures.get(k).and_then(|t| Some((t.index?, t.scale_offset)));
+        let map = set("_EmissionMap");
+        // The multi shader reads the mask by keyword (`lil_replace_keywords.hlsl`).
+        let read = !lil_multi(x) || x.keywords.iter().any(|k| k == "_SUNDISK_SIMPLE");
+        if let Some((mask, tiling)) = set("_EmissionBlendMask").filter(|_| read) {
+            // The mask is on the first UV set whatever the map is on.
+            let apart = map.is_some_and(|m| m.1 != tiling || Props(x).on("_EmissionMap_UVMode"));
+            let masked = if apart {
+                Err("other texture coordinates than _EmissionMap's".into())
+            } else {
+                self.masked(map.map(|m| m.0), mask)
+            };
+            match masked {
+                Ok(Some(texture)) => {
+                    return Some(TextureSlot {
+                        texture,
+                        uv_set: 0,
+                        scale_offset: st_to_gltf(tiling),
+                    });
+                }
+                Ok(None) => {}
+                Err(e) => self
+                    .warnings
+                    .push(format!("X_toon_material: _EmissionBlendMask dropped: {e}")),
+            }
+        }
+        self.unity_slot(x, "_EmissionMap", ColorSpace::Srgb)
+    }
+
+    /// A texture of `map` (white without one) times `mask`, both with their alpha, in linear light and in the size of the
+    /// larger; `None` where the mask is white. Made once for each pair.
+    fn masked(&mut self, map: Option<u32>, mask: u32) -> Result<Option<u32>, String> {
+        if let Some(done) = self.masked.get(&(map, mask)) {
+            return done.clone();
+        }
+        let done = self.multiplied(map, mask).map(|png| {
+            let name = || self.doc.textures().nth(mask as usize)?.source().name();
+            let name = name().unwrap_or("emission").to_owned();
+            png.map(|png| self.add_png(name, ColorSpace::Srgb, png))
+        });
+        self.masked.insert((map, mask), done.clone());
+        done
+    }
+
+    fn multiplied(&mut self, map: Option<u32>, mask: u32) -> Result<Option<Vec<u8>>, String> {
+        let mask = self.unity_texels(mask)?;
+        if mask.pixels().all(|p| p.0 == [255; 4]) {
+            return Ok(None);
+        }
+        let area = |i: &RgbaImage| u64::from(i.width()) * u64::from(i.height());
+        let (large, small) = match map.map(|m| self.unity_texels(m)).transpose()? {
+            None => (mask, None),
+            Some(map) if area(&map) < area(&mask) => (mask, Some(map)),
+            Some(map) => (map, Some(mask)),
+        };
+        let (w, h) = large.dimensions();
+        let at = |x: u32, y: u32| match &small {
+            None => [255; 4],
+            Some(s) if s.dimensions() == (w, h) => s.get_pixel(x, y).0,
+            Some(s) => {
+                let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                sample_bilinear(s, u, v).expect("inside the image").0
+            }
+        };
+        let linear: [f32; 256] = std::array::from_fn(|i| to_linear(i as f32 / 255.0));
+        let mut out = Vec::with_capacity(large.len() / 4 * 3);
+        for (x, y, a) in large.enumerate_pixels() {
+            let b = at(x, y);
+            let alpha = f32::from(a[3]) * f32::from(b[3]) / (255.0 * 255.0);
+            let lit = |c: usize| to_srgb(linear[usize::from(a[c])] * linear[usize::from(b[c])] * alpha);
+            out.extend([0, 1, 2].map(|c| (lit(c) * 255.0).round() as u8));
+        }
+        png(&out, w, h, ExtendedColorType::Rgb8).map(Some)
     }
 
     fn unity_material(&mut self, x: &XToonMaterial) -> Material {
@@ -736,19 +818,27 @@ impl Importer<'_> {
             });
         }
         if p.on("_UseEmission") {
-            let tex = self.unity_slot(x, "_EmissionMap", srgb);
+            let tex = self.liltoon_emission_tex(x);
+            let blend = p.f("_EmissionBlend", 1.0);
             let mut e = Emitted {
                 color: p.hdr_rgb("_EmissionColor", WHITE),
                 weight: p.color("_EmissionColor", WHITE)[3],
                 alpha: true,
-                tint: [1.0; 3],
+                tint: [blend; 3],
             };
             if p.on("_EmissionUseGrad") {
                 // The gradient is sampled at speed times time; without time in our runtime, at its start (where
                 // Unity's reference renders sample it too).
                 if let Some(g) = self.unity_texel_at_zero(x, "_EmissionGradTex") {
-                    e.tint = g;
+                    e.tint = scale(g, blend);
                 }
+            }
+            // Normal 0, add 1, screen 2, multiply 3 (`lilBlendColor`); ours adds.
+            let mode = p.f("_EmissionBlendMode", 1.0) as i32;
+            if mode != 1 && blend != 0.0 {
+                self.warnings.push(format!(
+                    "X_toon_material: lilToon _EmissionBlendMode {mode} has no counterpart; the emission adds"
+                ));
             }
             self.emits = Some(e);
             t.emission = Some(Emission {

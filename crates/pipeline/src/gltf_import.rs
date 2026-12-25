@@ -113,6 +113,7 @@ pub fn import(
         textures: Vec::new(),
         texture_map: HashMap::new(),
         red_widths: HashMap::new(),
+        masked: HashMap::new(),
         blobs: BTreeMap::new(),
         warnings: Vec::new(),
         vertices_left: limits.caps.vertices,
@@ -375,6 +376,8 @@ pub(crate) struct Importer<'a> {
     texture_map: HashMap<(usize, bool), Option<u32>>,
     /// By image: the texture whose G channel is that image's R channel (`width_from_red`).
     red_widths: HashMap<BlobId, u32>,
+    /// By glTF textures: lilToon's emission map (if any) times its mask (`masked`).
+    masked: HashMap<(Option<u32>, u32), Result<Option<u32>, String>>,
     blobs: BTreeMap<BlobId, Vec<u8>>,
     warnings: Vec<String>,
     vertices_left: usize,
