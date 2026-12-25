@@ -10,3 +10,7 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - A new field of the protocol's `Pose` also needs `crates/node/benches/load.rs` and `fuzz/src/bin/seeds.rs`; `cargo test` builds
   neither. The field-bit bytes pinned at the end of `protocol/tests/golden.rs` move with it (#235).
 - A client that uploads sends `Expect: 100-continue`, or a refusal can be lost to a reset connection (#275).
+- A test client's line is lost in 1 s by giving it `max_idle_timeout` 1 s and saying nothing: QUIC takes the lower of both sides
+  (`node/tests/seats.rs`). A client that only watches for more than 10 s needs `keep_alive_interval` (#267).
+- Every test client needs a `SeatKey` of its own (`client::key()`): two with the same one throw each other out (#267).
+- Compare a remote player's place with where its owner is now, not with where it was shown before: it still arrives for some 100 ms (#267).
