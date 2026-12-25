@@ -92,3 +92,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0181 deviates from design doc §19 (nodes serve only the current protocol version until the first public release) and changes 0141 (cache files may have any name).
 - 0212 adds to 0202 (two images decoded at once, about 200 MiB) and 0203 (what stays dark, lilToon's blend).
 - 0210 builds 0152's points 2 and 3; adds a layer of shared libraries to the design doc's, and one encoding per manifest to 0141.
+- 0213: 0172's point 5 and 0190's point 7 for settings (kept by identity, not number); 0190's "new number on coming back"; 0204's "a client
+  that loses a connection cannot come back by itself" and "two tokens let one account in twice".
