@@ -630,6 +630,16 @@ fn liltoon_and_uts2_outline_widths_are_the_red_channel() {
     }
 }
 
+/// lilToon samples the shadow colour texture at the main texture's coordinates (`lilGetShading`).
+#[test]
+fn liltoon_shadow_colour_texture_takes_the_main_tiling() {
+    let own = tex([5.0, 5.0, 0.0, 0.0]);
+    let main = tex([2.0, 3.0, 0.25, 0.5]);
+    let m = material(json!({"shader": "lilToon", "floats": {"_UseShadow": 1},
+        "textures": {"_MainTex": main, "_ShadowColorTex": own}}));
+    assert_eq!(toon(&m).shade_tex.unwrap().scale_offset, [2.0, 3.0, 0.25, -2.5]);
+}
+
 /// lilToon samples the outline width mask at the main texture's coordinates (`lil_common_vert.hlsl`), the outline's colour
 /// texture at its own.
 #[test]

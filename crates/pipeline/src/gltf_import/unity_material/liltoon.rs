@@ -50,7 +50,12 @@ impl Importer<'_> {
             // terms (a ramp over `n . l + shift` from `toony - 1` to `1 - toony`) that is the shift and toony below.
             // The third shadow, the masks and the environment strength are not modelled.
             t.shade_color = mul(base_rgb, p.rgb("_ShadowColor", [0.82, 0.76, 0.85, 1.0]));
-            t.shade_tex = self.unity_slot(x, "_ShadowColorTex", srgb).or(main);
+            // On the main texture's tiling; its own is `[NoScaleOffset]`.
+            let shade_tex = self.unity_slot(x, "_ShadowColorTex", srgb).map(|s| TextureSlot {
+                scale_offset: main_st(x),
+                ..s
+            });
+            t.shade_tex = shade_tex.or(main);
             let second = [0.68, 0.66, 0.79, 1.0];
             t.shade = Some(Shade {
                 strength: p.f("_ShadowStrength", 1.0),
