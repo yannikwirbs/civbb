@@ -1,7 +1,9 @@
-//! The hub: accounts with device keys, friends, and instances on nodes, over HTTP on SQLite (ADRs 0151, 0201, 0204).
+//! The hub: accounts with device keys, friends, instances on nodes and avatar packages, over HTTP on SQLite (ADRs 0151, 0201,
+//! 0204, 0210).
 //!
 //! Everything a client sends is hostile until proven otherwise: `server` bounds connections, `api` requests, `rates` how
 //! many, `credentials` decides who somebody is, `db` keeps it. `nodes` host the instances and believe only what `keys` signs.
+//! `packages` keeps what `check` let pass.
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
@@ -12,19 +14,22 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use civbb_protocol::hex;
 use civbb_protocol::token::SigningKey;
 use tokio::net::TcpListener;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 
 mod api;
+mod check;
 mod credentials;
 mod db;
 mod error;
 mod keys;
 mod nodes;
+mod packages;
 mod rates;
 mod server;
 
 pub use error::Error;
 pub use nodes::NodeConfig;
+pub use packages::PackageConfig;
 
 /// How a hub runs.
 #[derive(Clone, Debug)]
@@ -39,6 +44,10 @@ pub struct Config {
     pub invites_per_account: u32,
     /// The nodes that host instances; a new one goes to the first that takes it.
     pub nodes: Vec<NodeConfig>,
+    /// What accounts may upload.
+    pub packages: PackageConfig,
+    /// The program that checks an upload: a `civbb-hub`, which this process starts once for each.
+    pub checker: PathBuf,
     /// How long a request's head may take, and then the rest of it with its answer.
     pub patience: Duration,
 }
@@ -54,11 +63,19 @@ pub struct Hub {
     /// Signs join tokens, and nothing else.
     join_key: SigningKey,
     nodes: Vec<nodes::Node>,
+    /// Signs packages, and nothing else.
+    package_key: SigningKey,
+    packages: PackageConfig,
+    store: packages::Store,
+    checker: PathBuf,
+    /// Whose turn it is to have an upload checked.
+    checking: Semaphore,
+    seats: rates::Seats,
     db: Arc<Mutex<db::Db>>,
 }
 
 impl Hub {
-    /// Opens the database and the key for join tokens, or makes them.
+    /// Opens the database, the keys and the folder of packages, or makes them.
     pub fn open(config: Config) -> Result<Hub, Error> {
         let host = config.host.to_ascii_lowercase();
         if host.is_empty() || !host.bytes().all(|c| c.is_ascii_alphanumeric() || b".-:[]".contains(&c)) {
@@ -70,6 +87,8 @@ impl Hub {
             return Err(Error::Internal("two nodes have the same name".into()));
         }
         let db = database(&config.data)?;
+        let store = packages::Store::open(&config.data)?;
+        store.sweep(&db.owned_packages()?)?;
         Ok(Hub {
             host,
             trusted_proxies: config.trusted_proxies.iter().map(IpAddr::to_canonical).collect(),
@@ -77,8 +96,14 @@ impl Hub {
             patience: config.patience,
             challenges: credentials::Challenges::new()?,
             rates: rates::Rates::default(),
-            join_key: keys::join(&config.data)?,
+            join_key: keys::kept(&config.data, keys::JOIN)?,
             nodes: config.nodes.iter().map(nodes::Node::new).collect::<Result<_, _>>()?,
+            package_key: keys::kept(&config.data, keys::PACKAGES)?,
+            packages: config.packages,
+            store,
+            checker: config.checker,
+            checking: Semaphore::new(1),
+            seats: rates::Seats::default(),
             db: Arc::new(Mutex::new(db)),
         })
     }
@@ -120,7 +145,13 @@ pub fn invite(data: &Path, days: u32) -> Result<String, Error> {
 /// key if there is none.
 pub fn key(data: &Path) -> Result<String, Error> {
     folder(data)?;
-    Ok(hex::encode(keys::join(data)?.verifying_key().as_bytes()))
+    Ok(hex::encode(keys::kept(data, keys::JOIN)?.verifying_key().as_bytes()))
+}
+
+/// What `civbb-hub check` does, the process that checks one upload (ADR 0210): limits itself to `memory` bytes and `seconds`,
+/// reads a package of `bytes` from `input`, and returns the answer for the hub that started it.
+pub fn check(memory: u64, seconds: u32, bytes: u64, input: impl std::io::Read) -> String {
+    check::answer(check::Limits { memory, seconds }, input, bytes)
 }
 
 fn database(data: &Path) -> Result<db::Db, Error> {

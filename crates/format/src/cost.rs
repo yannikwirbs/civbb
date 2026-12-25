@@ -1,6 +1,14 @@
 //! Cost profile: counted and measured CPU, GPU, memory and network cost of content (design doc §8).
 
+use std::collections::HashSet;
+use std::mem::size_of_val;
+
 use serde::{Deserialize, Serialize};
+
+use crate::document::Document;
+use crate::dynamics::Chain;
+use crate::material::{AlphaMode, MaterialModel};
+use crate::mesh::Mesh;
 
 /// The cost of one piece of content, produced by the compiler and used by the runtime governor.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -13,6 +21,91 @@ pub struct CostProfile {
     pub memory: MemoryCost,
     /// Network.
     pub network: NetworkCost,
+}
+
+impl CostProfile {
+    /// Counts what a validated `document` costs without running it: nothing is measured (ADR 0210). Its textures take `textures`
+    /// bytes decoded, and it takes `root` bytes encoded.
+    pub fn count(document: &Document, textures: u64, root: u64) -> Self {
+        let d = document;
+        let n = |count: usize| count as u32;
+        let layers = d.animator.iter().flat_map(|a| &a.layers);
+        let bones: HashSet<u32> = (d.meshes.iter().filter_map(|m| m.skin.as_ref()))
+            .flat_map(|s| s.joints.iter().copied())
+            .collect();
+        let pipelines: HashSet<_> = (d.materials.iter())
+            .map(|m| {
+                let model = std::mem::discriminant::<MaterialModel>(&m.model);
+                (model, m.alpha == AlphaMode::Blend, m.double_sided)
+            })
+            .collect();
+        let levels = d.meshes.iter().map(|m| m.lods.len()).max().unwrap_or(0) + 1;
+        CostProfile {
+            cpu: CpuCost {
+                animator_layers: n(layers.clone().count()),
+                animator_states: layers.map(|l| n(l.state_machine.states.len())).sum(),
+                animated_curves: d.clips.iter().map(|c| n(c.curves.len())).sum(),
+                bones: n(bones.len()),
+                dynamic_chains: n(d.dynamics.chains.len()),
+                dynamic_transforms: d.dynamics.chains.iter().map(|c| moved(d, c)).sum(),
+                colliders: n(d.dynamics.colliders.len()),
+                contacts: n(d.contacts.senders.len() + d.contacts.receivers.len()),
+                constraints: n(d.constraints.len()),
+                measured_us: None,
+            },
+            gpu: GpuCost {
+                skinned_vertices: (d.meshes.iter().filter(|m| m.skin.is_some()))
+                    .map(|m| n(m.positions.len()))
+                    .sum(),
+                blend_shapes: d.meshes.iter().map(|m| n(m.blend_shapes.len())).sum(),
+                triangles_per_lod: (0..levels)
+                    .map(|l| d.meshes.iter().map(|m| triangles(m, l)).sum())
+                    .collect(),
+                materials: n(d.materials.len()),
+                pipelines: n(pipelines.len()),
+                measured_us: None,
+            },
+            memory: MemoryCost {
+                vram_bytes: textures + d.meshes.iter().map(buffers).sum::<u64>(),
+                ram_bytes: root,
+            },
+            network: NetworkCost {
+                synced_bits: d.state.synced_bits(),
+            },
+        }
+    }
+}
+
+/// The nodes a chain moves: its root and what hangs from it, without what it ignores.
+fn moved(document: &Document, chain: &Chain) -> u32 {
+    let nodes = &document.hierarchy.nodes;
+    let ignored: HashSet<u32> = chain.ignore.iter().copied().collect();
+    let mut moves = vec![false; nodes.len()];
+    // Parents come before their children.
+    for (i, node) in (0..).zip(nodes) {
+        let hangs = i == chain.root || node.parent.is_some_and(|p| moves[p as usize]);
+        moves[i as usize] = hangs && !ignored.contains(&i);
+    }
+    moves.iter().filter(|m| **m).count() as u32
+}
+
+/// The triangles of a mesh at a level of detail; one with fewer levels stays at its last.
+fn triangles(mesh: &Mesh, level: usize) -> u32 {
+    let coarser = level.checked_sub(1).and_then(|l| mesh.lods.get(l).or(mesh.lods.last()));
+    (coarser.map_or(&mesh.indices, |lod| &lod.indices).len() / 3) as u32
+}
+
+/// The bytes of a mesh's vertices, blend shapes and triangles.
+fn buffers(mesh: &Mesh) -> u64 {
+    let m = mesh;
+    let skin = (m.skin.as_ref()).map_or(0, |s| {
+        size_of_val(&s.vertex_joints[..]) + size_of_val(&s.vertex_weights[..])
+    });
+    let shapes: usize = m.blend_shapes.iter().map(|b| size_of_val(&b.deltas[..])).sum();
+    let lods: usize = m.lods.iter().map(|l| size_of_val(&l.indices[..])).sum();
+    let vertices = size_of_val(&m.positions[..]) + size_of_val(&m.normals[..]) + size_of_val(&m.tangents[..]);
+    let uvs = size_of_val(&m.uv0[..]) + size_of_val(&m.uv1[..]);
+    (vertices + uvs + skin + shapes + size_of_val(&m.indices[..]) + lods) as u64
 }
 
 /// Counted CPU work plus the measured time on reference hardware.
@@ -241,4 +334,34 @@ pub enum Light {
     Green,
     Yellow,
     Red,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::sample_avatar;
+
+    #[test]
+    fn everything_is_counted_and_nothing_measured() {
+        let mut a = sample_avatar();
+        // A second chain from the top, which leaves out what the first one moves.
+        a.dynamics.chains.push(a.dynamics.chains[0].clone());
+        (a.dynamics.chains[1].root, a.dynamics.chains[1].ignore) = (0, vec![1]);
+        let c = CostProfile::count(&a, 1000, 7);
+        assert_eq!((c.cpu.dynamic_chains, c.cpu.dynamic_transforms), (2, 2));
+        assert_eq!((c.cpu.bones, c.cpu.animated_curves), (1, 1));
+        assert_eq!((c.gpu.skinned_vertices, c.gpu.blend_shapes), (3, 1));
+        assert_eq!((c.gpu.materials, c.gpu.pipelines), (1, 1));
+        assert_eq!(c.gpu.triangles_per_lod, [1]);
+        // Three vertices of 12 + 12 + 8 bytes with 8 + 16 of skin, one delta of 28, three indices.
+        assert_eq!(c.memory.vram_bytes, 1000 + 3 * 56 + 28 + 12);
+        assert_eq!((c.memory.ram_bytes, c.network.synced_bits), (7, 1));
+        assert_eq!((c.cpu.measured_us, c.gpu.measured_us), (None, None));
+
+        // A mesh without levels stays as it is in a coarser one of the others.
+        let mut lean = a.meshes[0].clone();
+        lean.lods = vec![crate::mesh::Lod::default(); 2];
+        a.meshes.push(lean);
+        assert_eq!(CostProfile::count(&a, 0, 0).gpu.triangles_per_lod, [2, 1, 1]);
+    }
 }

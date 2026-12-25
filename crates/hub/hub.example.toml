@@ -12,6 +12,18 @@ trusted_proxies = ["127.0.0.1", "::1"]
 # Invite codes an account may make in 30 days. `civbb-hub invite` makes any number.
 invites_per_account = 5
 
+# Avatar packages (README.md).
+[packages]
+# How many an account may have, and MiB of all of them.
+per_account = 20
+mib_per_account = 1024
+# MiB of one. Clients take at most 256.
+mib = 200
+# Each upload is checked in a process of its own, one after the other. MiB of memory it may take, at least three times `mib` and
+# 900 more, and seconds.
+check_mib = 1536
+check_seconds = 60
+
 # The nodes that host instances (default: none). A new instance goes to the first that takes it. Each needs in its own settings
 # `hub_key`, as `civbb-hub key` prints it, and an [admin] section. Any number of these:
 # [[nodes]]

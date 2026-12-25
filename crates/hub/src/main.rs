@@ -19,7 +19,10 @@ flags win over them.
 
 invite prints a new code that makes one account within --days (default 14). The hub may be running; both need the same --data.
 
-key prints the public key of the hub's join tokens, which its nodes need as hub_key in their settings.";
+key prints the public key of the hub's join tokens, which its nodes need as hub_key in their settings.
+
+serve starts this program once more for each uploaded package, as `civbb-hub check <memory> <seconds> <bytes>`: it reads the package
+from its standard input.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -35,6 +38,9 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     match settings::command(args)?.ok_or(USAGE)? {
         Command::Invite { data, days } => println!("{}", civbb_hub::invite(&data, days)?),
+        Command::Check { memory, seconds, bytes } => {
+            println!("{}", civbb_hub::check(memory, seconds, bytes, std::io::stdin().lock()));
+        }
         Command::Key { data } => println!("{}", civbb_hub::key(&data)?),
         Command::Serve(listen, config) => {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;

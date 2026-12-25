@@ -1,8 +1,9 @@
-//! How often an address or an account may ask: token buckets in memory, and whose address a request counts for.
+//! How often an address or an account may ask, and for how much at once: token buckets and seats in memory, and whose address a
+//! request counts for.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::HeaderMap;
@@ -25,6 +26,10 @@ pub enum Limit {
     SignIn,
     /// Asking somebody to be friends, per account.
     Ask,
+    /// Uploading a package, per account: each is checked, which takes a core for seconds.
+    Upload,
+    /// Downloading a package, per account. A full instance shows up to 80 different ones at once.
+    Download,
 }
 
 impl Limit {
@@ -36,6 +41,8 @@ impl Limit {
             Limit::Account => (60.0, 5.0),
             Limit::SignIn => (10.0, 1.0 / 10.0),
             Limit::Ask => (20.0, 1.0 / 60.0),
+            Limit::Upload => (10.0, 1.0 / 60.0),
+            Limit::Download => (200.0, 1.0),
         }
     }
 }
@@ -87,6 +94,45 @@ impl Rates {
         }
         bucket.tokens -= 1.0;
         Ok(())
+    }
+}
+
+/// How many of something each account does at the moment.
+type Taken = Arc<Mutex<HashMap<(Limit, String), usize>>>;
+
+/// What an account may do several of at once, up to a number.
+#[derive(Default)]
+pub struct Seats(Taken);
+
+/// One of them; dropped when it is done.
+pub struct Seat {
+    all: Taken,
+    key: (Limit, String),
+}
+
+impl Seats {
+    /// A seat for `who`, unless `most` are taken.
+    pub fn take(&self, what: Limit, who: &str, most: usize) -> Result<Seat, Error> {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (what, who.to_owned());
+        let taken = all.entry(key.clone()).or_default();
+        if *taken >= most {
+            // Nobody knows when the others are done.
+            return Err(Error::Rate(5));
+        }
+        *taken += 1;
+        let all = self.0.clone();
+        Ok(Seat { all, key })
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
+        match all.get_mut(&self.key) {
+            Some(taken) if *taken > 1 => *taken -= 1,
+            _ => drop(all.remove(&self.key)),
+        }
     }
 }
 

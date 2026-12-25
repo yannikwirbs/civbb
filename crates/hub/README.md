@@ -1,12 +1,14 @@
 # civbb-hub
 
-The hub (design doc §12b; ADRs 0151, 0201, 0204): one process with an HTTP API on SQLite that knows accounts, their devices and
-their friends, opens instances on nodes and signs the tokens to join them. Glue crate: depends on `civbb-protocol`. Licence: MIT OR Apache-2.0; no code from `civbb-node`, which is AGPL.
+The hub (design doc §12b; ADRs 0151, 0201, 0204, 0210): one process with an HTTP API on SQLite that knows accounts, their devices and
+their friends, opens instances on nodes and signs the tokens to join them, and checks, signs and serves avatar packages. Glue crate:
+depends on `civbb-protocol`, `civbb-format` and `civbb-texture`. Licence: MIT OR Apache-2.0; no code from `civbb-node`, which is AGPL.
 
 - `server`: accepts connections, within limits on their number, age and slowness.
 - `api`: the routes under `/v1`, described by `openapi.json` (also served, as `/openapi.json`).
 - `credentials`: challenges, device signatures, session tokens, invite codes.
-- `nodes`: the configured nodes and what the hub asks of their admin APIs; `keys`: the key that signs join tokens.
+- `nodes`: the configured nodes and what the hub asks of their admin APIs; `keys`: the keys that sign join tokens and packages.
+- `packages`: the files of packages; `check`: the process that checks an upload, within limits it gives itself.
 - `rates`: token buckets per address and per account, and whose address a request counts for.
 - `db`: the schema, its versions and every query.
 - `error`: every refusal, with its status and code.
@@ -31,7 +33,8 @@ The proxy must write the client's address into `X-Forwarded-For` (Caddy does; in
 $proxy_add_x_forwarded_for`). Otherwise all clients share the proxy's rate limits.
 
 The database is `hub.db` in the data folder. To copy it, stop the hub first, or take `hub.db-wal` along. `join.key` beside it
-is secret: whoever has it can join every instance of the hub's nodes as anybody.
+is secret: whoever has it can join every instance of the hub's nodes as anybody. So is `package.key`, whose packages every client of
+the hub trusts; keep a copy, since without it all packages have to be uploaded again.
 
 ## Nodes
 
@@ -49,3 +52,10 @@ cargo run -p civbb-hub --example visit -- anna --invite <code of civbb-hub invit
 cargo run -p civbb-hub --example visit -- ben --invite <another code> --link <code of the link>
 civbb-client view --avatar lean --world --ticket out/anna.ticket                    # within a minute of the first line
 ```
+
+## Packages
+
+An account uploads avatars that `civbb build` made. The hub starts itself once more for each (`civbb-hub check`), in a process that limits
+its memory and time before it reads the file, and signs what passes. `[packages]` in `hub.toml` sets how much accounts may keep and
+what a check may take. The files are in `packages` in the data folder. A proxy must let bodies of `mib` pass (Caddy does; nginx needs
+`client_max_body_size` and `proxy_request_buffering off`).

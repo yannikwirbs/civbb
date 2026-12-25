@@ -11,8 +11,10 @@ use crate::credentials;
 use crate::error::Error;
 
 mod instances;
+mod packages;
 
 pub use instances::{Instance, LINK_LIFE, LINK_USES};
+pub use packages::{Package, Quota};
 
 const DAY: i64 = 24 * 60 * 60;
 /// Seconds a session lasts.
@@ -113,6 +115,26 @@ CREATE TABLE guests (
     PRIMARY KEY (instance, account)
 );
 CREATE INDEX guests_account ON guests (account);
+",
+    "
+-- Files in the folder `packages`, one row each.
+CREATE TABLE packages (
+    -- Its content id.
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    bytes BIGINT NOT NULL,
+    -- What the hub counted, as JSON.
+    cost TEXT NOT NULL
+);
+-- Whoever uploaded it has it: two accounts can have the same. One that nobody has goes, with its file.
+CREATE TABLE package_owners (
+    package TEXT NOT NULL REFERENCES packages (id) ON DELETE CASCADE,
+    account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    created BIGINT NOT NULL,
+    PRIMARY KEY (package, account)
+);
+CREATE INDEX package_owners_account ON package_owners (account);
 ",
 ];
 

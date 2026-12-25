@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
 
-use civbb_hub::{Config, NodeConfig};
+use civbb_hub::{Config, NodeConfig, PackageConfig};
 use serde::Deserialize;
 
 /// Everything a config file may say.
@@ -24,6 +24,8 @@ pub struct Settings {
     pub invites_per_account: u32,
     /// The nodes that host instances.
     pub nodes: Vec<NodeConfig>,
+    /// What accounts may upload.
+    pub packages: PackageConfig,
 }
 
 impl Default for Settings {
@@ -35,6 +37,7 @@ impl Default for Settings {
             trusted_proxies: vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()],
             invites_per_account: 5,
             nodes: Vec::new(),
+            packages: PackageConfig::default(),
         }
     }
 }
@@ -54,8 +57,19 @@ fn data() -> Option<PathBuf> {
 #[derive(Debug)]
 pub enum Command {
     Serve(SocketAddr, Config),
-    Invite { data: PathBuf, days: u32 },
-    Key { data: PathBuf },
+    Invite {
+        data: PathBuf,
+        days: u32,
+    },
+    Key {
+        data: PathBuf,
+    },
+    /// What `serve` starts for each upload.
+    Check {
+        memory: u64,
+        seconds: u32,
+        bytes: u64,
+    },
 }
 
 /// Reads the command line; `None` if it names no command there is.
@@ -63,6 +77,16 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
     let Some((command, rest)) = args.split_first() else {
         return Ok(None);
     };
+    if command == "check" {
+        let [memory, seconds, bytes] = rest else {
+            return Ok(None);
+        };
+        return Ok(Some(Command::Check {
+            memory: parse("memory", memory)?,
+            seconds: parse("seconds", seconds)?,
+            bytes: parse("bytes", bytes)?,
+        }));
+    }
     let (serve, invite) = match command.as_str() {
         "serve" => (true, false),
         "invite" => (false, true),
@@ -107,6 +131,8 @@ pub fn command(args: &[String]) -> Result<Option<Command>, String> {
         trusted_proxies: s.trusted_proxies,
         invites_per_account: s.invites_per_account,
         nodes: s.nodes,
+        packages: s.packages,
+        checker: std::env::current_exe().map_err(|e| format!("this program's own path: {e}"))?,
         patience: Duration::from_secs(10),
     };
     Ok(Some(Command::Serve(s.listen, config)))

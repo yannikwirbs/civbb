@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use civbb_hub::{Config, Hub};
+use civbb_hub::{Config, Hub, PackageConfig};
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 
@@ -39,6 +39,9 @@ impl Server {
             trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
             invites_per_account: 2,
             nodes: Vec::new(),
+            packages: PackageConfig::default(),
+            // Only the hub's own tests have it; other crates' upload nothing.
+            checker: option_env!("CARGO_BIN_EXE_civbb-hub").unwrap_or_default().into(),
             patience: Duration::from_secs(10),
         };
         change(&mut config);
@@ -59,17 +62,25 @@ impl Server {
 
     /// Sends bytes as they are and reads until the hub closes.
     pub fn raw(&self, request: &[u8]) -> String {
+        String::from_utf8(self.raw_bytes(request)).unwrap()
+    }
+
+    /// [`Server::raw`] for an answer that is no text.
+    pub fn raw_bytes(&self, request: &[u8]) -> Vec<u8> {
         let mut stream = TcpStream::connect(self.address).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(100))).unwrap();
         stream.write_all(request).unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
         answer
     }
 
     /// One request; the answer's status and JSON. `path` is as in the description, with `{id}` filled in from `id`.
     pub fn send(&self, r: Request) -> (u16, Value) {
-        let body = r.body.as_ref().map(Value::to_string).unwrap_or_default();
+        let body = match (&r.body, r.file) {
+            (Some(body), _) => body.to_string().into_bytes(),
+            (None, file) => file.unwrap_or_default().to_vec(),
+        };
         let operation = &API["paths"][r.path][r.method.to_lowercase()];
         assert!(operation.is_object(), "{} {} is not described", r.method, r.path);
         let path = r.path.replace("{id}", r.id);
@@ -83,7 +94,8 @@ impl Server {
         if r.body.is_some() {
             head += "Content-Type: application/json\r\n";
         }
-        let answer = self.raw(format!("{head}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+        head += &format!("Content-Length: {}\r\n\r\n", body.len());
+        let answer = self.raw(&[head.as_bytes(), &body].concat());
         let (head, text) = answer.split_once("\r\n\r\n").expect("an HTTP answer");
         let status: u16 = head.split(' ').nth(1).unwrap().parse().unwrap();
         let value = if text.is_empty() {
@@ -108,6 +120,14 @@ impl Server {
         if status < 400 {
             let described = &operation["requestBody"]["content"]["application/json"]["schema"];
             assert_eq!(described.is_null(), r.body.is_none(), "{} {}: a body", r.method, r.path);
+            let described_file = operation["requestBody"]["content"].get("application/octet-stream");
+            assert_eq!(
+                described_file.is_some(),
+                r.file.is_some(),
+                "{} {}: a file",
+                r.method,
+                r.path
+            );
             r.body.iter().for_each(|b| check(described, b));
             assert_eq!(
                 operation["security"].is_null(),
@@ -162,6 +182,8 @@ pub struct Request<'a> {
     /// The address a proxy would report.
     pub from: &'a str,
     pub body: Option<Value>,
+    /// Bytes as the body.
+    pub file: Option<&'a [u8]>,
 }
 
 impl<'a> Request<'a> {
@@ -175,6 +197,11 @@ impl<'a> Request<'a> {
 
     pub fn body(mut self, body: Value) -> Self {
         self.body = Some(body);
+        self
+    }
+
+    pub fn file(mut self, file: &'a [u8]) -> Self {
+        self.file = Some(file);
         self
     }
 
