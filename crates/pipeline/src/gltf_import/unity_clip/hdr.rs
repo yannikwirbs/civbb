@@ -53,10 +53,11 @@ pub(in crate::gltf_import) fn bound_hdr(x: &XToonMaterial, m: &Material) -> Vec<
 /// Whether `name` on a material of `family` is the factor [`Emitted::weight`] holds. Until [`emission`] its curves are
 /// component 3 of [`MaterialField::Emission`], which has three.
 pub(super) fn is_weight(family: Option<Family>, name: &str) -> bool {
-    matches!(
-        (family, name),
-        (Some(Family::LilToon(_)), "_EmissionColor.a") | (Some(Family::Poiyomi), "_EmissionStrength")
-    )
+    match family {
+        Some(Family::LilToon(v)) => name == "_EmissionColor.a" && !v.is_some_and(|v| v.lite),
+        Some(Family::Poiyomi) => name == "_EmissionStrength",
+        _ => false,
+    }
 }
 
 /// Rewrites the clips' emission curves on `mesh`, of which `animated` are the components some clip animates, to the stored
