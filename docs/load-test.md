@@ -96,4 +96,17 @@ With `--things` (64 held things, the most an instance has; so many changes per s
 | `--things 3.8` | 243 | 19,462 | 29,173 | 12.13 | 1.78 | 1.05 | 12.6 / 31.3 / 34.0 |
 
 Holding costs nothing that shows. CPU without items read 0.29 an hour before, so differences below 0.15 cores say nothing. The last row is
-about the most the node's rate allows (4 per second and player): each change goes out in a message of its own (#304).
+about the most the node's rate allows (4 per second and player): each change went out in a message of its own (#304).
+
+### 2026-12-26, changes of things told together (#304), and worn things (#299)
+
+Protocol 6, `--seconds 10`, run one after another. The node tells what changed 20 times a second at most:
+
+| Things | Changes/s | Told/s to all | Packets/s out | Out MB/s | In MB/s | CPU cores | Latency ms p50 / p95 / p99 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| no items | | | 9,629 | 10.47 | 1.19 | 0.30 | 12.4 / 31.5 / 33.9 |
+| only held | 0 | 0 | 9,703 | 10.47 | 1.20 | 0.31 | 12.9 / 31.4 / 34.0 |
+| `--things 0.2` | 12.8 | 1,023 | 10,911 | 10.56 | 1.23 | 0.32 | 12.7 / 31.2 / 33.8 |
+| `--things 3.8` | 243 | 19,450 | 11,600 | 11.00 | 1.26 | 0.41 | 12.3 / 31.3 / 33.8 |
+
+The last row costs 0.1 cores more than the one before, where it was 0.6.
