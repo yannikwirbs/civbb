@@ -216,10 +216,16 @@ What exists, by area. Read the section for the area you touch; update it when th
   (nodes, meshes, materials, textures, state, animator, clips, dynamics, contacts, constraints) and `role: Role`;
   `Role::Avatar(Avatar {humanoid, viewpoint, face, expressions, meta})` (viewpoint left `Humanoid`). Access with
   `doc.avatar()` / `avatar_mut()` (`Option`, so Phase 2's `Role::World` adds no panics); `Package::with_document`
-  sets the content kind from the role, `Package::document` decodes. Avatar-role checks in `validate/avatar.rs`.
+  sets the content kind from the role, `Package::document` decodes and refuses another role than the manifest's kind. Avatar-role checks in `validate/avatar.rs`.
   `HumanBone` is VRM 1.0's set (thumb metacarpal, proximal, distal), serialised camelCase (`leftThumbMetacarpal`);
   Unity names map by `civbb_anim::muscle::unity_bone(_name)` (Unity's thumb proximal is the metacarpal): X_avatar
   (forked `XMuscleFrame`), VRM 0.x, the corpus writer and the Unity recordings in anim tests. VRM 1.0 parses as is.
+- Items (ADRs 0217, 0219, #296): `Role::Item(Item {grip: Grip {position, rotation}})`, `Document::item()`, `ContentKind::Item`; the grip
+  is the right wrist in the item's space (axes in `Grip`'s doc), `Grip::left` the mirror for the left hand. Limits by kind:
+  `Caps::of(kind)`, `ReadLimits::of(kind)`, texture sides half an avatar's. `Package::peek(head) -> (id, kind)` needs the first
+  `package::MAX_HEAD` bytes, refuses other format versions and verifies nothing. `civbb build <model.glb> --item <settings.toml>`
+  (`crates/pipeline/src/item.rs`: name, `[grip]` wrist, fingers, back); a model with a humanoid is refused. Client:
+  `package::load_item`; `load_avatar` refuses items and the hub too. Examples: `civbb_corpus::items`. Test: `crates/pipeline/tests/item.rs`.
 - Importer layout (health check): `gltf_import.rs` (entry, parsing, URI resolver, buffers, hierarchy) with
   `gltf_import/{material,mesh,animation,source,unity_clip,unity_material,unity_state}.rs` and `vrm.rs` (entry, humanoid, node constraints,
   first person) with `vrm/{springs,mtoon,expressions,meta}.rs`. vrm keeps its own `qmul`/`rotate`/`from_to` (core's
@@ -1030,8 +1036,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 ## Release
 
 - `cargo xtask pack` (`tools/xtask/src/pack.rs`, texts and scripts in `tools/xtask/pack/`, ADR 0181) writes
-  `target/pack/civbb-<commit>.zip`: both programs, OpenXR loader (built from the sources in `openxr-sys`), `host.cmd`, `join.cmd`,
-  guide, licences. Built in `target/pack-build` with a static C runtime and remapped paths; `notices.rs` collects licence texts and
+  `target/pack/civbb-<commit>.zip`: client, node, `civbb`, OpenXR loader (built from the sources in `openxr-sys`), `host.cmd`,
+  `join.cmd`, guide, licences, and in `shared/items` the example items, signed with a key made for this zip and deleted (ADR 0219). Built in `target/pack-build` with a static C runtime and remapped paths; `notices.rs` collects licence texts and
   fails on a crate without one. `CIVBB_OPTIONS` and `CIVBB_NODE_OPTIONS` add arguments to `join.cmd` and `host.cmd`. Push before
   handing it out: it names the commit as the node's source. Nightly on GitHub: `release.yml` (also the `profile` feature).
 

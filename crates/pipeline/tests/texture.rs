@@ -12,7 +12,7 @@ use civbb_format::material::{
 };
 use civbb_format::math::Transform;
 use civbb_format::mesh::{Mesh, Submesh};
-use civbb_format::package::Platform;
+use civbb_format::package::{ContentKind, Platform};
 use civbb_format::{BlobId, Caps, Document, validate};
 use civbb_pipeline::atlas::GUTTER;
 use civbb_pipeline::gltf_import::{Limits, dir_resolver, import};
@@ -527,7 +527,9 @@ fn encoding_dependencies_match_the_lockfile() {
 
 #[test]
 fn compress_caps_per_platform() {
-    assert_eq!((max_side(Platform::Desktop), max_side(Platform::Quest)), (4096, 2048));
+    let sides = |kind| [Platform::Desktop, Platform::Quest].map(|p| max_side(p, kind));
+    assert_eq!(sides(ContentKind::Avatar), [4096, 2048]);
+    assert_eq!(sides(ContentKind::Item), [2048, 1024]);
     let (mut i, _, _) = pbr_avatar();
     let wide = png(&pattern(4100, 8, 3));
     i.avatar.textures[0].blob = BlobId::of(&wide);
@@ -565,7 +567,7 @@ fn local_avatars_atlas_and_shrink() {
         };
         let before = load();
         let mut after = load();
-        let atlased = atlas(&mut after, max_side(Platform::Desktop)).unwrap();
+        let atlased = atlas(&mut after, max_side(Platform::Desktop, ContentKind::Avatar)).unwrap();
         valid(&after);
         let checked = same_texels(&before, &after);
         let png_bytes = package(load(), Platform::Desktop)

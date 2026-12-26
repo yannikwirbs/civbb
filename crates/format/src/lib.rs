@@ -12,6 +12,7 @@ pub mod dynamics;
 pub mod expressions;
 pub mod face;
 pub mod hierarchy;
+pub mod item;
 pub mod material;
 pub mod math;
 pub mod mesh;
@@ -25,6 +26,7 @@ pub use avatar::Avatar;
 pub use blob::BlobId;
 pub use document::{Document, Role};
 pub use ed25519_dalek::{SigningKey, VerifyingKey};
+pub use item::Item;
 pub use package::{Package, ReadLimits};
 pub use validate::{Caps, validate};
 

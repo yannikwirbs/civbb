@@ -9,6 +9,7 @@ mod emission;
 mod exporter;
 mod gltf_import;
 mod gltf_material;
+mod item;
 mod lod;
 mod machines;
 mod material_records;

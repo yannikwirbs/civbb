@@ -82,7 +82,8 @@ pub fn compile(
         pruned.nodes, pruned.joints, pruned.shapes
     ));
     snapshot("prune", &imported);
-    let atlased = atlas(&mut imported, texture::max_side(platform))?;
+    let kind = imported.avatar.kind();
+    let atlased = atlas(&mut imported, texture::max_side(platform, kind))?;
     log(format!(
         "atlased {} atlases, {} fewer textures, {} fewer materials",
         atlased.atlases, atlased.textures, atlased.materials
@@ -102,7 +103,7 @@ pub fn compile(
     snapshot("lod", &imported);
     log(format!("collapsed {} toggle layers", collapse(&mut imported.avatar)));
     snapshot("collapse", &imported);
-    let (s, clips) = encode_clips(&mut imported, &Caps::default());
+    let (s, clips) = encode_clips(&mut imported, &Caps::of(kind));
     let c = compress_cached(&mut imported, platform, texture_cache)?;
     imported.blobs.extend(clips);
     log(format!(

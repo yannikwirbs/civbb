@@ -24,7 +24,9 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let limits = ReadLimits::default();
+    let head = Package::peek(&data);
     if let Ok(p) = Package::decode_verified(&data, &key.verifying_key(), &limits) {
+        assert_eq!(head.ok(), Some((p.id(), p.header.kind)));
         let _ = p.document(&limits);
     }
 });

@@ -1,6 +1,6 @@
 CIVBB, version @COMMIT@
 
-civbb-client.exe is licensed under MIT or Apache-2.0, as you prefer: LICENSE-MIT.txt, LICENSE-APACHE.txt.
+civbb-client.exe and civbb.exe are licensed under MIT or Apache-2.0, as you prefer: LICENSE-MIT.txt, LICENSE-APACHE.txt.
 
 civbb-node.exe is licensed under the GNU Affero General Public License 3.0: LICENSE-AGPL-3.0.txt. The complete source of
 exactly this version, with everything needed to build it, is at
@@ -12,5 +12,7 @@ Whoever runs a changed node for others has to offer them its source in the same 
 openxr_loader.dll is the OpenXR loader of the Khronos Group and others, unchanged, licensed under Apache-2.0 or MIT, built
 from the sources in the Rust crate openxr-sys. Copyright (c) 2017-2025 The Khronos Group Inc., Valve Corporation, LunarG, Inc.
 It contains JsonCpp, copyright (c) 2007-2010 Baptiste Lepilleur and The JsonCpp Authors, MIT.
+
+The rubber duck, the toy hammer and the party flag in shared\items are CC0 1.0: do with them what you like.
 
 The work of others in these programs, and its licences: third-party.txt, rust-standard-library.html.

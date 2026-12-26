@@ -187,6 +187,14 @@ fn hostile_packages_are_refused_and_the_hub_goes_on() {
             with(&|p, _| p.header.format_version = FORMAT_VERSION + 1),
         ),
         ("disagree", with(&|_, d| d.name = "a world".into())),
+        (
+            "it is an item",
+            with(&|_, d| {
+                let (position, rotation) = ([0.0; 3], [0.0, 0.0, 0.0, 1.0]);
+                let grip = civbb_format::item::Grip { position, rotation };
+                d.role = civbb_format::Role::Item(civbb_format::Item { grip });
+            }),
+        ),
         ("invalid avatar", with(&|_, d| d.meshes[0].node = 1 << 20)),
         ("invalid avatar", with(&|_, d| d.textures[0].blob = BlobId([1; 32]))),
         (

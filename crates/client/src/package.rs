@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 use civbb_audio::clip::Clip;
 use civbb_format::audio::{OpusClip, check_clips};
-use civbb_format::package::{ContentKind, Header, PackageError, Platform};
+use civbb_format::package::{ContentKind, Header, MAX_HEAD, PackageError, Platform};
 use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, VerifyingKey, validate};
 use civbb_protocol::AvatarId;
 
@@ -149,7 +149,7 @@ pub fn read(path: &Path, keys: &Path) -> Result<(Document, Vec<Option<TextureIma
 /// packages built without the compiler's stages, which hold WAV files.
 fn clips(avatar: &Document, package: &civbb_format::Package) -> Vec<Arc<Clip>> {
     let blob = |id| package.blob(id);
-    if let Err(e) = check_clips(&avatar.audio, &Caps::default(), blob) {
+    if let Err(e) = check_clips(&avatar.audio, &Caps::of(avatar.kind()), blob) {
         eprintln!("civbb-client: {} is silent: {e}", avatar.name);
         return Vec::new();
     }
@@ -166,25 +166,29 @@ pub fn read_named(
     keys: &Path,
 ) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>, Vec<Arc<Clip>>), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    read_bytes(&bytes, &trusted_keys(keys)?).map_err(|e| format!("{}: {e}", path.display()))
+    read_bytes(&bytes, &trusted_keys(keys)?, ContentKind::Avatar).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// [`read_named`] for a package in memory, signed by one of `keys`.
+/// [`read_named`] for a package in memory that holds a `kind`, signed by one of `keys`.
 #[allow(clippy::type_complexity)]
 fn read_bytes(
     bytes: &[u8],
     keys: &[VerifyingKey],
+    kind: ContentKind,
 ) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>, Vec<Arc<Clip>>), String> {
-    let limits = ReadLimits::default();
+    let limits = ReadLimits::of(kind);
     let pkg = (keys.iter())
         .map(|key| civbb_format::Package::decode_verified(bytes, key, &limits))
         .find(|r| !matches!(r, Err(PackageError::BadSignature)))
         .unwrap_or(Err(PackageError::BadSignature))
         .map_err(|e| e.to_string())?;
+    if pkg.header.kind != kind {
+        return Err(format!("it holds an {}, not an {kind}", pkg.header.kind));
+    }
     let avatar = pkg.document(&limits).map_err(|e| e.to_string())?;
-    validate(&avatar, &Caps::default(), |id| pkg.blob(id).is_some()).map_err(|errors| {
+    validate(&avatar, &Caps::of(kind), |id| pkg.blob(id).is_some()).map_err(|errors| {
         let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
-        format!("invalid avatar: {}", list.join("; "))
+        format!("invalid {kind}: {}", list.join("; "))
     })?;
     let textures = decode_textures(&avatar, |id| pkg.blob(id));
     let clips = clips(&avatar, &pkg);
@@ -198,7 +202,7 @@ pub(crate) fn find_package(dir: &Path, id: AvatarId) -> Option<PathBuf> {
     if named.is_file() {
         return Some(named);
     }
-    let head = 16 + ReadLimits::default().max_manifest_bytes as u64;
+    let head = MAX_HEAD as u64;
     let is_it = |path: &PathBuf| {
         let mut bytes = Vec::new();
         path.extension().is_some_and(|e| e == "civpkg")
@@ -222,8 +226,17 @@ pub fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) ->
 
 /// [`load_avatar`] for a package in memory, signed by one of `keys`: another player's avatar.
 pub(crate) fn load_bytes(bytes: &[u8], keys: &[VerifyingKey]) -> Result<Handle, String> {
-    let (id, avatar, textures, clips) = read_bytes(bytes, keys)?;
+    let (id, avatar, textures, clips) = read_bytes(bytes, keys, ContentKind::Avatar)?;
     Ok(shown(id, avatar, textures, clips, 0))
+}
+
+/// Loads the item (ADR 0217) in the package at `path`, signed by a key in the file `keys`; an avatar is refused.
+pub fn load_item(path: &Path, keys: &Path) -> Result<Handle, String> {
+    let failed = |e: String| format!("{}: {e}", path.display());
+    let bytes = std::fs::read(path).map_err(|e| failed(e.to_string()))?;
+    let keys = trusted_keys(keys)?;
+    let (id, item, textures, clips) = read_bytes(&bytes, &keys, ContentKind::Item).map_err(failed)?;
+    Ok(Package::sounding(item, textures, clips, Some(id)))
 }
 
 fn shown(

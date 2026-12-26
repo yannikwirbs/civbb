@@ -16,6 +16,7 @@ The content compiler (design doc §9). Glue crate: nothing depends on it.
   or texels at every vertex UV, before and after. The encoders (`basisu_c_sys`, `meshopt`) are C++ built by `cc`;
   `basisu_c_sys` needs libclang for its bindings and only sees decoded RGBA.
 - `package.rs`: an import to a runtime package (texture blobs plus the avatar as root), and avatar stats.
+- `item.rs`: an import and a creator's settings file (TOML: name, grip) to an item (ADRs 0217, 0219); `civbb build --item`.
 - `report.rs`: `compile` runs the stages in order and records the per-avatar report (ADR 0032): stats after each
   stage and the package size as JSON and Markdown; `civbb build --report r.json [--measure]` writes it, `--measure`
   adds times from `civbb-client measure` (a release build next to `civbb`). The lean avatar's counts are pinned by

@@ -5,6 +5,7 @@ pub mod atlas;
 pub mod audio;
 pub mod collapse;
 pub mod gltf_import;
+pub mod item;
 pub mod lod;
 pub mod merge;
 pub mod package;

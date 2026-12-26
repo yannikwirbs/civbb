@@ -202,7 +202,7 @@ impl Importer<'_> {
     /// format meshes, clip indices past the glTF animations', menu icons to format textures.
     fn native_indices(&mut self, d: &mut Document, clip_base: usize) -> Result<(), String> {
         let Document {
-            role: Role::Avatar(avatar),
+            role,
             animator,
             clips,
             constraints,
@@ -210,6 +210,9 @@ impl Importer<'_> {
             contacts,
             ..
         } = d;
+        let Role::Avatar(avatar) = role else {
+            return Err("only avatars have CIVBB_* extensions".into());
+        };
         let mut nodes: Vec<(&str, &mut NodeIndex)> = Vec::new();
         let mut meshes: Vec<(&str, &mut u32)> = Vec::new();
         let a = "CIVBB_avatar";

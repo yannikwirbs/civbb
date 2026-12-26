@@ -9,7 +9,7 @@
 //! - `codemap`: regenerates `docs/ai/CODEMAP.md`; `--check` fails if it is stale or a file lacks a module doc.
 //! - `shaders`: compiles `crates/*/shaders/*.slang` to committed SPIR-V with `slangc` (`$VULKAN_SDK/Bin` or PATH);
 //!   `--check` fails if a source changed since (ADR 0021), without needing the compiler.
-//! - `pack`: builds both programs in release and zips them for people without build tools (`pack.rs`, ADR 0181).
+//! - `pack`: builds the programs in release and zips them for people without build tools (`pack.rs`, ADR 0181).
 
 use std::collections::BTreeMap;
 use std::fs;

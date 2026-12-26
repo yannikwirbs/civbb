@@ -29,9 +29,40 @@ HOSTING
 4. Now zip the whole CIVBB folder and send it to your friends, with your public address (your router shows it; a site
    such as "what is my IP" does too). It has to be an IPv4 address like 203.0.113.7.
 
-You do step 4 once: next time host.cmd is enough, unless your address or somebody's avatar changed. For a new version,
-move your "shared" folder into the new CIVBB folder and send that. What makes your node yours is a secret file outside this
-folder, %LOCALAPPDATA%\CIVBB\node.pem: never send that one to anybody. The same goes for a key file without .pub.
+You do step 4 once: next time host.cmd is enough, unless your address, somebody's avatar or a thing in the toy box changed.
+For a new version, put the files of your "shared" folder into the new one, but keep the new one's folder "items", and send
+that. What makes your node yours is a secret file outside this folder, %LOCALAPPDATA%\CIVBB\node.pem: never send that one to
+anybody. The same goes for a key file without .pub.
+
+
+THINGS TO HOLD
+
+The folder shared\items is the toy box: what is in it, everybody can spawn, hold and hand over. A few things are in it. The
+host can add more, up to 64. You need a model as a .glb file (Blender exports it as glTF 2.0) as large as the real thing,
+upright, and seen from its front in Blender's front view.
+
+1. Put the model, say mug.glb, into the CIVBB folder, and beside it a text file mug.toml:
+
+      name = "Mug"
+
+   People then hold it by its right side, thumb up. If that is wrong, add how the right hand holds it, in the model's metres:
+   X to its left, Y up, Z to its front. The left hand does the same in the mirror.
+
+      [grip]
+      wrist = [-0.06, 0.05, -0.06]    # where the wrist is; the palm's middle is 6 cm further along the fingers
+      fingers = [0.0, 0.0, 1.0]       # where straight fingers point: here to the front
+      back = [-1.0, 0.0, 0.0]         # where the back of the hand looks: here to the right
+
+2. Click into the address bar of the CIVBB folder's window, type cmd, press Enter, and type (the first line only once, ever):
+
+      civbb keygen "%LOCALAPPDATA%\CIVBB\items.key"
+      civbb build mug.glb --item mug.toml --key "%LOCALAPPDATA%\CIVBB\items.key" -o shared\items\mug.civpkg
+      copy "%LOCALAPPDATA%\CIVBB\items.key.pub" shared\items
+
+3. Close the window "CIVBB node", start host.cmd again, and give everybody the new folder shared\items. Who does not have it
+   sees a plain box.
+
+After a new version of CIVBB, build your own things again with its civbb.
 
 
 WHEN IT DOES NOT WORK (the black window of join.cmd says why)

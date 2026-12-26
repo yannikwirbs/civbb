@@ -8,6 +8,7 @@ use crate::avatar::Avatar;
 use crate::constraint::Constraint;
 use crate::dynamics::{Contacts, Dynamics};
 use crate::hierarchy::Hierarchy;
+use crate::item::Item;
 use crate::material::{Material, Texture};
 use crate::mesh::Mesh;
 use crate::package::ContentKind;
@@ -49,9 +50,12 @@ pub struct Document {
 /// The kind of document and the parts only that kind has.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[allow(clippy::large_enum_variant)] // One in a document.
 pub enum Role {
     /// Worn by a user.
     Avatar(Avatar),
+    /// Held by users (ADR 0217).
+    Item(Item),
 }
 
 impl Default for Role {
@@ -65,6 +69,7 @@ impl Document {
     pub fn avatar(&self) -> Option<&Avatar> {
         match &self.role {
             Role::Avatar(a) => Some(a),
+            Role::Item(_) => None,
         }
     }
 
@@ -72,6 +77,15 @@ impl Document {
     pub fn avatar_mut(&mut self) -> Option<&mut Avatar> {
         match &mut self.role {
             Role::Avatar(a) => Some(a),
+            Role::Item(_) => None,
+        }
+    }
+
+    /// The item role, if this document is an item.
+    pub fn item(&self) -> Option<&Item> {
+        match &self.role {
+            Role::Item(i) => Some(i),
+            Role::Avatar(_) => None,
         }
     }
 
@@ -79,6 +93,7 @@ impl Document {
     pub fn kind(&self) -> ContentKind {
         match self.role {
             Role::Avatar(_) => ContentKind::Avatar,
+            Role::Item(_) => ContentKind::Item,
         }
     }
 }

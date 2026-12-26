@@ -2,6 +2,7 @@ Everything you and your friends exchange:
 
 - avatars: files that end in .civpkg
 - the public keys they are signed with: files that end in .pub
+- items: the folder with the toy box, things (.civpkg) to spawn and hold, and the public keys they are signed with
 - node.der: the host's host.cmd puts it here; everybody who joins needs it
 
 Never put a private key here.
