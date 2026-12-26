@@ -669,8 +669,9 @@ impl Importer<'_> {
         t.shade_shift = (1.0 + feather - 2.0 * step).clamp(-1.0, 1.0);
         t.shade_toony = (1.0 - feather).clamp(0.0, 1.0);
         // The second shade, below `_ShadeColor_Step` by its feather: lilToon's second shadow band with nothing else.
+        // Nothing is below step 0; without the band the shade may be brighter than the lit colour, as in UTS2.
         let (step2, feather2) = (p.f("_ShadeColor_Step", 0.0), p.f("_1st2nd_Shades_Feather", 0.0001));
-        t.shade = Some(Shade {
+        t.shade = (step2 > 0.0).then(|| Shade {
             strength: 1.0,
             main_strength: 0.0,
             second_color: p.rgb("_2nd_ShadeColor", WHITE),

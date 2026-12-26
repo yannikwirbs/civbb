@@ -430,6 +430,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/report.rs`: The per-avatar report (ADR 0032): the lean corpus avatar's counts per stage against a golden JSON, the package
 - `tests/scale.rs`: Mirrored and unevenly scaled nodes (#253, ADR 0189): vertices, normals, winding and handedness as Unity has them
 - `tests/schema.rs`: The `CIVBB_*` JSON Schemas (ADR 0086 point 2): `docs/spec/schema/*.schema.json` equal what the format types
+- `tests/shade.rs`: What UTS2 and lilToon shade with (#315): their shade maps and colours beside the main texture's, as their shaders read them.
 - `tests/sounds.rs`: Avatars' sounds from a source document to the mixer (#226, ADR 0169), stepped by hand and heard by nobody: a compiled and
 - `tests/source_memory.rs`: Importing a small hostile source file takes memory in proportion to its size, not to what its parts multiply to
 - `tests/tangents.rs`: Tangents the importer makes for normal-mapped triangles without them (ADR 0186): their direction and handedness,

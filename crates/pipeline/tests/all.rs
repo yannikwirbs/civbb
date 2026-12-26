@@ -22,6 +22,7 @@ mod prune;
 mod report;
 mod scale;
 mod schema;
+mod shade;
 mod sounds;
 mod tangents;
 mod texture;
