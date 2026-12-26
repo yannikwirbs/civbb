@@ -176,3 +176,79 @@ fn liltoon_shadow_texture_is_not_tinted_by_the_main_colour() {
         }
     }
 }
+
+/// Where `_ShadowColorTex` is not opaque, its alpha mixes the lit colour (`_MainTex` times `_Color`) in: one texture of both, made
+/// once, in the size of the larger, or of one texel where that is enough. Lite does the same.
+#[test]
+fn liltoon_shadow_textures_alpha_mixes_the_lit_colour_in() {
+    let half = 0.735_357;
+    let main = RgbaImage::from_fn(2, 2, |x, _| {
+        Rgba(if x == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 9] })
+    });
+    let shade = |shader: &str, more: Value, images: &[RgbaImage]| {
+        let mut x = json!({"shader": shader, "floats": {"_UseShadow": 1},
+            "textures": {"_MainTex": {"index": 0, "scale_offset": [2, 3, 0.25, 0.5]}, "_ShadowColorTex": slot(1)},
+            "colors": {"_Color": [half, half, half, 1], "_ShadowColor": [1, 1, 1, 1]}});
+        for (part, more) in more.as_object().unwrap() {
+            x[part]
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+        }
+        let i = imported(&x, images);
+        let t = toon(&i);
+        let blob = |s: civbb_format::material::TextureSlot| &i.blobs[&i.avatar.textures[s.texture as usize].blob];
+        let texels = image::load_from_memory(blob(t.shade_tex.unwrap()))
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(t.shade_tex.unwrap().scale_offset, [2.0, 3.0, 0.25, -2.5]);
+        (texels, t.shade_color, i.avatar.textures.len(), i.warnings.clone())
+    };
+    // A fifth of black over a half and over black: 0.4 is 170.
+    let veil = |w: u32| RgbaImage::from_pixel(w, w, Rgba([0, 0, 0, 51]));
+    let want = |w: u32| {
+        RgbaImage::from_fn(w, w, |x, _| {
+            Rgba(if x < w / 2 {
+                [170, 170, 170, 255]
+            } else {
+                [0, 0, 0, 255]
+            })
+        })
+    };
+    for shader in ["lilToon", "Hidden/lilToonLite"] {
+        for w in [1, 2] {
+            let got = shade(shader, json!({}), &[main.clone(), veil(w)]);
+            assert_eq!(got, (want(2), [1.0; 3], 2, vec![]), "{shader} {w}");
+        }
+        // A larger one gives its size.
+        let (got, ..) = shade(shader, json!({}), &[main.clone(), veil(4)]);
+        assert_eq!(got.dimensions(), (4, 4));
+        assert_eq!(
+            [got.get_pixel(0, 0), got.get_pixel(3, 3)],
+            [want(4).get_pixel(0, 0), want(4).get_pixel(3, 3)]
+        );
+        // Transparent everywhere, it is as if not there; opaque, it is the whole shadow.
+        let clear = RgbaImage::from_pixel(2, 2, Rgba([255, 0, 0, 0]));
+        let (got, color, textures, lost) = shade(shader, json!({}), &[main.clone(), clear]);
+        assert!(
+            got == main && close(color, [0.5; 3]) && textures == 1 && lost.is_empty(),
+            "{shader}: {color:?}"
+        );
+        let solid = RgbaImage::from_pixel(2, 2, Rgba([9, 8, 7, 255]));
+        assert_eq!(
+            shade(shader, json!({}), &[main.clone(), solid.clone()]),
+            (solid, [1.0; 3], 2, vec![])
+        );
+    }
+    // One colour over one colour is one texel, however large its images.
+    let white = RgbaImage::from_pixel(8, 8, Rgba([255; 4]));
+    let (got, ..) = shade("lilToon", json!({}), &[white, veil(8)]);
+    assert_eq!(got, plain([170, 170, 170, 255]));
+    let none = json!({"textures": {"_MainTex": {"index": null, "scale_offset": [2, 3, 0.25, 0.5]}}});
+    let (got, ..) = shade("lilToon", none, &[main.clone(), veil(8)]);
+    assert_eq!(got, plain([170, 170, 170, 255]));
+    // The full shader's tone correction is not in the mixture.
+    let toned = json!({"colors": {"_MainTexHSVG": [0.5, 1, 1, 1]}});
+    let (.., lost) = shade("lilToon", toned, &[main, veil(1)]);
+    assert!(lost.len() == 1 && lost[0].contains("_MainTexHSVG"), "{lost:?}");
+}

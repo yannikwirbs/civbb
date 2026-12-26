@@ -26,6 +26,8 @@ pub(super) use family::{Family, curve_field, family};
 mod family;
 mod liltoon;
 
+pub(super) use liltoon::Shadow;
+
 /// One material's `X_toon_material`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

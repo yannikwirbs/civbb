@@ -736,6 +736,9 @@ fn liltoon_outline_width_mask_takes_the_main_tiling() {
 #[test]
 fn liltoon_lite_ignores_what_only_the_full_shader_reads() {
     let map = tex([1.0, 1.0, 0.0, 0.0]);
+    let mut png = std::io::Cursor::new(Vec::new());
+    let opaque = image::RgbImage::new(1, 1);
+    opaque.write_to(&mut png, image::ImageFormat::Png).unwrap();
     let lite = |floats: Value, colors: Value, textures: Value| {
         let mut x = json!({"shader": "Hidden/lilToonLite", "colors": {"_Color": [0.5, 0.5, 0.5, 1], "_RimColor": [1, 0, 0, 0.5]},
             "floats": {"_UseShadow": 1, "_UseMatCap": 1, "_UseRim": 1, "_ShadowBorder": 0.6, "_ShadowBorderRange": 0.2},
@@ -743,7 +746,7 @@ fn liltoon_lite_ignores_what_only_the_full_shader_reads() {
         for (k, more) in [("floats", floats), ("colors", colors), ("textures", textures)] {
             x[k].as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         }
-        let i = import_material(x);
+        let i = import(&gltf_png(x, png.get_ref()), &Limits::default(), |_| None).unwrap();
         (toon(&i.avatar.materials[0]).clone(), i.warnings)
     };
     let (t, warnings) = lite(json!({}), json!({}), json!({}));

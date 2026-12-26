@@ -114,6 +114,7 @@ pub fn import(
         texture_map: HashMap::new(),
         red_widths: HashMap::new(),
         masked: HashMap::new(),
+        shadows: HashMap::new(),
         blobs: BTreeMap::new(),
         warnings: Vec::new(),
         vertices_left: limits.caps.vertices,
@@ -352,6 +353,9 @@ fn percent_decode(s: &str) -> Option<String> {
 /// The texture the importer made, `None` where it needed none.
 type Made = Result<Option<u32>, String>;
 
+/// lilToon's `_ShadowColorTex` and `_MainTex` as glTF textures, and the bits of `_Color`.
+type ShadowKey = (u32, Option<u32>, [u32; 3]);
+
 pub(crate) struct Importer<'a> {
     pub(crate) doc: &'a Gltf,
     resolve: &'a dyn Fn(&str) -> Option<Vec<u8>>,
@@ -382,6 +386,8 @@ pub(crate) struct Importer<'a> {
     red_widths: HashMap<BlobId, u32>,
     /// By glTF textures: lilToon's emission map times its mask, either if any (`masked`).
     masked: HashMap<(Option<u32>, Option<u32>), Made>,
+    /// lilToon's `_ShadowColorTex` over the main texture (`liltoon_shadow_tex`).
+    shadows: HashMap<ShadowKey, Result<unity_material::Shadow, String>>,
     blobs: BTreeMap<BlobId, Vec<u8>>,
     warnings: Vec<String>,
     vertices_left: usize,

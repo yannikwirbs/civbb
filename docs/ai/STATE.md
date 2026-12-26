@@ -262,6 +262,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   emission are reported (`liltoon_losses`, #288), and a mask beside a tiled main texture (an uploaded lilToon may tile it too).
 - lilToon Lite (ADR 0227): `lite_as_full` makes what Lite does not read neutral, then the full shader's code maps it. Its emission is
   colour times map; its second shadow and `_TriMask` are reported.
+- lilToon's `_ShadowColorTex` (ADR 0232) is the shadow without `_Color`. Its alpha mixes the lit colour in: where it varies, one texture
+  of it and the main texture times `_Color` (`liltoon_shadow_tex`); where it is 0, the shadow follows the main texture.
 - Standard without `_EMISSION` takes no emission curves; beside a material that
   does, or swapped in by a slot curve there, it gets a black emission texture (`keep_dark`).
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:

@@ -5,6 +5,7 @@ use civbb_format::material::{
     ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Outline, Rim, RimShade, Shade, TextureSlot,
     Toon,
 };
+use civbb_format::math::Vec3;
 use image::imageops::sample_bilinear;
 use image::{ExtendedColorType, RgbaImage};
 
@@ -21,6 +22,31 @@ fn over_main(x: &XToonMaterial, slot: TextureSlot) -> TextureSlot {
         scale_offset: [main[0] * sx, main[1] * sy, main[2] * sx + ox, main[3] * sy + oy],
         ..slot
     }
+}
+
+/// What lilToon's shadow takes in place of the lit colour, by the alpha of `_ShadowColorTex`.
+#[derive(Clone)]
+pub(in crate::gltf_import) enum Shadow {
+    /// The texture as it is.
+    Own,
+    /// Nothing.
+    Lit,
+    /// This texture, made of both.
+    Mixed(u32),
+}
+
+/// The linear values of sRGB bytes.
+fn linear_bytes() -> [f32; 256] {
+    std::array::from_fn(|i| to_linear(i as f32 / 255.0))
+}
+
+/// Texel `x`, `y` of `image` stretched to `w` by `h` texels.
+fn stretched(image: &RgbaImage, w: u32, h: u32, x: u32, y: u32) -> [u8; 4] {
+    if image.dimensions() == (w, h) {
+        return image.get_pixel(x, y).0;
+    }
+    let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+    sample_bilinear(image, u, v).expect("inside the image").0
 }
 
 /// A lilToon Lite material as the full shader's that looks like it (`LIL_LITE` in `lil_common_frag.hlsl`): what Lite does not
@@ -97,11 +123,8 @@ impl Importer<'_> {
             // `_ShadowBorder - _ShadowBlur / 2` to `_ShadowBorder + _ShadowBlur / 2`, both clamped to 0 to 1; in MToon's
             // terms (a ramp over `n . l + shift` from `toony - 1` to `1 - toony`) that is the shift and toony below.
             // The third shadow, the masks and the environment strength are not modelled.
-            // On the main texture's tiling; its own is `[NoScaleOffset]`.
-            let shade_tex = self.unity_slot(x, "_ShadowColorTex", srgb).map(|s| TextureSlot {
-                scale_offset: main_st(x),
-                ..s
-            });
+            let toned = t.color_adjust.is_some();
+            let shade_tex = self.liltoon_shadow_tex(x, base_rgb, toned);
             let shadow = p.rgb("_ShadowColor", [0.82, 0.76, 0.85, 1.0]);
             // The shadow texture is the whole colour, without `_Color`.
             t.shade_color = if shade_tex.is_some() {
@@ -251,6 +274,83 @@ impl Importer<'_> {
         }
     }
 
+    /// lilToon's `_ShadowColorTex` as a shade texture; `None` where the shadow takes the lit colour. The shader mixes that in
+    /// by one minus the texture's alpha (`lilGetShading`), the model does not: a texture of both is made then.
+    fn liltoon_shadow_tex(&mut self, x: &XToonMaterial, color: Vec3, toned: bool) -> Option<TextureSlot> {
+        let set = |k: &str| x.textures.get(k).and_then(|t| t.index);
+        let (tex, main) = (set("_ShadowColorTex")?, set("_MainTex"));
+        let key = (tex, main, color.map(f32::to_bits));
+        let made = match self.shadows.get(&key) {
+            Some(made) => made.clone(),
+            None => {
+                let made = self.shadow(tex, main, color);
+                self.shadows.insert(key, made.clone());
+                made
+            }
+        };
+        // On the main texture's tiling; its own is `[NoScaleOffset]`.
+        let scale_offset = main_st(x);
+        match made {
+            Ok(Shadow::Lit) => return None,
+            Ok(Shadow::Mixed(texture)) => {
+                if toned {
+                    self.warnings.push(
+                        "X_toon_material: the lit colour that _ShadowColorTex's alpha lets through is without tone \
+                         correction (_MainTexHSVG)"
+                            .into(),
+                    );
+                }
+                return Some(TextureSlot {
+                    texture,
+                    uv_set: 0,
+                    scale_offset,
+                });
+            }
+            Ok(Shadow::Own) => {}
+            Err(e) => self
+                .warnings
+                .push(format!("X_toon_material: the alpha of _ShadowColorTex dropped: {e}")),
+        }
+        let slot = self.unity_slot(x, "_ShadowColorTex", ColorSpace::Srgb)?;
+        Some(TextureSlot { scale_offset, ..slot })
+    }
+
+    /// `main` (white without one) times `color`, turned towards `tex` by its alpha in linear light, in the size of the larger, or
+    /// one texel where they are all alike.
+    fn shadow(&mut self, tex: u32, main: Option<u32>, color: Vec3) -> Result<Shadow, String> {
+        let over = self.unity_texels(tex)?;
+        if over.pixels().all(|p| p[3] == 255) {
+            return Ok(Shadow::Own);
+        }
+        if over.pixels().all(|p| p[3] == 0) {
+            return Ok(Shadow::Lit);
+        }
+        let main = main.map(|m| self.unity_texels(m)).transpose()?;
+        let main = main.unwrap_or_else(|| RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])));
+        let area = |i: &RgbaImage| u64::from(i.width()) * u64::from(i.height());
+        let (mut w, mut h) = if area(&main) > area(&over) { &main } else { &over }.dimensions();
+        let linear = linear_bytes();
+        let mut out = Vec::with_capacity(w as usize * h as usize * 3);
+        for y in 0..h {
+            for x in 0..w {
+                let (m, s) = (stretched(&main, w, h, x, y), stretched(&over, w, h, x, y));
+                let a = f32::from(s[3]) / 255.0;
+                out.extend([0, 1, 2].map(|c| {
+                    let lit = linear[usize::from(m[c])] * color[c];
+                    (to_srgb(lit + (linear[usize::from(s[c])] - lit) * a) * 255.0).round() as u8
+                }));
+            }
+        }
+        if out.chunks(3).all(|t| t == &out[..3]) {
+            out.truncate(3);
+            (w, h) = (1, 1);
+        }
+        let png = png(&out, w, h, ExtendedColorType::Rgb8)?;
+        let name = self.doc.textures().nth(tex as usize).and_then(|t| t.source().name());
+        let name = name.unwrap_or("shadow").to_owned();
+        Ok(Shadow::Mixed(self.add_png(name, ColorSpace::Srgb, png)))
+    }
+
     /// lilToon's emission map under its blend mask. The shader multiplies the two, alpha included, which scales the blend
     /// (`lilEmission`), and the model has one texture, without alpha, for both. A mask that cannot be multiplied in is
     /// reported.
@@ -334,13 +434,9 @@ impl Importer<'_> {
         let (w, h) = large.dimensions();
         let at = |x: u32, y: u32| match &small {
             None => [255; 4],
-            Some(s) if s.dimensions() == (w, h) => s.get_pixel(x, y).0,
-            Some(s) => {
-                let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
-                sample_bilinear(s, u, v).expect("inside the image").0
-            }
+            Some(s) => stretched(s, w, h, x, y),
         };
-        let linear: [f32; 256] = std::array::from_fn(|i| to_linear(i as f32 / 255.0));
+        let linear = linear_bytes();
         let mut out = Vec::with_capacity(large.len() / 4 * 3);
         for (x, y, a) in large.enumerate_pixels() {
             let b = at(x, y);
