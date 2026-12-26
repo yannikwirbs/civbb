@@ -148,3 +148,4 @@ run that takes minutes.
   `.dll` files under `target/debug/build` (Windows allows that for loaded ones) and build again (#280).
 - `cargo test --workspace --no-run --timings` shows why a build is slow: compare the sum of its units with the longest chain (#280).
 - `import` removes duplicate warnings: a test with two equal materials sees each line once (#288).
+- A gate started with `&` inside a Bash call dies with that call: use `run_in_background` (#297).
