@@ -96,3 +96,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   rust-analyzer holds the file. `cargo nextest run --workspace -E 'package(<crate>)'` uses what the gate built (#283).
 - On Windows a shared file lock keeps its own holder from writing too, and `DirEntry::metadata` may show old times while a file is open:
   write, then lock, and ask `symlink_metadata` (from Windows' documentation, #289).
+- `gate > log; tail log` in a background call ends with `tail`'s status, so the notification says "exit code 0" for a red gate: keep the
+  status (`rc=$?`) and end with `exit $rc` (#292).
