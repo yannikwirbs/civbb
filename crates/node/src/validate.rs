@@ -51,6 +51,9 @@ pub const SPEED_SLACK: f64 = 2.0;
 pub const TELEPORTS: f64 = 3.0;
 /// Jumps past the speed limit per second after those.
 pub const TELEPORTS_PER_SECOND: f64 = 0.5;
+/// Without a pose for this long, a player may have climbed past what ADR 0147 allows on a stair that the node didn't see it walk.
+/// In less, a client's 4 m/s don't leave a jump and a step behind on any but the tightest spiral.
+pub const SILENCE: Duration = Duration::from_millis(500);
 
 /// A token bucket: `burst` tokens at most, refilled at `rate` per second.
 #[derive(Debug)]

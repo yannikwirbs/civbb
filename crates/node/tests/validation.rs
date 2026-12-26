@@ -236,6 +236,60 @@ async fn flying_is_dropped_where_the_node_forbids_it() {
     assert_eq!(flying.dropped().flight, 0);
 }
 
+/// Whether the node acknowledges a pose at `x` and `y` metres.
+async fn passes(a: &Client, tx: &mut pose::Sender, x: f32, y: f32) -> bool {
+    let seq = a.pose(tx, &at_height(x, y));
+    a.acks(tx).await.contains(&seq)
+}
+
+#[tokio::test]
+async fn who_climbs_a_stair_while_its_line_stalls_goes_on() {
+    let node = node(false);
+    let a = Client::join(&node).await;
+    let mut tx = pose::Sender::default();
+    for i in 0..3 {
+        a.until_acked(&mut tx, &at_height(i as f32 * 0.3, i as f32 * 0.2)).await;
+    }
+    // Two turns of a spiral stair: 5 m higher, almost where it was.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    for i in 0..10 {
+        let (x, y) = (0.7 + i as f32 * 0.3, 5.4 + i as f32 * 0.2);
+        assert!(passes(&a, &mut tx, x, y).await, "step {i} after the stall");
+    }
+    assert_eq!((node.dropped().flight, node.dropped().speed), (0, 0));
+    // It took a teleport of the three.
+    for i in 1..=2 {
+        a.until_acked(&mut tx, &at(1000.0 * i as f32)).await;
+    }
+    assert!(!passes(&a, &mut tx, 3000.0, 0.0).await);
+}
+
+#[tokio::test]
+async fn silences_do_not_add_up_to_flight() {
+    let node = node(false);
+    let a = Client::join(&node).await;
+    let mut tx = pose::Sender::default();
+    a.until_acked(&mut tx, &at(0.0)).await;
+    let mut height = 0.0;
+    // Short ones of 100 ms, as jitter makes them, allow a jump and a step.
+    for i in 1..=8 {
+        if passes(&a, &mut tx, 0.0, i as f32).await {
+            height = i as f32;
+        }
+    }
+    assert_eq!(height, 1.0);
+    // Longer ones take a teleport each, as a jump would: three at once, then one per two seconds.
+    let mut hops = 0;
+    for _ in 0..12 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if passes(&a, &mut tx, 0.0, height + 1.9).await {
+            (height, hops) = (height + 1.9, hops + 1);
+        }
+    }
+    assert!((3..=7).contains(&hops), "{hops} hops in some 7 s");
+    assert!(node.dropped().flight >= 7);
+}
+
 #[tokio::test]
 async fn invalid_messages_are_dropped_counted_and_never_forwarded() {
     let node = node(false);
