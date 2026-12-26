@@ -37,3 +37,5 @@ Read before working in `civbb-client` or `civbb-xr`.
   `Runtime` (entity keys repeat between worlds and `draw.rs` panics), and set `Camera::fov_y`, or the image is black (#298).
 - Tests with several clients: wait for a state in every client before the next key press; one may still have the old state and ignore
   the key (#298).
+- `Island::place` panics before the island's first step, `Island::part` doesn't (#299).
+- A new entry in the menu's root or on its Items page shifts the sector numbers that tests press (#299).

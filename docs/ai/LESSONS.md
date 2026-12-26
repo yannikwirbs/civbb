@@ -100,3 +100,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   status (`rc=$?`) and end with `exit $rc` (#292).
 - No `timeout` just above the gate's usual length around `cargo xtask ci`: the killed test is printed as a failure (exit code 143) and
   looks like a real one (#294).
+- The 1,000-line rule covers test files too, and the gate says so only at its end: `wc -l` before the last gate; split a test file as
+  `tests/<file>/<part>.rs` with `use super::*` (#299).
