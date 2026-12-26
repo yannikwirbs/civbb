@@ -1,10 +1,11 @@
-//! Instances, the links that invite to them, and the accounts that came by one (ADR 0204).
+//! Instances, who may join one by its type (ADR 0226), the links that invite to them, and the accounts that came by one (ADR 0204).
 
 use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+use super::bans::kept_out;
 use super::{Account, DAY, Db, exists};
 use crate::credentials;
 use crate::error::Error;
@@ -18,6 +19,35 @@ pub const LINK_LIFE: i64 = 7 * DAY;
 /// Accounts a link may bring in at most.
 pub const LINK_USES: u32 = 100;
 
+/// Instances that one answer lists.
+const LISTED: u32 = 200;
+
+/// Who may join an instance, besides its owner and who came by a link.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Everybody with an account.
+    Public,
+    /// The owner's friends and theirs.
+    FriendsPlus,
+    /// The owner's friends.
+    FriendsOnly,
+    /// Nobody.
+    InviteOnly,
+}
+
+impl Kind {
+    /// As the database and the API have it.
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Public => "public",
+            Kind::FriendsPlus => "friends_plus",
+            Kind::FriendsOnly => "friends_only",
+            Kind::InviteOnly => "invite_only",
+        }
+    }
+}
+
 /// An instance, as those see it who may join it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Instance {
@@ -27,14 +57,29 @@ pub struct Instance {
     pub owner: Account,
     /// The name of the node it is on.
     pub node: String,
+    /// Its [`Kind`].
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Whether it lets in nobody but its owner.
+    pub locked: bool,
     /// Players it holds at most, if its owner said so.
     #[serde(skip)]
     pub max_players: Option<u32>,
 }
 
-/// Every instance that the account ?1 may join: as its owner or as a guest.
-const MINE: &str = "SELECT i.id, i.node, i.max_players, a.id, a.name FROM instances i JOIN accounts a ON a.id = i.owner
-    WHERE (i.owner = ?1 OR EXISTS (SELECT 1 FROM guests g WHERE g.instance = i.id AND g.account = ?1))";
+/// Every instance that the account ?1 sees: its own, those it is a guest of, and those whose type lets it in.
+const SEEN: &str = "WITH mine (id) AS (
+        SELECT high FROM friendships WHERE low = ?1 AND accepted IS NOT NULL
+        UNION ALL SELECT low FROM friendships WHERE high = ?1 AND accepted IS NOT NULL)
+    SELECT i.id, i.node, i.max_players, a.id, a.name, i.type, i.locked FROM instances i JOIN accounts a ON a.id = i.owner
+    WHERE (i.owner = ?1 OR i.type = 'public'
+        OR EXISTS (SELECT 1 FROM guests g WHERE g.instance = i.id AND g.account = ?1)
+        OR (i.type IN ('friends_only', 'friends_plus') AND i.owner IN (SELECT id FROM mine))
+        OR (i.type = 'friends_plus' AND (
+            EXISTS (SELECT 1 FROM friendships f WHERE f.low = i.owner AND f.accepted IS NOT NULL
+                AND f.high IN (SELECT id FROM mine))
+            OR EXISTS (SELECT 1 FROM friendships f WHERE f.high = i.owner AND f.accepted IS NOT NULL
+                AND f.low IN (SELECT id FROM mine)))))";
 
 fn instance(row: &rusqlite::Row) -> rusqlite::Result<Instance> {
     Ok(Instance {
@@ -45,15 +90,30 @@ fn instance(row: &rusqlite::Row) -> rusqlite::Result<Instance> {
             id: row.get(3)?,
             name: row.get(4)?,
         },
+        kind: row.get(5)?,
+        locked: row.get(6)?,
     })
 }
 
-/// Forgets an instance, its links and its guests, and leaves it to be closed on its node.
+/// The instance `id`, if `me` sees it.
+fn seen(db: &Connection, me: &str, id: &str) -> Result<Option<Instance>, Error> {
+    let row = db.query_row(&format!("{SEEN} AND i.id = ?2"), [me, id], instance);
+    Ok(row.optional()?)
+}
+
+/// The instance `id`, if `me` opened it. To others it does not exist.
+pub fn owned(db: &Connection, me: &str, id: &str) -> Result<Instance, Error> {
+    seen(db, me, id)?.filter(|i| i.owner.id == me).ok_or(Error::NotFound)
+}
+
+/// Forgets an instance, its links, guests and bans, and leaves it to be closed on its node.
 fn forget(db: &Connection, id: &str) -> Result<(), Error> {
     db.execute(
         "INSERT INTO closing (id, node) SELECT id, node FROM instances WHERE id = ?1",
         [id],
     )?;
+    // It takes everybody with it.
+    db.execute("DELETE FROM removals WHERE instance = ?1", [id])?;
     db.execute("DELETE FROM instances WHERE id = ?1", [id])?;
     Ok(())
 }
@@ -64,6 +124,7 @@ impl Db {
         &mut self,
         (owner, id): (&str, &str),
         node: &str,
+        kind: Kind,
         max_players: Option<u32>,
         now: i64,
     ) -> Result<(), Error> {
@@ -72,8 +133,8 @@ impl Db {
         if tx.query_row(sql, [owner], |r| r.get::<_, u32>(0))? >= INSTANCES {
             return Err(Error::TooMany);
         }
-        let sql = "INSERT INTO instances (id, owner, node, max_players, created) VALUES (?1, ?2, ?3, ?4, ?5)";
-        tx.execute(sql, params![id, owner, node, max_players, now])?;
+        let sql = "INSERT INTO instances (id, owner, node, type, max_players, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+        tx.execute(sql, params![id, owner, node, kind.name(), max_players, now])?;
         Ok(tx.commit()?)
     }
 
@@ -121,9 +182,18 @@ impl Db {
         Ok(())
     }
 
-    /// [`Db::instance`], which `me` is about to join: from now on it is not empty.
-    pub fn joining(&self, me: &str, id: &str) -> Result<Instance, Error> {
-        let instance = self.instance(me, id)?;
+    /// The instance `id`, if it lets `me` in now: a token for it may be given.
+    pub fn admitted(&self, me: &str, id: &str, now: i64) -> Result<Instance, Error> {
+        let instance = self.instance(me, id, now)?;
+        if instance.locked && instance.owner.id != me {
+            return Err(Error::Locked);
+        }
+        Ok(instance)
+    }
+
+    /// [`Db::admitted`], and `me` is about to join: from now on it is not empty.
+    pub fn joining(&self, me: &str, id: &str, now: i64) -> Result<Instance, Error> {
+        let instance = self.admitted(me, id, now)?;
         self.0
             .execute("UPDATE instances SET empty_since = NULL WHERE id = ?1", [id])?;
         Ok(instance)
@@ -152,17 +222,29 @@ impl Db {
         Ok(())
     }
 
-    /// The instances that `me` may join, oldest first.
-    pub fn instances(&self, me: &str) -> Result<Vec<Instance>, Error> {
-        let mut query = self.0.prepare(&format!("{MINE} ORDER BY i.created, i.id"))?;
-        let rows = query.query_map([me], instance)?;
+    /// The instances that `me` may join, locked ones too: first the own ones, then those it is a guest of, those of friends and the
+    /// others, each oldest first, [`LISTED`] at most.
+    pub fn instances(&self, me: &str, now: i64) -> Result<Vec<Instance>, Error> {
+        let mut query = self.0.prepare(&format!(
+            "{SEEN} AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.instance = i.id AND b.account = ?1
+                AND (b.until IS NULL OR b.until > ?2))
+            ORDER BY i.owner = ?1 DESC, EXISTS (SELECT 1 FROM guests g WHERE g.instance = i.id AND g.account = ?1) DESC,
+                i.owner IN (SELECT id FROM mine) DESC, i.created, i.id LIMIT {LISTED}"
+        ))?;
+        let rows = query.query_map(params![me, now], instance)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// The instance `id`, if `me` may join it. To others it does not exist.
-    pub fn instance(&self, me: &str, id: &str) -> Result<Instance, Error> {
-        let row = (self.0).query_row(&format!("{MINE} AND i.id = ?2"), [me, id], instance);
-        row.optional()?.ok_or(Error::NotFound)
+    /// The instance `id`, if `me` may join it, locked or not. Who is kept out hears why; to others it does not exist.
+    pub fn instance(&self, me: &str, id: &str, now: i64) -> Result<Instance, Error> {
+        let instance = seen(&self.0, me, id)?.ok_or(Error::NotFound)?;
+        kept_out(&self.0, me, id, now)?;
+        Ok(instance)
+    }
+
+    /// The instance `id`, if `me` opened it.
+    pub fn own_instance(&self, me: &str, id: &str) -> Result<Instance, Error> {
+        owned(&self.0, me, id)
     }
 
     /// A new link to `me`'s own instance `id`, which lets in `uses` accounts within `life` seconds: its code.
@@ -192,7 +274,8 @@ impl Db {
         let sql = "SELECT instance FROM instance_links WHERE code_hash = ?1 AND expires > ?2";
         let id: Option<String> = tx.query_row(sql, params![hash, now], |r| r.get(0)).optional()?;
         let id = id.ok_or(Error::Link)?;
-        if !exists(&tx, &format!("{MINE} AND i.id = ?2"), [me, &id])? {
+        kept_out(&tx, me, &id, now)?;
+        if seen(&tx, me, &id)?.is_none() {
             let sql = "UPDATE instance_links SET uses = uses - 1 WHERE code_hash = ?1 AND uses > 0";
             if tx.execute(sql, [&hash])? != 1 {
                 return Err(Error::Link);
@@ -201,7 +284,7 @@ impl Db {
             tx.execute(sql, params![id, me, now])?;
         }
         tx.commit()?;
-        self.instance(me, &id)
+        self.instance(me, &id, now)
     }
 }
 
@@ -219,8 +302,9 @@ mod tests {
     fn a_link_lets_in_so_many_accounts_in_its_time() {
         let mut db = empty();
         let [anna, ben, cem, dora] = ids(&mut db);
-        db.add_instance((&anna, "i"), "home", Some(5), 0).unwrap();
-        assert!(matches!(db.instance(&ben, "i"), Err(Error::NotFound)));
+        db.add_instance((&anna, "i"), "home", Kind::InviteOnly, Some(5), 0)
+            .unwrap();
+        assert!(matches!(db.instance(&ben, "i", 0), Err(Error::NotFound)));
         assert!(matches!(db.link(&ben, "i", 1, 10, 0), Err(Error::NotFound)), "not his");
 
         let code = db.link(&anna, "i", 2, 10, 0).unwrap();
@@ -232,8 +316,8 @@ mod tests {
         assert!(matches!(db.enter(&dora, &code, 9), Err(Error::Link)), "used up");
         assert!(matches!(db.enter(&ben, &code, 10), Err(Error::Link)), "expired");
         assert_eq!(
-            db.instances(&ben).unwrap(),
-            [db.instance(&ben, "i").unwrap()],
+            db.instances(&ben, 0).unwrap(),
+            [db.instance(&ben, "i", 0).unwrap()],
             "still a guest"
         );
         assert!(
@@ -247,15 +331,92 @@ mod tests {
         assert!(matches!(db.register("Eve", "k", &code, 10), Err(Error::Invite)));
 
         db.forget_instance("i").unwrap();
-        assert!(db.instances(&ben).unwrap().is_empty());
+        assert!(db.instances(&ben, 0).unwrap().is_empty());
         assert!(matches!(db.enter(&dora, &code, 10), Err(Error::Link)), "gone with it");
+    }
+
+    #[test]
+    fn the_type_says_who_joins_without_a_link() {
+        let mut db = empty();
+        let [anna, friend, theirs, stranger, asked, asking, guest] = ids(&mut db);
+        let befriend = |db: &mut Db, one: &str, name: &str, other: &str| {
+            db.ask(one, name, 0).unwrap();
+            db.accept(other, one, 0).unwrap();
+        };
+        befriend(&mut db, &anna, "user1", &friend);
+        befriend(&mut db, &theirs, "user1", &friend);
+        // The friend of a friend of a friend is a stranger, and a question makes no friend.
+        befriend(&mut db, &stranger, "user2", &theirs);
+        db.ask(&anna, "user4", 0).unwrap();
+        db.ask(&asking, "user0", 0).unwrap();
+        for (kind, may) in [
+            (Kind::Public, [true, true, true, true, true, true]),
+            (Kind::FriendsPlus, [true, true, true, false, false, false]),
+            (Kind::FriendsOnly, [true, true, false, false, false, false]),
+            (Kind::InviteOnly, [true, false, false, false, false, false]),
+        ] {
+            db.add_instance((&anna, "i"), "home", kind, None, 0).unwrap();
+            for (who, may) in [&anna, &friend, &theirs, &stranger, &asked, &asking]
+                .into_iter()
+                .zip(may)
+            {
+                let joining = db.joining(who, "i", 0);
+                match may {
+                    true => assert_eq!(joining.unwrap().kind, kind.name()),
+                    false => assert!(matches!(joining, Err(Error::NotFound)), "{kind:?}: {joining:?}"),
+                }
+                let listed = db.instances(who, 0).unwrap();
+                assert_eq!(listed.iter().any(|i| i.id == "i"), may, "{kind:?}");
+            }
+            // A link lets in anybody; only who needs it uses it up.
+            let code = db.link(&anna, "i", 1, 10, 0).unwrap();
+            db.enter(&friend, &code, 0).unwrap();
+            if !matches!(kind, Kind::InviteOnly) {
+                db.enter(&guest, &code, 0).unwrap();
+                db.joining(&guest, "i", 0).unwrap();
+            }
+            db.forget_instance("i").unwrap();
+            db.closed("i").unwrap();
+        }
+        // The end of a friendship is one here too.
+        db.add_instance((&anna, "i"), "home", Kind::FriendsPlus, None, 0)
+            .unwrap();
+        db.remove(&friend, &anna).unwrap();
+        for who in [&friend, &theirs] {
+            assert!(matches!(db.joining(who, "i", 0), Err(Error::NotFound)));
+        }
+    }
+
+    #[test]
+    fn a_list_has_an_end_and_what_is_near_comes_first() {
+        let mut db = empty();
+        let [anna, ben, cem] = ids(&mut db);
+        let add = |db: &Db, id: &str, owner: &str, kind: Kind| {
+            let sql = "INSERT INTO instances (id, owner, node, type, created) VALUES (?1, ?2, 'home', ?3, 0)";
+            db.0.execute(sql, [id, owner, kind.name()]).unwrap();
+        };
+        for i in 0..LISTED {
+            add(&db, &format!("a{i:03}"), &cem, Kind::Public);
+        }
+        add(&db, "own", &anna, Kind::InviteOnly);
+        add(&db, "friend's", &ben, Kind::FriendsOnly);
+        add(&db, "guest's", &cem, Kind::InviteOnly);
+        db.ask(&anna, "user1", 0).unwrap();
+        db.accept(&ben, &anna, 0).unwrap();
+        let code = db.link(&cem, "guest's", 1, 10, 0).unwrap();
+        db.enter(&anna, &code, 0).unwrap();
+        let all = db.instances(&anna, 0).unwrap();
+        let first: Vec<_> = all.iter().take(4).map(|i| i.id.as_str()).collect();
+        assert_eq!(first, ["own", "guest's", "friend's", "a000"]);
+        assert_eq!(all.len(), LISTED as usize);
     }
 
     #[test]
     fn only_an_instance_that_is_gone_is_closed_on_its_node() {
         let mut db = empty();
         let [anna] = ids(&mut db);
-        db.add_instance((&anna, "i"), "home", None, 0).unwrap();
+        db.add_instance((&anna, "i"), "home", Kind::InviteOnly, None, 0)
+            .unwrap();
         db.close_later("i", "home").unwrap();
         assert_eq!(db.closing().unwrap(), []);
         db.forget_instance("i").unwrap();
@@ -274,10 +435,10 @@ mod tests {
         let mut db = empty();
         let [anna, ben] = ids(&mut db);
         for (id, node) in [("i", "home"), ("j", "home"), ("k", "away")] {
-            db.add_instance((&anna, id), node, None, 0).unwrap();
+            db.add_instance((&anna, id), node, Kind::InviteOnly, None, 0).unwrap();
         }
         let left = |db: &Db| {
-            db.instances(&anna)
+            db.instances(&anna, 0)
                 .unwrap()
                 .into_iter()
                 .map(|i| i.id)
@@ -294,12 +455,12 @@ mod tests {
         assert_eq!(home(&mut db, &["i", "j"], 60), 0);
         assert_eq!(home(&mut db, &[], 61), 0);
         // Somebody has a token and may be on the way; a stranger has none.
-        assert!(matches!(db.joining(&ben, "j"), Err(Error::NotFound)));
-        db.joining(&anna, "i").unwrap();
+        assert!(matches!(db.joining(&ben, "j", 0), Err(Error::NotFound)));
+        db.joining(&anna, "i", 0).unwrap();
         assert_eq!(home(&mut db, &[], 71), 1);
         assert_eq!(left(&db), ["i", "k"]);
         assert_eq!(db.closing().unwrap(), [("j".into(), "home".into())]);
-        assert!(matches!(db.joining(&anna, "j"), Err(Error::NotFound)));
+        assert!(matches!(db.joining(&anna, "j", 0), Err(Error::NotFound)));
         // The node did not answer for a while: who knows who was there?
         db.unwatched("home").unwrap();
         assert_eq!(home(&mut db, &[], 90), 0);
@@ -313,15 +474,17 @@ mod tests {
         let mut db = empty();
         let [anna, ben] = ids(&mut db);
         for i in 0..INSTANCES {
-            db.add_instance((&anna, &i.to_string()), "home", None, 0).unwrap();
+            db.add_instance((&anna, &i.to_string()), "home", Kind::InviteOnly, None, 0)
+                .unwrap();
         }
         assert!(matches!(
-            db.add_instance((&anna, "x"), "home", None, 0),
+            db.add_instance((&anna, "x"), "home", Kind::InviteOnly, None, 0),
             Err(Error::TooMany)
         ));
-        db.add_instance((&ben, "x"), "home", None, 0).unwrap();
+        db.add_instance((&ben, "x"), "home", Kind::InviteOnly, None, 0).unwrap();
         db.forget_instance("0").unwrap();
-        db.add_instance((&anna, "y"), "home", None, 0).unwrap();
+        db.add_instance((&anna, "y"), "home", Kind::InviteOnly, None, 0)
+            .unwrap();
 
         for _ in 0..LINKS {
             db.link(&anna, "y", 1, 10, 0).unwrap();

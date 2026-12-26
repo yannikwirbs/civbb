@@ -158,6 +158,11 @@ fn a_session_is_needed_and_ends() {
         ("GET", "/v1/instances"),
         ("POST", "/v1/instances"),
         ("DELETE", "/v1/instances/{id}"),
+        ("PATCH", "/v1/instances/{id}"),
+        ("DELETE", "/v1/instances/{id}/players/{account}"),
+        ("GET", "/v1/instances/{id}/bans"),
+        ("PUT", "/v1/instances/{id}/bans/{account}"),
+        ("DELETE", "/v1/instances/{id}/bans/{account}"),
         ("POST", "/v1/instances/{id}/links"),
         ("POST", "/v1/instances/{id}/tokens"),
         ("POST", "/v1/guests"),
@@ -166,11 +171,9 @@ fn a_session_is_needed_and_ends() {
         ("GET", "/v1/packages/{id}"),
         ("DELETE", "/v1/packages/{id}"),
     ] {
-        assert_eq!(
-            hub.send(Request::new(method, path).id("x")),
-            (401, error("session")),
-            "{method} {path}"
-        );
+        let mut request = Request::new(method, path).id("x");
+        request.account = "x";
+        assert_eq!(hub.send(request), (401, error("session")), "{method} {path}");
     }
     assert_eq!(hub.send(Request::new("DELETE", "/v1/session").token(&token)).0, 204);
     assert_eq!(account(&token), (401, error("session")));

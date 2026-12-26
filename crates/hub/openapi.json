@@ -173,8 +173,8 @@
     },
     "/v1/instances": {
       "get": {
-        "summary": "Instances the caller may join, oldest first",
-        "description": "Those it opened, and those it is a guest of.",
+        "summary": "Instances the caller may join",
+        "description": "First those it opened, then those it is a guest of, those of its friends and the others that their type opens to it, each oldest first; 200 at most. Locked ones are listed, those that keep the caller out are not.",
         "security": [{ "session": [] }],
         "responses": {
           "200": { "description": "All of them", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Instances" } } } },
@@ -183,7 +183,7 @@
       },
       "post": {
         "summary": "Open an instance",
-        "description": "It goes to the first of the hub's nodes that takes it and stays until its owner closes it or nobody has been in it for 15 minutes. Then it is gone from the list, and its links lead nowhere. Errors: `too_many` (an account has three at most), `node_full`, `node_unreachable`.",
+        "description": "It goes to the first of the hub's nodes that takes it and stays until its owner closes it or nobody has been in it for 15 minutes. Then it is gone from the list, and its links lead nowhere. Its `type` says who may join besides its owner and who came by a link: `public` everybody with an account, `friends_plus` the owner's friends and theirs, `friends_only` the owner's friends, `invite_only` nobody. It stays what it is. Errors: `too_many` (an account has three at most), `node_full`, `node_unreachable`.",
         "security": [{ "session": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Open" } } } },
         "responses": {
@@ -200,6 +200,67 @@
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "It is closed" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "summary": "Lock or unlock an instance of the caller",
+        "description": "Of a locked one only its owner gets tokens. Those in it stay, and come back after a short loss of their connection, which takes no token; a token given out before still counts. Error: `not_found` (also for somebody else's).",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Change" } } } },
+        "responses": {
+          "200": { "description": "The instance", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Instance" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/players/{account}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } },
+        { "name": "account", "in": "path", "required": true, "description": "The other account's id", "schema": { "$ref": "#/components/schemas/Id" } }
+      ],
+      "delete": {
+        "summary": "Kick an account out of an instance of the caller",
+        "description": "It leaves at once, and for 5 minutes the hub answers it `kicked`. Whether it was there is not said. Errors: `not_found` (no such account; also for somebody else's instance), `yourself`, `too_many` (500 kicked and banned).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Its node is told, at once or as soon as it answers" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/bans": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "get": {
+        "summary": "Who is banned from an instance of the caller, by name",
+        "description": "Error: `not_found` (also for somebody else's).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "All of them, without those who are only kicked", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Bans" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/bans/{account}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } },
+        { "name": "account", "in": "path", "required": true, "description": "The other account's id", "schema": { "$ref": "#/components/schemas/Id" } }
+      ],
+      "put": {
+        "summary": "Ban an account from an instance of the caller",
+        "description": "It leaves at once, and until the ban is lifted or the instance is closed the hub answers it `banned`, whatever the instance's type and whatever link it has. Banning again changes nothing. Errors: `not_found` (no such account; also for somebody else's instance), `yourself`, `too_many` (500 kicked and banned).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Its node is told, at once or as soon as it answers" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "summary": "Let an account back in that was banned or kicked",
+        "description": "What it could do before it can do again. Error: `not_found` (it is neither; also for somebody else's instance).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "It is kept out no more" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -220,7 +281,7 @@
     "/v1/guests": {
       "post": {
         "summary": "Use a link's code: become a guest of its instance",
-        "description": "A guest may join until the instance is closed, without the link. Within the link's time the same account can send the code again; that uses nothing up. Error: `link` (unknown, expired, it has let in as many as it may, or its instance is closed).",
+        "description": "A guest may join until the instance is closed, without the link. Within the link's time the same account can send the code again; that uses nothing up, and neither does an account that its type lets in without a link. Errors: `link` (unknown, expired, it has let in as many as it may, or its instance is closed), `banned`, `kicked`.",
         "security": [{ "session": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Enter" } } } },
         "responses": {
@@ -233,7 +294,7 @@
       "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
       "post": {
         "summary": "Get a token to join an instance",
-        "description": "For its owner and its guests. The client connects to `address`, trusts only `certificate` and enters with the token (`ClientControl::Enter`, docs/spec/protocol.md) at once: it counts once and for `expires_in` seconds. Every further join, after a lost connection too, needs a new one. Errors: `not_found`, `node_full`, `node_unreachable`.",
+        "description": "For its owner, its guests, and whom its type lets in. The client connects to `address`, trusts only `certificate` and enters with the token (`ClientControl::Enter`, docs/spec/protocol.md) at once: it counts once and for `expires_in` seconds. Every further join, after a lost connection too, needs a new one. Errors: `not_found` (none that the caller may join), `banned` and `kicked` (its owner keeps the caller out; `kicked` with `Retry-After` in seconds), `locked` (only its owner gets in now), `node_full`, `node_unreachable`.",
         "security": [{ "session": [] }],
         "responses": {
           "201": { "description": "What it takes to join", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ticket" } } } },
@@ -433,16 +494,34 @@
       "Open": {
         "type": "object",
         "additionalProperties": false,
-        "properties": { "max_players": { "type": "integer", "minimum": 1, "description": "Players it holds at most; no more than the node's own maximum, which is the default" } }
+        "properties": {
+          "type": { "$ref": "#/components/schemas/Type" },
+          "max_players": { "type": "integer", "minimum": 1, "description": "Players it holds at most; no more than the node's own maximum, which is the default" }
+        }
+      },
+      "Type": { "type": "string", "enum": ["public", "friends_plus", "friends_only", "invite_only"], "description": "Who may join without a link; `invite_only` unless said" },
+      "Change": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["locked"],
+        "properties": { "locked": { "type": "boolean" } }
+      },
+      "Bans": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accounts"],
+        "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
       },
       "Instance": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "owner", "node"],
+        "required": ["id", "owner", "node", "type", "locked"],
         "properties": {
           "id": { "$ref": "#/components/schemas/InstanceId" },
           "owner": { "$ref": "#/components/schemas/Account" },
-          "node": { "type": "string", "description": "What the hub calls the node it is on" }
+          "node": { "type": "string", "description": "What the hub calls the node it is on" },
+          "type": { "$ref": "#/components/schemas/Type" },
+          "locked": { "type": "boolean", "description": "Whether only its owner gets in" }
         }
       },
       "Instances": {
@@ -521,7 +600,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "device_code", "last_device", "not_found", "yourself", "too_many", "link", "node_full", "node_unreachable", "full", "package", "internal"]
+            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "device_code", "last_device", "not_found", "yourself", "too_many", "link", "banned", "kicked", "locked", "node_full", "node_unreachable", "full", "package", "internal"]
           },
           "reason": { "type": "string", "description": "With `package`: what is wrong with it" }
         }

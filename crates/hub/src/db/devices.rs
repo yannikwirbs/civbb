@@ -56,19 +56,21 @@ fn devices(tx: &Transaction, account: &str) -> Result<u32, Error> {
 
 /// Leaves `account` to be removed from every node that may have it.
 fn remove_from_nodes(tx: &Transaction, account: &str) -> Result<(), Error> {
-    let sql = "INSERT INTO removals (account, node) SELECT DISTINCT ?1, node FROM instances WHERE true
-        ON CONFLICT (account, node) DO UPDATE SET times = removals.times + 1";
+    let sql = "INSERT INTO removals (account, node, instance) SELECT DISTINCT ?1, node, '' FROM instances WHERE true
+        ON CONFLICT (account, node, instance) DO UPDATE SET times = removals.times + 1";
     tx.execute(sql, [account])?;
     Ok(())
 }
 
-/// An account that a node has to remove from its instances.
+/// An account that a node has to remove from an instance, or from all it has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Removal {
     /// The account's id.
     pub account: String,
     /// The node's name.
     pub node: String,
+    /// The one instance.
+    pub instance: Option<String>,
     /// How often that was wanted.
     times: i64,
 }
@@ -133,12 +135,14 @@ impl Db {
 
     /// Whom nodes have to remove, by node.
     pub fn removals(&self) -> Result<Vec<Removal>, Error> {
-        let mut query = (self.0).prepare("SELECT account, node, times FROM removals ORDER BY node, account")?;
+        let sql = "SELECT account, node, instance, times FROM removals ORDER BY node, account, instance";
+        let mut query = self.0.prepare(sql)?;
         let rows = query.query_map([], |r| {
             Ok(Removal {
                 account: r.get(0)?,
                 node: r.get(1)?,
-                times: r.get(2)?,
+                instance: Some(r.get(2)?).filter(|i: &String| !i.is_empty()),
+                times: r.get(3)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -146,8 +150,10 @@ impl Db {
 
     /// The node has done it. If it was wanted once more since, that is still to be done.
     pub fn removed(&self, done: &Removal) -> Result<(), Error> {
-        let sql = "DELETE FROM removals WHERE account = ?1 AND node = ?2 AND times = ?3";
-        self.0.execute(sql, params![done.account, done.node, done.times])?;
+        let sql = "DELETE FROM removals WHERE account = ?1 AND node = ?2 AND instance = ?3 AND times = ?4";
+        let instance = done.instance.as_deref().unwrap_or_default();
+        self.0
+            .execute(sql, params![done.account, done.node, instance, done.times])?;
         Ok(())
     }
 
@@ -202,6 +208,7 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
+    use super::super::instances::Kind;
     use super::super::tests::{accounts, empty};
     use super::super::{INVITE_LIFE, SESSION_LIFE};
     use super::*;
@@ -301,7 +308,7 @@ mod tests {
         let mut db = empty();
         let [anna, ben] = accounts(&mut db, 2).try_into().unwrap();
         for (id, node) in [("i", "home"), ("j", "home"), ("k", "away")] {
-            db.add_instance((&ben.id, id), node, None, 0).unwrap();
+            db.add_instance((&ben.id, id), node, Kind::InviteOnly, None, 0).unwrap();
         }
         let lose_one = |db: &mut Db, new: &str| {
             let code = db.request_device("user0", new, 0).unwrap();
@@ -346,8 +353,10 @@ mod tests {
         db.ask(&anna.id, "user1", 0).unwrap();
         db.accept(&ben.id, &anna.id, 0).unwrap();
         let unused = db.invite(Some((&anna.id, 5)), INVITE_LIFE, 0).unwrap();
-        db.add_instance((&anna.id, "i"), "home", None, 0).unwrap();
-        db.add_instance((&ben.id, "j"), "home", None, 0).unwrap();
+        db.add_instance((&anna.id, "i"), "home", Kind::InviteOnly, None, 0)
+            .unwrap();
+        db.add_instance((&ben.id, "j"), "home", Kind::InviteOnly, None, 0)
+            .unwrap();
         for (id, owner) in [("i", &anna.id), ("j", &ben.id)] {
             db.link(owner, id, 1, 10, 0).unwrap();
         }
@@ -359,7 +368,7 @@ mod tests {
         assert_eq!(db.session("one", 0).unwrap(), None);
         assert_eq!(db.friends(&ben.id).unwrap(), []);
         assert_eq!(db.closing().unwrap(), [("i".into(), "home".into())]);
-        assert_eq!(db.instances(&ben.id).unwrap().len(), 1);
+        assert_eq!(db.instances(&ben.id, 0).unwrap().len(), 1);
         for (table, left) in [("accounts", 1), ("devices", 1), ("guests", 0), ("instances", 1)] {
             assert_eq!(rows(&db, table), left, "{table}");
         }
@@ -368,7 +377,8 @@ mod tests {
 
         // What was on its way when the account went is refused as if the session had ended.
         for late in [
-            db.add_instance((&anna.id, "k"), "home", None, 0).map(|_| ()),
+            db.add_instance((&anna.id, "k"), "home", Kind::InviteOnly, None, 0)
+                .map(|_| ()),
             db.ask(&anna.id, "user1", 0).map(|_| ()),
             db.enter(&anna.id, &link, 0).map(|_| ()),
             db.invite(Some((&anna.id, 5)), INVITE_LIFE, 0).map(|_| ()),

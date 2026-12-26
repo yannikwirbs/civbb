@@ -1,5 +1,5 @@
 //! What the hub does without being asked: it closes instances that nobody is in (ADR 0216), and has nodes close those that are gone
-//! here (ADR 0215) and remove accounts that are gone or lost a device (ADR 0223).
+//! here (ADR 0215) and remove accounts that are gone or lost a device (ADR 0223), or whom an instance keeps out (ADR 0226).
 
 use std::convert::Infallible;
 
@@ -37,7 +37,8 @@ impl Hub {
             let Some(node) = (self.node(&removal.node)).filter(|_| away.as_ref() != Some(&removal.node)) else {
                 continue;
             };
-            match node.remove(&removal.account).await {
+            let from = removal.instance.as_deref().map(number).transpose()?;
+            match node.remove(&removal.account, from).await {
                 Ok(()) => self.db(move |db| db.removed(&removal)).await?,
                 Err(e) => {
                     tell(&e);

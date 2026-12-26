@@ -10,12 +10,13 @@ use serde::Serialize;
 use crate::credentials;
 use crate::error::Error;
 
+mod bans;
 mod devices;
 mod instances;
 mod packages;
 
 pub use devices::{DEVICE_CODE_LIFE, Device};
-pub use instances::{Instance, LINK_LIFE, LINK_USES};
+pub use instances::{Instance, Kind, LINK_LIFE, LINK_USES};
 pub use packages::{Package, Quota};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -175,6 +176,34 @@ CREATE TABLE removals (
     times BIGINT NOT NULL DEFAULT 1,
     PRIMARY KEY (account, node)
 );
+",
+    "
+-- Who may join without a link: 'public', 'friends_plus', 'friends_only' or 'invite_only', as every instance was before.
+ALTER TABLE instances ADD COLUMN type TEXT NOT NULL DEFAULT 'invite_only';
+-- 1: only its owner comes in.
+ALTER TABLE instances ADD COLUMN locked BIGINT NOT NULL DEFAULT 0;
+-- Whom an instance keeps out.
+CREATE TABLE bans (
+    instance TEXT NOT NULL REFERENCES instances (id) ON DELETE CASCADE,
+    account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    created BIGINT NOT NULL,
+    -- NULL: for good.
+    until BIGINT,
+    PRIMARY KEY (instance, account)
+);
+CREATE INDEX bans_account ON bans (account);
+CREATE INDEX bans_until ON bans (until);
+-- `removals` with the one instance, or '' for all that the node has.
+CREATE TABLE removals_new (
+    account TEXT NOT NULL,
+    node TEXT NOT NULL,
+    instance TEXT NOT NULL,
+    times BIGINT NOT NULL DEFAULT 1,
+    PRIMARY KEY (account, node, instance)
+);
+INSERT INTO removals_new (account, node, instance, times) SELECT account, node, '', times FROM removals;
+DROP TABLE removals;
+ALTER TABLE removals_new RENAME TO removals;
 ",
 ];
 
@@ -545,6 +574,26 @@ mod tests {
         assert!(matches!(db.accept(busy, asker, 0), Err(Error::TooMany)));
         db.remove(busy, "f0000").unwrap();
         db.accept(busy, asker, 0).unwrap();
+    }
+
+    #[test]
+    fn instances_and_removals_from_before_types_stay_what_they_were() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db, &STEPS[..6]).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts (id, name, name_key, created) VALUES ('a', 'Anna', 'anna', 0);
+            INSERT INTO instances (id, owner, node, created) VALUES ('i', 'a', 'home', 0);
+            INSERT INTO removals VALUES ('b', 'home', 3)",
+        )
+        .unwrap();
+        migrate(&mut db, STEPS).unwrap();
+        let db = Db(db);
+        let instance = &db.instances("a", 0).unwrap()[0];
+        assert_eq!((instance.kind.as_str(), instance.locked), ("invite_only", false));
+        let removal = &db.removals().unwrap()[0];
+        assert_eq!((removal.account.as_str(), &removal.instance), ("b", &None));
+        db.removed(removal).unwrap();
+        assert_eq!(db.removals().unwrap(), []);
     }
 
     #[test]

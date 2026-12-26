@@ -9,7 +9,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{MethodRouter, delete, get, post, put};
+use axum::routing::{MethodRouter, delete, get, patch, post, put};
 use axum::{Extension, Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ use crate::rates::{self, Limit};
 use crate::server::Peer;
 use crate::{Hub, now};
 
+mod bans;
 mod devices;
 mod instances;
 mod packages;
@@ -58,6 +59,11 @@ fn routes() -> Vec<Route> {
         ("get", "/v1/instances", get(instances::list)),
         ("post", "/v1/instances", post(instances::open)),
         ("delete", "/v1/instances/{id}", delete(instances::close)),
+        ("patch", "/v1/instances/{id}", patch(bans::lock)),
+        ("delete", "/v1/instances/{id}/players/{account}", delete(bans::kick)),
+        ("get", "/v1/instances/{id}/bans", get(bans::list)),
+        ("put", "/v1/instances/{id}/bans/{account}", put(bans::ban)),
+        ("delete", "/v1/instances/{id}/bans/{account}", delete(bans::unban)),
         ("post", "/v1/instances/{id}/links", post(instances::link)),
         ("post", "/v1/instances/{id}/tokens", post(instances::token)),
         ("post", "/v1/guests", post(instances::enter)),

@@ -1043,8 +1043,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   `DELETE /players/{account}`): `removed.rs` keeps for 60 s that tokens from before count no more (checked in `instance::run` at
   `Event::Join`), `Event::Remove` ends player, seat and connection with `Refused(Token)`. A node knows no devices, so the account's others are out
   too, until they have a new token. Hub: table `removals`, written with a removed device, `recover` and a deleted account
-  (`remove_from_nodes`), worked off by `tidy.rs`; `api::instances::token` checks the device again after the node's clock. #191 and #204 use the
-  same call. Tests: `node/tests/tokens.rs`, `hub/tests/removal.rs` (a real node, by the dev-dependency `civbb-node`).
+  (`remove_from_nodes`), worked off by `tidy.rs`; `api::instances::token` checks the device again after the node's clock. A row of `removals` with an instance is for that
+  one only. #204 can use the same call. Tests: `node/tests/tokens.rs`, `hub/tests/removal.rs` (a real node, by the dev-dependency `civbb-node`).
+- Who may join (#191, ADR 0226): `instances.type` (`db::Kind`, `invite_only` by default) and `locked`, table `bans` (`until` NULL: for good; a
+  kick: `KICK` 5 min). `db/instances.rs`: `SEEN` (own, guest, type), `Db::instance` adds `kept_out`, `Db::admitted` the lock; tokens go by
+  `joining` and once more by `admitted`; what only the owner may goes by `owned`. `db/bans.rs`, `api/bans.rs`: `PATCH /v1/instances/{id}`,
+  `DELETE …/players/{account}`, `GET|PUT|DELETE …/bans[/{account}]`. The node only removes. Missing: moderators, mute by the server, content
+  limits, groups. Tests: `hub/tests/owners.rs`.
 - Empty instances (#279, ADR 0216): each round of `tidy.rs` asks every node for `GET /instances` (`Node::busy`); `Db::close_empty` keeps
   `instances.empty_since` and forgets what was empty for `Config::empty` (15 min); no answer clears it (`Db::unwatched`), and so does a join
   token (`Db::joining`). `Db::forget_instance` is the only way an instance goes: into `closing`. Tests: `hub/tests/tidy.rs`,

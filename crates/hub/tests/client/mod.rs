@@ -83,7 +83,7 @@ impl Server {
         answer
     }
 
-    /// One request; the answer's status and JSON. `path` is as in the description, with `{id}` filled in from `id`.
+    /// One request; the answer's status and JSON. `path` is as in the description, with `{id}` and `{account}` filled in from the fields.
     pub fn send(&self, r: Request) -> (u16, Value) {
         let body = match (&r.body, r.file) {
             (Some(body), _) => body.to_string().into_bytes(),
@@ -91,7 +91,7 @@ impl Server {
         };
         let operation = &API["paths"][r.path][r.method.to_lowercase()];
         assert!(operation.is_object(), "{} {} is not described", r.method, r.path);
-        let path = r.path.replace("{id}", r.id);
+        let path = r.path.replace("{id}", r.id).replace("{account}", r.account);
         let mut head = format!("{} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n", r.method);
         if !r.token.is_empty() {
             head += &format!("Authorization: Bearer {}\r\n", r.token);
@@ -186,6 +186,8 @@ pub struct Request<'a> {
     pub method: &'a str,
     pub path: &'a str,
     pub id: &'a str,
+    /// What to fill in for `{account}`.
+    pub account: &'a str,
     pub token: &'a str,
     /// The address a proxy would report.
     pub from: &'a str,
