@@ -24,6 +24,7 @@ You are the one who knows the code. You read once, for all issues of the sprint;
    - **Places**: `file:line` with the function and what changes there, the signatures and types it needs, an existing piece to copy from;
    - **Traps**: the lines of the lessons and ADRs that apply, copied, not named; files near 1,000 lines;
    - the STATE.md section to update, and the commands that test it.
+   A hook refuses a worker when the usage limit is nearly full (ADR 0237): then go to step 8. Before reading for a new issue, ask `python tools/limit.py`.
 4. **While they run**, don't edit code in their crates and don't poll. Choose the next issue and write its prompt; do small independent work.
 5. **A report arrives: refill first.** If an issue is ready that doesn't need the finished one, start its worker at once in a spare
    warm worktree on the current `main`, and only then merge. An issue that needs the finished one waits for its merge.

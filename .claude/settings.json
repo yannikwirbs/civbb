@@ -10,6 +10,12 @@
     "command": "python \"$CLAUDE_PROJECT_DIR/tools/context.py\" statusline"
   },
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [{ "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/tools/limit.py\" hook", "timeout": 60 }]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Bash|Read|Grep|Glob|Agent|WebFetch|LSP",
