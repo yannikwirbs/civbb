@@ -92,3 +92,5 @@ Add a line to the matching file whenever something costs more than one attempt.
 - Changing a `pub fn` of the client: its callers are also in `crates/pipeline/tests` (#269). Search all of `crates/` and `tools/`.
 - Commit, then gate, then push: the gate remembers its tree only when nothing is uncommitted. Gating first makes the push hook run a second
   whole gate (#282).
+- `cargo test -p <crate>` can fail with LNK1104 on a proc-macro DLL: it builds dependencies with other features than the workspace and
+  rust-analyzer holds the file. `cargo nextest run --workspace -E 'package(<crate>)'` uses what the gate built (#283).

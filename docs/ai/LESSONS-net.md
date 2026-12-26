@@ -17,3 +17,5 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - Hub tests share one address, which gets 10 sign-ins, registrations or device codes a minute: give extra ones `.from("1.1.1.x")` (#277).
 - The hub's times are whole seconds, so rows made in one test tie: don't rely on their order (#277).
 - `hub/tests/node.rs` is a stand-in for a node's admin API that can be away, or run something before it opens an instance (#279).
+- A node with items (`Config::items`) sends `Items` and, if there are any, `Things` after the players' snapshot: tests that count what
+  comes after a join must expect them (#297).
