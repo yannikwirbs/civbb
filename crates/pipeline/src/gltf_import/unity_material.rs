@@ -27,7 +27,7 @@ mod family;
 mod liltoon;
 
 /// One material's `X_toon_material`.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct XToonMaterial {
     /// Shader name; `Hidden/InternalErrorShader` when the shader was missing from the exporter's project.
@@ -50,7 +50,7 @@ pub(super) struct XToonMaterial {
     pub textures: BTreeMap<String, XTexture>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct XTexture {
     /// glTF texture index.
