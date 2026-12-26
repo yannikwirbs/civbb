@@ -17,3 +17,5 @@ Read by the coordinator of a sprint.
 - A worker stopped by accident goes on after a SendMessage; tell it to look at `git status` and its last command first (session 66).
 - Read the gate's result before `git push`: after a red one the push hook runs a second whole gate, 4 minutes beside three builds. Chain
   them with `&&` under `set -o pipefail` (#283).
+- The first build of `civbb-pipeline`'s tests on a shared PC takes over 4 minutes: under a shorter `timeout` rustc is killed, which looks like
+  a compile error. In the background, with a log (#296).
