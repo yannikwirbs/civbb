@@ -40,3 +40,9 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   several sent poses, not for `sent > 0` (#299).
 - The hub's test client checks every answer against `openapi.json`, and each schema there needs a `"type"`, also beside an `enum` (#312).
 - The lying hub in `hub-client/tests/lies.rs` resets the connection on a `PUT` without a body: test refusals there with `DELETE` or `POST` (#312).
+- What a hub tells a node about an instance goes into `PUT /instances/{id}` with a count of its changes: a call of its own could be answered
+  "not open" while a token's request is just opening the instance with the state from before (#313).
+- A node test client's control stream also holds `PlayerJoined` of whoever came later: skip those before expecting a message (`told` in
+  `node/tests/muted.rs`). A node that can start anew with the same address and certificate is `Home` in `client/tests/hub.rs` (#313).
+- A line of `protocol/tests/golden.rs` that was pushed is never edited, though the gate would not notice: take the next version, also while no
+  zip with the last one is out (#313, ADR 0181).
