@@ -5,12 +5,13 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use civbb_protocol::{ClientControl, InstanceId, Refusal};
+use civbb_protocol::{AccountId, ClientControl, InstanceId, Refusal};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
 use crate::door::Door;
 use crate::instance::{self, Event, Guest, PlayerInfo, Rules};
 use crate::metrics::Metrics;
+use crate::removed::Removed;
 
 /// Events queued for one instance; poses past it are dropped, joins and leaves wait.
 const INSTANCE_QUEUE: usize = 1024;
@@ -64,9 +65,11 @@ struct Instance {
     max_players: usize,
 }
 
-/// The players the node still takes.
+/// The players the node still takes, and which it doesn't.
 #[derive(Clone)]
 pub(crate) struct Seats {
+    /// Whom the hub had removed.
+    pub removed: Arc<Removed>,
     /// One permit for each.
     free: Arc<Semaphore>,
     egress: Option<u64>,
@@ -106,6 +109,7 @@ impl Manager {
         Manager {
             instances: Mutex::default(),
             seats: Seats {
+                removed: Arc::default(),
                 free: Arc::new(Semaphore::new(limits.players)),
                 egress: limits.egress,
                 metrics: metrics.clone(),
@@ -173,6 +177,21 @@ impl Manager {
         }
     }
 
+    /// Has `account` leave one instance or all, at once and whether or not its line works. Its seat is gone, and a token that the hub
+    /// signed until now lets it in no more, but a new one does (ADR 0223). On a node without a hub nobody has an account.
+    pub async fn remove(&self, account: AccountId, from: Option<InstanceId>) {
+        let Some(door) = &self.door else { return };
+        // First: who is admitted meanwhile either finds this or is there already when the instance hears of it.
+        self.seats.removed.add(account, from, door.clock.now());
+        let there: Vec<_> = (self.lock().iter())
+            .filter(|(id, _)| from.is_none_or(|from| from == **id))
+            .map(|(_, i)| i.events.clone())
+            .collect();
+        for events in there {
+            let _ = events.send(Event::Remove { account }).await;
+        }
+    }
+
     /// The open instances by id.
     pub fn instances(&self) -> Vec<InstanceInfo> {
         (self.lock().iter())
@@ -206,18 +225,20 @@ impl Manager {
                 let guest = Guest {
                     key,
                     account: None,
+                    expires: 0,
                     new: door.is_none(),
                 };
                 Ok((instance, guest))
             }
             (&ClientControl::Enter { ref token, key }, Some(door)) => {
-                let (instance, account) = door.admit(token).ok_or(Refusal::Token)?;
+                let claims = door.admit(token).ok_or(Refusal::Token)?;
                 let guest = Guest {
                     key,
-                    account: Some(account),
+                    account: Some(claims.account),
+                    expires: claims.expires,
                     new: true,
                 };
-                Ok((instance, guest))
+                Ok((claims.instance, guest))
             }
             _ => Err(Refusal::Denied),
         }

@@ -47,6 +47,8 @@ pub struct Guest {
     pub key: SeatKey,
     /// Who it is by its token, on a node of a hub.
     pub account: Option<AccountId>,
+    /// Until when that token counts, on the node's clock.
+    pub expires: u64,
     /// Whether it may come in, or only back.
     pub new: bool,
 }
@@ -70,7 +72,7 @@ pub enum Event {
         guest: Guest,
         /// Its control queue.
         out: mpsc::Sender<ServerControl>,
-        /// Hears that the seat is another connection's, or closes with the instance.
+        /// Hears why the seat is no longer this connection's, or closes with the instance.
         over: oneshot::Sender<Refusal>,
         /// Its seat, or why not.
         reply: oneshot::Sender<Result<Seat, Refusal>>,
@@ -120,6 +122,11 @@ pub enum Event {
     Leave {
         /// Who.
         seat: Seat,
+    },
+    /// The hub has an account removed, wherever its line is.
+    Remove {
+        /// Who.
+        account: AccountId,
     },
     /// Who is here?
     List {
@@ -342,6 +349,20 @@ fn stand(players: &BTreeMap<PlayerId, Player>, id: PlayerId) -> Option<Stand> {
     Some(Stand::of(&players.get(&id)?.newest.as_ref()?.pose))
 }
 
+/// Takes a player out and tells the others; `None` if it is not there.
+fn remove(players: &mut BTreeMap<PlayerId, Player>, table: &mut Table, player: PlayerId) -> Option<Player> {
+    table.leave(player, |id| stand(players, id));
+    let gone = players.remove(&player)?;
+    let news = table.news();
+    for p in players.values_mut() {
+        p.relays.remove(&player);
+        // First, so that no thing is ever in the hand of nobody.
+        p.tell_change(&news);
+        p.tell(ServerControl::PlayerLeft { player });
+    }
+    Some(gone)
+}
+
 /// Runs the instance until [`Event::Close`]; `count` is kept at the number of players, each of whom has one of the node's `seats`.
 pub async fn run(
     id: InstanceId,
@@ -392,6 +413,11 @@ pub async fn run(
                 over,
                 reply,
             } => {
+                // Before it finds its player: that may be in already again, with a newer token.
+                if guest.account.is_some_and(|a| seats.removed.has(a, id, guest.expires)) {
+                    let _ = reply.send(Err(Refusal::Token));
+                    continue;
+                }
                 joins += 1;
                 let known = players.iter().find(|(_, p)| p.is(&guest)).map(|(&id, _)| id);
                 let known = known.and_then(|id| Some((id, players.remove(&id)?)));
@@ -608,18 +634,20 @@ pub async fn run(
                 let _ = reply.send(list.collect());
             }
             Event::Leave { seat } => {
-                let player = seat.player;
                 if sits(&mut players, seat).is_some() {
-                    table.leave(player, |id| stand(&players, id));
-                    let news = table.news();
-                    players.remove(&player);
+                    remove(&mut players, &mut table, seat.player);
                     count.store(players.len(), Relaxed);
-                    for p in players.values_mut() {
-                        p.relays.remove(&player);
-                        // First, so that no thing is ever in the hand of nobody.
-                        p.tell_change(&news);
-                        p.tell(ServerControl::PlayerLeft { player });
-                    }
+                }
+            }
+            Event::Remove { account } => {
+                let there = players
+                    .iter()
+                    .find(|(_, p)| p.account == Some(account))
+                    .map(|(&id, _)| id);
+                if let Some(p) = there.and_then(|id| remove(&mut players, &mut table, id)) {
+                    count.store(players.len(), Relaxed);
+                    // Its connection says so and ends. If that is lost already, nobody comes back to the seat.
+                    let _ = p.over.send(Refusal::Token);
                 }
             }
         }

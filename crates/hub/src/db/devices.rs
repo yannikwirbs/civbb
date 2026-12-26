@@ -1,4 +1,5 @@
-//! The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215).
+//! The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215); and whom nodes have
+//! to remove for that (ADR 0223).
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Serialize;
@@ -53,6 +54,25 @@ fn devices(tx: &Transaction, account: &str) -> Result<u32, Error> {
     Ok(tx.query_row(sql, [account], |r| r.get(0))?)
 }
 
+/// Leaves `account` to be removed from every node that may have it.
+fn remove_from_nodes(tx: &Transaction, account: &str) -> Result<(), Error> {
+    let sql = "INSERT INTO removals (account, node) SELECT DISTINCT ?1, node FROM instances WHERE true
+        ON CONFLICT (account, node) DO UPDATE SET times = removals.times + 1";
+    tx.execute(sql, [account])?;
+    Ok(())
+}
+
+/// An account that a node has to remove from its instances.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Removal {
+    /// The account's id.
+    pub account: String,
+    /// The node's name.
+    pub node: String,
+    /// How often that was wanted.
+    times: i64,
+}
+
 impl Db {
     /// A code for a device to show, whose key asks to be added to the account called `name`. Nothing tells whether there is one.
     pub fn request_device(&mut self, name: &str, public_key: &str, now: i64) -> Result<String, Error> {
@@ -102,7 +122,33 @@ impl Db {
         let account = account.ok_or(Error::NotFound)?;
         tx.execute("DELETE FROM devices WHERE account = ?1", [&account])?;
         add(&tx, &account, code, now)?;
+        remove_from_nodes(&tx, &account)?;
         Ok(tx.commit()?)
+    }
+
+    /// Whether the device `id` has not been removed.
+    pub fn has_device(&self, id: &str) -> Result<bool, Error> {
+        exists(&self.0, "SELECT 1 FROM devices WHERE id = ?1", [id])
+    }
+
+    /// Whom nodes have to remove, by node.
+    pub fn removals(&self) -> Result<Vec<Removal>, Error> {
+        let mut query = (self.0).prepare("SELECT account, node, times FROM removals ORDER BY node, account")?;
+        let rows = query.query_map([], |r| {
+            Ok(Removal {
+                account: r.get(0)?,
+                node: r.get(1)?,
+                times: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The node has done it. If it was wanted once more since, that is still to be done.
+    pub fn removed(&self, done: &Removal) -> Result<(), Error> {
+        let sql = "DELETE FROM removals WHERE account = ?1 AND node = ?2 AND times = ?3";
+        self.0.execute(sql, params![done.account, done.node, done.times])?;
+        Ok(())
     }
 
     /// The devices of the account `me`, which asks from the device `current`, oldest first.
@@ -130,6 +176,7 @@ impl Db {
         if left < 2 {
             return Err(Error::LastDevice);
         }
+        remove_from_nodes(&tx, me)?;
         Ok(tx.commit()?)
     }
 
@@ -145,6 +192,7 @@ impl Db {
         }
         let sql = "INSERT INTO closing (id, node) SELECT id, node FROM instances WHERE owner = ?1";
         tx.execute(sql, [me])?;
+        remove_from_nodes(&tx, me)?;
         // Those that made an account stay, without who made them; the others are of no use to whom they were given.
         tx.execute("DELETE FROM invite_codes WHERE made_by = ?1 AND used IS NULL", [me])?;
         tx.execute("DELETE FROM accounts WHERE id = ?1", [me])?;
@@ -246,6 +294,47 @@ mod tests {
         assert_eq!(db.session("one", 0).unwrap(), None);
         assert_eq!(db.devices(&anna.id, "").unwrap().len(), 1);
         assert_eq!(db.device("new").unwrap().unwrap().0, anna);
+    }
+
+    #[test]
+    fn an_account_is_removed_from_every_node_until_that_says_so() {
+        let mut db = empty();
+        let [anna, ben] = accounts(&mut db, 2).try_into().unwrap();
+        for (id, node) in [("i", "home"), ("j", "home"), ("k", "away")] {
+            db.add_instance((&ben.id, id), node, None, 0).unwrap();
+        }
+        let lose_one = |db: &mut Db, new: &str| {
+            let code = db.request_device("user0", new, 0).unwrap();
+            let id = db.add_device(&anna.id, &code, 0).unwrap().id;
+            assert!(db.has_device(&id).unwrap());
+            db.remove_device(&anna.id, &id).unwrap();
+            assert!(!db.has_device(&id).unwrap());
+        };
+        let last = db.devices(&anna.id, "").unwrap()[0].id.clone();
+        assert!(matches!(db.remove_device(&anna.id, &last), Err(Error::LastDevice)));
+        assert_eq!(db.removals().unwrap(), [], "nobody was removed");
+        lose_one(&mut db, "new");
+        let wanted = |db: &Db| {
+            let all = db.removals().unwrap().into_iter();
+            all.map(|r| (r.account, r.node)).collect::<Vec<_>>()
+        };
+        let both = ["away", "home"].map(|node| (anna.id.clone(), node.to_owned()));
+        assert_eq!(wanted(&db), both);
+        // Another one is lost while a node is being asked.
+        let asked = db.removals().unwrap();
+        lose_one(&mut db, "newer");
+        db.removed(&asked[0]).unwrap();
+        assert_eq!(wanted(&db), both);
+        db.removed(&db.removals().unwrap()[1]).unwrap();
+        assert_eq!(wanted(&db), both[..1]);
+
+        let code = db.request_device("user0", "newest", 0).unwrap();
+        db.replace_devices("user0", &code, 0).unwrap();
+        assert_eq!(wanted(&db), both);
+        // Of an account that is gone too.
+        db.removals().unwrap().iter().for_each(|r| db.removed(r).unwrap());
+        db.delete_account(&anna.id, 0).unwrap();
+        assert_eq!(wanted(&db), both);
     }
 
     #[test]

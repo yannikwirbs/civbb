@@ -68,7 +68,7 @@
       },
       "delete": {
         "summary": "Delete the caller's account",
-        "description": "At once and for good: its devices and their sessions, friendships, unused invite codes, instances with everybody in them, and packages, unless somebody else uploaded the same. Its name is free after 90 days. Clients may still have its avatars in their caches.",
+        "description": "At once and for good: its devices and their sessions, friendships, unused invite codes, instances with everybody in them, its place in those of others, and packages, unless somebody else uploaded the same. Its name is free after 90 days. Clients may still have its avatars in their caches.",
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "There is no such account any more" },
@@ -111,7 +111,7 @@
       "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The device's id", "schema": { "$ref": "#/components/schemas/Id" } }],
       "delete": {
         "summary": "Remove a device",
-        "description": "Its sessions end at once; the caller's own device can be the one. Errors: `not_found`, `last_device` (delete the account instead).",
+        "description": "Its sessions end at once; the caller's own device can be the one. A node does not know devices, so the account is taken out of all instances, and those of its devices that are left need a new join token to come back. Errors: `not_found`, `last_device` (delete the account instead).",
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "Removed" },

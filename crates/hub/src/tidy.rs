@@ -1,5 +1,5 @@
 //! What the hub does without being asked: it closes instances that nobody is in (ADR 0216), and has nodes close those that are gone
-//! here (ADR 0215).
+//! here (ADR 0215) and remove accounts that are gone or lost a device (ADR 0223).
 
 use std::convert::Infallible;
 
@@ -11,7 +11,13 @@ impl Hub {
     /// Does it all over and over.
     pub(crate) async fn keep_tidy(&self) -> Infallible {
         loop {
-            for done in [self.close_empty().await, self.close_forgotten().await] {
+            // First what somebody waits for. Who was in an instance that closes hears that, not that the account is removed.
+            let done = [
+                self.close_forgotten().await,
+                self.remove_accounts().await,
+                self.close_empty().await,
+            ];
+            for done in done {
                 if let Err(e) = done {
                     eprintln!("civbb-hub: tidying: {e}");
                 }
@@ -21,6 +27,25 @@ impl Hub {
                 () = self.forgotten.notified() => {}
             }
         }
+    }
+
+    /// Has nodes remove whom they have to. What a node does not confirm is tried again the next time.
+    async fn remove_accounts(&self) -> Result<(), Error> {
+        let mut away = None;
+        for removal in self.db(|db| db.removals()).await? {
+            // One that is no longer in the settings may come back.
+            let Some(node) = (self.node(&removal.node)).filter(|_| away.as_ref() != Some(&removal.node)) else {
+                continue;
+            };
+            match node.remove(&removal.account).await {
+                Ok(()) => self.db(move |db| db.removed(&removal)).await?,
+                Err(e) => {
+                    tell(&e);
+                    away = Some(removal.node);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Asks each node who is there, and forgets the instances where nobody has been for a while. An instance on a node that does not
@@ -36,6 +61,7 @@ impl Hub {
                 })
                 .await?;
             if closed > 0 {
+                self.forgotten.notify_one();
                 eprintln!("civbb-hub: closed {closed} empty instances on node {:?}", node.name);
             }
         }

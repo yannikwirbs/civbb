@@ -77,7 +77,8 @@ instead of `Join`. A token is 152 bytes:
 
 The node takes a token whose signature is right (strictly, RFC 8032 without small-order keys), which names it and its run, which
 expires later than now and at most 60 s from now, and whose id it has not seen. The token is used up then, even when the instance is
-full or gone. Every other token, and a `Join` that gets no seat back (see Seats), is answered with `Refused(Token)` and the connection closes.
+full or gone. When the hub has an account removed (ADR 0223), tokens for it that expire up to 60 s after that count no more: those signed
+before. Every other token, and a `Join` that gets no seat back (see Seats), is answered with `Refused(Token)` and the connection closes.
 A node without a hub answers `Enter` with `Refused(Denied)` and closes. Clients read nothing of a token but its instance.
 
 ## Seats
@@ -87,7 +88,8 @@ joined with, and an `Enter` whose account has a player there, gets that player b
 follows, and nobody else is told. The connection that had the player is sent `Refused(Elsewhere)` and closes; after an `Enter` only
 the new key counts. Both sides begin their pose updates anew, from full states; to the other players the node goes on with its own.
 A player whose connection was silent for 10 s, or closed by the node for not reading, keeps its seat for 20 s more, standing still, and
-leaves then. A client that sends `Leave`, closes the connection or breaks the protocol leaves at once.
+leaves then. A client that sends `Leave`, closes the connection or breaks the protocol leaves at once. So does one whose account the hub
+has removed, whatever its connection does: it is sent `Refused(Token)`, and the seat is gone.
 
 `who` says who a player is whatever its number: its account on a node of a hub, else the first 16 bytes of the BLAKE3 hash of its key.
 

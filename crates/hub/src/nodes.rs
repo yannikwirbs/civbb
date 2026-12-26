@@ -151,6 +151,17 @@ impl Node {
         }
     }
 
+    /// Has the account leave all instances. Tokens for it from before count no more.
+    pub async fn remove(&self, account: &str) -> Result<(), Error> {
+        match self.ask(Method::DELETE, &format!("/players/{account}"), None).await?.0 {
+            StatusCode::NO_CONTENT => Ok(()),
+            other => Err(Error::Internal(format!(
+                "node {:?}: removing an account: it answered {other}",
+                self.name
+            ))),
+        }
+    }
+
     /// The ids of the instances that have players.
     pub async fn busy(&self) -> Result<HashSet<String>, Error> {
         let (status, answer) = self.ask(Method::GET, "/instances", None).await?;

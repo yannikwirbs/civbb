@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
-use civbb_protocol::token::{LIFE, VerifyingKey};
-use civbb_protocol::{AccountId, InstanceId, NodeId, Token};
+use civbb_protocol::token::{Claims, LIFE, VerifyingKey};
+use civbb_protocol::{NodeId, Token};
 
 use crate::Clock;
 
@@ -34,8 +34,8 @@ impl Door {
         })
     }
 
-    /// Whom a token lets in and where, if it counts here and now; from now on it is used, whatever becomes of the join.
-    pub fn admit(&self, token: &Token) -> Option<(InstanceId, AccountId)> {
+    /// What a token says, if it counts here and now; from now on it is used, whatever becomes of the join.
+    pub fn admit(&self, token: &Token) -> Option<Claims> {
         let claims = token.verify(&self.hub)?;
         let now = self.clock.now();
         let left = claims.expires.checked_sub(now)?;
@@ -44,6 +44,6 @@ impl Door {
         }
         let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
         used.retain(|_, expires| *expires > now);
-        (used.insert(claims.id, claims.expires).is_none()).then_some((claims.instance, claims.account))
+        used.insert(claims.id, claims.expires).is_none().then_some(claims)
     }
 }
