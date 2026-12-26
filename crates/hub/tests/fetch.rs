@@ -34,6 +34,7 @@ struct Cache(PathBuf);
 impl Cache {
     fn new(name: &str) -> Cache {
         let folder = std::env::temp_dir().join(format!("civbb-cache-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         Cache(folder)
     }

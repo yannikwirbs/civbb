@@ -49,6 +49,7 @@ mod tests {
     #[test]
     fn the_key_stays_and_a_damaged_one_is_not_replaced() {
         let data = std::env::temp_dir().join(format!("civbb-hub-key-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
         fs::create_dir_all(&data).unwrap();
         let key = kept(&data, JOIN).unwrap();
         assert_eq!(kept(&data, JOIN).unwrap(), key);

@@ -34,6 +34,8 @@ impl Server {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         let data = std::env::temp_dir().join(name);
+        // A run that was stopped leaves its accounts to whoever gets its process number next.
+        let _ = std::fs::remove_dir_all(&data);
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let address = listener.local_addr().unwrap();
