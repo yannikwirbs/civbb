@@ -2,7 +2,8 @@
 //! instance costs it: egress on the wire, CPU, and the latency of a relayed pose.
 //!
 //! `cargo bench -p civbb-node --bench load -- [--players 20,40,80] [--seconds 10] [--spacing 8]
-//! [--speakers 0]` prints one table row per player count.
+//! [--speakers 0] [--things 0.2]` prints one table row per player count. With `--things` as many players as may each hold a thing
+//! (ADR 0217) and let go of it or take it again so many times a second.
 //! Method and results: `docs/load-test.md`.
 
 use std::collections::HashMap;
@@ -13,8 +14,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use civbb_format::{BlobId, FORMAT_VERSION, Package, package};
 use civbb_node::dev;
 use civbb_protocol::pose::{self, Goal, Platform, Point, Pose, rotation};
+use civbb_protocol::thing::{Grip, Hand, MAX_THINGS, Place, Request, Spot, ThingId};
+use civbb_protocol::token::SigningKey;
 use civbb_protocol::{
     ClientControl, ClientDatagram, InstanceId, Message, PlayerId, SeatKey, ServerControl, ServerDatagram, VERSION,
     frame,
@@ -40,11 +44,12 @@ struct Server {
 }
 
 impl Server {
-    fn start(players: usize) -> Result<Server, Error> {
+    fn start(players: usize, things: bool) -> Result<Server, Error> {
         let cert = concat!(env!("CARGO_TARGET_TMPDIR"), "/load.der");
         let mut process = Command::new(env!("CARGO_BIN_EXE_civbb-node"))
             .args(["serve", "--listen", "127.0.0.1:0", "--cert", cert, "--max-players"])
             .arg(players.to_string())
+            .args(things.then(items).transpose()?.iter().flat_map(|dir| ["--items", dir]))
             .stderr(Stdio::piped())
             .spawn()?;
         let mut line = String::new();
@@ -84,6 +89,29 @@ impl Drop for Server {
         let _ = self.process.kill();
         let _ = self.process.wait();
     }
+}
+
+/// A folder with one item, of which the node reads only the head.
+fn items() -> Result<&'static str, Error> {
+    let dir = concat!(env!("CARGO_TARGET_TMPDIR"), "/load-items");
+    std::fs::create_dir_all(dir)?;
+    let header = package::Header {
+        format_version: FORMAT_VERSION,
+        compiler: "load".into(),
+        kind: package::ContentKind::Item,
+        platform: package::Platform::Desktop,
+        root: BlobId([0; 32]),
+        cost: None,
+    };
+    let item = Package {
+        header,
+        blobs: Default::default(),
+    };
+    std::fs::write(
+        format!("{dir}/Thing.civpkg"),
+        item.encode_signed(&SigningKey::from_bytes(&[7; 32])),
+    )?;
+    Ok(dir)
 }
 
 /// Player `i`'s pose at `t` seconds. Groups of five stand in a square grid `spacing` metres apart, everyone wandering about
@@ -140,12 +168,17 @@ struct State {
     latencies: Vec<u32>,
     /// The same for each voice frame.
     voice: Vec<u32>,
+    /// How many states of things the node told it, and the number of its own thing.
+    told: u64,
+    thing: Option<ThingId>,
     /// When the node's last datagram came.
     heard: Option<Instant>,
 }
 
 struct Player {
     conn: quinn::Connection,
+    /// Its requests about things, if it makes any.
+    requests: tokio::sync::mpsc::UnboundedSender<Request>,
     state: Mutex<State>,
 }
 
@@ -216,18 +249,13 @@ impl Player {
     }
 }
 
-/// The control stream while joining.
-struct Control {
-    send: quinn::SendStream,
+/// What the node says on the control stream.
+struct Reading {
     recv: quinn::RecvStream,
     buf: Vec<u8>,
 }
 
-impl Control {
-    async fn send(&mut self, m: ClientControl) -> Result<(), Error> {
-        Ok(self.send.write_all(&frame::encode(&m)).await?)
-    }
-
+impl Reading {
     async fn next(&mut self) -> Result<ServerControl, Error> {
         loop {
             if let Some((m, used)) = frame::decode(&self.buf).map_err(|e| format!("{e:?}"))? {
@@ -246,23 +274,18 @@ async fn join(server: &Server, time: &mut Option<Time>) -> Result<Arc<Player>, E
     let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse()?)?;
     endpoint.set_default_client_config(dev::client_config(server.certificate.clone().into())?);
     let conn = endpoint.connect(server.addr, dev::SERVER_NAME)?.await?;
-    let (send, recv) = conn.open_bi().await?;
-    let mut control = Control {
-        send,
-        recv,
-        buf: Vec::new(),
-    };
+    let (mut send, recv) = conn.open_bi().await?;
+    let mut control = Reading { recv, buf: Vec::new() };
     let build = "load".into();
-    control
-        .send(ClientControl::Hello {
-            version: VERSION,
-            build,
-        })
-        .await?;
+    let hello = ClientControl::Hello {
+        version: VERSION,
+        build,
+    };
+    send.write_all(&frame::encode(&hello)).await?;
     control.next().await?;
     if time.is_none() {
         let start = Instant::now();
-        control.send(ClientControl::Ping { time: 0 }).await?;
+        send.write_all(&frame::encode(&ClientControl::Ping { time: 0 })).await?;
         let ServerControl::Pong { server, .. } = control.next().await? else {
             return Err("expected a pong".into());
         };
@@ -273,18 +296,46 @@ async fn join(server: &Server, time: &mut Option<Time>) -> Result<Arc<Player>, E
     let mut key = [0; 16];
     getrandom::fill(&mut key)?;
     let key = SeatKey(key);
-    control.send(ClientControl::Join { instance, key }).await?;
-    match control.next().await? {
-        ServerControl::Joined { .. } => {}
+    send.write_all(&frame::encode(&ClientControl::Join { instance, key }))
+        .await?;
+    let you = match control.next().await? {
+        ServerControl::Joined { you, .. } => you,
         other => return Err(format!("expected to join, got {other:?}").into()),
-    }
+    };
+    let (requests, mut asked) = tokio::sync::mpsc::unbounded_channel();
     let player = Arc::new(Player {
         conn,
+        requests,
         state: Mutex::default(),
     });
     tokio::spawn(player.clone().receive(time.ok_or("no clock")?));
     // Joins and leaves of the others: read, or the node closes a client whose control queue fills up.
-    tokio::spawn(async move { while control.next().await.is_ok() {} });
+    let listener = player.clone();
+    tokio::spawn(async move {
+        while let Ok(m) = control.next().await {
+            if let ServerControl::Things { things } = m {
+                let mut s = listener.state();
+                s.told += things.len() as u64;
+                if let Some(own) = things.iter().find(|t| t.owner == you) {
+                    s.thing = Some(own.id);
+                    assert!(
+                        matches!(own.spot, Spot::Lying(_)) || matches!(own.spot, Spot::Held { by, .. } if by == you)
+                    );
+                }
+            }
+        }
+    });
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            if send
+                .write_all(&frame::encode(&ClientControl::Thing { request }))
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
     Ok(player)
 }
 
@@ -327,6 +378,54 @@ fn speak(players: &[Arc<Player>], speakers: usize, time: Time, stop: &AtomicBool
     }
 }
 
+/// Has as many players as may take a thing each, before the measurement, and then let go of it or take it again `rate` times a
+/// second each, spread evenly, until `stop`.
+fn play(players: &[Arc<Player>], spacing: f32, rate: f64, stop: &AtomicBool) {
+    let start = Instant::now();
+    let holders = &players[..players.len().min(MAX_THINGS)];
+    let place = |i| Place {
+        pos: pose(i, players.len(), spacing, 0.0).root,
+        rot: rotation::encode([0.0, 0.0, 0.0, 1.0]),
+    };
+    let ask = |i: usize, take: bool| {
+        let Some(thing) = holders[i].state().thing else { return };
+        let offset = Goal {
+            pos: Point::from_metres([0.0, -0.02, -0.06]),
+            rot: rotation::encode([0.0, 0.0, 0.0, 1.0]),
+        };
+        let hand = Hand::Right;
+        let _ = holders[i].requests.send(match take {
+            true => Request::Take {
+                thing,
+                grip: Grip { hand, offset },
+            },
+            false => Request::PutDown { thing, place: place(i) },
+        });
+    };
+    // Once the node knows where they stand.
+    std::thread::sleep(WARM_UP / 4);
+    for (i, p) in holders.iter().enumerate() {
+        let _ = p.requests.send(Request::Spawn {
+            item: 0,
+            place: place(i),
+        });
+    }
+    std::thread::sleep(WARM_UP / 4);
+    (0..holders.len()).for_each(|i| ask(i, true));
+    if rate == 0.0 {
+        return;
+    }
+    for k in holders.len().. {
+        let due =
+            start + WARM_UP / 2 + Duration::from_secs_f64((k - holders.len()) as f64 / (rate * holders.len() as f64));
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        ask(k % holders.len(), (k / holders.len()).is_multiple_of(2));
+    }
+}
+
 /// UDP datagrams and bytes, headers included: from the node, to the node.
 fn wire(players: &[Arc<Player>]) -> [u64; 4] {
     players.iter().fold([0; 4], |a, p| {
@@ -341,8 +440,8 @@ fn wire(players: &[Arc<Player>]) -> [u64; 4] {
     })
 }
 
-async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize) -> Result<(), Error> {
-    let server = Server::start(count)?;
+async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize, things: Option<f64>) -> Result<(), Error> {
+    let server = Server::start(count, things.is_some())?;
     let mut time = None;
     let mut players = Vec::new();
     for _ in 0..count {
@@ -359,12 +458,16 @@ async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize) -> R
         let (players, stop) = (players.clone(), stop.clone());
         std::thread::spawn(move || speak(&players, speakers.min(count), time, &stop))
     });
+    let toys = things.map(|rate| {
+        let (players, stop) = (players.clone(), stop.clone());
+        std::thread::spawn(move || play(&players, spacing, rate, &stop))
+    });
     tokio::time::sleep(WARM_UP).await;
 
     let cpu = server.cpu()?;
     for p in players.iter() {
         let mut s = p.state();
-        (s.sent, s.received, s.applied, s.bytes) = (0, 0, 0, 0);
+        (s.sent, s.received, s.applied, s.bytes, s.told) = (0, 0, 0, 0, 0);
         s.latencies.clear();
         s.voice.clear();
     }
@@ -373,12 +476,15 @@ async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize) -> R
     let (took, after) = (began.elapsed().as_secs_f64(), wire(&players));
     let (mut sent, mut received, mut applied, mut bytes, mut latencies, mut voice) =
         (0, 0, 0, 0, Vec::new(), Vec::new());
+    let (mut told, mut holding) = (0, 0);
     for p in players.iter() {
         let mut s = p.state();
         sent += s.sent;
         received += s.received;
         applied += s.applied;
         bytes += s.bytes;
+        told += s.told;
+        holding += usize::from(s.thing.is_some());
         latencies.append(&mut s.latencies);
         voice.append(&mut s.voice);
     }
@@ -387,6 +493,9 @@ async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize) -> R
     driver.join().map_err(|_| "the driver panicked")?;
     if let Some(speech) = speech {
         speech.join().map_err(|_| "the speakers panicked")?;
+    }
+    if let Some(toys) = toys {
+        toys.join().map_err(|_| "the players of things panicked")?;
     }
     // Which side went silent, and whether its packets were lost or not sent (#227).
     let mut ended = None;
@@ -423,6 +532,13 @@ async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize) -> R
         at(0.95),
         at(0.99),
     );
+    if things.is_some() {
+        println!(
+            "things: {holding}, {:.1} changes/s, {:.0} told/s to all",
+            told as f64 / took / count as f64,
+            told as f64 / took,
+        );
+    }
     if !voice.is_empty() {
         voice.sort_unstable();
         let at = |q: f64| f64::from(voice[((voice.len() - 1) as f64 * q) as usize]) / 1000.0;
@@ -439,7 +555,7 @@ async fn measure(count: usize, seconds: u64, spacing: f32, speakers: usize) -> R
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    let (mut counts, mut seconds, mut spacing, mut speakers) = (vec![20, 40, 80], 10, 8.0, 0);
+    let (mut counts, mut seconds, mut spacing, mut speakers, mut things) = (vec![20, 40, 80], 10, 8.0, 0, None);
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -452,6 +568,7 @@ async fn main() -> Result<(), Error> {
             "--seconds" => seconds = args.next().ok_or("--seconds needs a number")?.parse()?,
             "--spacing" => spacing = args.next().ok_or("--spacing needs metres")?.parse()?,
             "--speakers" => speakers = args.next().ok_or("--speakers needs a number")?.parse()?,
+            "--things" => things = Some(args.next().ok_or("--things needs changes per second")?.parse()?),
             other => return Err(format!("unknown argument {other}").into()),
         }
     }
@@ -464,7 +581,7 @@ async fn main() -> Result<(), Error> {
         if count < 2 {
             return Err("an instance needs two players".into());
         }
-        measure(count, seconds, spacing, speakers).await?;
+        measure(count, seconds, spacing, speakers, things).await?;
     }
     Ok(())
 }
