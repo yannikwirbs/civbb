@@ -36,3 +36,5 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   `unknown` (#311).
 - Tests that poll the hub with a session: an account has 60 requests, then 5 a second. About 150 ms between polls, and an own `.from(...)`
   (#311).
+- A request on the control stream can also overtake the first pose, and the node ignores requests of a player without one: tests wait for
+  several sent poses, not for `sent > 0` (#299).
