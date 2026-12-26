@@ -2,21 +2,25 @@
 
 use std::time::{Duration, Instant};
 
-use civbb_client::net::{Connect, Event, Link};
-use civbb_protocol::thing::{Place, Spot, Thing, ThingId};
+use civbb_client::Island;
+use civbb_client::frame::Runtime;
+use civbb_client::net::things::Things;
+use civbb_client::net::{Connect, Event, Link, Network};
+use civbb_client::package::Package;
+use civbb_client::player::{Player, View};
+use civbb_client::toys::Toy;
+use civbb_core::math::{Pose, length, sub};
+use civbb_protocol::thing::{Adjust, Item, Part, Place, Spot, Thing, ThingId};
 use civbb_protocol::{ClientControl, Identity, InstanceId, PlayerId, ServerControl, frame};
 
-/// What the lying node does: its clock at each ping, and whether it announces every player, or every thing, that there can be.
-#[derive(Clone, Copy)]
+/// What the lying node says: its clock at each ping, and what follows a join.
 struct Lies {
     clock: fn(usize) -> u64,
-    crowd: bool,
-    hoard: bool,
+    then: Vec<ServerControl>,
 }
 
-/// Connects to a node telling `lies`; returns what the client heard, up to the end of the connection.
-fn hear(lies: Lies) -> Vec<Event> {
-    let rt = tokio::runtime::Runtime::new().expect("tokio");
+/// A client's link to a node on `rt` telling `lies`.
+fn link(rt: &tokio::runtime::Runtime, lies: Lies) -> Link {
     let _guard = rt.enter();
     let (certificate, config) = civbb_node::dev::server_config(None).expect("a certificate");
     let endpoint = quinn::Endpoint::server(config, "127.0.0.1:0".parse().expect("address")).expect("a socket");
@@ -45,26 +49,8 @@ fn hear(lies: Lies) -> Vec<Event> {
                 };
                 let joined = matches!(answer, ServerControl::Joined { .. });
                 let mut bytes = frame::encode(&answer);
-                if joined && lies.crowd {
-                    for player in (1..=u16::MAX).map(PlayerId) {
-                        bytes.extend(frame::encode(&ServerControl::PlayerJoined {
-                            player,
-                            who: Identity::default(),
-                            avatar: None,
-                            pose: None,
-                        }));
-                    }
-                }
-                if joined && lies.hoard {
-                    for id in (0..=u16::MAX).map(ThingId) {
-                        let thing = Thing {
-                            id,
-                            item: u8::MAX,
-                            owner: PlayerId(1),
-                            spot: Spot::Lying(Place { pos: [0; 3], rot: 0 }),
-                        };
-                        bytes.extend(frame::encode(&ServerControl::Things { things: vec![thing] }));
-                    }
+                if joined {
+                    lies.then.iter().for_each(|m| bytes.extend(frame::encode(m)));
                 }
                 // Fails once the client has had enough.
                 let _ = send.write_all(&bytes).await;
@@ -73,12 +59,18 @@ fn hear(lies: Lies) -> Vec<Event> {
         // The client is gone.
         drop(endpoint);
     });
-    let mut link = Link::connect(Connect {
+    Link::connect(Connect {
         addr,
         certificate: certificate.as_ref().to_vec(),
         place: InstanceId(1).into(),
     })
-    .expect("network thread");
+    .expect("network thread")
+}
+
+/// What a client of a node telling `lies` hears, up to the end of the connection.
+fn hear(clock: fn(usize) -> u64, then: Vec<ServerControl>) -> Vec<Event> {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let mut link = link(&rt, Lies { clock, then });
     let (start, mut events) = (Instant::now(), Vec::new());
     while !matches!(events.last(), Some(Event::Ended(_))) {
         assert!(start.elapsed() < Duration::from_secs(10), "{} events", events.len());
@@ -92,11 +84,13 @@ fn hear(lies: Lies) -> Vec<Event> {
 
 #[test]
 fn a_node_that_announces_everyone_there_can_be_ends_the_connection() {
-    let events = hear(Lies {
-        clock: |_| 0,
-        crowd: true,
-        hoard: false,
-    });
+    let joined = |player| ServerControl::PlayerJoined {
+        player,
+        who: Identity::default(),
+        avatar: None,
+        pose: None,
+    };
+    let events = hear(|_| 0, (1..=u16::MAX).map(PlayerId).map(joined).collect());
     let players = events
         .iter()
         .filter(|e| matches!(e, Event::PlayerJoined { .. }))
@@ -110,11 +104,16 @@ fn a_node_that_announces_everyone_there_can_be_ends_the_connection() {
 
 #[test]
 fn a_node_that_announces_things_without_end_ends_the_connection() {
-    let events = hear(Lies {
-        clock: |_| 0,
-        crowd: false,
-        hoard: true,
-    });
+    let thing = |id| Thing {
+        id,
+        item: u8::MAX,
+        owner: PlayerId(1),
+        spot: Spot::Lying(Place { pos: [0; 3], rot: 0 }),
+    };
+    let one = |id| ServerControl::Things {
+        things: vec![thing(id)],
+    };
+    let events = hear(|_| 0, (0..=u16::MAX).map(ThingId).map(one).collect());
     let things = events.iter().filter(|e| matches!(e, Event::Things(_))).count();
     assert!((64..=128).contains(&things), "{things}");
     assert_eq!(
@@ -131,12 +130,88 @@ fn a_node_whose_clock_cannot_be_ends_the_connection() {
         ((|_| 1 << 63) as fn(usize) -> u64, false),
         (|n| if n < 2 { 0 } else { u64::MAX }, true),
     ] {
-        let events = hear(Lies {
-            clock,
-            crowd: false,
-            hoard: false,
-        });
+        let events = hear(clock, Vec::new());
         assert_eq!(events.last(), ended.as_ref());
         assert_eq!(events.contains(&Event::Joined { you: PlayerId(0) }), joins);
+    }
+}
+
+/// Whatever a node dresses this player in (ADR 0225), it stays near the body and out of its view, and what somebody wears who
+/// isn't there is not shown.
+#[test]
+fn a_node_that_dresses_the_player_does_not_blind_it() {
+    let most = |n| Adjust {
+        shift: [n; 3],
+        turn: [n; 3],
+        size: n,
+    };
+    let me = PlayerId(0);
+    let worn = |id, item, by, part, adjust| Thing {
+        id: ThingId(id),
+        item,
+        owner: PlayerId(9),
+        spot: Spot::Worn { by, part, adjust },
+    };
+    // Two on one head, items there are not, and somebody nobody knows.
+    let things = vec![
+        worn(0, 0, me, Part::Head, most(i8::MAX)),
+        worn(1, 0, me, Part::Head, most(i8::MIN)),
+        worn(2, u8::MAX, me, Part::Face, most(i8::MAX)),
+        worn(3, 0, me, Part::Back, most(i8::MIN)),
+        worn(4, 0, me, Part::LeftHand, most(i8::MAX)),
+        worn(5, 0, PlayerId(9), Part::Head, most(0)),
+    ];
+    let item = Item {
+        package: [1; 32],
+        name: "Hat".into(),
+    };
+    let then = vec![
+        ServerControl::Items {
+            host: false,
+            items: vec![item],
+        },
+        ServerControl::Things { things },
+    ];
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_network(link(&rt, Lies { clock: |_| 0, then }));
+    runtime.add_toys(None);
+    let avatar = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let e = runtime.spawn_package(&avatar, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime.world.resource_mut::<Player>().view = View::First;
+    let start = Instant::now();
+    let mut toys = Vec::new();
+    while toys.len() < 5 {
+        let things: &Things = &runtime.world.resource::<Network>().things;
+        assert!(start.elapsed() < Duration::from_secs(10), "{things:?}");
+        std::thread::sleep(Duration::from_millis(2));
+        // One more frame for those that came in the last.
+        runtime.step(0.01);
+        runtime.step(0.01);
+        let mut q = runtime.world.query::<(&Toy, &Island)>();
+        toys = q
+            .iter(&runtime.world)
+            .map(|(t, i)| (t.0.0, i.origin, i.hide_all))
+            .collect();
+    }
+    toys.sort_by_key(|t| t.0);
+    assert_eq!(toys.iter().map(|t| t.0).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+    let body = runtime.world.get::<Island>(e).expect("the player");
+    for ((_, at, hidden), part) in toys
+        .iter()
+        .zip([Part::Head, Part::Head, Part::Face, Part::Back, Part::LeftHand])
+    {
+        let part_at = body.part(part);
+        // As wide as the part, twice at most, and off it by half of that along each axis.
+        let away = length(sub(at.pos, part_at.pos)) / part_at.scale;
+        assert!(away < 1.0, "{part:?}: {away} widths off");
+        assert!(
+            (0.0..=2.0).contains(&(0.1 * at.scale / part_at.scale)),
+            "{part:?}: {at:?}"
+        );
+        assert_eq!(*hidden, matches!(part, Part::Head | Part::Face), "{part:?}");
     }
 }

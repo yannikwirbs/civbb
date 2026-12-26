@@ -1,4 +1,4 @@
-//! The toy box without a node (ADR 0222): one player's things, by the rules that a node has for its own, as far as they matter alone.
+//! The toy box without a node (ADRs 0222, 0225): one player's things, by the rules that a node has for its own, as far as they matter alone.
 
 use civbb_protocol::PlayerId;
 use civbb_protocol::thing::{Item, Request, Spot, Thing, ThingId};
@@ -61,13 +61,23 @@ impl Alone {
             }
             Request::PutDown { thing, place } => {
                 if let Some(t) = things.all.get_mut(&thing)
-                    && matches!(t.spot, Spot::Held { .. })
+                    && !matches!(t.spot, Spot::Lying(_))
                 {
                     t.spot = Spot::Lying(place);
                 }
             }
             Request::PutAway { thing } => _ = things.all.remove(&thing),
             Request::Clear => things.all.clear(),
+            Request::Wear { thing, part, adjust } => {
+                if things.worn(ME, part).is_some_and(|t| t != thing) {
+                    return;
+                }
+                if let Some(t) = things.all.get_mut(&thing)
+                    && !matches!(t.spot, Spot::Lying(_))
+                {
+                    t.spot = Spot::Worn { by: ME, part, adjust };
+                }
+            }
         }
     }
 }

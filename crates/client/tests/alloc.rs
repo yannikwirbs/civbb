@@ -284,3 +284,51 @@ fn things_do_not_allocate_after_warm_up() {
     assert_eq!(allocations() - before, 0, "heap allocations in 200 frames");
     assert_eq!(held(&runtime), 1);
 }
+
+/// A hat worn in first person (ADR 0225).
+#[test]
+fn a_worn_thing_does_not_allocate_after_warm_up() {
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let mut hat = civbb_corpus::items::unknown();
+    if let civbb_format::Role::Item(item) = &mut hat.role {
+        item.wear = Some(civbb_format::item::Wear {
+            part: civbb_format::item::Part::Head,
+            position: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            width: 0.1,
+        });
+    }
+    let hat = Package::named(hat, Vec::new(), Some(civbb_protocol::AvatarId([1; 32])));
+    let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_toys(None);
+    runtime.items_mut().expect("added").add(&hat);
+    runtime.world.insert_resource(Toys::offering(vec![Item {
+        package: [1; 32],
+        name: "Hat".into(),
+    }]));
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime.world.resource_mut::<Toys>().make(0);
+    let frames = |runtime: &mut Runtime, n: usize| (0..n).for_each(|_| _ = runtime.step(1.0 / 90.0));
+    frames(&mut runtime, 3);
+    runtime.world.resource_mut::<Input>().take[1] = true;
+    frames(&mut runtime, 30);
+    runtime.world.resource_mut::<Toys>().put_on();
+    frames(&mut runtime, 30);
+    let worn = |runtime: &Runtime| {
+        let toys = runtime.world.resource::<Toys>();
+        let things = toys.things(None).expect("without a node");
+        let spot = things.all.values().next().expect("one").spot;
+        matches!(spot, civbb_protocol::thing::Spot::Worn { .. })
+    };
+    assert!(worn(&runtime));
+    runtime.world.resource_mut::<Player>().view = civbb_client::player::View::First;
+    runtime.world.resource_mut::<Input>().forward = 0.1;
+    frames(&mut runtime, 30);
+    let before = allocations();
+    frames(&mut runtime, 200);
+    assert_eq!(allocations() - before, 0, "heap allocations in 200 frames");
+    assert!(worn(&runtime));
+}

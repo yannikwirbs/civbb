@@ -2,7 +2,7 @@
 //! of any size holds it.
 
 use civbb_core::math::{Pose, add, conj, length, mul, rotate, scale, sub, transform_point};
-use civbb_format::item::{Grip, Item};
+use civbb_format::item::{Grip, Wear};
 use civbb_format::math::Vec3;
 use civbb_protocol::pose::{Goal, Point, rotation};
 use civbb_protocol::thing::{self, Hand, Place, Spot};
@@ -22,6 +22,8 @@ const LARGEST: f32 = 0.5;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     grip: Grip,
+    /// How it is worn, if it is made for that.
+    pub wear: Option<Wear>,
     /// Its middle.
     pub middle: Vec3,
     /// From there to its furthest corner.
@@ -52,13 +54,14 @@ impl Shape {
                 }
             }
         }
-        let grip = package.avatar.item().map_or(NO_GRIP, |Item { grip }| *grip);
+        let grip = package.avatar.item().map_or(NO_GRIP, |item| item.grip);
         // Nothing to see, or clips have thrown it out of the world.
         if !(0..3).all(|k| lo[k] <= hi[k] && lo[k].abs().max(hi[k].abs()) < 100.0) {
             (lo, hi) = ([-0.05; 3], [0.05; 3]);
         }
         Shape {
             grip,
+            wear: package.avatar.item().and_then(|item| item.wear),
             middle: scale(add(lo, hi), 0.5),
             radius: (length(sub(hi, lo)) / 2.0).min(LARGEST),
             low: lo[1],
@@ -125,11 +128,12 @@ pub fn place(pos: Vec3, yaw: f32) -> Place {
     }
 }
 
-/// Whether two spots are the same place or the same hold, whoever waits.
+/// Whether two spots are the same place, the same hold, whoever waits, or worn the same way.
 pub fn same(a: &Spot, b: &Spot) -> bool {
     match (a, b) {
         (Spot::Lying(a), Spot::Lying(b)) => a == b,
         (Spot::Held { by: a, grip: g, .. }, Spot::Held { by: b, grip: h, .. }) => (a, g) == (b, h),
+        (Spot::Worn { .. }, Spot::Worn { .. }) => a == b,
         _ => false,
     }
 }

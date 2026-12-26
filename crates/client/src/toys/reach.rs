@@ -6,10 +6,10 @@ use civbb_core::math::{Pose, add, dot, length, rotate, scale, sub, unit};
 use civbb_core::schedule::Dt;
 use civbb_format::math::Vec3;
 use civbb_protocol::PlayerId;
-use civbb_protocol::thing::{Hand, Place, Request, Spot, Thing, ThingId};
+use civbb_protocol::thing::{Hand, Part, Place, Request, Spot, Thing, ThingId};
 
 use super::shape::{self, Shape, TALL};
-use super::{Shown, Toy, Toys, table};
+use super::{Shown, Toy, Toys, table, wear};
 use crate::controller::WorldMesh;
 use crate::extract::Camera;
 use crate::frame::Shows;
@@ -46,7 +46,7 @@ const GOT: civbb_xr::Pulse = civbb_xr::Pulse {
     amplitude: 0.5,
 };
 
-const HANDS: [Hand; 2] = [Hand::Left, Hand::Right];
+pub(super) const HANDS: [Hand; 2] = [Hand::Left, Hand::Right];
 
 /// What a hand is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -61,6 +61,13 @@ pub(super) struct Grasp {
     closed: bool,
     /// What it held in the last frame, and whether somebody waited for that.
     had: (Option<ThingId>, bool),
+}
+
+impl Grasp {
+    /// It wants nothing any more, whatever it still has.
+    pub(super) fn lets_go(&mut self) {
+        (self.wants, self.since) = (None, 0.0);
+    }
 }
 
 /// The system of `PosesIn` after the player's and the headset's.
@@ -78,6 +85,7 @@ pub(crate) fn reach_system(
         shown,
         wishes,
         hands,
+        dresser,
         requests,
         ..
     } = &mut *toys;
@@ -146,7 +154,7 @@ pub(crate) fn reach_system(
         {
             (g.wants, g.since) = (Some(t), 0.0);
             if hands[other].wants == Some(t) {
-                (hands[other].wants, hands[other].since) = (None, 0.0);
+                hands[other].lets_go();
             }
             requests.push(Request::Take { thing: t, grip });
         }
@@ -190,13 +198,25 @@ pub(crate) fn reach_system(
             }
         }
         if let Some(item) = wishes.make {
-            let place = body.makes(things, &world);
+            let place = body.before(things, None, &world);
             requests.push(Request::Spawn { item, place });
         }
+        let off = |t: ThingId| {
+            let shape = shown.get(&t).and_then(|s| s.island).map(|(_, shape)| shape);
+            body.before(things, shape, &world)
+        };
+        if wishes.put_on {
+            wear::put_on(things, shown, me, hands, off, requests);
+        }
+        if let Some(thing) = wishes.take_off.and_then(|part| things.worn(me, part)) {
+            let place = off(thing);
+            requests.push(Request::PutDown { thing, place });
+        }
+        dresser.ask(things, me, dt.0, requests);
         if wishes.put_away {
             for (g, hand) in hands.iter_mut().zip(HANDS) {
                 if let Some(thing) = things.held(me, hand) {
-                    (g.wants, g.since) = (None, 0.0);
+                    g.lets_go();
                     requests.push(Request::PutAway { thing });
                 }
             }
@@ -264,7 +284,8 @@ impl Look {
 }
 
 /// What a hand of `me` that looks so would take: what lies, or what another holds and nobody waits for yet. From one hand to the
-/// other only by touch.
+/// other, and off one's own head, only by touch. What one wears elsewhere, a hand at rest would touch all the time: that is for the
+/// menu.
 fn target(
     things: &Things,
     shown: &std::collections::BTreeMap<ThingId, Shown>,
@@ -274,11 +295,12 @@ fn target(
 ) -> Option<ThingId> {
     let costs = shown.iter().filter_map(|(id, s)| {
         let (at, (_, shape)) = (s.at?, s.island.as_ref()?);
-        let cost = look.cost(at.point(shape.middle), shape.radius, reach)?;
+        let cost = look.cost(at.point(shape.middle), at.scale * shape.radius, reach)?;
         let may = match things.all.get(id)?.spot {
             Spot::Lying(_) => true,
             Spot::Held { by, .. } if by == me => cost < 0.0,
             Spot::Held { waits, .. } => waits.is_none(),
+            Spot::Worn { by, part, .. } => by == me && cost < 0.0 && matches!(part, Part::Head | Part::Face),
         };
         may.then_some((cost, *id))
     });
@@ -346,9 +368,9 @@ impl Body<'_> {
         Request::PutDown { thing, place }
     }
 
-    /// Where something new lies: on the ground in front of the player and facing it, beside what lies there already; at the feet if a
+    /// Where something new, or of that `shape`, comes to lie: on the ground in front of the player and facing it, beside what lies there already; at the feet if a
     /// wall or a drop is there.
-    fn makes(&self, things: &Things, world: &WorldMesh) -> Place {
+    fn before(&self, things: &Things, shape: Option<Shape>, world: &WorldMesh) -> Place {
         let p = self.player;
         let large = self.size.max(1.0);
         let waist = add(p.pos, [0.0, 0.5 * self.eyes, 0.0]);
@@ -365,14 +387,14 @@ impl Body<'_> {
         let free = |pos: &Vec3| {
             let lies = |t: &Thing| match &t.spot {
                 Spot::Lying(place) => length(sub(shape::lying(place).pos, *pos)) < APART,
-                Spot::Held { .. } => false,
+                Spot::Held { .. } | Spot::Worn { .. } => false,
             };
             !things.all.values().any(lies)
         };
         let turns = [0.0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4];
         let first = turns.iter().filter_map(|t| ground(*t)).find(free);
         let pos = first.or_else(|| ground(0.0)).unwrap_or(p.pos);
-        shape::place(pos, p.yaw + std::f32::consts::PI)
+        standing(pos, p.yaw + std::f32::consts::PI, shape)
     }
 }
 

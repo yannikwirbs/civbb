@@ -1,11 +1,12 @@
-//! The toy box in the world (ADRs 0217, 0222): an island for every thing, at the place where it lies or in the hand of its holder as
-//! this client shows it, and the marks on those that matter to this player's hands ([`reach`]).
+//! The toy box in the world (ADRs 0217, 0222, 0225): an island for every thing, at the place where it lies, in the hand of its holder or
+//! on the body of its wearer as this client shows them, and the marks on those that matter to this player's hands ([`reach`]).
 
 pub mod alone;
 pub mod arm;
 pub mod marks;
 pub mod reach;
 pub mod shape;
+pub mod wear;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -15,7 +16,7 @@ use bevy_tasks::Task;
 use civbb_core::math::{Pose, add, nlerp, scale, sub};
 use civbb_core::schedule::Dt;
 use civbb_core::{Counters, jobs};
-use civbb_protocol::thing::{Item, MAX_ITEMS, Spot, ThingId};
+use civbb_protocol::thing::{Adjust, Hand, Item, MAX_ITEMS, Part, Spot, ThingId};
 use civbb_protocol::{AvatarId, PlayerId};
 
 use crate::controller::GRAVITY;
@@ -34,6 +35,7 @@ use alone::Alone;
 use marks::{Mark, Says};
 use reach::Grasp;
 use shape::Shape;
+use wear::Dresser;
 
 /// Island ids of things start here, past the other players'.
 const IDS: u64 = 2 << 32;
@@ -64,6 +66,10 @@ pub(crate) struct Wishes {
     pub put_away: bool,
     /// Away with everything.
     pub clear: bool,
+    /// Onto the body with what the hands hold.
+    pub put_on: bool,
+    /// Off with what this part wears.
+    pub take_off: Option<Part>,
 }
 
 /// A thing as it is shown.
@@ -97,6 +103,8 @@ pub struct Toys {
     pub(crate) wishes: Wishes,
     /// What the left and the right hand do.
     hands: [Grasp; 2],
+    /// How what is worn is to sit.
+    dresser: Dresser,
     /// What to ask for this frame, kept for its allocation.
     requests: Vec<civbb_protocol::thing::Request>,
 }
@@ -123,6 +131,11 @@ impl Toys {
         self.wishes.make = Some(item);
     }
 
+    /// Puts on what the hands hold, as far as it is made to be worn, at the next frame.
+    pub fn put_on(&mut self) {
+        self.wishes.put_on = true;
+    }
+
     /// The things there are: the node's, else, without a node, this client's own.
     pub fn things<'a>(&'a self, net: Option<&'a Network>) -> Option<&'a Things> {
         table(self.alone.as_ref(), net)
@@ -146,6 +159,30 @@ impl Toys {
     /// What each hand (left, right) would take now.
     pub fn targets(&self) -> [Option<ThingId>; 2] {
         self.hands.map(|h| h.target)
+    }
+
+    /// Whether a hand holds something that can be put on.
+    pub(crate) fn wearable(&self, net: Option<&Network>) -> bool {
+        let of = |things: &Things| {
+            let me = things.you?;
+            [Hand::Left, Hand::Right]
+                .into_iter()
+                .find_map(|h| wear::wearable(things, &self.shown, me, h))
+        };
+        self.things(net).and_then(of).is_some()
+    }
+
+    /// How what this player wears on `part` sits, or will.
+    pub(crate) fn sits(&self, net: Option<&Network>, part: Part) -> Adjust {
+        let things = self.things(net);
+        things.map_or(Adjust::default(), |things| self.dresser.sits(things, part))
+    }
+
+    /// Makes what this player wears on `part` sit as a dial of the menu says ([`wear::dials`]).
+    pub(crate) fn dial(&mut self, net: Option<&Network>, part: Part, k: usize, value: f32) {
+        if let Some(things) = table(self.alone.as_ref(), net) {
+            self.dresser.dial(things, part, k, value);
+        }
     }
 
     /// Takes in what the folder has, once it is read. Without a node that is the box.
@@ -189,7 +226,15 @@ impl Shown {
 
     /// Goes where `spot` says from where it is now.
     fn go(&mut self, spot: Spot) {
-        (self.spot, self.from, self.since) = (spot, self.at, 0.0);
+        // What only sits another way stays with the body, which may be walking.
+        let worn = |s: &Spot| match *s {
+            Spot::Worn { by, .. } => Some(by),
+            _ => None,
+        };
+        let from = self
+            .at
+            .filter(|_| worn(&spot).is_none() || worn(&spot) != worn(&self.spot));
+        (self.spot, self.from, self.since) = (spot, from, 0.0);
         self.takes = match (&spot, self.at) {
             // As long as it would fall.
             (Spot::Lying(place), Some(at)) => {
@@ -213,7 +258,7 @@ impl Shown {
                 Pose {
                     pos,
                     rot: nlerp(from.rot, to.rot, t),
-                    scale: 1.0,
+                    scale: from.scale + (to.scale - from.scale) * t,
                 }
             }
             None => to,
@@ -228,8 +273,8 @@ type Holders<'w, 's> = (
     Query<'w, 's, (&'static Island, &'static RemotePlayer), Without<Toy>>,
 );
 
-/// The system of `Avatars` after the avatars' step: every thing goes where the node says that it is, a held one to the hand as it is
-/// in this frame, and its island steps there.
+/// The system of `Avatars` after the avatars' step: every thing goes where the node says that it is, a held one to the hand and
+/// a worn one to the part of the body as they are in this frame, and its island steps there.
 pub(crate) fn things_system(
     (dt, workers): (Res<Dt>, Res<Workers>),
     mut toys: ResMut<Toys>,
@@ -239,7 +284,13 @@ pub(crate) fn things_system(
     mut counters: ResMut<Counters>,
     mut buffer: Local<Vec<&'static mut Island>>,
 ) {
-    let Toys { alone, shown, gone, .. } = &mut *toys;
+    let Toys {
+        alone,
+        shown,
+        gone,
+        dresser,
+        ..
+    } = &mut *toys;
     let Some(things) = table(alone.as_ref(), net.as_deref()) else {
         return;
     };
@@ -271,21 +322,37 @@ pub(crate) fn things_system(
         let to = match &s.spot {
             Spot::Lying(place) => Some(shape::lying(place)),
             Spot::Held { by, grip, .. } => holder(*by).map(|i| {
-                let hand = usize::from(grip.hand == civbb_protocol::thing::Hand::Right);
+                let hand = usize::from(grip.hand == Hand::Right);
                 shape::held(&i.wrist(hand), grip)
             }),
+            Spot::Worn { by, part, adjust } => holder(*by).map(|i| {
+                let body = i.part(*part);
+                // The wearer sees what it dials at once, the others when the node has it.
+                let own = things.you == Some(*by);
+                let adjust = if own { dresser.sits(things, *part) } else { *adjust };
+                let at = |(_, shape): &(Entity, Shape)| wear::worn(shape, *part, &adjust, &body);
+                s.island.as_ref().map_or(Pose { scale: 1.0, ..body }, at)
+            }),
         };
-        s.step(to, dt.0);
+        // An avatar's numbers may be far from a body's.
+        s.step(to.filter(finite), dt.0);
+        // As the head that it is on.
+        let hidden = matches!(s.spot, Spot::Worn { by, part: Part::Head | Part::Face, .. }
+            if things.you == Some(by) && holder(by).is_some_and(|i| i.hide_head));
         if let (Some(at), Some((e, _))) = (s.at, s.island)
             && let Ok(mut island) = islands.get_mut(e)
         {
-            island.origin = at;
+            (island.origin, island.hide_all) = (at, hidden);
         }
     }
     let mut all: Vec<&mut Island> = recycle(std::mem::take(&mut *buffer));
     all.extend(islands.iter_mut().map(Mut::into_inner));
     counters.merge(&jobs::islands(&workers.0, &mut all, |island, c| island.step(dt.0, c)));
     *buffer = recycle(all);
+}
+
+fn finite(at: &Pose) -> bool {
+    at.pos.iter().chain(&at.rot).chain([&at.scale]).all(|c| c.is_finite())
 }
 
 /// The system of `Extract` that marks what the hands would take, what this player waits for, and what others wait for that it holds.
@@ -304,6 +371,8 @@ pub(crate) fn marks_system(
         let says = match thing.spot {
             Spot::Held { by, waits: Some(_), .. } if Some(by) == things.you => Says::Wanted,
             Spot::Held { waits, .. } if waits.is_some() && waits == things.you => Says::Waiting,
+            // Around the viewer's own head there is nothing to be seen of a ring.
+            Spot::Worn { .. } => continue,
             _ if toys.targets().contains(&Some(*id)) => Says::Take,
             _ => continue,
         };
@@ -313,7 +382,7 @@ pub(crate) fn marks_system(
             ..
         }) = toys.shown.get(id)
         {
-            let mark = Mark::around(at.point(shape.middle), shape.radius, [eye, right, up], says);
+            let mark = Mark::around(at.point(shape.middle), at.scale * shape.radius, [eye, right, up], says);
             overlay.marks.push(mark);
         }
     }

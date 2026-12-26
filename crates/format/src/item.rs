@@ -1,4 +1,4 @@
-//! The item role: what a document needs to be held (ADR 0217).
+//! The item role: what a document needs to be held and worn (ADRs 0217, 0225).
 
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +10,59 @@ use crate::math::{Quat, Vec3};
 pub struct Item {
     /// How a hand holds it.
     pub grip: Grip,
+    /// How it is worn; `None` for an item that is only held.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wear: Option<Wear>,
+}
+
+/// The part of a body that an item is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    /// On the head: the point is the top of the head, the width that of the head a little above the eyes, hair included.
+    Head,
+    /// On the face: the point is between the eyes on the skin, the width that of the head at the eyes.
+    Face,
+    /// On the back: the point is on the back between the shoulders, the width from one shoulder joint to the other.
+    Back,
+    /// On either hand: the point is the wrist, the width from there to the middle finger's first joint.
+    Hand,
+    /// Around the hips: the point is their middle, the width that of the body there.
+    Hips,
+}
+
+/// How a body wears the item, in the item's own space like a [`Grip`]. The item is scaled so that `width` becomes the width of the
+/// wearer's own part, and goes where `position` meets that part's point.
+///
+/// The axes of a part are those of an avatar at rest: +Y up, +Z to the front, so +X to its left. Those of a hand: +Y out of its
+/// back, +Z to the fingers; the left hand wears the item in the mirror, as [`Grip::left`] holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wear {
+    /// Where.
+    pub part: Part,
+    /// Where the part's point is.
+    pub position: Vec3,
+    /// Turns the part's axes into the item's: the unit quaternion that takes +Y to where the part's up is, and +Z to its front.
+    pub rotation: Quat,
+    /// How wide the part is that it fits as it is, in metres.
+    pub width: f32,
+}
+
+impl Wear {
+    /// Of an item for a hand, how the left one wears it: in the mirror at the item's middle plane, x = 0.
+    pub fn left(&self) -> Self {
+        let Grip { position, rotation } = Grip {
+            position: self.position,
+            rotation: self.rotation,
+        }
+        .left();
+        Self {
+            position,
+            rotation,
+            ..*self
+        }
+    }
 }
 
 /// Where the wrist of the **right** hand is while it holds the item, in the item's own space (where the root stands, its

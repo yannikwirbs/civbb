@@ -1,11 +1,11 @@
-//! The things in one instance (ADR 0217): what lies where, who holds what and who waits for it, and the rules by which
+//! The things in one instance (ADRs 0217, 0225): what lies where, who holds or wears what and who waits for it, and the rules by which
 //! requests change that. No network and no clock: the instance tells what changed, when it is time to.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 use civbb_protocol::pose::{Pose, ROOT_STEP, rotation};
-use civbb_protocol::thing::{Grip, Hand, MAX_THINGS, Place, Request, Spot, Thing, ThingId};
+use civbb_protocol::thing::{Adjust, Grip, Hand, MAX_THINGS, Part, Place, Request, Spot, Thing, ThingId};
 use civbb_protocol::{PlayerId, ServerControl};
 
 /// Most things one player may spawn.
@@ -85,6 +85,22 @@ impl Hold {
 enum At {
     Lying(Place),
     Held { hold: Hold, waits: Option<Hold> },
+    Worn { by: PlayerId, part: Part, adjust: Adjust },
+}
+
+impl At {
+    /// Who holds or wears it.
+    fn with(&self) -> Option<PlayerId> {
+        match *self {
+            At::Lying(_) => None,
+            At::Held { hold, .. } => Some(hold.by),
+            At::Worn { by, .. } => Some(by),
+        }
+    }
+
+    fn wears(&self, who: PlayerId, on: Part) -> bool {
+        matches!(*self, At::Worn { by, part, .. } if by == who && part == on)
+    }
 }
 
 struct Entry {
@@ -115,7 +131,7 @@ impl Change {
     }
 }
 
-/// The things of one instance. A hand holds one thing, waits for one, or neither.
+/// The things of one instance. A hand holds one thing, waits for one, or neither; a part of a body wears one or none.
 pub struct Table {
     /// How many items there are to spawn.
     items: usize,
@@ -168,7 +184,10 @@ impl Table {
             return Ok(());
         }
         Err(match *request {
-            Request::Take { thing, .. } | Request::PutDown { thing, .. } | Request::PutAway { thing } => {
+            Request::Take { thing, .. }
+            | Request::PutDown { thing, .. }
+            | Request::PutAway { thing }
+            | Request::Wear { thing, .. } => {
                 let mut ids = self.changed.clone();
                 ids.insert(thing);
                 self.about(ids)
@@ -212,6 +231,10 @@ impl Table {
                 let mine = Hold { by: who, grip };
                 let at = match self.things.get(&thing)?.at {
                     At::Lying(place) if me.reaches(place.pos) => At::Held {
+                        hold: mine,
+                        waits: None,
+                    },
+                    At::Worn { by, .. } if by == who => At::Held {
                         hold: mine,
                         waits: None,
                     },
@@ -261,14 +284,14 @@ impl Table {
                     },
                     At::Held { hold, .. } if hold.by == who && me.puts(place) => At::Lying(*place),
                     At::Held { hold, waits: Some(w) } if w.by == who => At::Held { hold, waits: None },
+                    At::Worn { by, .. } if by == who && me.puts(place) => At::Lying(*place),
                     _ => return None,
                 };
                 Some(vec![thing])
             }
             Request::PutAway { thing } => {
                 let t = self.things.get(&thing)?;
-                let holds = matches!(t.at, At::Held { hold, .. } if hold.by == who);
-                if t.owner != who && !holds {
+                if t.owner != who && t.at.with() != Some(who) {
                     return None;
                 }
                 self.things.remove(&thing);
@@ -276,28 +299,39 @@ impl Table {
             }
             Request::Clear if host => Some(std::mem::take(&mut self.things).into_keys().collect()),
             Request::Clear => None,
+            // What one has already, so nobody dresses another.
+            Request::Wear { thing, part, adjust } => {
+                let taken = |(&id, t): (&ThingId, &Entry)| id != thing && t.at.wears(who, part);
+                if self.things.get(&thing)?.at.with() != Some(who) || self.things.iter().any(taken) {
+                    return None;
+                }
+                self.things.get_mut(&thing)?.at = At::Worn { by: who, part, adjust };
+                Some(vec![thing])
+            }
         }
     }
 
-    /// Player `who` is gone for good; `stands` still knows it. It lets go of what it holds, where it stood; then its things go,
-    /// except those that somebody else holds, which are theirs from now on. To be told before anybody is told that `who` left.
+    /// Player `who` is gone for good; `stands` still knows it. It lets go of what it holds and wears, where it stood; then its things go,
+    /// except those that somebody else holds or wears, which are theirs from now on. To be told before anybody is told that `who` left.
     pub fn leave(&mut self, who: PlayerId, stands: impl Fn(PlayerId) -> Option<Stand>) {
         // Who has sent no pose has touched nothing.
         let Some(me) = stands(who) else {
             return;
         };
         let changed = &mut self.changed;
+        let stood = At::Lying(Place {
+            pos: me.root,
+            rot: rotation::encode([0.0, 0.0, 0.0, 1.0]),
+        });
         for (&id, t) in &mut self.things {
             match &mut t.at {
                 At::Held { hold, waits } if hold.by == who => {
                     let next = waits.take().filter(|w| stands(w.by).is_some_and(|s| s.meets(&me)));
-                    t.at = match next {
-                        Some(hold) => At::Held { hold, waits: None },
-                        None => At::Lying(Place {
-                            pos: me.root,
-                            rot: rotation::encode([0.0, 0.0, 0.0, 1.0]),
-                        }),
-                    };
+                    t.at = next.map_or(stood, |hold| At::Held { hold, waits: None });
+                    changed.insert(id);
+                }
+                At::Worn { by, .. } if *by == who => {
+                    t.at = stood;
                     changed.insert(id);
                 }
                 At::Held { waits, .. } if waits.is_some_and(|w| w.by == who) => {
@@ -307,9 +341,7 @@ impl Table {
                 _ => {}
             }
             if t.owner == who {
-                if let At::Held { hold, .. } = t.at {
-                    t.owner = hold.by;
-                }
+                t.owner = t.at.with().unwrap_or(who);
                 changed.insert(id);
             }
         }
@@ -332,6 +364,7 @@ impl Table {
                             grip: hold.grip,
                             waits: waits.map(|w| w.by),
                         },
+                        At::Worn { by, part, adjust } => Spot::Worn { by, part, adjust },
                     },
                 }),
                 None => change.gone.push(id),
@@ -355,6 +388,11 @@ mod tests {
     const NOWHERE: PlayerId = PlayerId(4);
     const LEFT: Hand = Hand::Left;
     const RIGHT: Hand = Hand::Right;
+    const ADJUST: Adjust = Adjust {
+        shift: [1, -2, 3],
+        turn: [0; 3],
+        size: -128,
+    };
 
     fn stand(x: f32, eye_height: u16) -> Stand {
         Stand::of(&Pose {
@@ -386,6 +424,11 @@ mod tests {
             hand,
             offset: Goal { pos, rot: 9 },
         }
+    }
+
+    fn worn(by: PlayerId, part: Part) -> Spot {
+        let adjust = ADJUST;
+        Spot::Worn { by, part, adjust }
     }
 
     fn held(by: PlayerId, hand: Hand, waits: Option<PlayerId>) -> Spot {
@@ -433,6 +476,11 @@ mod tests {
         fn put(&mut self, who: PlayerId, thing: ThingId) -> Result<Change, Change> {
             let place = place(0.5, 10.0);
             self.ask(who, Request::PutDown { thing, place })
+        }
+
+        fn wear(&mut self, who: PlayerId, thing: ThingId, part: Part) -> Result<Change, Change> {
+            let adjust = ADJUST;
+            self.ask(who, Request::Wear { thing, part, adjust })
         }
 
         fn leave(&mut self, who: PlayerId) -> Change {
@@ -518,6 +566,78 @@ mod tests {
         assert_eq!((r.spot(b), r.spot(c)), (held(A, RIGHT, None), held(B, LEFT, None)));
         // A full hand cannot wait.
         assert!(r.take(B, a, LEFT).is_err());
+    }
+
+    #[test]
+    fn who_wears_a_thing_put_it_on_and_alone_takes_it_off() {
+        let mut r = Room::new();
+        let [hat, other] = [r.spawn(A), r.spawn(A)];
+        // Only what one has in a hand: nothing jumps onto a head, and none is put onto somebody else's.
+        assert!(r.wear(A, hat, Part::Head).is_err(), "it lies there");
+        r.take(A, hat, LEFT).expect("lies there");
+        assert!(r.wear(B, hat, Part::Head).is_err(), "it is in A's hand");
+        r.take(B, hat, LEFT).expect("waits");
+        let change = r.wear(A, hat, Part::Head).expect("puts it on");
+        assert_eq!(change.things[0].spot, worn(A, Part::Head));
+
+        // B waited, and has it no more than anybody else now; B's hand is free and A's too.
+        assert!(r.take(B, hat, LEFT).is_err() && r.put(B, hat).is_err());
+        assert!(r.wear(B, hat, Part::Face).is_err());
+        assert!(r.ask(B, Request::PutAway { thing: hat }).is_err());
+        r.take(A, other, LEFT).expect("the hand is free");
+        // One thing on each part; the same one can go to another part, or sit another way.
+        assert!(r.wear(A, other, Part::Head).is_err(), "there is a hat");
+        r.wear(A, other, Part::Hips).expect("free");
+        assert!(r.wear(A, hat, Part::Hips).is_err(), "taken");
+        r.wear(A, hat, Part::Back).expect("free");
+        let (thing, part, adjust) = (hat, Part::Back, Adjust::default());
+        r.ask(A, Request::Wear { thing, part, adjust }).expect("one's own");
+        assert_eq!(r.spot(hat), Spot::Worn { by: A, part, adjust });
+
+        // Off into a hand, or down; a full hand doesn't take it.
+        r.take(A, hat, RIGHT).expect("one's own");
+        assert_eq!(r.spot(hat), held(A, RIGHT, None));
+        assert!(r.take(A, other, RIGHT).is_err(), "full");
+        let far = Place {
+            pos: Pose::root_from_metres([9.0, 10.0, 0.0]),
+            rot: 0,
+        };
+        assert!(
+            r.ask(
+                A,
+                Request::PutDown {
+                    thing: other,
+                    place: far
+                }
+            )
+            .is_err()
+        );
+        let down = r.put(A, other).expect("takes it off");
+        assert_eq!(down.things[0].spot, Spot::Lying(place(0.5, 10.0)));
+        // The owner may put away what another wears; who is not there wears nothing.
+        r.put(A, hat).expect("lets go");
+        r.take(B, hat, LEFT).expect("lies there");
+        r.wear(B, hat, Part::Head).expect("holds it");
+        r.ask(A, Request::PutAway { thing: hat }).expect("owns it");
+        assert!(r.wear(NOWHERE, other, Part::Head).is_err());
+        assert!(r.wear(A, hat, Part::Head).is_err(), "gone");
+    }
+
+    #[test]
+    fn who_leaves_takes_off_what_others_own_and_leaves_them_what_they_wear() {
+        let mut r = Room::new();
+        let [lent, own, given] = [r.spawn(B), r.spawn(A), r.spawn(A)];
+        for (who, thing, part) in [(A, lent, Part::Head), (A, own, Part::Face), (B, given, Part::Head)] {
+            r.take(who, thing, LEFT).expect("lies there");
+            r.wear(who, thing, part).expect("holds it");
+        }
+        let change = r.leave(A);
+        assert_eq!(change.gone, [own]);
+        let of = |id| r.thing(id).map(|t| (t.owner, t.spot));
+        assert_eq!(of(given), Some((B, worn(B, Part::Head))));
+        let rot = rotation::encode([0.0, 0.0, 0.0, 1.0]);
+        let pos = Pose::root_from_metres([0.0, 10.0, 0.0]);
+        assert_eq!(of(lent), Some((B, Spot::Lying(Place { pos, rot }))));
     }
 
     #[test]
@@ -680,7 +800,8 @@ mod tests {
     }
 
     /// Clients that are told now and then what changed, or join now and then, know the whole table each time, and so does who
-    /// was refused something. No two things are in one hand, whatever is asked in whatever order.
+    /// was refused something. No two things are in one hand or on one part of a body, whatever is asked in
+    /// whatever order.
     #[test]
     fn who_hears_the_changes_knows_the_table() {
         let mut state = 0x9e37_79b9_7f4a_7c15u64;
@@ -692,7 +813,7 @@ mod tests {
         };
         let mut r = Room::new();
         let mut known: BTreeMap<_, BTreeMap<_, _>> = [A, B, C, NOWHERE].map(|p| (p, BTreeMap::new())).into();
-        let (mut done, mut left) = (0, 0);
+        let (mut done, mut left, mut dressed) = (0, 0, 0);
         for _ in 0..50_000 {
             let who = PlayerId(1 + roll(4) as u16);
             let thing = ThingId((r.table.next).wrapping_sub(roll(12) as u16));
@@ -712,10 +833,15 @@ mod tests {
                 2 => _ = known.insert(who, r.table.all().things.into_iter().map(|t| (t.id, t)).collect()),
                 3..20 => _ = stands.insert(who, stand(roll(8) as f32, 1500)),
                 n => {
-                    let request = match n % 8 {
+                    let request = match n % 9 {
                         0 => Request::Spawn { item: 1, place },
                         1 => Request::PutAway { thing },
                         2 | 3 => Request::PutDown { thing, place },
+                        4 => Request::Wear {
+                            thing,
+                            part: Part::ALL[roll(3) as usize],
+                            adjust: ADJUST,
+                        },
                         _ => Request::Take {
                             thing,
                             grip: grip(hand, 0.1),
@@ -744,7 +870,7 @@ mod tests {
             let hands: Vec<_> = (r.table.things.values())
                 .filter_map(|t| match t.at {
                     At::Held { hold, waits } => Some([Some(hold), waits]),
-                    At::Lying(_) => None,
+                    At::Lying(_) | At::Worn { .. } => None,
                 })
                 .flatten()
                 .flatten()
@@ -754,9 +880,24 @@ mod tests {
             different.sort();
             different.dedup();
             assert_eq!(different.len(), hands.len(), "a hand with two things");
+            let mut parts: Vec<_> = (all.iter())
+                .filter_map(|t| match t.spot {
+                    Spot::Worn { by, part, .. } => Some((by, part)),
+                    _ => None,
+                })
+                .collect();
+            let worn = parts.len();
+            dressed = dressed.max(worn);
+            parts.sort();
+            parts.dedup();
+            assert_eq!(parts.len(), worn, "a part with two things");
             let here = |p| r.stands.contains_key(p);
             assert!(hands.iter().all(|(p, _)| here(p)) && all.iter().all(|t| here(&t.owner)));
+            assert!(parts.iter().all(|(p, _)| here(p)));
         }
-        assert!(done > 5000 && left > 50, "{done} requests done, {left} left");
+        assert!(
+            done > 5000 && left > 50 && dressed > 2,
+            "{done} requests done, {left} left, {dressed} worn"
+        );
     }
 }

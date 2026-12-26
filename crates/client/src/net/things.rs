@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use civbb_protocol::PlayerId;
-use civbb_protocol::thing::{Hand, Item, MAX_THINGS, Spot, Thing, ThingId};
+use civbb_protocol::thing::{Hand, Item, MAX_THINGS, Part, Spot, Thing, ThingId};
 
 /// Most things one player may make, as the node counts.
 pub const PER_PLAYER: usize = 8;
@@ -51,6 +51,12 @@ impl Things {
     pub fn held(&self, who: PlayerId, hand: Hand) -> Option<ThingId> {
         let holds = |t: &&Thing| matches!(t.spot, Spot::Held { by, grip, .. } if by == who && grip.hand == hand);
         self.all.values().find(holds).map(|t| t.id)
+    }
+
+    /// What `who` wears on `part`.
+    pub fn worn(&self, who: PlayerId, on: Part) -> Option<ThingId> {
+        let wears = |t: &&Thing| matches!(t.spot, Spot::Worn { by, part, .. } if by == who && part == on);
+        self.all.values().find(wears).map(|t| t.id)
     }
 
     /// Whether this player can make nothing more.
