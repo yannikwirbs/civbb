@@ -333,8 +333,8 @@ fn test() -> Result<(), String> {
     Ok(())
 }
 
-/// The gate of a sprint worker (ADR 0238): the tests of crates that differ from `main` and of those that depend on them, without the ones
-/// that wait in real time. `main` runs everything before a push, so this one is not noted as passed.
+/// The gate of a sprint worker (ADR 0238): the tests of crates that differ from `main` and of those that depend on them, without the
+/// slow ones. `main` runs everything before a push, so this one is not noted as passed.
 fn quick() -> Result<(), String> {
     let start = std::time::Instant::now();
     let base = quiet("git", &["merge-base", "main", "HEAD"])?;
@@ -361,7 +361,7 @@ fn quick() -> Result<(), String> {
     codemap(true)?;
     shaders(true)?;
     eprintln!(
-        "xtask: quick ci passed ({tests}) in {:.0} s; not run: the tests that wait in real time (.config/nextest.toml)",
+        "xtask: quick ci passed ({tests}) in {:.0} s; not run: the slow tests (profile `quick` in .config/nextest.toml)",
         start.elapsed().as_secs_f32()
     );
     Ok(())

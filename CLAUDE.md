@@ -45,7 +45,7 @@ Use these helpers, not raw command lines: each prints one line on success and on
 - Build: `cargo build --workspace` (dev profile: workspace crates at opt-level 1, dependencies at 2). `--release` only for timings.
 - Quick test: `cargo xtask test` (crates changed since `HEAD` and their dependents). One test file: `cargo test -p <crate> --test all <file>:: --quiet`
   (ADR 0208; a new test file is a `mod` line in the crate's `tests/all.rs`).
-- `cargo xtask ci --quick` is for sprint workers only (ADR 0238): crates that differ from `main`, without the tests that wait in real time.
+- `cargo xtask ci --quick` is for sprint workers only (ADR 0238): crates that differ from `main`, without the slow tests.
 - Full gate before every commit: `cargo fmt --all && cargo xtask ci`. `.githooks/pre-push` runs it on push,
   except for exactly the tree it last passed on (ADR 0206; once per clone: `git config core.hooksPath .githooks`).
 - Unity: `tools/unity-batch.sh <project> <Class.Method> [args]` (the method must exit itself; `Muscles.Record` still needs `unity run`).
