@@ -104,3 +104,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0221: the end of 0210 (the cache from the hub has a limit and a folder of its own) and, with a hub, 0181's copy of the viewer's own packages.
 - 0223: 0215's consequence that somebody inside an instance stays, and 0213's that #191 has to end the seat.
 - 0224: the last sentence of 0025's point 2 (`_MainTex_ST` moves the base colour texture only).
+- 0222 adds to 0217 and 0219 (how the client takes, shows and names things; their table without a node).

@@ -33,3 +33,7 @@ Read before working in `civbb-client` or `civbb-xr`.
 - `menu_system` already has `ResMut<Input>` through `voice::Controls` (`controls.input`): a second one compiles, but bevy panics at
   the first frame (B0002). A node forwards voices only to clients that have sent a pose: a test listener sends one first.
 - Freeing 100 MB takes tens of milliseconds on Windows: drop packages off the frame thread (`package::free`, #249).
+- To look at a scene without a window: a temporary test in `gpu.rs` with `Renderer::headless`, `draw` and `read_last`. A new `Gpu` per
+  `Runtime` (entity keys repeat between worlds and `draw.rs` panics), and set `Camera::fov_y`, or the image is black (#298).
+- Tests with several clients: wait for a state in every client before the next key press; one may still have the old state and ignore
+  the key (#298).
