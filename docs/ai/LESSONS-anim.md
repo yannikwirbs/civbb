@@ -135,3 +135,7 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
 - Random controllers against Unity found rules that hand-made cases missed. The generator is `scratch/278/gen.py` in the worktree `slot-a`; compare
   with `CIVBB_MACHINES=<path without extension>` and the ignored test `a_recording_of_machines` (#278).
 - A transition of a state to itself with duration 0 cannot be seen in a recording: give it a duration (#278).
+- `unity-dialect-1.gltf` as a base for playing a state: remove `X_dynamics` and `X_contacts` (they write `Toggle` every step), and set the
+  copied transitions' `interruption` to `None` (an unordered `Source` restarts the fade in every frame its conditions hold) (#293).
+- A rule that compares two animated values must not decide by their current values: they can meet for one frame and stay together. Decide by
+  something no curve changes (#293).
