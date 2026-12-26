@@ -172,3 +172,35 @@ fn curves_without_a_target_are_reported() {
     assert_eq!(reasons, ["no material on the renderer has the field"]);
     assert!(b.bindings.is_empty());
 }
+
+/// The shaded side follows the base texture's tiling by the texture and UV set, not by the tiling it happens to have.
+#[test]
+fn a_shaded_side_on_the_base_texture_is_tiled_with_it() {
+    let slot = |texture, uv_set, scale_offset| {
+        Some(TextureSlot {
+            texture,
+            uv_set,
+            scale_offset,
+        })
+    };
+    let st = [2.0, 0.5, 0.25, 0.125];
+    let mut m = civbb_corpus::generate(&civbb_corpus::lean()).materials.swap_remove(0);
+    let sides = |m: &mut Material, shade| {
+        let MaterialModel::Toon(t) = &mut m.model else {
+            unreachable!()
+        };
+        (t.base_color_tex, t.shade_tex) = (slot(0, 0, st), shade);
+        for c in 0..4 {
+            assert!(material::set(m, F::BaseColorTransform, c, f32::from(c)));
+        }
+        let MaterialModel::Toon(t) = &m.model else {
+            unreachable!()
+        };
+        assert_eq!(t.base_color_tex, slot(0, 0, [0.0, 1.0, 2.0, 3.0]));
+        t.shade_tex
+    };
+    assert_eq!(sides(&mut m, slot(0, 0, st)), slot(0, 0, [0.0, 1.0, 2.0, 3.0]));
+    for other in [slot(1, 0, st), slot(0, 1, st), None] {
+        assert_eq!(sides(&mut m, other), other);
+    }
+}

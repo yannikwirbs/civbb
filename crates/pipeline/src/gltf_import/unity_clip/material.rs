@@ -12,6 +12,7 @@ use civbb_format::material::{Material, MaterialField, MaterialModel};
 use civbb_format::math::Vec3;
 use civbb_format::mesh::{Mesh, MeshIndex};
 
+use super::super::Importer;
 use super::super::material::{mtoon0_saved, mtoon0_shade};
 use super::super::unity_material::{Family, curve_field};
 use super::Scope;
@@ -439,48 +440,75 @@ pub(super) fn cut(keys: &[Key], times: &[f32]) -> Vec<Key> {
     times.iter().map(key).collect()
 }
 
-/// A loss per toon material whose `_MainTex_ST` a clip animates: the model moves only the base texture, the shaders also what
-/// the shaded side takes from it, MToon 0.x every texture but the matcap, and lilToon what it samples at `uvMain`.
-pub(super) fn moved_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
+/// The materials whose base texture's tiling `clips` animate.
+fn moved(clips: &[Clip], meshes: &[Mesh]) -> BTreeSet<u32> {
     let moved: BTreeSet<MeshIndex> = (clips.iter().flat_map(|c| &c.curves))
         .filter_map(|c| material(&c.target))
         .filter(|m| m.1 == MaterialField::BaseColorTransform)
         .map(|m| m.0)
         .collect();
-    let drawn = moved.iter().flat_map(|&m| &s.meshes[m as usize].submeshes);
-    let materials: BTreeSet<u32> = drawn.map(|s| s.material).collect();
+    let drawn = moved.iter().flat_map(|&m| &meshes[m as usize].submeshes);
+    drawn.map(|s| s.material).collect()
+}
+
+impl Importer<'_> {
+    /// Gives the shaded sides that would follow the base texture `clips` move, but have a tiling of their own, a copy of
+    /// that texture: by another index they stay (ADR 0224).
+    pub(in crate::gltf_import) fn own_shades(&mut self, clips: &[Clip]) {
+        let mut copies: HashMap<u32, u32> = HashMap::new();
+        for i in moved(clips, &self.meshes) {
+            let family = self.families.get(i as usize).copied().flatten();
+            let MaterialModel::Toon(t) = &mut self.materials[i as usize].model else {
+                continue;
+            };
+            let own = family == Some(Family::Uts2 { own_shade: true }) || t.shade_tex != t.base_color_tex;
+            if !(own && t.shade_follows_base()) {
+                continue;
+            }
+            if let Some(shade) = &mut t.shade_tex {
+                shade.texture = *copies.entry(shade.texture).or_insert_with(|| {
+                    self.textures.push(self.textures[shade.texture as usize].clone());
+                    self.textures.len() as u32 - 1
+                });
+            }
+        }
+    }
+}
+
+/// A loss per toon material whose `_MainTex_ST` a clip animates: the model moves the base texture and a shaded side that takes
+/// it, MToon 0.x every texture but the matcap, and lilToon what it samples at `uvMain`.
+pub(super) fn moved_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
     let loss = |i: u32| {
         let m = &s.materials[i as usize];
         let MaterialModel::Toon(t) = &m.model else { return None };
-        let same = t.base_color_tex.is_some() && t.shade_tex == t.base_color_tex;
+        let shade = t.shade_tex.is_some() && !t.shade_follows_base();
         let bump = ("_BumpMap", t.normal.is_some());
         let width = t.outline.is_some_and(|o| o.width_tex.is_some());
         let others = match s.families.get(i as usize).copied().flatten() {
             Some(Family::MToon) => vec![
-                ("_ShadeTexture", t.shade_tex.is_some()),
+                ("_ShadeTexture", shade),
                 bump,
                 ("_EmissionMap", t.emission.is_some_and(|e| e.tex.is_some())),
                 ("_OutlineWidthTexture", width),
             ],
             Some(Family::LilToon(_)) => vec![
-                ("the shaded side", same),
-                ("_ShadowColorTex", t.shade_tex.is_some() && !same),
+                ("_ShadowColorTex", shade),
                 bump,
                 ("_MatCapBlendMask", t.matcaps.iter().any(|m| m.mask_tex.is_some())),
                 ("_OutlineWidthMask", width),
             ],
-            _ => vec![("the shaded side", same)],
+            _ => return None,
         };
         let still: Vec<&str> = others.into_iter().filter(|o| o.1).map(|o| o.0).collect();
         (!still.is_empty()).then(|| {
             let still = still.join(", ");
             format!(
-                "material `{}`: the animated _MainTex_ST moves _MainTex only, not {still}",
+                "material `{}`: the animated _MainTex_ST moves _MainTex, not {still}",
                 m.name
             )
         })
     };
-    materials.into_iter().filter_map(loss).collect()
+    moved(clips, s.meshes).into_iter().filter_map(loss).collect()
 }
 
 fn sum(a: &Key, b: &Key) -> Key {

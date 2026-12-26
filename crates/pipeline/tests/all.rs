@@ -12,6 +12,7 @@ mod gltf_material;
 mod item;
 mod lod;
 mod machines;
+mod main_tiling;
 mod material_records;
 mod merge;
 mod native_fixtures;

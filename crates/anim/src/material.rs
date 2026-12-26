@@ -13,17 +13,20 @@ pub fn get(m: &Material, field: MaterialField) -> Option<[f32; 4]> {
     Some(out)
 }
 
-/// Sets one component of the field; the others are left as they are. Returns whether the material has the field.
+/// Sets one component of the field; the others are left as they are. Returns whether the material has the field. A shaded
+/// side that takes the base texture is tiled as that is (ADR 0224).
 pub fn set(m: &mut Material, field: MaterialField, component: u8, value: f32) -> bool {
-    match place(m, field) {
-        Some(v) => {
-            if let Some(c) = v.get_mut(component as usize) {
-                *c = value;
-            }
-            true
-        }
-        None => false,
+    let Some(v) = place(m, field) else { return false };
+    if let Some(c) = v.get_mut(component as usize) {
+        *c = value;
     }
+    if field == MaterialField::BaseColorTransform
+        && let MaterialModel::Toon(t) = &mut m.model
+        && t.shade_follows_base()
+    {
+        t.shade_tex = t.base_color_tex;
+    }
+    true
 }
 
 /// Where a field lives in a material.

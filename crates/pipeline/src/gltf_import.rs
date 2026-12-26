@@ -145,6 +145,7 @@ pub fn import(
         ));
     }
     im.native_nodes_and_materials()?;
+    im.own_shades(native.as_ref().map_or(&[], |n| &n.clips));
     let others = [source.as_ref().map(|s| &s.clips), native.as_ref().map(|n| &n.clips)];
     im.tangents(others.into_iter().flatten().chain([&clips]).flatten())?;
     im.node_scales();

@@ -38,7 +38,7 @@ pub(in crate::gltf_import) fn bound_hdr(x: &XToonMaterial, m: &Material) -> Vec<
     let names = match family(x) {
         Family::LilToon(_) | Family::Poiyomi => vec![emission],
         Family::MToon => vec![emission, ("_RimColor", MaterialField::RimColor)],
-        Family::Uts2 => vec![("_Emissive_Color", MaterialField::Emission)],
+        Family::Uts2 { .. } => vec![("_Emissive_Color", MaterialField::Emission)],
         _ => Vec::new(),
     };
     let bound = |(name, field): (&str, MaterialField)| {
