@@ -344,6 +344,34 @@ fn uts2_shades_with_the_main_texture_where_it_says_so() {
     assert_eq!(shade(json!({"ints": {"_Use_BaseAs1st": 1}})), main);
 }
 
+/// `_1st_ShadeMap ("1st_ShadeMap", 2D) = "white"` and `lerp(tex2D(_1st_ShadeMap, ..), _MainTex_var, _Use_BaseAs1st)`: without a map
+/// UTS2 shades in the flat `_1st_ShadeColor`, unless it takes the main texture's sample.
+#[test]
+fn uts2_without_a_shade_map_shades_in_one_colour() {
+    let main = tex([2.0, 3.0, 0.25, 0.5]);
+    let empty = json!({"index": null, "scale_offset": [1, 1, 0, 0]});
+    for shader in ["DoubleShadeWithFeather", "ShadingGradeMap"] {
+        for textures in [
+            json!({"_MainTex": main}),
+            json!({"_MainTex": main, "_1st_ShadeMap": empty}),
+        ] {
+            let shade = |base_as_first: u32| {
+                let i = import_material(json!({"shader": format!("UnityChanToonShader/Toon_{shader}"),
+                    "floats": {"_Use_BaseAs1st": base_as_first}, "colors": {"_1st_ShadeColor": [1, 0, 0, 1]},
+                    "textures": textures}));
+                assert!(i.warnings.is_empty(), "{:?}", i.warnings);
+                let t = toon(&i.avatar.materials[0]);
+                assert_eq!((t.shade_color, i.avatar.textures.len()), ([1.0, 0.0, 0.0], 1));
+                (t.shade_tex, t.base_color_tex)
+            };
+            let (flat, base) = shade(0);
+            assert!(flat.is_none() && base.is_some(), "{shader} {textures}");
+            let (followed, base) = shade(1);
+            assert_eq!(followed, base, "{shader} {textures}");
+        }
+    }
+}
+
 /// `_OUTLINE_POS` doubles the width (`UCTS_Outline.cginc`); its direction is reported.
 #[test]
 fn uts2_outline_by_position_is_twice_as_wide() {

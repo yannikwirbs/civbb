@@ -655,9 +655,14 @@ impl Importer<'_> {
         let base = p.color("_BaseColor", WHITE);
         let mut t = plain_toon(base, main);
         t.shade_color = p.rgb("_1st_ShadeColor", WHITE);
-        if own_shade {
-            t.shade_tex = self.unity_slot(x, "_1st_ShadeMap", srgb).or(main);
-        }
+        // `_Use_BaseAs1st` takes the main texture's sample; the map is white where none is set, so the shade one flat colour.
+        t.shade_tex = if p.on("_Use_BaseAs1st") {
+            main
+        } else if own_shade {
+            self.unity_slot(x, "_1st_ShadeMap", srgb).or(main)
+        } else {
+            None
+        };
         // Fully shaded below `step - feather` in half-Lambert terms, fully lit above `step`
         // (`UCTS_DoubleShadeWithFeather.cginc`); MToon's shift and toony for that ramp, as lilToon's.
         let (step, feather) = (p.f("_BaseColor_Step", 0.5), p.f("_BaseShade_Feather", 0.0001));

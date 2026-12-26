@@ -132,7 +132,7 @@ fn a_scrolling_texture_moves_on_both_sides() {
         material("Somebody/Else", json!({}), main.clone()),
         material(
             "UnityChanToonShader/Toon_DoubleShadeWithFeather",
-            json!({}),
+            json!({"_Use_BaseAs1st": 1}),
             main.clone(),
         ),
         material(
