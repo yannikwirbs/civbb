@@ -12,8 +12,9 @@ import sys
 import tempfile
 from datetime import datetime
 
-# From here on nothing new starts. The owner chose 90 (ADR 0237 had 80). A full 5-hour window was worth about $65 at list prices (2026-12-26).
-FULL = {"five_hour": 90, "seven_day": 95}
+# From here on nothing new starts. A full 5-hour window was worth about $65 at list prices (2026-12-26): the rest covers three running workers
+# and their merges (ADR 0237).
+FULL = {"five_hour": 80, "seven_day": 95}
 
 
 def windows():
