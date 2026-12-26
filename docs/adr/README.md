@@ -110,3 +110,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0228 adds to 0226 (who sees where a friend is) and 0216 (the minute's request also says who is there); 0204's consequence that a guest
   stays one until the instance closes.
 - 0225 adds to 0217, 0219 and 0222 (things are worn too; wire 6, format 39).
+- 0231: 0226's points 7 and 9 (a lock lets in moderators too, and not only the owner kicks, bans and locks).

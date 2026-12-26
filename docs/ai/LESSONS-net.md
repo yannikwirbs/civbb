@@ -38,3 +38,5 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   (#311).
 - A request on the control stream can also overtake the first pose, and the node ignores requests of a player without one: tests wait for
   several sent poses, not for `sent > 0` (#299).
+- The hub's test client checks every answer against `openapi.json`, and each schema there needs a `"type"`, also beside an `enum` (#312).
+- The lying hub in `hub-client/tests/lies.rs` resets the connection on a `PUT` without a body: test refusals there with `DELETE` or `POST` (#312).
