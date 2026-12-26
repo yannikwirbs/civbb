@@ -288,6 +288,10 @@ async fn requests_too_early_too_many_or_from_nowhere_change_nothing() {
     // It has sent no pose.
     ask(&mut c, spawn).await;
     ask(&mut c, Request::Clear).await;
+    // Poses are datagrams and can overtake requests: only the answer to one about a thing shows that all before it were seen.
+    let none = ThingId(7);
+    ask(&mut c, Request::PutAway { thing: none }).await;
+    c.expect(ServerControl::ThingsGone { things: vec![none] }).await;
     stands(&c, 0.0).await;
     // Far over the rate: some are done, most are dropped, and it stays connected.
     for _ in 0..200 {
