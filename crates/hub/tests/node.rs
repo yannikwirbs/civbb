@@ -18,6 +18,8 @@ pub struct State {
     pub open: BTreeMap<u64, u32>,
     /// The accounts it was asked to remove, after `<number>/` from one instance.
     pub removed: Vec<String>,
+    /// Which accounts are in which instance, by its number; `None`: it is a node from before ADR 0228, which does not say.
+    pub who: Option<Vec<(u64, String)>>,
     /// It takes requests and closes the connection without an answer.
     pub away: bool,
     /// What happens before it opens the next instance.
@@ -111,9 +113,14 @@ fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
             (204, String::new())
         }
         ("GET", None) => {
-            let all = state.open.iter();
-            let all =
-                all.map(|(n, players)| json!({ "instance": n, "players": players, "max_players": 8, "address": "" }));
+            let all = state.open.iter().map(|(n, players)| {
+                let mut one = json!({ "instance": n, "players": players, "max_players": 8, "address": "" });
+                if let Some(who) = &state.who {
+                    let accounts = who.iter().filter(|(i, _)| i == n).map(|(_, a)| a.as_str());
+                    one["accounts"] = accounts.collect();
+                }
+                one
+            });
             (200, all.collect::<serde_json::Value>().to_string())
         }
         _ => panic!("{first}"),

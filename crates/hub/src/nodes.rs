@@ -20,6 +20,7 @@ use tokio::net::TcpStream;
 
 use crate::credentials;
 use crate::error::Error;
+use crate::whereabouts::There;
 
 /// How long a node may take to answer: less than a request to the hub itself may.
 const WAIT: Duration = Duration::from_secs(3);
@@ -72,6 +73,16 @@ struct Players {
     instance: u64,
     /// Those whose line was lost count while their seats are kept (ADR 0213).
     players: u32,
+    /// Their accounts. A node from before ADR 0228 does not say.
+    accounts: Option<Vec<String>>,
+}
+
+/// Who is in a node's instances.
+pub struct Inside {
+    /// The ids of the instances that have players.
+    pub busy: HashSet<String>,
+    /// Which accounts are where, if the node says so.
+    pub who: Option<There>,
 }
 
 /// What a node answers when an instance is open.
@@ -163,16 +174,30 @@ impl Node {
         }
     }
 
-    /// The ids of the instances that have players.
-    pub async fn busy(&self) -> Result<HashSet<String>, Error> {
+    /// Who is in its instances.
+    pub async fn inside(&self) -> Result<Inside, Error> {
         let (status, answer) = self.ask(Method::GET, "/instances", None).await?;
         let wrong = |why: String| Error::Internal(format!("node {:?}: its instances: {why}", self.name));
         if status != StatusCode::OK {
             return Err(wrong(format!("it answered {status}")));
         }
         let all: Vec<Players> = serde_json::from_slice(&answer).map_err(|e| wrong(e.to_string()))?;
-        let busy = all.iter().filter(|i| i.players > 0);
-        Ok(busy.map(|i| hex::encode(&i.instance.to_be_bytes())).collect())
+        let (mut busy, mut who) = (HashSet::new(), Some(There::new()));
+        for i in all {
+            let id = hex::encode(&i.instance.to_be_bytes());
+            match (&mut who, i.accounts) {
+                (Some(who), Some(accounts)) => {
+                    for account in accounts {
+                        who.entry(account).or_default().push(id.clone());
+                    }
+                }
+                _ => who = None,
+            }
+            if i.players > 0 {
+                busy.insert(id);
+            }
+        }
+        Ok(Inside { busy, who })
     }
 
     async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<(StatusCode, Vec<u8>), Error> {

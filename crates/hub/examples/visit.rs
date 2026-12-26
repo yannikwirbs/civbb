@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use civbb_hub_client::{Hub, Link, device_key};
+use civbb_hub_client::{Hub, Kind, Link, device_key};
 use civbb_protocol::hex;
 use serde_json::json;
 
@@ -55,7 +55,7 @@ fn visit() -> Result<(), Box<dyn Error>> {
         Some(link) => hub.enter(&link)?,
         None => match hub.instances()?.into_iter().next() {
             Some(first) => first,
-            None => hub.open_instance()?,
+            None => hub.open_instance(Kind::InviteOnly)?,
         },
     };
     println!("instance of {} on {}", instance.owner.name, instance.node);

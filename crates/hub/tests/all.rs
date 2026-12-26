@@ -8,5 +8,6 @@ mod library;
 mod node;
 mod owners;
 mod packages;
+mod presence;
 mod removal;
 mod tidy;

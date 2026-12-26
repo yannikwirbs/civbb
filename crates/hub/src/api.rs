@@ -46,6 +46,7 @@ fn routes() -> Vec<Route> {
         ("post", "/v1/sessions", post(sign_in)),
         ("delete", "/v1/session", delete(sign_out)),
         ("get", "/v1/account", get(account)),
+        ("patch", "/v1/account", patch(hide)),
         ("delete", "/v1/account", delete(devices::delete_account)),
         ("post", "/v1/device-codes", post(devices::ask)),
         ("get", "/v1/devices", get(devices::list)),
@@ -67,6 +68,7 @@ fn routes() -> Vec<Route> {
         ("post", "/v1/instances/{id}/links", post(instances::link)),
         ("post", "/v1/instances/{id}/tokens", post(instances::token)),
         ("post", "/v1/guests", post(instances::enter)),
+        ("delete", "/v1/guests/{id}", delete(instances::leave)),
         ("get", PACKAGES, get(packages::list)),
         ("post", PACKAGES, post(packages::upload)),
         ("get", "/v1/packages/{id}", get(packages::download)),
@@ -249,8 +251,32 @@ async fn sign_out(State(hub): State<Arc<Hub>>, me: Me) -> Result<StatusCode, Err
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn account(me: Me) -> Json<Account> {
-    Json(me.account)
+/// An account, as only its owner sees it.
+#[derive(Serialize)]
+struct Own {
+    #[serde(flatten)]
+    account: Account,
+    hidden: bool,
+}
+
+async fn account(State(hub): State<Arc<Hub>>, me: Me) -> Result<Json<Own>, Error> {
+    let id = me.account.id.clone();
+    let hidden = hub.db(move |db| db.hidden(&id)).await?;
+    let account = me.account;
+    Ok(Json(Own { account, hidden }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Hide {
+    hidden: bool,
+}
+
+async fn hide(State(hub): State<Arc<Hub>>, me: Me, Body(Hide { hidden }): Body<Hide>) -> Result<Json<Own>, Error> {
+    let id = me.account.id.clone();
+    hub.db(move |db| db.hide(&id, hidden)).await?;
+    let account = me.account;
+    Ok(Json(Own { account, hidden }))
 }
 
 #[derive(Serialize)]
@@ -277,7 +303,9 @@ struct Friends {
 }
 
 async fn friends(State(hub): State<Arc<Hub>>, me: Me) -> Result<Json<Friends>, Error> {
-    let friends = hub.db(move |db| db.friends(&me.account.id)).await?;
+    let all = hub.clone();
+    let list = move |db: &mut crate::db::Db| db.friends(&me.account.id, |who| all.whereabouts.of(who), now());
+    let friends = hub.db(list).await?;
     Ok(Json(Friends { friends }))
 }
 

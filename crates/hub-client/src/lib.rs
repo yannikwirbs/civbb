@@ -19,8 +19,8 @@ use ureq::{Agent, Body};
 mod friends;
 mod instances;
 
-pub use friends::{Account, Friend, State};
-pub use instances::{Instance, Link, Ticket};
+pub use friends::{Account, Friend, InviteCode, Presence, State};
+pub use instances::{Instance, Kind, Link, Ticket};
 
 /// Bytes of a package at most.
 pub const PACKAGE: u64 = 256 << 20;
@@ -60,7 +60,7 @@ pub enum Error {
 }
 
 impl Error {
-    /// How long to wait before trying the same again, if that may help.
+    /// How long to wait before trying the same again, if that may help. Not after `kicked`: whether to come back is for the player to say.
     pub fn again(&self) -> Option<Duration> {
         let a_little = Duration::from_secs(2);
         match self {
@@ -84,7 +84,7 @@ impl Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Refused { code, reason, .. } => {
+            Error::Refused { code, reason, after } => {
                 let why = match code.as_str() {
                     "invite" => "the invite code is wrong, used, or too old",
                     "name" => "a name has 3 to 20 letters, digits and underscores, without accents or spaces",
@@ -93,7 +93,10 @@ impl std::fmt::Display for Error {
                     "link" => "the link leads to no open instance, has let in as many as it may, or is too old",
                     "node_full" => "there is no room for another instance now",
                     "node_unreachable" => "the server for instances does not answer",
-                    "yourself" => "this is your own name",
+                    "yourself" => "this is your own account",
+                    "banned" => "the owner of the instance keeps you out",
+                    "kicked" => "the owner of the instance had you leave",
+                    "locked" => "the instance is locked: only its owner gets in now",
                     "too_many" => "there are as many already as the hub allows",
                     "too_large" => "the package is larger than the hub takes",
                     "full" => "the account has as many packages, or as large ones, as it may: remove one first",
@@ -110,6 +113,9 @@ impl std::fmt::Display for Error {
                     "" => write!(f, "the hub refuses: {}", plain(code))?,
                     why => f.write_str(why)?,
                 }
+                if let ("kicked", Some(after)) = (code.as_str(), after) {
+                    write!(f, ": you can come back in {} min", after.as_secs().div_ceil(60))?;
+                }
                 reason.iter().try_for_each(|r| write!(f, ": {}", plain(r)))
             }
             Error::Unreachable(why) => write!(f, "the hub does not answer: {}", plain(why)),
@@ -124,6 +130,11 @@ impl std::error::Error for Error {}
 fn plain(text: &str) -> String {
     let start = text.chars().take(LINE);
     start.map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// Whether it is a code as hubs make them, which people read and pass on.
+fn is_code(code: &str) -> bool {
+    (1..=64).contains(&code.len()) && code.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
 
 /// The refusal with this code.
@@ -246,6 +257,17 @@ impl Hub {
         self.signed_in(|token| self.ask("DELETE", "/v1/account", token).map(|_| ()))
     }
 
+    /// Ends the session at the hub, if there is one. The next call that needs one makes a new one. If the hub does not answer, the session
+    /// is forgotten here and ends there by itself within the hour.
+    pub fn sign_out(&self) -> Result<(), Error> {
+        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let Some(token) = session else { return Ok(()) };
+        match self.ask("DELETE", "/v1/session", &token) {
+            Err(e) if !e.is("session") => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// The account's packages, newest first.
     pub fn packages(&self) -> Result<Vec<Package>, Error> {
         #[derive(Deserialize)]
@@ -344,10 +366,17 @@ impl Hub {
     }
 
     fn post(&self, path: &str, json: Option<&Value>, token: &str) -> Result<Response<Body>, Error> {
-        let request = self
-            .request("POST", path, token)
-            .header("Content-Type", "application/json");
-        let body = json.map(Value::to_string).unwrap_or_default();
+        self.send_json("POST", path, json.unwrap_or(&Value::Null), token)
+    }
+
+    /// Sends `json`, or nothing instead of a null.
+    fn send_json(&self, method: &str, path: &str, json: &Value, token: &str) -> Result<Response<Body>, Error> {
+        let request = (self.request(method, path, token)).header("Content-Type", "application/json");
+        let body = if json.is_null() {
+            String::new()
+        } else {
+            json.to_string()
+        };
         self.send(request, Some(body.as_bytes()), PATIENCE)
     }
 

@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -150,6 +151,11 @@ pub async fn enter(State(hub): State<Arc<Hub>>, me: Me, Body(link): Body<Enter>)
     ))
 }
 
+pub async fn leave(State(hub): State<Arc<Hub>>, me: Me, Path(id): Path<String>) -> Result<StatusCode, Error> {
+    hub.db(move |db| db.leave(&me.account.id, &id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// All a client needs to join.
 #[derive(Serialize)]
 pub struct Ticket {
@@ -189,5 +195,6 @@ pub async fn token(
         address: node.address.clone(),
         certificate: hex::encode(&node.certificate),
     };
+    (hub.whereabouts).coming(&node.name, &me.account.id, &id, Instant::now());
     Ok((StatusCode::CREATED, Json(ticket)))
 }

@@ -13,7 +13,7 @@ use crate::node::Node as Stub;
 use crate::removal::{Home, ask, error, joined, refused, ticket, until, wait_for};
 
 /// A new instance of that type.
-fn open(hub: &Server, token: &str, kind: &str) -> String {
+pub fn open(hub: &Server, token: &str, kind: &str) -> String {
     let open = Request::new("POST", "/v1/instances").token(token);
     let (status, instance) = hub.send(open.body(json!({ "type": kind })));
     assert_eq!((status, &instance["type"]), (201, &json!(kind)), "{instance}");

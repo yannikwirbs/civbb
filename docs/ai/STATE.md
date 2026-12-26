@@ -1031,8 +1031,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `#[path]`). By hand: `crates/hub/examples/visit.rs`.
 - The client's end of accounts, friends and instances (#305): `civbb-hub-client` `friends.rs` (`register`, `account`, `friends`, `ask_friend`,
   `accept_friend`, `remove_friend`) and `instances.rs` (`open_instance`, `instances`, `link`, `enter`, `ticket`, `close_instance`; `Link` is the
-  text people pass on). Ids are the protocol's types, checked while reading; `lib.rs` bounds texts (`plain`), lists (`few`) and waits. The hub
-  has no route for who is online or where a friend is, and none for a guest to leave. Tests: `hub/tests/library.rs`,
+  text people pass on), for owners `lock`, `kick`, `ban`, `unban`, `banned`; `leave`, `invite`, `sign_out`. Ids are the protocol's types,
+  checked while reading; `lib.rs` bounds texts (`plain`), lists (`few`) and waits. Tests: `hub/tests/library.rs`,
   `hub-client/tests/lies.rs` (a lying hub).
 - Devices and the end of an account (#277, ADR 0215): `db/devices.rs`, `api/devices.rs`. A device without an account posts name, key and
   signature to `/v1/device-codes` and shows the code (row in `device_requests`); a signed-in one of that account posts it to `/v1/devices`;
@@ -1052,7 +1052,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   `joining` and once more by `admitted`; what only the owner may goes by `owned`. `db/bans.rs`, `api/bans.rs`: `PATCH /v1/instances/{id}`,
   `DELETE …/players/{account}`, `GET|PUT|DELETE …/bans[/{account}]`. The node only removes. Missing: moderators, mute by the server, content
   limits, groups. Tests: `hub/tests/owners.rs`.
-- Empty instances (#279, ADR 0216): each round of `tidy.rs` asks every node for `GET /instances` (`Node::busy`); `Db::close_empty` keeps
+- Who is online (#311, ADR 0228): `GET /v1/friends` has `presence` and, if the viewer may join it, `instance` (`db/presence.rs`,
+  `Db::friends`; library: `Presence`). `whereabouts.rs`, in memory: `heard` what `tidy.rs` got from `Node::inside` (`accounts` in the node's
+  `GET /instances`), `coming` for each token given, `removed`. `accounts.hidden` (`PATCH /v1/account`; `Hub::hide`): looked up as nobody, so
+  like an offline friend in everything. Blocks (#204) must count in `Db::friends`. Tests: `hub/tests/presence.rs` (a real node; the stub's
+  `who`).
+- Empty instances (#279, ADR 0216): each round of `tidy.rs` asks every node for `GET /instances` (`Node::inside`); `Db::close_empty` keeps
   `instances.empty_since` and forgets what was empty for `Config::empty` (15 min); no answer clears it (`Db::unwatched`), and so does a join
   token (`Db::joining`). `Db::forget_instance` is the only way an instance goes: into `closing`. Tests: `hub/tests/tidy.rs`,
   `client/tests/hub.rs`.

@@ -366,7 +366,7 @@ mod tests {
         db.delete_account(&anna.id, 0).unwrap();
         assert!(matches!(db.delete_account(&anna.id, 0), Err(Error::Session)));
         assert_eq!(db.session("one", 0).unwrap(), None);
-        assert_eq!(db.friends(&ben.id).unwrap(), []);
+        assert_eq!(super::super::friends(&db.0, &ben.id).unwrap(), []);
         assert_eq!(db.closing().unwrap(), [("i".into(), "home".into())]);
         assert_eq!(db.instances(&ben.id, 0).unwrap().len(), 1);
         for (table, left) in [("accounts", 1), ("devices", 1), ("guests", 0), ("instances", 1)] {
