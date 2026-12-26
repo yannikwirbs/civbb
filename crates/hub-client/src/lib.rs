@@ -20,7 +20,7 @@ mod friends;
 mod instances;
 
 pub use friends::{Account, Friend, InviteCode, Presence, State};
-pub use instances::{Instance, Kind, Link, Ticket};
+pub use instances::{Instance, Kind, Link, Role, Ticket};
 
 /// Bytes of a package at most.
 pub const PACKAGE: u64 = 256 << 20;
@@ -97,6 +97,7 @@ impl std::fmt::Display for Error {
                     "banned" => "the owner of the instance keeps you out",
                     "kicked" => "the owner of the instance had you leave",
                     "locked" => "the instance is locked: only its owner gets in now",
+                    "protected" => "nobody can do this to the owner of the instance, and only the owner to a moderator",
                     "too_many" => "there are as many already as the hub allows",
                     "too_large" => "the package is larger than the hub takes",
                     "full" => "the account has as many packages, or as large ones, as it may: remove one first",

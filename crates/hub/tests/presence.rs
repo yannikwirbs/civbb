@@ -94,7 +94,9 @@ fn a_friend_is_joined_where_the_hub_says_and_who_hides_is_offline() {
     // She goes there by nothing but this answer.
     let to = text(&seen["instance"]["id"]);
     let mut her = joined(ticket(&hub, &anna, &to));
-    assert_eq!(told(&hub, &ben, "Anna")["instance"], seen["instance"]);
+    let mut his = seen["instance"].clone();
+    his["role"] = json!("owner");
+    assert_eq!(told(&hub, &ben, "Anna")["instance"], his);
     // Dora shows herself again.
     hide(&hub, &dora, false);
     assert_eq!(told(&hub, &anna, "Dora"), seen);

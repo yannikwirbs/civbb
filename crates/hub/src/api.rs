@@ -24,6 +24,7 @@ use crate::{Hub, now};
 mod bans;
 mod devices;
 mod instances;
+mod moderators;
 mod packages;
 
 /// The description of the API (OpenAPI 3.1), served as `/openapi.json`.
@@ -65,6 +66,13 @@ fn routes() -> Vec<Route> {
         ("get", "/v1/instances/{id}/bans", get(bans::list)),
         ("put", "/v1/instances/{id}/bans/{account}", put(bans::ban)),
         ("delete", "/v1/instances/{id}/bans/{account}", delete(bans::unban)),
+        ("get", "/v1/instances/{id}/moderators", get(moderators::list)),
+        ("put", "/v1/instances/{id}/moderators/{account}", put(moderators::name)),
+        (
+            "delete",
+            "/v1/instances/{id}/moderators/{account}",
+            delete(moderators::remove),
+        ),
         ("post", "/v1/instances/{id}/links", post(instances::link)),
         ("post", "/v1/instances/{id}/tokens", post(instances::token)),
         ("post", "/v1/guests", post(instances::enter)),

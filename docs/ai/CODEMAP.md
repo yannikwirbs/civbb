@@ -262,16 +262,18 @@ The hub: accounts with device keys, friends, instances on nodes that it signs jo
 Internal deps: civbb-format, civbb-protocol, civbb-texture
 
 - `examples/visit.rs`: Stands in for the client's front end (#276) when trying a hub by hand: makes an account or signs in, opens an instance or
-- `src/api/bans.rs`: The routes by which an instance's owner kicks, bans and locks (ADR 0226). The hub keeps it and gives no tokens; a node only removes.
+- `src/api/bans.rs`: The routes by which an instance's owner and moderators kick, ban and lock (ADRs 0226, 0231). The hub keeps it and gives no tokens; a
 - `src/api/devices.rs`: The routes of an account's devices, and of its end (ADR 0215).
 - `src/api/instances.rs`: The routes of instances: opening and closing them, links that invite, and tokens to join (ADR 0204).
+- `src/api/moderators.rs`: The routes by which an instance's owner names moderators and removes them (ADR 0231).
 - `src/api/packages.rs`: The routes of packages: uploading, listing, downloading and removing them (ADR 0210).
 - `src/api.rs`: The routes under `/v1` and what they do. `openapi.json` describes them for others; the tests hold the two together.
 - `src/check.rs`: Checks an uploaded package in a process of its own (ADRs 0152, 0210). `run` starts it, `answer` is what it does: it limits
 - `src/credentials.rs`: What proves who somebody is (ADR 0201): challenges, signatures of device keys, session tokens, invite codes.
-- `src/db/bans.rs`: What the owner of an instance does with those in it: kicks and bans, and the lock (ADR 0226).
+- `src/db/bans.rs`: What the owner and the moderators of an instance do with those in it: kicks and bans, and the lock (ADRs 0226, 0231).
 - `src/db/devices.rs`: The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215); and whom nodes have
 - `src/db/instances.rs`: Instances, who may join one by its type (ADR 0226), the links that invite to them, and the accounts that came by one (ADR 0204).
+- `src/db/moderators.rs`: Whom the owner of an instance names to rule over the others in it (ADR 0231).
 - `src/db/packages.rs`: Packages and who has them (ADR 0210). The files themselves are `crate::packages`'s.
 - `src/db/presence.rs`: Which friends are online and where, as far as somebody may know it (ADR 0228), and hiding from them.
 - `src/db.rs`: The database: its schema and every query. Plain SQL that PostgreSQL would take too (ADR 0151): ids, hashes and keys are
@@ -292,6 +294,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/devices.rs`: Devices of an account and its end (#277, ADR 0215): a code adds a device, removing one ends its sessions, the operator helps who
 - `tests/fetch.rs`: The hub's own client and the game's loader against a hub (#275, ADR 0210): one account uploads, another one's client finds the
 - `tests/library.rs`: The hub's client library against a hub (#305): from invite codes to a token each for the same instance, and to being friends.
+- `tests/moderators.rs`: What a moderator does to others in an instance, and the owner to a moderator (#312, ADR 0231), over HTTP and with a real node.
 - `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/owners.rs`: What an instance's type lets in, and how its owner kicks, bans and locks (#191, ADR 0226): refused by the hub, and out of the node, with
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
@@ -761,6 +764,7 @@ Internal deps: none
 - `docs/adr/0226-who-may-join-an-instance-and-whom-it-keeps-out.md`: 0226: The hub keeps an instance's type, bans and lock; a kick is a ban of five minutes
 - `docs/adr/0227-liltoon-lite-as-the-full-shader.md`: 0227: lilToon Lite is read as the full shader set to look like it; other shade images stay behind a moving tiling
 - `docs/adr/0228-a-friend-is-seen-where-one-may-go.md`: 0228: Friends see who is online, and where only if they may join; who hides is offline
+- `docs/adr/0231-a-moderator-is-a-friend-who-may-kick-ban-and-lock.md`: 0231: A moderator is a friend whom an instance's owner lets kick, ban and lock
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

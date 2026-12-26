@@ -30,6 +30,20 @@ pub enum Kind {
     InviteOnly,
 }
 
+/// What the account may do in an instance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Everything: it opened it.
+    Owner,
+    /// [`Hub::lock`], [`Hub::kick`], [`Hub::ban`], [`Hub::unban`], [`Hub::banned`] and [`Hub::moderators`] as in an own instance, and get in
+    /// while it is locked. Against the owner or another moderator it is refused as `protected`.
+    Moderator,
+    /// Join it, or what a newer hub calls by a name that this library doesn't know.
+    #[default]
+    Visitor,
+}
+
 /// An instance that the account may join.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Instance {
@@ -46,6 +60,9 @@ pub struct Instance {
     pub kind: Option<Kind>,
     /// Whether only its owner gets in now.
     pub locked: bool,
+    /// What the account may do there: which buttons to show. The hub checks each call all the same.
+    #[serde(default, deserialize_with = "role")]
+    pub role: Role,
 }
 
 /// What people pass on to invite to an instance: `https://hub.example.org/join#ABCD-EFGH-JKMN-PQRS`.
@@ -85,6 +102,12 @@ fn kind<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Kind>, D::Error> {
     Ok(known.ok())
 }
 
+fn role<'de, D: Deserializer<'de>>(from: D) -> Result<Role, D::Error> {
+    let name = String::deserialize(from)?;
+    let known: Result<Role, NoKind> = Role::deserialize(name.into_deserializer());
+    Ok(known.unwrap_or_default())
+}
+
 fn token<'de, D: Deserializer<'de>>(from: D) -> Result<Token, D::Error> {
     let token = hex::array(&String::deserialize(from)?).map(Token);
     token.ok_or_else(|| D::Error::custom("the token is none"))
@@ -115,6 +138,11 @@ fn path(id: InstanceId) -> String {
 /// The path of `who` in the bans of an instance.
 fn ban(id: InstanceId, who: AccountId) -> String {
     format!("{}/bans/{}", path(id), hex::encode(&who.0))
+}
+
+/// The path of `who` among the moderators of an instance.
+fn moderator(id: InstanceId, who: AccountId) -> String {
+    format!("{}/moderators/{}", path(id), hex::encode(&who.0))
 }
 
 impl Link {
@@ -197,6 +225,28 @@ impl Hub {
         let path = format!("{}/bans", path(id));
         let all: Bans = self.signed_in(|token| read(self.ask("GET", &path, token)?))?;
         few(all.accounts)
+    }
+
+    /// Who moderates the instance `id`, by name.
+    pub fn moderators(&self, id: InstanceId) -> Result<Vec<Account>, Error> {
+        #[derive(Deserialize)]
+        struct Moderators {
+            accounts: Vec<Account>,
+        }
+        let path = format!("{}/moderators", path(id));
+        let all: Moderators = self.signed_in(|token| read(self.ask("GET", &path, token)?))?;
+        few(all.accounts)
+    }
+
+    /// Makes `who`, a friend, a moderator of the account's own instance `id`, who may join it whatever its kind; ends a ban. Ends with the
+    /// friendship, a ban, or [`Hub::remove_moderator`]. `not_found` for everybody who is no friend.
+    pub fn name_moderator(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("PUT", &moderator(id, who), token).map(|_| ()))
+    }
+
+    /// `who` moderates the account's own instance `id` no more, but stays inside.
+    pub fn remove_moderator(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("DELETE", &moderator(id, who), token).map(|_| ()))
     }
 
     /// Makes the account a guest of the instance `id` no more: that is gone from its list, unless its kind lets it in anyway. Who is

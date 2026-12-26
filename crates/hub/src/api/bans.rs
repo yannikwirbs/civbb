@@ -1,4 +1,5 @@
-//! The routes by which an instance's owner kicks, bans and locks (ADR 0226). The hub keeps it and gives no tokens; a node only removes.
+//! The routes by which an instance's owner and moderators kick, ban and lock (ADRs 0226, 0231). The hub keeps it and gives no tokens; a
+//! node only removes.
 
 use std::sync::Arc;
 
@@ -24,11 +25,13 @@ pub async fn lock(
     Path(id): Path<String>,
     Body(Change { locked }): Body<Change>,
 ) -> Result<Json<Instance>, Error> {
-    Ok(Json(hub.db(move |db| db.lock(&me.account.id, &id, locked)).await?))
+    Ok(Json(
+        hub.db(move |db| db.lock(&me.account.id, &id, locked, now())).await?,
+    ))
 }
 
 /// The path of an account at an instance.
-type Whom = Path<(String, String)>;
+pub type Whom = Path<(String, String)>;
 
 impl Hub {
     async fn keep_out(&self, me: Me, Path((id, other)): Whom, for_good: bool) -> Result<StatusCode, Error> {
@@ -54,11 +57,11 @@ pub async fn unban(State(hub): State<Arc<Hub>>, me: Me, Path((id, other)): Whom)
 }
 
 #[derive(Serialize)]
-pub struct Bans {
-    accounts: Vec<Account>,
+pub struct Accounts {
+    pub accounts: Vec<Account>,
 }
 
-pub async fn list(State(hub): State<Arc<Hub>>, me: Me, Path(id): Path<String>) -> Result<Json<Bans>, Error> {
-    let accounts = hub.db(move |db| db.banned(&me.account.id, &id)).await?;
-    Ok(Json(Bans { accounts }))
+pub async fn list(State(hub): State<Arc<Hub>>, me: Me, Path(id): Path<String>) -> Result<Json<Accounts>, Error> {
+    let accounts = hub.db(move |db| db.banned(&me.account.id, &id, now())).await?;
+    Ok(Json(Accounts { accounts }))
 }

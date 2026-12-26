@@ -1,6 +1,6 @@
 # civbb-hub
 
-The hub (design doc §12b; ADRs 0151, 0201, 0204, 0210, 0215, 0216, 0226, 0228): one process with an HTTP API on SQLite that knows accounts, their devices and
+The hub (design doc §12b; ADRs 0151, 0201, 0204, 0210, 0215, 0216, 0226, 0228, 0231): one process with an HTTP API on SQLite that knows accounts, their devices and
 their friends, opens instances on nodes, signs the tokens to join them for whom their type and owner let in, and checks, signs and serves avatar packages. Glue crate:
 depends on `civbb-protocol`, `civbb-format` and `civbb-texture`. Licence: MIT OR Apache-2.0; no code from `civbb-node`, which is AGPL.
 

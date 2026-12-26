@@ -215,8 +215,8 @@
         }
       },
       "patch": {
-        "summary": "Lock or unlock an instance of the caller",
-        "description": "Of a locked one only its owner gets tokens. Those in it stay, and come back after a short loss of their connection, which takes no token; a token given out before still counts. Error: `not_found` (also for somebody else's).",
+        "summary": "Lock or unlock an instance",
+        "description": "For its owner and moderators. Of a locked one only they get tokens. Those in it stay, and come back after a short loss of their connection, which takes no token; a token given out before still counts. Errors: `not_found` (also for an instance where the caller is neither owner nor moderator), `kicked`.",
         "security": [{ "session": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Change" } } } },
         "responses": {
@@ -231,8 +231,8 @@
         { "name": "account", "in": "path", "required": true, "description": "The other account's id", "schema": { "$ref": "#/components/schemas/Id" } }
       ],
       "delete": {
-        "summary": "Kick an account out of an instance of the caller",
-        "description": "It leaves at once, and for 5 minutes the hub answers it `kicked`. Whether it was there is not said. Errors: `not_found` (no such account; also for somebody else's instance), `yourself`, `too_many` (500 kicked and banned).",
+        "summary": "Kick an account out of an instance",
+        "description": "For the instance's owner and moderators. It leaves at once, and for 5 minutes the hub answers it `kicked`. Whether it was there is not said. Errors: `not_found` (no such account; also for an instance where the caller is neither owner nor moderator), `yourself`, `protected` (the other one is the owner, or a moderator and the caller not the owner), `too_many` (500 kicked and banned), `kicked` (the caller is a moderator whom the owner kicked).",
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "Its node is told, at once or as soon as it answers" },
@@ -243,8 +243,8 @@
     "/v1/instances/{id}/bans": {
       "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
       "get": {
-        "summary": "Who is banned from an instance of the caller, by name",
-        "description": "Error: `not_found` (also for somebody else's).",
+        "summary": "Who is banned from an instance, by name",
+        "description": "For its owner and moderators. Errors: `not_found` (also for an instance where the caller is neither owner nor moderator), `kicked`.",
         "security": [{ "session": [] }],
         "responses": {
           "200": { "description": "All of them, without those who are only kicked", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Bans" } } } },
@@ -258,8 +258,8 @@
         { "name": "account", "in": "path", "required": true, "description": "The other account's id", "schema": { "$ref": "#/components/schemas/Id" } }
       ],
       "put": {
-        "summary": "Ban an account from an instance of the caller",
-        "description": "It leaves at once, and until the ban is lifted or the instance is closed the hub answers it `banned`, whatever the instance's type and whatever link it has. Banning again changes nothing. Errors: `not_found` (no such account; also for somebody else's instance), `yourself`, `too_many` (500 kicked and banned).",
+        "summary": "Ban an account from an instance",
+        "description": "For the instance's owner and moderators. It leaves at once, and until the ban is lifted or the instance is closed the hub answers it `banned`, whatever the instance's type and whatever link it has. A moderator whom the owner bans is none any more. Banning again changes nothing. Errors: `not_found` (no such account; also for an instance where the caller is neither owner nor moderator), `yourself`, `protected` (the other one is the owner, or a moderator and the caller not the owner), `too_many` (500 kicked and banned), `kicked` (the caller is a moderator whom the owner kicked).",
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "Its node is told, at once or as soon as it answers" },
@@ -268,10 +268,46 @@
       },
       "delete": {
         "summary": "Let an account back in that was banned or kicked",
-        "description": "What it could do before it can do again. Error: `not_found` (it is neither; also for somebody else's instance).",
+        "description": "For the instance's owner and moderators, whoever banned or kicked. What it could do before it can do again, except moderate after a ban. Errors: `not_found` (it is neither; also for an instance where the caller is neither owner nor moderator), `kicked`.",
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "It is kept out no more" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/moderators": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "get": {
+        "summary": "Who moderates an instance, by name",
+        "description": "For its owner and moderators. Errors: `not_found` (also for an instance where the caller is neither), `kicked`.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "All of them, without the owner", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Moderators" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/moderators/{account}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } },
+        { "name": "account", "in": "path", "required": true, "description": "The other account's id", "schema": { "$ref": "#/components/schemas/Id" } }
+      ],
+      "put": {
+        "summary": "Name a friend as moderator of an instance of the caller",
+        "description": "A moderator may join whatever the instance's type is and while it is locked, kick, ban, let back in, lock and unlock, but not against the owner or another moderator. Naming ends a ban or a kick; naming again changes nothing. The right ends with the friendship, with a ban by the owner, with `DELETE`, and with the instance; while the owner's kick lasts it rests. Errors: `not_found` (no friend of the caller, whether or not there is such an account; also for somebody else's instance), `yourself`, `too_many` (20 moderators).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "The account is a moderator" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "summary": "Take a moderator's right back",
+        "description": "At once. Who is inside stays, but gets no more tokens unless the instance's type or a link lets the account in. Error: `not_found` (no moderator; also for somebody else's instance).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "The account is no moderator any more" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -317,7 +353,7 @@
       "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
       "post": {
         "summary": "Get a token to join an instance",
-        "description": "For its owner, its guests, and whom its type lets in. The client connects to `address`, trusts only `certificate` and enters with the token (`ClientControl::Enter`, docs/spec/protocol.md) at once: it counts once and for `expires_in` seconds. Every further join, after a lost connection too, needs a new one. Errors: `not_found` (none that the caller may join), `banned` and `kicked` (its owner keeps the caller out; `kicked` with `Retry-After` in seconds), `locked` (only its owner gets in now), `node_full`, `node_unreachable`.",
+        "description": "For its owner, its moderators, its guests, and whom its type lets in. The client connects to `address`, trusts only `certificate` and enters with the token (`ClientControl::Enter`, docs/spec/protocol.md) at once: it counts once and for `expires_in` seconds. Every further join, after a lost connection too, needs a new one. Errors: `not_found` (none that the caller may join), `banned` and `kicked` (the caller is kept out; `kicked` with `Retry-After` in seconds), `locked` (only its owner and moderators get in now), `node_full`, `node_unreachable`.",
         "security": [{ "session": [] }],
         "responses": {
           "201": { "description": "What it takes to join", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ticket" } } } },
@@ -553,16 +589,23 @@
         "required": ["accounts"],
         "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
       },
+      "Moderators": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accounts"],
+        "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
+      },
       "Instance": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "owner", "node", "type", "locked"],
+        "required": ["id", "owner", "node", "type", "locked", "role"],
         "properties": {
           "id": { "$ref": "#/components/schemas/InstanceId" },
           "owner": { "$ref": "#/components/schemas/Account" },
           "node": { "type": "string", "description": "What the hub calls the node it is on" },
           "type": { "$ref": "#/components/schemas/Type" },
-          "locked": { "type": "boolean", "description": "Whether only its owner gets in" }
+          "locked": { "type": "boolean", "description": "Whether only its owner and moderators get in" },
+          "role": { "type": "string", "enum": ["owner", "moderator", "visitor"], "description": "What the caller may do: an `owner` everything, a `moderator` kick, ban, let back in and lock, a `visitor` join" }
         }
       },
       "Instances": {
@@ -641,7 +684,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "device_code", "last_device", "not_found", "yourself", "too_many", "link", "banned", "kicked", "locked", "node_full", "node_unreachable", "full", "package", "internal"]
+            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "device_code", "last_device", "not_found", "yourself", "too_many", "link", "banned", "kicked", "locked", "protected", "node_full", "node_unreachable", "full", "package", "internal"]
           },
           "reason": { "type": "string", "description": "With `package`: what is wrong with it" }
         }
