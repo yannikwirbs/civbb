@@ -112,3 +112,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0225 adds to 0217, 0219 and 0222 (things are worn too; wire 6, format 39).
 - 0231: 0226's points 7 and 9 (a lock lets in moderators too, and not only the owner kicks, bans and locks).
 - 0230: 0161's "without `--voice` the microphone is closed" (it is as the player left it).
+- 0233 closes 0226's missing muting, and narrows 0231's point 2 for mutes (lifting one takes the right to mute that person; wire 7).
