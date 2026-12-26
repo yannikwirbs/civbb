@@ -43,6 +43,9 @@ bevy_tasks = { version = "0.20.1", default-features = false, features = ["multi_
 # at opt-level 0, 19 s at 1), and incremental builds get faster too. Debug assertions and overflow checks stay on.
 [profile.dev]
 opt-level = 1
+# File and line in backtraces, but no variables in a debugger: a rebuild after an edit takes 40 % less time and half the CPU (ADR 0238).
+# To look at variables: CARGO_PROFILE_DEV_DEBUG=full.
+debug = "line-tables-only"
 
 # Optimise dependencies in dev builds: crypto, decoding and later the renderer are unusably slow at opt-level 0.
 [profile.dev.package."*"]
