@@ -35,13 +35,18 @@ pub struct Phase {
 }
 
 /// Seconds a motion takes at speed 1: blend trees average their clips' lengths (divided by time scale) by
-/// weight. Empty states and zero-length clips count as 1 s (ADR 0008).
+/// weight, but add up where a direct tree's weights sum to more than 1 (recorded, #283). Empty states and zero-length
+/// clips count as 1 s (ADR 0008).
 pub fn length(motion: Option<&Motion>, clips: &[BoundClip], params: &[f32]) -> f32 {
     let (mut sum, mut weight) = (0.0, 0.0);
     if let Some(m) = motion {
         weighted_length(m, clips, params, 1.0, 1.0, &mut sum, &mut weight);
     }
-    if weight > 0.0 && sum > 0.0 { sum / weight } else { 1.0 }
+    if weight > 0.0 && sum > 0.0 {
+        sum / weight.min(1.0)
+    } else {
+        1.0
+    }
 }
 
 /// `scale` is the time scale of the child `m` is; a tree as a child ignores it (recorded, ADR 0183).
