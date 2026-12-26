@@ -3,13 +3,7 @@
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 3 }
 
-# Each test of a stalling line runs devices, lines and a node in the class of real audio callbacks, which Windows admits a
-# limited number of threads to (LESSONS-method.md). All at once they would judge the overload, not the line (#240).
-[test-groups]
-stall = { max-threads = 6 }
-
+# Up to 15 s long, waiting most of it: started last, they would run on alone at the end.
 [[profile.default.overrides]]
 filter = 'package(civbb-client) and test(/^stall::/)'
-test-group = 'stall'
-# Long and limited to six at a time: started last, they would run on alone at the end.
 priority = 100

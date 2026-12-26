@@ -2,14 +2,15 @@
 //! through it stays in the instance, and the talker is heard again within a second. Every case is a test of its own, so that
 //! they run side by side.
 //!
-//! The threads that stand in for devices, lines and the node's PC run in the class of real audio callbacks (#233).
+//! The threads that stand in for devices, lines and the node's PC run before all others (#233). A run that fails on a PC with no
+//! time left is repeated ([`unless_overloaded`], #286).
 
 use std::f32::consts::TAU;
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use civbb_audio::capture::frames;
-use civbb_audio::device::prioritise;
 use civbb_audio::mixer::mixer;
 use civbb_audio::spatial::Place;
 use civbb_audio::{CHANNELS, RATE};
@@ -18,6 +19,8 @@ use civbb_client::voice::{Talk, Voice};
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::Pose;
 use civbb_protocol::{InstanceId, PlayerId};
+
+use crate::overload::{stand_in, unless_overloaded};
 
 const WAIT: Duration = Duration::from_secs(10);
 /// What a device hands over at once: 10 ms.
@@ -38,19 +41,23 @@ enum Stall {
     Lose,
 }
 
-/// Forwards one client's packets to `node` and back, but stalls during each of `stalls`. Ends after `until`.
-fn line(node: SocketAddr, stall: Stall, stalls: Vec<(Instant, Instant)>, until: Instant) -> SocketAddr {
+/// When a line stalls, once that is known. The line ends when only its thread still has this.
+type Stalls = Arc<OnceLock<Vec<(Instant, Instant)>>>;
+
+/// Forwards one client's packets to `node` and back, but stalls during each of `stalls`.
+fn line(node: SocketAddr, stall: Stall, stalls: &Stalls) -> SocketAddr {
+    let stalls = stalls.clone();
     let line = UdpSocket::bind("127.0.0.1:0").expect("socket");
     let addr = line.local_addr().expect("address");
     let up = UdpSocket::bind("127.0.0.1:0").expect("socket");
     line.set_nonblocking(true).expect("non-blocking");
     up.set_nonblocking(true).expect("non-blocking");
     std::thread::spawn(move || {
-        prioritise();
+        stand_in();
         let mut buf = [0; 2048];
         let mut client = None;
         let mut waiting: Vec<(Instant, bool, Vec<u8>)> = Vec::new();
-        while Instant::now() < until {
+        while Arc::strong_count(&stalls) > 1 {
             for to_node in [true, false] {
                 let from = if to_node { &line } else { &up };
                 while let Ok((n, sender)) = from.recv_from(&mut buf) {
@@ -58,8 +65,7 @@ fn line(node: SocketAddr, stall: Stall, stalls: Vec<(Instant, Instant)>, until: 
                         client = Some(sender);
                     }
                     let now = Instant::now();
-                    let end = stalls
-                        .iter()
+                    let end = (stalls.get().into_iter().flatten())
                         .find(|(from, to)| (*from..*to).contains(&now))
                         .map(|s| s.1);
                     if end.is_none() || stall == Stall::Hold {
@@ -81,8 +87,8 @@ fn line(node: SocketAddr, stall: Stall, stalls: Vec<(Instant, Instant)>, until: 
     addr
 }
 
-/// Joins `node` through `addr`. Also says who it is.
-fn join(node: &Node, addr: SocketAddr) -> (Link, PlayerId) {
+/// Joins `node` through `addr`. Also says who it is. `Err` if that took too long: no line stalls yet.
+fn join(node: &Node, addr: SocketAddr) -> Result<(Link, PlayerId), String> {
     let mut link = Link::connect(Connect {
         addr,
         certificate: node.certificate.as_ref().to_vec(),
@@ -92,9 +98,11 @@ fn join(node: &Node, addr: SocketAddr) -> (Link, PlayerId) {
     let start = Instant::now();
     loop {
         if let Some(Event::Joined { you }) = link.poll() {
-            return (link, you);
+            return Ok((link, you));
         }
-        assert!(start.elapsed() < WAIT, "no join in time");
+        if start.elapsed() > WAIT {
+            return Err("no join in time".into());
+        }
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -113,12 +121,24 @@ use Whose::{Listener, Talker};
 const MOVERS: usize = 4;
 const PARAMS: usize = 120;
 
+/// Blocks counted at a time, and more than how many of them are heard when all is well: the buzz is quieter than that around the
+/// ends of its glide, a tenth of the time.
+const COUNTED: usize = 95;
+const WELL: usize = 75;
+
 /// Someone talks and moves without a pause while a line stalls for each of `lengths`, [`TALK`] apart.
 fn talk_through(whose: Whose, stall: Stall, lengths: &[Duration]) {
+    unless_overloaded(|| talk_once(whose, stall, lengths));
+}
+
+/// One run of [`talk_through`].
+fn talk_once(whose: Whose, stall: Stall, lengths: &[Duration]) -> Result<(), String> {
+    // In place of the frames of every client.
+    stand_in();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
-        .on_thread_start(prioritise)
+        .on_thread_start(stand_in)
         .build()
         .expect("tokio");
     let node = runtime
@@ -130,24 +150,15 @@ fn talk_through(whose: Whose, stall: Stall, lengths: &[Duration]) {
             })
         })
         .expect("node starts");
-    // Joining takes a few round trips.
-    let start = Instant::now() + LEAD * 2;
-    let mut end = start;
-    let stalls: Vec<_> = lengths
-        .iter()
-        .map(|&length| {
-            let from = end + TALK;
-            end = from + length;
-            (from, end)
-        })
-        .collect();
-    end += TALK;
-    let stalling = line(node.addr, stall, stalls.clone(), end);
+    let stalls = Stalls::default();
+    let stalling = line(node.addr, stall, &stalls);
     let through = |who| if who == whose { stalling } else { node.addr };
-    let (mut talker, who) = join(&node, through(Talker));
-    let (mut listener, _) = join(&node, through(Listener));
+    let (mut talker, who) = join(&node, through(Talker))?;
+    let (mut listener, _) = join(&node, through(Listener))?;
     let movers = if whose == Listener { MOVERS } else { 0 };
-    let mut movers: Vec<_> = (0..movers).map(|_| join(&node, node.addr).0).collect();
+    let mut movers = (0..movers)
+        .map(|_| Ok(join(&node, node.addr)?.0))
+        .collect::<Result<Vec<_>, String>>()?;
     let (mut framer, frames) = frames();
     let _talks = Voice::start(talker.voice().expect("a line"), mixer().0, Some(frames), Talk::Open).expect("a thread");
     let (control, mut mixer) = mixer();
@@ -157,12 +168,24 @@ fn talk_through(whose: Whose, stall: Stall, lengths: &[Duration]) {
         gain: 1.0,
     };
     listens.place([(who, ahead)]);
-    assert!(Instant::now() < start, "joining took too long");
+
+    let start = Instant::now() + LEAD;
+    let mut end = start;
+    let times: Vec<_> = lengths
+        .iter()
+        .map(|&length| {
+            let from = end + TALK;
+            end = from + length;
+            (from, end)
+        })
+        .collect();
+    end += TALK;
+    stalls.set(times.clone()).expect("set once");
 
     // A microphone and a loudspeaker: each block goes in once it is recorded, and says whether one was heard.
     let blocks = (end - start).as_millis() as u32 / 10;
     let devices = std::thread::spawn(move || {
-        prioritise();
+        stand_in();
         let (mut phase, mut recorded) = (0.0f32, 0);
         (0..blocks)
             .map(|i| {
@@ -198,12 +221,12 @@ fn talk_through(whose: Whose, stall: Stall, lengths: &[Duration]) {
         }
         talker.send(pose.clone());
         listener.send(pose);
-        let (stalls, other) = match whose {
+        let (stalled, other) = match whose {
             Talker => (&mut talker, &mut listener),
             Listener => (&mut listener, &mut talker),
         };
         while other.poll().is_some() {}
-        while let Some(event) = stalls.poll() {
+        while let Some(event) = stalled.poll() {
             match event {
                 Event::Lost(why) | Event::Ended(why) => ended = Some((start.elapsed(), why)),
                 Event::Pose { .. } => seen.push(Instant::now()),
@@ -216,33 +239,28 @@ fn talk_through(whose: Whose, stall: Stall, lengths: &[Duration]) {
         std::thread::sleep(Duration::from_millis(33));
     }
     let heard = devices.join().expect("the devices");
-    let block = |at: Instant| (at - start).as_millis() as usize / 10;
-    let first = |to: Instant| heard[block(to)..].iter().position(|&h| h).map(|n| PERIOD * n as u32);
-    let loud = |from: Instant| heard[block(from)..block(from) + 95].iter().filter(|&&h| h).count();
-    let later = |to: Instant| loud(to + Duration::from_secs(1));
-    for &(from, to) in &stalls {
-        let sees = seen.iter().find(|t| **t > to).map(|t| *t - to);
-        eprintln!(
-            "{whose:?} {stall:?} {:?}: heard after {:?}, then in {} of 95 blocks, sees others after {sees:?}, {:?}",
-            to - from,
-            first(to),
-            later(to),
-            node.dropped()
-        );
-    }
-    assert_eq!(ended, None, "{:?}", node.dropped());
-    assert_eq!(node.dropped().range, 0);
-    // The buzz is quieter than that around the ends of its glide, a tenth of the time. A PC that runs the devices late costs
-    // blocks too: `.config/nextest.toml` limits how many of these tests run at once.
+    let blocks = |from: Instant| &heard[(from - start).as_millis() as usize / 10..];
+    let first = |to: Instant| blocks(to).iter().position(|&h| h).map(|n| PERIOD * n as u32);
+    let loud = |from: Instant| blocks(from)[..COUNTED].iter().filter(|&&h| h).count();
     let before = loud(start + LEAD);
-    assert!(before > 75, "{before} of 95 blocks heard before the stall");
-    for (_, to) in stalls {
-        assert!(
-            first(to).is_some_and(|t| t < Duration::from_secs(1)),
-            "heard again too late"
-        );
-        let later = later(to);
-        assert!(later > 75, "{later} of 95 blocks heard a second after the stall");
+    let after: Vec<_> = (times.iter())
+        .map(|&(_, to)| (first(to), loud(to + Duration::from_secs(1))))
+        .collect();
+    let sees = times.iter().map(|&(_, to)| Some(*seen.iter().find(|t| **t > to)? - to));
+    let run = format!(
+        "{whose:?} {stall:?} {lengths:?}: of {COUNTED} blocks {before} heard before the stall, after it (heard again, blocks a \
+         second later) {after:?}, sees others after {:?}, ended {ended:?}, {:?}",
+        sees.collect::<Vec<_>>(),
+        node.dropped()
+    );
+    eprintln!("{run}");
+    assert_eq!(node.dropped().range, 0);
+    let again =
+        |&(first, later): &(Option<Duration>, usize)| first.is_some_and(|t| t < Duration::from_secs(1)) && later > WELL;
+    if before > WELL && ended.is_none() && after.iter().all(again) {
+        Ok(())
+    } else {
+        Err(run)
     }
 }
 

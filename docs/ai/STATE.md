@@ -941,8 +941,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   server µs, `Ended(reason)`; 1,024
   deep, relayed poses dropped when full). `Link::set_avatar` / `Network::set_avatar` (a `watch`, newest wins, sent
   once joined). Dropping the link sends `Leave`. `link::Steady`: a constant 256 KiB congestion window, so a line that lost
-  everything does not silence the client (ADR 0171). The node's direction: `congestion::Trickle`, ADR 0175. `tests/stall.rs` has both (six at once,
-  `.config/nextest.toml`).
+  everything does not silence the client (ADR 0171). The node's direction: `congestion::Trickle`, ADR 0175. `tests/stall.rs` has both. On a
+  loaded PC (`tests/overload.rs`, #286): what stands in for devices, lines and other PCs runs time-critical, not in the audio class, and
+  a run that fails while the PC has no time left is repeated, three runs at most, the last of which counts.
   `Runtime::add_network(link)`: `Network` resource (`status`: Joining/Joined(you)/Ended, `players`: `Remote { avatar,
   pose }`, `sent`, `summary()` for the title) and `network_system` in `Step::NetworkApply` (events applied, then one
   pose per 1/30 s of `Dt`, at most one per frame). `net::pose::of(island, player, input, own eye height)` builds the
