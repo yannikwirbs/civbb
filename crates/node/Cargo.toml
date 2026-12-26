@@ -9,6 +9,8 @@ publish.workspace = true
 autotests = false
 
 [dependencies]
+# Reads the heads of the items' packages (ADR 0217).
+civbb-format.workspace = true
 civbb-protocol.workspace = true
 # The admin API (ADR 0157); the hub will use it too (ADR 0151).
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }

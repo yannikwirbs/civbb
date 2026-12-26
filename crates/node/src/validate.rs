@@ -17,6 +17,10 @@ pub const ACKS_PER_PLAYER: f64 = 40.0;
 pub const AVATAR_BURST: f64 = 5.0;
 /// Avatar changes per second after the burst.
 pub const AVATARS_PER_SECOND: f64 = 1.0;
+/// Requests about things a client may make at once (ADR 0217): each that succeeds is told to everyone in the instance.
+pub const THING_BURST: f64 = 10.0;
+/// Requests about things per second after the burst: more than two hands do. Those past it are dropped.
+pub const THINGS_PER_SECOND: f64 = 4.0;
 /// Pings a client may send at once (ADR 0148); it sends one a second.
 pub const PING_BURST: f64 = 5.0;
 /// Pings per second after the burst; those past it get no pong.

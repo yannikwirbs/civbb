@@ -4,6 +4,9 @@
 use civbb_protocol::frame::{self, MAX_FRAME};
 use civbb_protocol::message::{MAX_ACKS, MAX_BUILD, MAX_VOICE};
 use civbb_protocol::pose::{self, Eyes, Goal, MAX_PARAMS, Platform, Point, Pose, Update};
+use civbb_protocol::thing::{
+    Grip, Hand, Item, MAX_ITEM_NAME, MAX_ITEMS, MAX_THINGS, Place, Request, Spot, Thing, ThingId,
+};
 use civbb_protocol::token::{Claims, SigningKey};
 use civbb_protocol::{
     AccountId, AvatarId, ClientControl, ClientDatagram, Error, Identity, InstanceId, Message, NodeId, PlayerId,
@@ -74,7 +77,73 @@ fn client_controls() -> Vec<(ClientControl, &'static str)> {
             },
             ENTER,
         ),
+        (
+            asks(Request::Spawn { item: 3, place: PLACE }),
+            "07 01 03 01000000feffffff04030201 0d0c0b0a",
+        ),
+        (
+            asks(Request::Take {
+                thing: THING,
+                grip: grip(Hand::Left),
+            }),
+            "07 02 0201 00 0100feff2c01 0d0c0b0a",
+        ),
+        (
+            asks(Request::Take {
+                thing: THING,
+                grip: grip(Hand::Right),
+            }),
+            "07 02 0201 01 0100feff2c01 0d0c0b0a",
+        ),
+        (
+            asks(Request::PutDown {
+                thing: THING,
+                place: PLACE,
+            }),
+            "07 03 0201 01000000feffffff04030201 0d0c0b0a",
+        ),
+        (asks(Request::PutAway { thing: THING }), "07 04 0201"),
+        (asks(Request::Clear), "07 05"),
     ]
+}
+
+const THING: ThingId = ThingId(0x0102);
+const PLACE: Place = Place {
+    pos: [1, -2, 0x0102_0304],
+    rot: 0x0a0b_0c0d,
+};
+
+fn grip(hand: Hand) -> Grip {
+    let offset = Goal {
+        pos: Point([1, -2, 300]),
+        rot: 0x0a0b_0c0d,
+    };
+    Grip { hand, offset }
+}
+
+fn asks(request: Request) -> ClientControl {
+    ClientControl::Thing { request }
+}
+
+/// A thing of player 5 in each of the states there are.
+fn things() -> Vec<Thing> {
+    let held = |hand, waits| Spot::Held {
+        by: PlayerId(6),
+        grip: grip(hand),
+        waits,
+    };
+    let spots = [
+        Spot::Lying(PLACE),
+        held(Hand::Left, None),
+        held(Hand::Right, Some(PlayerId(7))),
+    ];
+    let thing = |spot| Thing {
+        id: THING,
+        item: 3,
+        owner: PlayerId(5),
+        spot,
+    };
+    spots.map(thing).into()
 }
 
 fn server_controls() -> Vec<(ServerControl, &'static str)> {
@@ -157,6 +226,28 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
                 server: 0x10,
             },
             "07 0807060504030201 1000000000000000",
+        ),
+        (
+            ServerControl::Items {
+                host: true,
+                items: vec![Item {
+                    package: [0xa5; 32],
+                    name: "Tüte".into(),
+                }],
+            },
+            "08 01 01 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 05 54c3bc7465",
+        ),
+        (
+            ServerControl::Things { things: things() },
+            "09 03 0201 03 0500 01 01000000feffffff04030201 0d0c0b0a \
+             0201 03 0500 02 0600 00 0100feff2c01 0d0c0b0a 00 \
+             0201 03 0500 02 0600 01 0100feff2c01 0d0c0b0a 01 0700",
+        ),
+        (
+            ServerControl::ThingsGone {
+                things: vec![THING, ThingId(2)],
+            },
+            "0a 02 0201 0200",
         ),
     ]
 }
@@ -324,6 +415,7 @@ const WIRE: &[(u16, u64)] = &[
     (2, 0xa7eb_3ac9_e713_b213),
     (3, 0x36c6_0017_40a2_bdd6),
     (4, 0x2320_5676_9487_66e7),
+    (5, 0x8476_cd05_3edd_6ea6),
 ];
 
 /// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
@@ -347,7 +439,17 @@ fn wire() -> u64 {
         pose::ANGULAR_STEP,
         pose::GAZE_STEP,
     ];
-    let bounds = [MAX_FRAME, MAX_BUILD, MAX_ACKS, MAX_VOICE, MAX_PARAMS, pose::FINGERS];
+    let bounds = [
+        MAX_FRAME,
+        MAX_BUILD,
+        MAX_ACKS,
+        MAX_VOICE,
+        MAX_PARAMS,
+        pose::FINGERS,
+        MAX_ITEMS,
+        MAX_ITEM_NAME,
+        MAX_THINGS,
+    ];
     let turned = pose::rotation::encode([0.5, -0.5, 0.5, 0.5]);
     let all = [
         civbb_protocol::ALPN.to_vec(),
@@ -356,6 +458,7 @@ fn wire() -> u64 {
         messages(client_datagrams()),
         messages(server_datagrams()),
         tags::<ClientControl>(&[]),
+        tags::<ClientControl>(&[7]),
         tags::<ServerControl>(&[]),
         tags::<ServerControl>(&[5]),
         tags::<ClientDatagram>(&[]),
@@ -426,7 +529,18 @@ fn bounds_are_refused_before_reading() {
             ..
         })
     ));
-    // A full update of only parameters (field bit 18), stating 129 bytes.
+    // Things and items one over their limits; a name one byte too long.
+    for tag in ["08 00 41", "09 41", "0a 41"] {
+        let list = ServerControl::decode(&hex(tag));
+        assert!(matches!(list, Err(Error::TooLong { len: 65, .. })), "{list:?}");
+    }
+    let named = |n: usize| [&hex("08 00 01")[..], &[7; 32], &[n as u8], &vec![b'a'; n]].concat();
+    assert!(ServerControl::decode(&named(MAX_ITEM_NAME)).is_ok());
+    let name = ServerControl::decode(&named(MAX_ITEM_NAME + 1));
+    assert!(
+        matches!(name, Err(Error::TooLong { what: "item name", .. })),
+        "{name:?}"
+    );
     // Voice: 161 bytes are too many, none too few.
     let voice = |frame: Vec<u8>| ClientDatagram::decode(&[&hex("03 0000 00000000")[..], &frame].concat());
     assert_eq!(
@@ -439,6 +553,7 @@ fn bounds_are_refused_before_reading() {
     );
     assert!(voice([&hex("a001")[..], &[7; MAX_VOICE]].concat()).is_ok());
     assert_eq!(voice(vec![0]), Err(Error::Invalid("voice frame")));
+    // A full update of only parameters (field bit 18), stating 129 bytes.
     let params = ClientDatagram::decode(&hex("01 00000000 0000 00 808010 0000 8101"));
     assert!(matches!(
         params,
@@ -476,11 +591,21 @@ fn non_canonical_and_unknown_bytes_fail() {
         Err(Error::Invalid("pose field bits"))
     );
     assert_eq!(
-        ClientControl::decode(&hex("09")),
+        ClientControl::decode(&hex("ff")),
         Err(Error::UnknownTag {
             what: "client control",
-            tag: 9
+            tag: 0xff
         })
+    );
+    // Things: a third hand, a flag that is neither yes nor no, a spot there is not.
+    assert_eq!(
+        ClientControl::decode(&hex("07 02 0201 02 0100feff2c01 0d0c0b0a")),
+        Err(Error::Invalid("hand"))
+    );
+    assert_eq!(ServerControl::decode(&hex("08 02 00")), Err(Error::Invalid("host")));
+    assert_eq!(
+        ServerControl::decode(&hex("09 01 0201 03 0500 03")),
+        Err(Error::UnknownTag { what: "spot", tag: 3 })
     );
     assert_eq!(
         ServerControl::decode(&hex("05 09")),
@@ -540,6 +665,30 @@ fn frames_wait_for_their_bytes_and_refuse_long_lengths() {
         frame::decode::<ClientControl>(&hex("ffffffffff")),
         Err(Error::Varint("frame"))
     ));
+}
+
+/// The fullest lists there are fit a frame, so that a node needs no more than one for each.
+#[test]
+fn the_fullest_toy_box_fits_frames() {
+    let item = Item {
+        package: [7; 32],
+        name: "x".repeat(MAX_ITEM_NAME),
+    };
+    let items = vec![item; MAX_ITEMS];
+    let all = [
+        ServerControl::Items { host: true, items },
+        ServerControl::Things {
+            things: vec![things()[2]; MAX_THINGS],
+        },
+        ServerControl::ThingsGone {
+            things: vec![THING; MAX_THINGS],
+        },
+    ];
+    for m in all {
+        let bytes = frame::encode(&m);
+        let read = frame::decode(&bytes);
+        assert_eq!(read, Ok(Some((m, bytes.len()))));
+    }
 }
 
 #[test]

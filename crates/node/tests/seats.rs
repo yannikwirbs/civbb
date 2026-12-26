@@ -32,14 +32,14 @@ fn node(players: usize) -> Node {
 }
 
 /// A client that stays however long nothing happens.
-async fn steady(node: &Node) -> (Client, PlayerId) {
+pub async fn steady(node: &Node) -> (Client, PlayerId) {
     let mut transport = TransportConfig::default();
     transport.keep_alive_interval(Some(Duration::from_millis(500)));
     Client::connect_with(node, node.addr, transport).await.enter().await
 }
 
 /// A client whose line is lost once it is silent for [`SILENCE`], with this key.
-async fn frail(node: &Node, key: SeatKey) -> Client {
+pub async fn frail(node: &Node, key: SeatKey) -> Client {
     let mut transport = TransportConfig::default();
     transport.max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(SILENCE))));
     let mut c = Client::connect_with(node, node.addr, transport).await;
@@ -48,7 +48,7 @@ async fn frail(node: &Node, key: SeatKey) -> Client {
 }
 
 /// Says nothing until the line is lost.
-async fn lost(c: &Client) -> Instant {
+pub async fn lost(c: &Client) -> Instant {
     let why = timeout(WAIT, c.conn.closed()).await;
     assert!(matches!(why, Ok(ConnectionError::TimedOut)), "{why:?}");
     Instant::now()

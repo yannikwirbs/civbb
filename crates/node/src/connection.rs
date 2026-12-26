@@ -127,11 +127,12 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
     let mut control = Control { recv, buf: Vec::new() };
     let mut greeted = false;
     let mut joined: Option<Joined> = None;
-    let acks_per_second = validate::ACKS_PER_PLAYER * manager.max_players.max(1) as f64;
+    let acks_per_second = validate::ACKS_PER_PLAYER * manager.rules.max_players.max(1) as f64;
     let mut poses = Bucket::new(validate::POSE_BURST, validate::POSES_PER_SECOND);
     let mut voices = Bucket::new(validate::VOICE_BURST, validate::VOICES_PER_SECOND);
     let mut acks = Bucket::new(acks_per_second, acks_per_second);
     let mut avatars = Bucket::new(validate::AVATAR_BURST, validate::AVATARS_PER_SECOND);
+    let mut things = Bucket::new(validate::THING_BURST, validate::THINGS_PER_SECOND);
     let mut pings = Bucket::new(validate::PING_BURST, validate::PINGS_PER_SECOND);
     let mut joins = Bucket::new(validate::JOIN_BURST, validate::JOINS_PER_SECOND);
     let mut strikes = Bucket::new(validate::STRIKES, validate::STRIKES_PER_SECOND);
@@ -193,6 +194,13 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                             let _ = events.send(Event::Avatar { seat: *seat, avatar: named }).await;
                         }
                         _ => avatar = Some(named),
+                    }
+                }
+                Ok(Some(ClientControl::Thing { request })) if let Some(Joined { seat, events, .. }) = &joined => {
+                    if things.take(1.0) {
+                        let _ = events.send(Event::Thing { seat: *seat, request }).await;
+                    } else {
+                        counters.count(Reason::Rate);
                     }
                 }
                 Ok(Some(ClientControl::Ping { time })) if greeted => {

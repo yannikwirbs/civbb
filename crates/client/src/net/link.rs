@@ -693,6 +693,8 @@ async fn relay(
                     }
                 }
                 ServerControl::Refused { reason } => return Err(End::Over(format!("refused: {reason}"))),
+                // The toy box (ADR 0217) is not shown yet (#298).
+                ServerControl::Items { .. } | ServerControl::Things { .. } | ServerControl::ThingsGone { .. } => {}
                 other => return Err(End::Over(format!("node sent {other:?} after the join"))),
             },
             d = conn.read_datagram() => {

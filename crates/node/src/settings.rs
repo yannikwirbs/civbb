@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use civbb_node::manager::Limits;
-use civbb_node::{Config, MAX_PLAYERS};
+use civbb_node::{Config, MAX_PLAYERS, items};
 use civbb_protocol::token::VerifyingKey;
 use civbb_protocol::{InstanceId, hex};
 use serde::Deserialize;
@@ -32,6 +32,8 @@ pub struct Settings {
     pub instances: Vec<u64>,
     /// Whether players may fly.
     pub flight: bool,
+    /// The folder with the packages players may spawn.
+    pub items: Option<PathBuf>,
     pub limits: NodeLimits,
     pub admin: Option<Admin>,
 }
@@ -84,6 +86,7 @@ impl Default for Settings {
             hub_key: None,
             instances: Vec::new(),
             flight: false,
+            items: None,
             limits: NodeLimits::default(),
             admin: None,
         }
@@ -117,11 +120,19 @@ impl Settings {
                 key.ok_or(format!("hub_key {text:?}: not the key that `civbb-hub key` prints"))
             })
             .transpose()?;
+        let (items, left_out) = match &self.items {
+            Some(dir) => items::read(dir).map_err(|e| format!("items {}: {e}", dir.display()))?,
+            None => Default::default(),
+        };
+        for line in left_out {
+            eprintln!("civbb-node: not an item: {line}");
+        }
         Ok(Config {
             listen: self.listen,
             instances: self.instances.iter().map(|&i| InstanceId(i)).collect(),
             max_players: self.limits.players_per_instance,
             flight: self.flight,
+            items,
             identity: self.identity.clone(),
             hub,
             limits: Limits {
@@ -161,6 +172,7 @@ pub fn serve(args: &[String]) -> Result<Settings, String> {
             "--identity" => s.identity = Some(it.parse(flag)?),
             "--cert" => s.cert = Some(it.parse(flag)?),
             "--flight" => s.flight = true,
+            "--items" => s.items = Some(it.parse(flag)?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -213,6 +225,7 @@ mod tests {
         let s = serve(&args(&format!("--config {example}"))).expect("the example is valid");
         let d = Settings::default();
         assert_eq!((s.listen, s.flight, s.instances), (d.listen, false, vec![1]));
+        assert_eq!(s.items, d.items);
         assert_eq!(
             (s.limits.instances, s.limits.players, s.limits.players_per_instance),
             (d.limits.instances, d.limits.players, d.limits.players_per_instance)
@@ -223,6 +236,8 @@ mod tests {
         let s = serve(&args(&flags)).expect("valid");
         assert_eq!((s.listen.port(), s.instances, s.flight), (1, vec![5], true));
         assert_eq!(s.limits.players_per_instance, 7);
+        let s = serve(&args("--items no/such/folder")).expect("valid");
+        assert!(s.config().is_err_and(|e| e.contains("no/such/folder")));
     }
 
     #[test]

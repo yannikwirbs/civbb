@@ -5,6 +5,7 @@ mod hostile;
 mod loopback;
 mod manager;
 mod seats;
+mod things;
 mod tokens;
 mod validation;
 mod voice;

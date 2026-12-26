@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 4
+# CIVBB network protocol, version 5
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -15,6 +15,7 @@ first. Control messages travel on it as frames; poses travel as QUIC datagrams, 
 - `bytes(max)`: a varint length of at most `max`, then that many bytes. `str(max)`: `bytes(max)` holding UTF-8.
 - A message is a `u8` tag, then the fields of its variant in the order listed. An unknown tag, a length over its
   bound, input ending early, or bytes after the message fail the message.
+- `flag`: a `u8`, 0 or 1; anything else fails the message.
 - A **frame** on a stream is a varint length of at most 16,384, then the message.
 
 Every encoding is canonical: a message has exactly one byte form.
@@ -31,6 +32,7 @@ Every encoding is canonical: a message has exactly one byte form.
 | 4 | `Avatar` | `avatar: avatar` |
 | 5 | `Ping` | `time: u64` |
 | 6 | `Enter` | `token`: 152 bytes, see Join tokens, `key`: 16 bytes, see Seats |
+| 7 | `Thing` | `request: Request`, see Things |
 
 `ServerControl` (node to client, control stream):
 
@@ -43,6 +45,9 @@ Every encoding is canonical: a message has exactly one byte form.
 | 5 | `Refused` | `reason: Refusal` |
 | 6 | `Avatar` | `player: u16`, `avatar: avatar` |
 | 7 | `Pong` | `time: u64`, `server: u64` |
+| 8 | `Items` | `host: flag`, `items`: varint count (at most 64) of (`package`: 32 bytes, `name: str(64)`), see Things |
+| 9 | `Things` | `things`: varint count (at most 64) of `Thing`, see Things |
+| 10 | `ThingsGone` | `things`: varint count (at most 64) of `thing: u16` |
 
 `avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
 bits above bit 1 fail the message.
@@ -141,6 +146,48 @@ once, with the speaker's id, to the players who hear the speaker, which are thos
 players talking within 25 m. Who has sent no pose has no place: nobody hears it and it hears nobody (ADR 0178).
 The node accepts 55 frames a second per player, 25 at once.
 
+## Things
+
+A node may offer **items** (ADR 0217), which players spawn as **things**. `Items` lists them once after a join, each by the BLAKE3
+hash of its package's manifest (as avatars) and by the name its host gave it; requests and things name an item by its index there. `host`
+is whether the client may clear all things. A node without items sends no `Items`. How a client gets the packages is its own matter; it
+shows something in the place of one it lacks.
+
+- `Thing`: `id: u16`, `item: u8`, `owner: u16`, then the spot: tag 1 `Lying { place }`, tag 2 `Held { by: u16, grip, waits: flag,
+  who: u16 if waits is 1 }`. `by`, `owner` and `who` are players.
+- `place`: 3 x `i32`, world metres x 1024, then a rotation `u32` (see Pose updates).
+- `grip`: `hand: flag` (0 left, 1 right), then a point (3 x `i16`, metres x 2048) and a rotation `u32`: where the thing's origin is
+  in the frame of the holder's wrist. That frame has its origin at the hand bone and the axes of OpenXR's hand joints (ADR 0144): -Z
+  from the wrist to the fingers, +Y out of the back of the hand, +X to the right as seen on the back of the hand with the fingers
+  pointing away. Both hands have the same axes, not mirrored ones. The lengths are metres in the world, whatever the avatar's scale. A
+  held thing is drawn from the holder's pose; nothing is sent while it is held.
+
+`Request`:
+
+| Tag | Request | Fields | Refused unless |
+| --- | --- | --- | --- |
+| 1 | `Spawn` | `item: u8`, `place` | there is such an item; the player owns fewer than 8 things and there are fewer than 64; it may put something there |
+| 2 | `Take` | `thing: u16`, `grip` | the thing is in reach, the hand holds nothing else, the offset is no longer than the reach |
+| 3 | `PutDown` | `thing: u16`, `place` | the player holds it and may put something there, or waits for it |
+| 4 | `PutAway` | `thing: u16` | the player owns or holds it |
+| 5 | `Clear` | | the player is the host |
+
+- `Take` of a lying thing puts it into the hand; of one's own, changes the grip or the hand; of one that another holds, makes the player
+  the one who waits, unless somebody else in reach does already. A hand holds one thing or waits for one: a `Take` ends what the
+  hand waited for.
+- `PutDown` by the holder gives the thing to who waits, if they are still in reach of each other, else lays it at `place`, which the
+  client finds on the ground below. By who waits, it ends the waiting; `place` means nothing then.
+- **Reach** is 6 m from the root of the player's newest pose to the thing, x eye height / 1.6 m for eye heights of 1.6 to 5 m. For a thing in
+  somebody's hand the holder's root counts, and the longer reach of the two. Something may be put down in reach or below that, down to
+  1,000 m under the root. Who has sent no pose has every request refused.
+- The node tells every player of each change with `Things` (new ones too) or `ThingsGone`. A refused request changes nothing; if it named
+  a thing, the client alone is told of its state. A client shows what the node says, not what it asked for. The node takes 10 requests at
+  once and 4 a second after; those past that are dropped without an answer, so a client that lets go and still holds the thing a
+  second later asks again.
+- When a player leaves, what it holds goes to who waits or lies where it stood; then its own things go, but those in others' hands
+  become theirs. This is told before `PlayerLeft`. Things of a player whose seat is kept (see Seats) stay as they are.
+- The host is who connects from a loopback address.
+
 ## Session
 
 1. Client: `Hello` with its version. The ALPN and the whole frames of `Hello` and `Refused(Version)` are the same in every
@@ -153,7 +200,8 @@ The node accepts 55 frames a second per player, 25 at once.
    player already in the instance with its avatar and its newest pose, the pose as a full update numbered as the
    first of the node's relay of that player to this client (the client applies and acknowledges it like a relayed
    datagram); or `Refused`. A connection may join 3 times at once, then once per 4 s; past that the answer is
-   `Refused(Denied)`, and the client may ask again (ADR 0178).
+   `Refused(Denied)`, and the client may ask again (ADR 0178). After the players come `Items`, if the node offers any, and `Things` with
+   all there are, if there are any (see Things); a client that joined before forgets the things it knew.
 5. The node announces later joins (without a pose) and leaves with `PlayerJoined` and `PlayerLeft`, and relays each
    player's poses to the others as `ServerDatagram::Pose` with the sender's id (see Pose updates).
 6. After the join a client sends `ClientControl::Avatar` whenever it names or changes its avatar; the node keeps

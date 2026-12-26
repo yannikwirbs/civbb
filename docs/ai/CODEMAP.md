@@ -287,7 +287,7 @@ Internal deps: civbb-protocol
 
 The node: one process hosting many instances, relaying their players' traffic over QUIC (design doc §12, §12b; ADR 0138).
 
-Internal deps: civbb-protocol
+Internal deps: civbb-format, civbb-protocol
 
 - `benches/load.rs`: Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
 - `src/admin.rs`: The admin API (ADR 0157): HTTP with JSON on a local address, every request carrying the node's token. The CLI
@@ -297,12 +297,14 @@ Internal deps: civbb-protocol
 - `src/door.rs`: Who comes in on a node of a hub (ADR 0204): checks each join token alone, without asking the hub, and takes it once.
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 - `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
+- `src/items.rs`: The items a node offers (ADR 0217): the packages in a folder, known by their heads; nothing of their content is read.
 - `src/lib.rs`: The node (design doc §12, §12b; ADR 0138): one QUIC endpoint and many instances, each an actor task.
 - `src/main.rs`: `civbb-node`: runs a node (`serve`) and manages a running one over its admin API.
 - `src/manager.rs`: The instances of a node and its capacity (ADR 0157): opening and closing instances, seats for players, and the
 - `src/metrics.rs`: What the node counts: dropped messages, bytes on the wire and tick times, and their Prometheus text.
 - `src/secret.rs`: Files with secrets the node makes at its first start and keeps: its admin token and its certificate's private key.
 - `src/settings.rs`: The binary's settings: the config file (`node.example.toml` lists every key) and the command line's flags over it.
+- `src/things.rs`: The things in one instance (ADR 0217): what lies where, who holds what and who waits for it, and the rules by which
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
 - `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
@@ -311,6 +313,7 @@ Internal deps: civbb-protocol
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
 - `tests/seats.rs`: A player whose line was lost (#267, ADR 0213) stands still for the others and goes on under the same number when its client
+- `tests/things.rs`: The toy box over the network (ADR 0217): what one player does with a thing every other is told, who joins late or comes back
 - `tests/tokens.rs`: A node of a hub (#274, ADR 0204): only a token that its hub signed for this node, this start of it and now lets anybody in,
 - `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
 - `tests/voice.rs`: Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it, and
@@ -396,6 +399,7 @@ Internal deps: none
 - `src/message.rs`: The messages of the protocol, one enum per direction and channel, and their canonical encoding.
 - `src/pose.rs`: The avatar pose on the wire (ADR 0139): quantised IK targets, platform values and synced parameter bytes, sent
 - `src/seat.rs`: Seats (ADR 0213): the secret by which a client gets its player back after a lost connection, and who that player is to the
+- `src/thing.rs`: The toy box on the wire (ADR 0217): the items a node offers, the things people made of them, and what a client asks for.
 - `src/token.rs`: Join tokens (ADR 0204): what a hub signs so that a node lets one account into one instance once, checked by the node alone.
 - `src/wire.rs`: The bounded little-endian reader and writer every message is built on: lengths are checked before anything is read or allocated.
 - `tests/golden.rs`: Pins the wire bytes of every message and, with [`WIRE`], the version they belong to (a change needs a new one, ADR 0181),

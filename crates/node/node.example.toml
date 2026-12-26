@@ -16,6 +16,9 @@ listen = "0.0.0.0:7777"
 instances = [1]
 # Whether players may fly.
 flight = false
+# The folder with the item packages (.civpkg) that players may spawn, at most 64; read at the start, the files' names are the items'
+# (default: none). Everybody needs the same packages. Whoever connects from this PC may clear away all that was spawned.
+# items = "shared/items"
 
 # A node past one of these refuses new instances and players as full. A full instance of 80 costs about 10 to 17 MB/s
 # of egress and half a core (docs/load-test.md).

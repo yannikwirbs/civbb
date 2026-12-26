@@ -5,6 +5,7 @@ use std::fmt;
 use crate::VERSION;
 use crate::pose::Update;
 use crate::seat::{Identity, SeatKey};
+use crate::thing::{self, Item, Request, Thing, ThingId};
 use crate::token::Token;
 use crate::wire::{Error, Reader, put_blob, put_u16, put_u32, put_u64, put_varint};
 
@@ -190,6 +191,11 @@ pub enum ClientControl {
         /// The client's own, with which it comes back by [`ClientControl::Join`].
         key: SeatKey,
     },
+    /// Asks for something to be done with the things in the instance (ADR 0217), after the join.
+    Thing {
+        /// What.
+        request: Request,
+    },
 }
 
 impl Message for ClientControl {
@@ -219,6 +225,10 @@ impl Message for ClientControl {
                 out.extend_from_slice(&token.0);
                 out.extend_from_slice(&key.0);
             }
+            ClientControl::Thing { request } => {
+                out.push(7);
+                request.write(out);
+            }
         }
     }
 
@@ -243,6 +253,9 @@ impl Message for ClientControl {
                 token: Token(r.array("token")?),
                 key: SeatKey(r.array("seat key")?),
             },
+            7 => ClientControl::Thing {
+                request: Request::read(r)?,
+            },
             tag => {
                 return Err(Error::UnknownTag {
                     what: "client control",
@@ -261,7 +274,8 @@ pub enum ServerControl {
         /// The version both sides speak from now on.
         version: u16,
     },
-    /// The client is in the instance; the join snapshot follows: `PlayerJoined` for everyone already there.
+    /// The client is in the instance; the join snapshot follows: `PlayerJoined` for everyone already there, then `Items` and
+    /// `Things`. What the client knew of players and things before is void.
     Joined {
         /// The instance.
         instance: InstanceId,
@@ -303,6 +317,23 @@ pub enum ServerControl {
         time: u64,
         /// The node's clock when it answered: microseconds since it started.
         server: u64,
+    },
+    /// What may be spawned here (ADR 0217), once after a join; not sent by a node that offers nothing.
+    Items {
+        /// Whether this client is the host, who may clear all things.
+        host: bool,
+        /// The items, at most [`thing::MAX_ITEMS`].
+        items: Vec<Item>,
+    },
+    /// The state of these things, new ones included; the others are as they were. Whoever a thing names is in the instance.
+    Things {
+        /// The things, at most [`thing::MAX_THINGS`].
+        things: Vec<Thing>,
+    },
+    /// These things are no more.
+    ThingsGone {
+        /// Their numbers, at most [`thing::MAX_THINGS`].
+        things: Vec<ThingId>,
     },
 }
 
@@ -354,6 +385,18 @@ impl Message for ServerControl {
                 put_u64(out, *time);
                 put_u64(out, *server);
             }
+            ServerControl::Items { host, items } => {
+                out.push(8);
+                thing::write_items(out, *host, items);
+            }
+            ServerControl::Things { things } => {
+                out.push(9);
+                thing::write_things(out, things);
+            }
+            ServerControl::ThingsGone { things } => {
+                out.push(10);
+                thing::write_ids(out, things);
+            }
         }
     }
 
@@ -397,6 +440,16 @@ impl Message for ServerControl {
             7 => ServerControl::Pong {
                 time: r.u64("pong time")?,
                 server: r.u64("pong server")?,
+            },
+            8 => {
+                let (host, items) = thing::read_items(r)?;
+                ServerControl::Items { host, items }
+            }
+            9 => ServerControl::Things {
+                things: thing::read_things(r)?,
+            },
+            10 => ServerControl::ThingsGone {
+                things: thing::read_ids(r)?,
             },
             tag => {
                 return Err(Error::UnknownTag {
