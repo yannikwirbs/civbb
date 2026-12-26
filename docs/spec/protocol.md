@@ -180,8 +180,9 @@ shows something in the place of one it lacks.
 - **Reach** is 6 m from the root of the player's newest pose to the thing, x eye height / 1.6 m for eye heights of 1.6 to 5 m. For a thing in
   somebody's hand the holder's root counts, and the longer reach of the two. Something may be put down in reach or below that, down to
   1,000 m under the root. Who has sent no pose has every request refused.
-- The node tells every player of each change with `Things` (new ones too) or `ThingsGone`. A refused request changes nothing; if it named
-  a thing, the client alone is told of its state. A client shows what the node says, not what it asked for. The node takes 10 requests at
+- The node tells every player what changed with `Things` (new ones too) and `ThingsGone`, at most every 50 ms and before a `PlayerLeft`: how
+  each thing is by then, not what happened in between. So a client may hear that a thing is gone of which it never heard. A refused
+  request changes nothing; if it named a thing, the client alone is told of its state, and of all that is about to be told. A client shows what the node says, not what it asked for. The node takes 10 requests at
   once and 4 a second after; those past that are dropped without an answer, so a client that lets go and still holds the thing a
   second later asks again.
 - When a player leaves, what it holds goes to who waits or lies where it stood; then its own things go, but those in others' hands
