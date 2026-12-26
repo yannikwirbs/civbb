@@ -37,6 +37,10 @@ fn slot(index: u32) -> Value {
     json!({"index": index, "scale_offset": [1, 1, 0, 0]})
 }
 
+fn close(a: [f32; 3], b: [f32; 3]) -> bool {
+    a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5)
+}
+
 /// The model keeps a shade with a second band below the lit colour, which UTS2 does not: the band is there only where its step
 /// (`_ShadeColor_Step`, 0 by default) lets it show.
 #[test]
@@ -53,4 +57,91 @@ fn uts2_has_a_second_shade_only_above_step_0() {
     assert!(banded(
         json!({"_ShadeColor_Step": 0.1, "_Use_1stAs2nd": 1, "_Use_BaseAs1st": 1})
     ));
+}
+
+/// `lerp(tex2D(_2nd_ShadeMap, ..), _1st_ShadeMap_var, _Use_1stAs2nd)` times `_2nd_ShadeColor`, without `_BaseColor`: the model has
+/// it where that is the main texture's sample, by a switch or as the same image, and is reported elsewhere.
+#[test]
+fn uts2_second_shade_is_the_main_textures_or_reported() {
+    let images = [plain([200, 100, 50, 255]), plain([90, 90, 90, 255])];
+    // 0.5 and 0.25 in linear light.
+    let [half, quarter] = [0.735_357, 0.537_099];
+    let shade = |more: Value, textures: Value| {
+        let mut x = json!({"shader": "UnityChanToonShader/Toon_DoubleShadeWithFeather",
+            "floats": {"_ShadeColor_Step": 0.3},
+            "colors": {"_BaseColor": [half, half, half, 1], "_1st_ShadeColor": [half, half, half, 1],
+                "_2nd_ShadeColor": [quarter, quarter, quarter, 1]},
+            "textures": textures});
+        for (part, more) in more.as_object().unwrap() {
+            x[part]
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+        }
+        let i = imported(&x, &images);
+        (toon(&i).shade.unwrap().second_color, i.warnings)
+    };
+    let both = json!({"_Use_BaseAs1st": 1, "_Use_1stAs2nd": 1});
+    let first = json!({"_Use_1stAs2nd": 1});
+    let empty = json!({"index": null, "scale_offset": [1, 1, 0, 0]});
+    for (floats, textures) in [
+        (both.clone(), json!({"_MainTex": slot(0)})),
+        (
+            both.clone(),
+            json!({"_MainTex": slot(0), "_1st_ShadeMap": slot(1), "_2nd_ShadeMap": slot(1)}),
+        ),
+        (
+            first.clone(),
+            json!({"_MainTex": slot(0), "_1st_ShadeMap": slot(0), "_2nd_ShadeMap": slot(1)}),
+        ),
+        (
+            json!({}),
+            json!({"_MainTex": slot(0), "_1st_ShadeMap": slot(1), "_2nd_ShadeMap": slot(0)}),
+        ),
+        // One colour over one colour.
+        (json!({}), json!({})),
+        (first.clone(), json!({"_MainTex": empty, "_1st_ShadeMap": empty})),
+    ] {
+        let (tint, lost) = shade(json!({"floats": floats}), textures.clone());
+        assert!(close(tint, [0.5; 3]), "{floats} {textures}: {tint:?}");
+        assert!(lost.is_empty(), "{floats} {textures}: {lost:?}");
+    }
+    let tiled = json!({"index": 0, "scale_offset": [2, 1, 0, 0]});
+    for (floats, textures) in [
+        (json!({}), json!({"_MainTex": slot(0)})),
+        (json!({}), json!({"_MainTex": slot(0), "_2nd_ShadeMap": empty})),
+        (
+            json!({"_Use_BaseAs1st": 1}),
+            json!({"_MainTex": slot(0), "_2nd_ShadeMap": slot(1)}),
+        ),
+        (
+            json!({"_Use_BaseAs1st": 1}),
+            json!({"_MainTex": slot(0), "_2nd_ShadeMap": tiled}),
+        ),
+        (first.clone(), json!({"_MainTex": slot(0), "_1st_ShadeMap": slot(1)})),
+        (first, json!({"_MainTex": slot(0), "_2nd_ShadeMap": slot(0)})),
+    ] {
+        let (tint, lost) = shade(json!({"floats": floats}), textures.clone());
+        assert!(close(tint, [0.5; 3]), "{floats} {textures}: {tint:?}");
+        let own = "X_toon_material: UTS2's second shade is drawn over _MainTex, not over its own map";
+        assert_eq!(lost, [own], "{floats} {textures}");
+    }
+
+    // The model holds both shades below the lit colour, black included.
+    for (colour, value, want) in [
+        ("_1st_ShadeColor", [1, 1, 1, 1], [0.5; 3]),
+        ("_2nd_ShadeColor", [0, 1, 0, 1], [0.0, 1.0, 0.0]),
+        ("_BaseColor", [0, 0, 0, 1], [1.0; 3]),
+    ] {
+        let (tint, lost) = shade(
+            json!({"floats": both, "colors": {colour: value}}),
+            json!({"_MainTex": slot(0)}),
+        );
+        assert!(close(tint, want), "{colour}: {tint:?}");
+        assert_eq!(
+            lost,
+            ["X_toon_material: UTS2's two shades are drawn no brighter than the lit colour"],
+            "{colour}"
+        );
+    }
 }

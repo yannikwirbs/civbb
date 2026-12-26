@@ -250,7 +250,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   ADR 0202). lilToon's width mask and UTS2's go through `width_from_red` too. lilToon's width mask and `_ShadowColorTex`
   are on the main tiling, `_BumpMap` and `_MatCapBlendMask` on their own over it (`over_main`, #288). UTS2's `_OUTLINE_POS`
   doubles the width; its direction is reported. UTS2 without a `_1st_ShadeMap` shades in the flat `_1st_ShadeColor`
-  (`shade_tex` `None`), unless `_Use_BaseAs1st` is on (#315). V scale and offset curves get each other's keys. Images whose texels
+  (`shade_tex` `None`), unless `_Use_BaseAs1st` is on;
+  its second shade is the main texture times a tint, any other map reported (`uts2_second_losses`, ADR 0232). V scale and offset curves get each other's keys. Images whose texels
   the importer reads go through `gltf_import/material.rs::texels` (64 MiB decoded, checked from the header). 1.0's
   `matcapFactor` is the matcap's colour.
 - Emission curves (ADR 0203, #239): `unity_clip/hdr.rs` multiplies them by the factors in `Emitted` (colour, weight = Poiyomi strength or

@@ -671,10 +671,15 @@ impl Importer<'_> {
         // The second shade, below `_ShadeColor_Step` by its feather: lilToon's second shadow band with nothing else.
         // Nothing is below step 0; without the band the shade may be brighter than the lit colour, as in UTS2.
         let (step2, feather2) = (p.f("_ShadeColor_Step", 0.0), p.f("_1st2nd_Shades_Feather", 0.0001));
+        let second = p.rgb("_2nd_ShadeColor", WHITE);
+        if step2 > 0.0 {
+            self.uts2_second_losses(x, [t.shade_color, second], base);
+        }
         t.shade = (step2 > 0.0).then(|| Shade {
             strength: 1.0,
             main_strength: 0.0,
-            second_color: p.rgb("_2nd_ShadeColor", WHITE),
+            // Of the lit colour, which has `_BaseColor` in it; UTS2's second shade has not.
+            second_color: std::array::from_fn(|c| if second[c] < base[c] { second[c] / base[c] } else { 1.0 }),
             second_strength: 1.0,
             second_border: step2 - feather2 * 0.5,
             second_blur: feather2,
@@ -709,5 +714,35 @@ impl Importer<'_> {
             t.outline = Some(outline(width, color, width_tex));
         }
         t
+    }
+
+    /// Reports where the model's second shade, the lit colour times a tint of at most 1, is not UTS2's: its colour times
+    /// `_2nd_ShadeMap` (white without one), or with `_Use_1stAs2nd` times what the first shade takes.
+    fn uts2_second_losses(&mut self, x: &XToonMaterial, shades: [Vec3; 2], base: [f32; 4]) {
+        let p = Props(x);
+        let map = |k: &str| {
+            let t = x.textures.get(k)?;
+            let texture = self.doc.textures().nth(t.index? as usize)?;
+            Some((texture.source().index(), t.scale_offset))
+        };
+        let lit = map("_MainTex");
+        let first = if p.on("_Use_BaseAs1st") {
+            lit
+        } else {
+            map("_1st_ShadeMap")
+        };
+        let second = if p.on("_Use_1stAs2nd") {
+            first
+        } else {
+            map("_2nd_ShadeMap")
+        };
+        if second != lit {
+            self.warnings
+                .push("X_toon_material: UTS2's second shade is drawn over _MainTex, not over its own map".into());
+        }
+        if shades.iter().any(|s| (0..3).any(|c| s[c] > base[c])) {
+            self.warnings
+                .push("X_toon_material: UTS2's two shades are drawn no brighter than the lit colour".into());
+        }
     }
 }

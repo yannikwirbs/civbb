@@ -785,6 +785,7 @@ Internal deps: none
 - `docs/adr/0229-start-screen.md`: 0229: The client starts with a screen of its own, and an instance is a world it goes into and leaves
 - `docs/adr/0230-what-a-player-sets-is-kept-in-one-file.md`: 0230: What a player sets is kept in one file on the PC
 - `docs/adr/0231-a-moderator-is-a-friend-who-may-kick-ban-and-lock.md`: 0231: A moderator is a friend whom an instance's owner lets kick, ban and lock
+- `docs/adr/0232-uts2-shades-without-maps-and-liltoons-shadow-alpha.md`: 0232: UTS2's shades without maps, and what lilToon's shadow texture lets through
 - `docs/adr/0233-who-is-muted-for-everybody-is-dropped-at-the-node.md`: 0233: Who is muted for everybody is remembered by the hub and dropped at the node
 - `docs/adr/0236-the-coordinator-reads-and-a-stuck-agent-is-replaced.md`: 0236: The coordinator reads and briefs, workers build on a cheaper model, and a stuck agent is replaced
 - `docs/adr/0237-nothing-new-starts-near-the-usage-limit.md`: 0237: Nothing new starts near the usage limit
