@@ -29,3 +29,6 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - Tests of the client library against a hub: `fetch::start()` and `fetch::device(&server, name)`, then `register`. For a hub that lies:
   `hub-client/tests/lies.rs` (#305).
 - Errors of `serde_json` can quote the hub's text: show them only through `Error`'s `Display`, which cuts and cleans them (#305).
+- Poses are datagrams, requests come on the control stream: under load the node may handle a pose before a request sent earlier. A test
+  that needs an order asks about a thing that isn't there and waits for the answer first (#292).
+- A path with `{account}` in the hub's tests needs `request.account` set, or the test sees `route` instead of `session` (#191).
