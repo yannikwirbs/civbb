@@ -1,0 +1,244 @@
+//! The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer and a flag, each with its settings file.
+//!
+//! Metres, +Y up, the front towards +Z. The duck and the hammer are red on their left (+X) and green on their right, as a ship
+//! is, and the flag flies to its left, so that one sees which way round somebody holds them.
+
+use civbb_format::Document;
+use civbb_format::hierarchy::{Hierarchy, Node};
+use civbb_format::math::{Transform, Vec3};
+
+use crate::world::{Part, pbr};
+
+/// One example: a model and what `civbb build --item` needs beside it.
+pub struct Example {
+    /// The name of its files.
+    pub file: &'static str,
+    /// The model, for [`crate::gltf::to_glb`].
+    pub model: Document,
+    /// The settings file.
+    pub settings: &'static str,
+}
+
+/// Sides of what is round.
+const SIDES: usize = 20;
+
+const RED: Vec3 = [0.75, 0.04, 0.04];
+const GREEN: Vec3 = [0.03, 0.5, 0.1];
+const YELLOW: Vec3 = [1.0, 0.68, 0.03];
+const ORANGE: Vec3 = [1.0, 0.25, 0.02];
+const BLUE: Vec3 = [0.05, 0.2, 0.75];
+const WHITE: Vec3 = [0.85, 0.85, 0.82];
+const BLACK: Vec3 = [0.01, 0.01, 0.01];
+
+/// All examples.
+pub fn items() -> Vec<Example> {
+    vec![duck(), hammer(), flag()]
+}
+
+/// Lies on the open hand.
+fn duck() -> Example {
+    let mut yellow = ellipsoid([0.0, 0.035, 0.0], [0.04, 0.035, 0.055]);
+    yellow.extend(ellipsoid([0.0, 0.088, 0.028], [0.028; 3]));
+    // The tail points up.
+    yellow.extend(turned(&[(0.022, 0.0), (0.0, 0.045)], |[x, y, z]| {
+        [x, 0.04 + y, z - 0.035 - 0.8 * y]
+    }));
+    let mut black = ellipsoid([0.014, 0.098, 0.05], [0.005; 3]);
+    black.extend(ellipsoid([-0.014, 0.098, 0.05], [0.005; 3]));
+    Example {
+        file: "rubber-duck",
+        model: model(vec![
+            ("Body", YELLOW, yellow),
+            ("Beak", ORANGE, ellipsoid([0.0, 0.082, 0.059], [0.014, 0.006, 0.016])),
+            ("Eyes", BLACK, black),
+            ("Left wing", RED, ellipsoid([0.037, 0.042, -0.004], [0.01, 0.017, 0.03])),
+            (
+                "Right wing",
+                GREEN,
+                ellipsoid([-0.037, 0.042, -0.004], [0.01, 0.017, 0.03]),
+            ),
+        ]),
+        settings: "name = \"Rubber duck\"
+
+[grip]  # on the open hand, palm up
+wrist = [0.0, -0.02, -0.06]
+fingers = [0.0, 0.0, 1.0]
+back = [0.0, -1.0, 0.0]
+",
+    }
+}
+
+/// Strikes with its front.
+fn hammer() -> Example {
+    // Along the model's front instead of up, at the handle's end.
+    let head = |[x, y, z]: Vec3| [x, 0.26 - z, y];
+    let dot = |side: f32| ellipsoid([side * 0.034, 0.26, 0.0], [0.008, 0.018, 0.018]);
+    Example {
+        file: "toy-hammer",
+        model: model(vec![
+            (
+                "Handle",
+                YELLOW,
+                turned(&[(0.0, 0.0), (0.015, 0.0), (0.012, 0.24), (0.0, 0.24)], |p| p),
+            ),
+            (
+                "Head",
+                BLUE,
+                turned(&[(0.0, -0.05), (0.036, -0.05), (0.036, 0.05), (0.0, 0.05)], head),
+            ),
+            (
+                "Front",
+                ORANGE,
+                turned(&[(0.0, 0.05), (0.044, 0.05), (0.044, 0.068), (0.0, 0.074)], head),
+            ),
+            (
+                "Rear",
+                WHITE,
+                turned(&[(0.0, -0.068), (0.044, -0.068), (0.044, -0.05), (0.0, -0.05)], head),
+            ),
+            ("Left dot", RED, dot(1.0)),
+            ("Right dot", GREEN, dot(-1.0)),
+        ]),
+        settings: "name = \"Toy hammer\"
+
+[grip]  # the fist around the handle, thumb up
+wrist = [-0.035, 0.06, -0.06]
+fingers = [0.0, 0.0, 1.0]
+back = [-1.0, 0.0, 0.0]
+",
+    }
+}
+
+/// Flies to its left; orange from the front and blue from behind.
+fn flag() -> Example {
+    let cloth = |z: f32, mut corners: Vec<Vec3>| {
+        corners.iter_mut().for_each(|c| c[2] = z);
+        vec![corners]
+    };
+    let (low, tip, high) = ([0.0, 0.33, 0.0], [0.24, 0.41, 0.0], [0.0, 0.49, 0.0]);
+    Example {
+        file: "party-flag",
+        model: model(vec![
+            (
+                "Pole",
+                WHITE,
+                turned(&[(0.0, 0.0), (0.009, 0.0), (0.009, 0.5), (0.0, 0.5)], |p| p),
+            ),
+            ("Knob", YELLOW, ellipsoid([0.0, 0.51, 0.0], [0.016; 3])),
+            ("Front", ORANGE, cloth(0.001, vec![low, tip, high])),
+            ("Rear", BLUE, cloth(-0.001, vec![low, high, tip])),
+        ]),
+        settings: "name = \"Party flag\"
+
+[grip]  # the fist around the pole, thumb up
+wrist = [-0.029, 0.05, -0.06]
+fingers = [0.0, 0.0, 1.0]
+back = [-1.0, 0.0, 0.0]
+",
+    }
+}
+
+/// Flat polygons, their corners counter-clockwise seen from outside.
+type Faces = Vec<Vec<Vec3>>;
+
+/// A `profile` of radii and heights, from below to above, turned about the upright axis, then moved by `place`.
+fn turned(profile: &[(f32, f32)], place: impl Fn(Vec3) -> Vec3) -> Faces {
+    let at = |side: usize, (radius, height): (f32, f32)| {
+        let (sin, cos) = (std::f32::consts::TAU * (side % SIDES) as f32 / SIDES as f32).sin_cos();
+        [radius * cos, height, radius * sin]
+    };
+    let mut faces = Vec::new();
+    for ring in profile.windows(2) {
+        for side in 0..SIDES {
+            let mut corners = vec![
+                at(side, ring[0]),
+                at(side, ring[1]),
+                at(side + 1, ring[1]),
+                at(side + 1, ring[0]),
+            ];
+            // On the axis two corners are one.
+            corners.dedup();
+            if corners.first() == corners.last() {
+                corners.pop();
+            }
+            if corners.len() > 2 {
+                faces.push(corners.into_iter().map(&place).collect());
+            }
+        }
+    }
+    faces
+}
+
+fn ellipsoid(at: Vec3, radii: Vec3) -> Faces {
+    let rings = SIDES / 2;
+    let profile: Vec<(f32, f32)> = (0..=rings)
+        .map(|k| {
+            let (sin, cos) = (std::f32::consts::PI * k as f32 / rings as f32).sin_cos();
+            // Exactly on the axis at both ends.
+            (if k % rings == 0 { 0.0 } else { sin }, -cos)
+        })
+        .collect();
+    turned(&profile, |p| std::array::from_fn(|k| at[k] + radii[k] * p[k]))
+}
+
+/// A model of parts of one colour each, every one on a node of its own.
+fn model(parts: Vec<(&str, Vec3, Faces)>) -> Document {
+    let node = |name: &str, parent| Node {
+        name: name.into(),
+        parent,
+        rest: Transform::IDENTITY,
+        active: true,
+    };
+    let mut a = Document {
+        name: "Item".into(),
+        hierarchy: Hierarchy {
+            nodes: vec![node("Item", None)],
+        },
+        ..Document::default()
+    };
+    for (i, (name, color, faces)) in parts.into_iter().enumerate() {
+        let mut part = Part::default();
+        faces.iter().for_each(|corners| part.face(corners));
+        let mut mesh = part.mesh(name, i as u32);
+        mesh.node = i as u32 + 1;
+        a.hierarchy.nodes.push(node(name, Some(0)));
+        a.meshes.push(mesh);
+        a.materials.push(pbr(name, color));
+    }
+    a
+}
+
+#[cfg(test)]
+mod tests {
+    use civbb_format::package::ContentKind;
+    use civbb_format::{Caps, validate};
+
+    use super::*;
+
+    #[test]
+    fn the_examples_are_small_and_look_outwards() {
+        for e in items() {
+            let a = &e.model;
+            validate(a, &Caps::of(ContentKind::Item), |_| true).unwrap_or_else(|x| panic!("{}: {x:?}", e.file));
+            for m in &a.meshes {
+                assert!(
+                    m.positions.iter().flatten().all(|c| c.abs() < 0.6),
+                    "{} {}",
+                    e.file,
+                    m.name
+                );
+                assert!(m.normals.iter().flatten().all(|c| c.is_finite()));
+                // The volume by the divergence theorem: positive only if the faces look outwards.
+                let volume: f32 = (m.indices.as_chunks::<3>().0.iter())
+                    .map(|t| {
+                        let [a, b, c] = t.map(|i| m.positions[i as usize]);
+                        let n = crate::cross(b, c);
+                        a[0] * n[0] + a[1] * n[1] + a[2] * n[2]
+                    })
+                    .sum();
+                let flat = e.file == "party-flag" && ["Front", "Rear"].contains(&m.name.as_str());
+                assert!(flat || volume > 1e-9, "{} {}: {volume}", e.file, m.name);
+            }
+        }
+    }
+}

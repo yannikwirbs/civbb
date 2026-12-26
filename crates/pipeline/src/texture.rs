@@ -15,7 +15,7 @@ use basisu_c_sys::extra::{
 };
 use civbb_format::BlobId;
 use civbb_format::material::{ColorSpace, ImageFormat};
-use civbb_format::package::Platform;
+use civbb_format::package::{ContentKind, Platform};
 use image::RgbaImage;
 use image::imageops::FilterType;
 
@@ -24,12 +24,13 @@ use crate::Imported;
 /// Largest side a source image may have when decoded.
 const MAX_DECODED_SIDE: u32 = 16384;
 
-/// Largest texture side a runtime package for `platform` carries (ADR 0029).
-pub fn max_side(platform: Platform) -> u32 {
-    match platform {
+/// Largest texture side a runtime package for `platform` carries (ADR 0029); an item gets half of it.
+pub fn max_side(platform: Platform, kind: ContentKind) -> u32 {
+    let side = match platform {
         Platform::Desktop => 4096,
         Platform::Quest => 2048,
-    }
+    };
+    if kind == ContentKind::Item { side / 2 } else { side }
 }
 
 /// What compression did.
@@ -205,7 +206,7 @@ pub fn compress_cached(
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let a = &mut imported.avatar;
-    let cap = max_side(platform);
+    let cap = max_side(platform, a.kind());
     let todo: Vec<usize> = (0..a.textures.len())
         .filter(|&i| a.textures[i].format != ImageFormat::Ktx2)
         .collect();

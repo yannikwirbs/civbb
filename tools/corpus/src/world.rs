@@ -86,7 +86,7 @@ impl Part {
     }
 }
 
-fn pbr(name: &str, color: Vec3) -> Material {
+pub(crate) fn pbr(name: &str, color: Vec3) -> Material {
     Material {
         name: name.into(),
         model: MaterialModel::Pbr(Pbr {

@@ -1,4 +1,4 @@
-//! Fuzzes bounded CBOR decoding of a document followed by validation, and the check of an audio clip's blob.
+//! Fuzzes bounded CBOR decoding of a document, avatar or item, followed by validation, and the check of an audio clip's blob.
 #![no_main]
 
 use civbb_format::audio::OpusClip;
@@ -12,6 +12,6 @@ fuzz_target!(|data: &[u8]| {
         assert_eq!(written.as_deref(), Ok(data));
     }
     if let Ok(a) = cbor::from_slice::<Document>(data, 16 << 20, 256 << 20) {
-        let _ = validate(&a, &Caps::default(), |_| true);
+        let _ = validate(&a, &Caps::of(a.kind()), |_| true);
     }
 });

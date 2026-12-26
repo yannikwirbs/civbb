@@ -24,6 +24,8 @@ const MAGIC: &[u8; 8] = b"CIVBBPKG";
 const CONTAINER_VERSION: u32 = 1;
 /// Bytes before the manifest: magic, version and length.
 const HEAD: usize = 16;
+/// The most bytes a package has before its signature: what [`Package::peek`] needs of a file.
+pub const MAX_HEAD: usize = HEAD + (1 << 20);
 /// Prefix of the signed message, so a manifest signature can't be replayed as any other signature.
 pub const SIGNATURE_DOMAIN: &[u8] = b"civbb-manifest-v1\0";
 
@@ -33,6 +35,17 @@ pub const SIGNATURE_DOMAIN: &[u8] = b"civbb-manifest-v1\0";
 pub enum ContentKind {
     Avatar,
     World,
+    Item,
+}
+
+impl std::fmt::Display for ContentKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Avatar => "avatar",
+            Self::World => "world",
+            Self::Item => "item",
+        })
+    }
 }
 
 /// Target platform of a compiled variant.
@@ -79,7 +92,24 @@ pub struct Manifest {
     pub blobs: Vec<BlobEntry>,
 }
 
-/// Size limits applied while reading an untrusted package.
+impl Manifest {
+    /// Decodes a manifest of this reader's format version, in its one encoding.
+    fn read(bytes: &[u8], limits: &ReadLimits) -> Result<Self, PackageError> {
+        let manifest: Self = cbor::from_slice(bytes, limits.max_manifest_bytes, limits.max_decoded_bytes)?;
+        if manifest.header.format_version != crate::FORMAT_VERSION {
+            return Err(PackageError::FormatVersion {
+                found: manifest.header.format_version,
+                expected: crate::FORMAT_VERSION,
+            });
+        }
+        if cbor::to_vec(&manifest) != bytes {
+            return Err(PackageError::NotCanonical);
+        }
+        Ok(manifest)
+    }
+}
+
+/// Size limits applied while reading an untrusted package; [`ReadLimits::of`] has them by its kind.
 #[derive(Clone, Copy, Debug)]
 pub struct ReadLimits {
     /// Largest accepted manifest.
@@ -99,7 +129,7 @@ pub struct ReadLimits {
 impl Default for ReadLimits {
     fn default() -> Self {
         Self {
-            max_manifest_bytes: 1 << 20,
+            max_manifest_bytes: MAX_HEAD - HEAD,
             max_blobs: 4096,
             max_blob_bytes: 256 << 20,
             max_total_bytes: 1 << 30,
@@ -139,6 +169,8 @@ pub enum PackageError {
     NotCanonical,
     #[error("root blob {0} not listed")]
     MissingRoot(BlobId),
+    #[error("its manifest and its content disagree on what it is")]
+    WrongKind,
 }
 
 /// A package in memory: header plus blobs by id.
@@ -171,12 +203,16 @@ impl Package {
         self
     }
 
-    /// Decodes the root blob as a [`Document`].
+    /// Decodes the root blob as a [`Document`] of the kind that the manifest names.
     pub fn document(&self, limits: &ReadLimits) -> Result<Document, PackageError> {
         let root = self
             .blob(self.header.root)
             .ok_or(PackageError::MissingRoot(self.header.root))?;
-        Ok(cbor::from_slice(root, limits.max_root_bytes, limits.max_decoded_bytes)?)
+        let document: Document = cbor::from_slice(root, limits.max_root_bytes, limits.max_decoded_bytes)?;
+        if document.kind() != self.header.kind {
+            return Err(PackageError::WrongKind);
+        }
+        Ok(document)
     }
 
     /// The manifest this package would be written with.
@@ -204,6 +240,15 @@ impl Package {
     /// package by its id without reading all of it. Nothing is verified.
     pub fn peek_id(bytes: &[u8]) -> Result<BlobId, PackageError> {
         Ok(BlobId::of(Reader(bytes).manifest(usize::MAX)?))
+    }
+
+    /// What the package that starts with `head` says it is: its content id and its kind. `head` is the first [`MAX_HEAD`]
+    /// bytes of its file, or all of a shorter one. For who lists packages without loading them: a package of another format
+    /// version is refused, and nothing else is verified, which is up to who loads it.
+    pub fn peek(head: &[u8]) -> Result<(BlobId, ContentKind), PackageError> {
+        let limits = ReadLimits::default();
+        let bytes = Reader(head).manifest(limits.max_manifest_bytes)?;
+        Ok((BlobId::of(bytes), Manifest::read(bytes, &limits)?.header.kind))
     }
 
     /// The content id of the package that starts with `head`, and that start signed with `key` instead: magic, version,
@@ -256,16 +301,7 @@ impl Package {
                 .map_err(|_| PackageError::BadSignature)?;
         }
 
-        let manifest: Manifest = cbor::from_slice(manifest_bytes, limits.max_manifest_bytes, limits.max_decoded_bytes)?;
-        if manifest.header.format_version != crate::FORMAT_VERSION {
-            return Err(PackageError::FormatVersion {
-                found: manifest.header.format_version,
-                expected: crate::FORMAT_VERSION,
-            });
-        }
-        if cbor::to_vec(&manifest) != manifest_bytes {
-            return Err(PackageError::NotCanonical);
-        }
+        let manifest = Manifest::read(manifest_bytes, limits)?;
         if manifest.blobs.len() > limits.max_blobs {
             return Err(PackageError::TooLarge("blob count"));
         }
@@ -396,6 +432,33 @@ mod tests {
         // Read off the head of the file, too.
         assert_eq!(Package::peek_id(&bytes).expect("a package"), pkg.id());
         assert!(Package::peek_id(&bytes[..20]).is_err());
+    }
+
+    /// The node lists items by the heads of their files.
+    #[test]
+    fn a_head_says_what_the_package_is() {
+        let (pkg, bytes) = sample();
+        let manifest = cbor::to_vec(&pkg.manifest()).len();
+        assert_eq!(Package::peek(&bytes).unwrap(), (pkg.id(), ContentKind::Avatar));
+        assert_eq!(Package::peek(&bytes[..HEAD + manifest]).unwrap().0, pkg.id());
+        for len in 0..HEAD + manifest {
+            assert!(Package::peek(&bytes[..len]).is_err(), "{len} bytes");
+        }
+        let mut item = pkg.clone();
+        item.header.kind = ContentKind::Item;
+        let signed = item.encode_signed(&key());
+        assert_eq!(Package::peek(&signed).unwrap(), (item.id(), ContentKind::Item));
+        // Its content is still an avatar, which whoever loads it sees.
+        let read = decode(&signed).unwrap().document(&ReadLimits::default());
+        assert!(matches!(read, Err(PackageError::WrongKind)), "{read:?}");
+        let mut old = pkg.clone();
+        old.header.format_version -= 1;
+        let old = Package::peek(&old.encode_signed(&key()));
+        assert!(matches!(old, Err(PackageError::FormatVersion { .. })), "{old:?}");
+        let mut long = bytes[..12].to_vec();
+        long.extend((MAX_HEAD as u32).to_le_bytes());
+        long.resize(2 * MAX_HEAD, 0);
+        assert!(matches!(Package::peek(&long), Err(PackageError::TooLarge(_))));
     }
 
     #[test]

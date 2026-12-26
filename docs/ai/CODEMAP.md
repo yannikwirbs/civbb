@@ -223,6 +223,7 @@ Internal deps: none
 - `src/expressions.rs`: Expression menu (design doc §7).
 - `src/face.rs`: Face setup: blendshapes driven by lip sync, automatic blinking and eye look (design doc §7, `X_avatar`).
 - `src/hierarchy.rs`: Node hierarchy (bones and other transforms) and the humanoid bone mapping.
+- `src/item.rs`: The item role: what a document needs to be held (ADR 0217).
 - `src/lib.rs`: CIVBB content format: the document model and signed, content-addressed runtime packages (design doc §9).
 - `src/material.rs`: Materials (PBR, Toon, Unlit models) and texture references.
 - `src/math.rs`: Plain math types used by the format: vectors, quaternions and transforms as arrays.
@@ -235,8 +236,9 @@ Internal deps: none
 - `src/validate/audio.rs`: Validation of audio clips, sources and the state action that drives them. The clips' bytes are checked by
 - `src/validate/avatar.rs`: Validation of the avatar role: humanoid map, viewpoint, face, expression menu and metadata.
 - `src/validate/dynamics.rs`: Validation of what moves nodes after the animator: chains, colliders, contacts and constraints.
+- `src/validate/item.rs`: Validation of the item role, and the limits that are smaller for an item than for an avatar (ADR 0217).
 - `src/validate/limits.rs`: Tests of the caps on lists and the ranges of numbers (ADR 0179): one avatar per rule, each refused where it breaks it.
-- `src/validate.rs`: Structural validation and hard caps for untrusted avatars. After [`validate`] passes, every index is in range.
+- `src/validate.rs`: Structural validation and hard caps for untrusted avatars and items. After [`validate`] passes, every index is in range.
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
 
 ## `crates/hub` (civbb-hub)
@@ -350,9 +352,10 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/gltf_import/vrm/springs.rs`: VRM spring bones (0.x `secondaryAnimation`, 1.0 `VRMC_springBone`) to chains and colliders (ADR 0006).
 - `src/gltf_import/vrm.rs`: VRM 0.x (`VRM`) and 1.0 (`VRMC_vrm`, `VRMC_springBone`, `VRMC_materials_mtoon`, `VRMC_node_constraint`) to native
 - `src/gltf_import.rs`: glTF 2.0 importer: nodes, meshes, skins, morph targets, materials, textures and animations to a format [`Document`],
+- `src/item.rs`: Items from plain models (ADR 0217): a creator's settings file beside the model says the item's name and how a hand holds it.
 - `src/lib.rs`: Content compiler: imports glTF/VRM sources into the format model and builds runtime packages (design doc §9).
 - `src/lod.rs`: Compiler stage 3 LOD chain: up to three simplified levels per mesh from meshoptimizer, weighing where skinning and
-- `src/main.rs`: `civbb`: build, validate and inspect avatar packages from the command line (design doc §9, creator tooling).
+- `src/main.rs`: `civbb`: build, validate and inspect packages of avatars and items from the command line (design doc §9, creator tooling).
 - `src/merge.rs`: Compiler stage 3 mesh merging: meshes that are always visible together become one skinned mesh, and submeshes
 - `src/package.rs`: Turns imports into runtime packages and summarises avatars for `civbb inspect`.
 - `src/prune.rs`: Compiler stage 3 pruning: skin joints no vertex uses, nodes nothing references and blendshapes nothing drives,
@@ -368,6 +371,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/exporter.rs`: The Unity exporter's output for a generated avatar (#256, `tools/unity-truth/Assets/Editor/ExporterCase.cs`): what
 - `tests/gltf_import.rs`: glTF importer conformance: corpus round trip, hand-written edge cases, hostile input, Khronos samples.
 - `tests/gltf_material.rs`: glTF and VRM materials: MToon 0.x values as MToon 1.0 has them (UniVRM's migration and `MToonCore.cginc`), texture
+- `tests/item.rs`: Items (ADR 0217) from a model and a settings file through `civbb build --item` to what the client loads, and what is refused
 - `tests/lod.rs`: LOD chain (ADR 0031): levels fall in triangles within their error caps, keep submesh borders and UV seams, keep
 - `tests/machines.rs`: Transitions and sub-state machines as Unity plays them (#278, ADR 0211): the cases of `tests/unity/transitions.txt` and
 - `tests/material_records.rs`: The material records the renderer uploads (`civbb_render::material::pack`), pinned so a restructuring of the
@@ -479,8 +483,10 @@ Deterministic generator of synthetic test avatars (lean control and deliberately
 
 Internal deps: civbb-format
 
+- `examples/items.rs`: Writes the example items' models and settings files into the folder given, for `civbb build --item`.
 - `src/eyes.rs`: Eyes for a generated avatar: eye bones, lids that blink and an eye look by bones or by shapes, as VRM and legacy avatars
 - `src/gltf.rs`: Exports an avatar's node, mesh, skin and morph subset as GLB, the importer's test input.
+- `src/items.rs`: The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer and a flag, each with its settings file.
 - `src/lib.rs`: Deterministic synthetic avatars: a lean control and a deliberately bloated worst case (design doc §21).
 - `src/scales.rs`: Parts below mirrored and unevenly scaled nodes for a generated avatar, as creators build them (#253, ADR 0189).
 - `src/world.rs`: The test world (ADR 0110): ground, stairs and two ramps up to a platform, and a wall, as rigid meshes, CC0.
@@ -493,7 +499,7 @@ Internal deps: none
 
 - `src/main.rs`: Repo automation: `cargo xtask ci | pre-push | test | arch | codemap [--check] | shaders [--check] | pack`.
 - `src/notices.rs`: The third-party notices that go with the released programs (#234, ADR 0181): the licence texts of every crate built into
-- `src/pack.rs`: `cargo xtask pack`: the zip that people without build tools start CIVBB from (#257, ADR 0181): client, node, OpenXR
+- `src/pack.rs`: `cargo xtask pack`: the zip that people without build tools start CIVBB from (#257, ADR 0181): client, node, compiler,
 - `src/passed.rs`: Which tree the gate passed on, so that the pre-push hook doesn't run it again for exactly that one (ADR 0206).
 
 ## Docs
@@ -717,6 +723,7 @@ Internal deps: none
 - `docs/adr/0215-devices-and-the-end-of-an-account.md`: 0215: A new device shows a code, an account's device takes it, and deleting an account waits for no node
 - `docs/adr/0216-empty-instances-close.md`: 0216: An instance closes for good after 15 minutes without anybody in it
 - `docs/adr/0217-a-toy-box-before-world-objects.md`: 0217: A toy box before world objects: items are packages, the node keeps who holds what
+- `docs/adr/0219-one-grip-for-both-hands-and-the-compiler-in-the-zip.md`: 0219: One grip for both hands, written as directions; the compiler goes into the zip
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

@@ -5,6 +5,8 @@
 mod avatar;
 
 use avatar::{Base, CHANGE, show};
+use civbb_format::item::{Grip, Item};
+use civbb_format::{Caps, Role, validate};
 
 /// Random changes to an avatar with some of everything. A failure prints the changes that led to it last.
 #[test]
@@ -29,4 +31,18 @@ fn what_validation_lets_through_runs() {
     }
     println!("{shown} shown");
     assert!(shown > 100, "only {shown} were valid");
+}
+
+/// An item goes the same way as an avatar (ADR 0217): with everything an avatar can have but its role, it still runs.
+#[test]
+fn an_item_with_some_of_everything_runs() {
+    let mut item = avatar::everything();
+    item.role = Role::Item(Item {
+        grip: Grip {
+            position: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        },
+    });
+    validate(&item, &Caps::default(), |_| true).expect("valid");
+    show(item);
 }

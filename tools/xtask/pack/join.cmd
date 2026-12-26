@@ -22,10 +22,10 @@ set "ADDRESS=%ADDRESS: =%"
 :address_known
 if "%ADDRESS::=%"=="%ADDRESS%" set "ADDRESS=%ADDRESS%:7777"
 
-rem One file with everybody's public keys.
+rem One file with everybody's public keys, and those of the things in the toy box.
 type nul >"%DATA%\keys.txt"
 set "KEY="
-for %%F in (shared\*.pub) do (
+for %%F in (shared\*.pub shared\items\*.pub) do (
   type "%%F" >>"%DATA%\keys.txt"
   echo.>>"%DATA%\keys.txt"
   set "KEY=1"
@@ -74,6 +74,10 @@ if not defined AVATAR del "%DATA%\avatar.txt" 2>nul
 set "KEYS="
 if defined KEY set KEYS=--key "%DATA%\keys.txt" --cache shared
 
+rem The toy box. For the client of #298, which knows --items, take the "rem" off the second line:
+set "ITEMS="
+rem if defined KEY if exist shared\items set "ITEMS=--items shared\items"
+
 set "VR="
 if not exist openxr_loader.dll goto start
 set /p "VR=In the headset? y or n [n]: "
@@ -82,7 +86,7 @@ if /i "%VR%"=="y" (set "VR=--xr") else (set "VR=")
 :start
 echo.
 echo Joining %ADDRESS% ...
-set WITH=--world --voice push --connect "%ADDRESS%" --cert shared\node.der %KEYS% %VR% %CIVBB_OPTIONS%
+set WITH=--world --voice push --connect "%ADDRESS%" --cert shared\node.der %KEYS% %ITEMS% %VR% %CIVBB_OPTIONS%
 if defined AVATAR (
   .\civbb-client.exe view "shared\%AVATAR%" %WITH%
 ) else (

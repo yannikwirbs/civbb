@@ -1,4 +1,4 @@
-//! Structural validation and hard caps for untrusted avatars. After [`validate`] passes, every index is in range.
+//! Structural validation and hard caps for untrusted avatars and items. After [`validate`] passes, every index is in range.
 //!
 //! Caps here are safety limits against hostile input, not performance ratings; the cost profile handles cost.
 
@@ -16,10 +16,11 @@ mod animator;
 mod audio;
 mod avatar;
 mod dynamics;
+mod item;
 #[cfg(test)]
 mod limits;
 
-/// Hard limits for one avatar.
+/// Hard limits for one avatar; [`Caps::of`] has those of other content.
 #[allow(missing_docs)] // Each field caps the count its name says.
 #[derive(Clone, Copy, Debug)]
 pub struct Caps {
@@ -276,6 +277,7 @@ impl V {
         self.constraints(&a.constraints, nodes);
         match &a.role {
             Role::Avatar(r) => self.avatar(r, a),
+            Role::Item(i) => self.item(i),
         }
     }
 

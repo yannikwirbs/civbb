@@ -1,7 +1,7 @@
-//! `civbb`: build, validate and inspect avatar packages from the command line (design doc §9, creator tooling).
+//! `civbb`: build, validate and inspect packages of avatars and items from the command line (design doc §9, creator tooling).
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -10,12 +10,13 @@ use civbb_format::package::Platform;
 use civbb_format::{Caps, Package, ReadLimits, SigningKey, validate};
 use civbb_hub_client::{Hub, device_key};
 use civbb_pipeline::gltf_import::dir_resolver;
-use civbb_pipeline::{Imported, Limits, compile, import, package, stats};
+use civbb_pipeline::{Imported, Limits, compile, import, item, package, stats};
 
 const USAGE: &str = "usage:
   civbb keygen <key-file>
   civbb build <source.gltf|.glb|.vrm> --key <key-file> [-o <out.civpkg>] [--quest] [--texture-cache <dir>]
       [--report <r.json> [--measure] | --unstaged]
+  civbb build <model.gltf|.glb> --item <settings.toml> --key <key-file> [-o <out.civpkg>] [--quest]
   civbb validate <package.civpkg> --key <key-file>
   civbb inspect <source or package.civpkg> [--key <key-file>]
   civbb upload <package.civpkg> --hub <https://...> --account <key-file>
@@ -30,6 +31,13 @@ compiled avatar against the import before any stage from `civbb-client parity`, 
 of every state that is not green in `r.parity/`. --unstaged packages the import without any compiler stage
 (the parity reference; ADR 0048). --texture-cache reads and writes encoded textures in <dir>, for reruns
 (the package is the same with or without it; ADR 0097).
+--item makes a thing to hold of a plain model in metres, its front towards +Z. The settings, distances and directions in the
+model's space:
+  name = \"Torch\"
+  [grip]                      # the right hand; the left is its mirror. Without it: from the side, thumb up
+  wrist = [0.0, 0.1, -0.08]   # where the wrist is; the palm's middle is 6 cm further along the fingers
+  fingers = [0.0, 0.0, 1.0]   # where straight fingers point
+  back = [-1.0, 0.0, 0.0]     # where the back of the hand looks
 upload sends a package to a hub, for the account whose key --account holds. The hub checks it, signs it with its own key, and
 gives it to everybody there who meets the avatar (ADR 0210). uploads lists the account's packages with their ids; remove takes
 one back. An account's key is another file than the one that signs packages.";
@@ -70,6 +78,7 @@ struct Args {
     measure: bool,
     unstaged: bool,
     texture_cache: Option<PathBuf>,
+    item: Option<PathBuf>,
     hub: Option<String>,
     account: Option<PathBuf>,
 }
@@ -84,6 +93,7 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
         measure: false,
         unstaged: false,
         texture_cache: None,
+        item: None,
         hub: None,
         account: None,
     };
@@ -98,6 +108,7 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
             "--measure" => a.measure = true,
             "--unstaged" => a.unstaged = true,
             "--texture-cache" => a.texture_cache = Some(it.next().ok_or(Error::Usage)?.into()),
+            "--item" => a.item = Some(it.next().ok_or(Error::Usage)?.into()),
             "--hub" => a.hub = Some(it.next().ok_or(Error::Usage)?.clone()),
             "--account" => a.account = Some(it.next().ok_or(Error::Usage)?.into()),
             s if s.starts_with('-') || input.is_some() => return Err(Error::Usage),
@@ -105,7 +116,8 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
         }
     }
     a.input = input.ok_or(Error::Usage)?;
-    if (a.measure && a.report.is_none()) || (a.unstaged && a.report.is_some()) {
+    // What measures an avatar has no hand to put an item in.
+    if (a.measure && (a.report.is_none() || a.item.is_some())) || (a.unstaged && a.report.is_some()) {
         return Err(Error::Usage);
     }
     Ok(a)
@@ -126,7 +138,10 @@ fn run(args: &[String]) -> Result<(), Error> {
             let key = read_key(key_path)?;
             let public_path = write_public(key_path, &key)?;
             let platform = if a.quest { Platform::Quest } else { Platform::Desktop };
-            let imported = import_file(&a.input)?;
+            let imported = match &a.item {
+                Some(settings) => import_item(&a.input, settings)?,
+                None => import_file(&a.input)?,
+            };
             let out = a.out.unwrap_or_else(|| a.input.with_extension("civpkg"));
             if a.unstaged {
                 let bytes = package(imported, platform).encode_signed(&key);
@@ -146,6 +161,10 @@ fn run(args: &[String]) -> Result<(), Error> {
             let (bytes, mut report) = compile(imported, platform, &key, a.texture_cache.as_deref(), |l| {
                 println!("{l}")
             })?;
+            if a.item.is_some() {
+                // The stages may add to what the import found small enough.
+                check_package(&bytes, &key)?;
+            }
             fs::write(&out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
             println!("wrote {} ({} bytes)", out.display(), bytes.len());
             if let Some(path) = a.report {
@@ -170,8 +189,12 @@ fn run(args: &[String]) -> Result<(), Error> {
             let key = read_key(a.key.as_deref().ok_or(Error::Usage)?)?;
             let pkg = read_package(&a.input, &key)?;
             let avatar = pkg.document(&ReadLimits::default()).map_err(|e| e.to_string())?;
-            civbb_format::audio::check_clips(&avatar.audio, &Caps::default(), |id| pkg.blob(id))?;
-            println!("ok: {} blobs, signed by this key, avatar valid", pkg.blobs.len());
+            civbb_format::audio::check_clips(&avatar.audio, &Caps::of(avatar.kind()), |id| pkg.blob(id))?;
+            println!(
+                "ok: {} blobs, signed by this key, {} valid",
+                pkg.blobs.len(),
+                avatar.kind()
+            );
             Ok(())
         }
         "inspect" => {
@@ -317,6 +340,24 @@ fn read_key(path: &Path) -> Result<SigningKey, Error> {
     Ok(SigningKey::from_bytes(&seed))
 }
 
+/// The item that the model at `path` and the file `settings` make.
+fn import_item(path: &Path, settings: &Path) -> Result<Imported, Error> {
+    let failed = |e: String| format!("{}: {e}", settings.display());
+    let mut text = String::new();
+    // One byte more than allowed is enough to be refused.
+    (fs::File::open(settings).map(|f| f.take(item::MAX_SETTINGS as u64 + 1)))
+        .and_then(|mut f| f.read_to_string(&mut text))
+        .map_err(|e| failed(e.to_string()))?;
+    let settings = item::Settings::parse(&text).map_err(failed)?;
+    let mut imported = import_file(path)?;
+    let warned = imported.warnings.len();
+    item::item(&mut imported, &settings).map_err(|e| format!("{}: {e}", path.display()))?;
+    imported.warnings[warned..]
+        .iter()
+        .for_each(|w| eprintln!("warning: {w}"));
+    Ok(imported)
+}
+
 fn import_file(path: &Path) -> Result<Imported, Error> {
     let limits = Limits::default();
     let len = fs::metadata(path)
@@ -337,13 +378,19 @@ fn import_file(path: &Path) -> Result<Imported, Error> {
 }
 
 fn read_package(path: &Path, key: &SigningKey) -> Result<Package, Error> {
-    let limits = ReadLimits::default();
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let pkg = Package::decode_verified(&bytes, &key.verifying_key(), &limits).map_err(|e| e.to_string())?;
-    let avatar = pkg.document(&limits).map_err(|e| e.to_string())?;
-    validate(&avatar, &Caps::default(), |id| pkg.blob(id).is_some()).map_err(|errors| {
+    check_package(&bytes, key)
+}
+
+/// Reads a package signed by `key` with every check that a client makes, but for its textures' and clips' content.
+fn check_package(bytes: &[u8], key: &SigningKey) -> Result<Package, Error> {
+    let (_, kind) = Package::peek(bytes).map_err(|e| e.to_string())?;
+    let limits = ReadLimits::of(kind);
+    let pkg = Package::decode_verified(bytes, &key.verifying_key(), &limits).map_err(|e| e.to_string())?;
+    let document = pkg.document(&limits).map_err(|e| e.to_string())?;
+    validate(&document, &Caps::of(kind), |id| pkg.blob(id).is_some()).map_err(|errors| {
         let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
-        format!("invalid avatar: {}", list.join("; "))
+        format!("invalid {kind}: {}", list.join("; "))
     })?;
     Ok(pkg)
 }

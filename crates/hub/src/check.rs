@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use civbb_format::audio::check_clips;
 use civbb_format::cost::CostProfile;
-use civbb_format::package::Platform;
+use civbb_format::package::{ContentKind, Platform};
 use civbb_format::{BlobId, Caps, Document, Package, ReadLimits, validate};
 use civbb_texture::{MAX_TEXTURE_BYTES, decode};
 use serde::{Deserialize, Serialize};
@@ -124,8 +124,8 @@ fn check(input: impl Read, bytes: u64) -> Result<Checked, String> {
     let package = Package::decode_unsigned(&file, &limits).map_err(|e| e.to_string())?;
     drop(file);
     let document = package.document(&limits).map_err(|e| e.to_string())?;
-    if package.header.kind != document.kind() {
-        return Err("its manifest and its content disagree on what it is".into());
+    if document.kind() != ContentKind::Avatar {
+        return Err(format!("it is an {}: this hub keeps avatars", document.kind()));
     }
     validate(&document, &Caps::default(), |id| package.blob(id).is_some()).map_err(|errors| {
         let some: Vec<String> = errors.iter().take(5).map(ToString::to_string).collect();
