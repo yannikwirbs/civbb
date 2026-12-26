@@ -35,6 +35,11 @@ pub(in crate::gltf_import) enum Shadow {
     Mixed(u32),
 }
 
+/// Whether the shadow textures are tables of the shadow by the lit colour (`lilSampleLUT`).
+fn lut(x: &XToonMaterial) -> bool {
+    Props(x).f("_ShadowColorType", 0.0) == 1.0
+}
+
 /// The linear values of sRGB bytes.
 fn linear_bytes() -> [f32; 256] {
     std::array::from_fn(|i| to_linear(i as f32 / 255.0))
@@ -62,6 +67,7 @@ fn lite_as_full(x: &XToonMaterial) -> XToonMaterial {
         ("_MatCapBlend", 1.0),
         ("_MatCapBlendMode", blend_mode),
         ("_RimMainStrength", 0.0),
+        ("_ShadowColorType", 0.0),
     ] {
         full.floats.insert(name.into(), value);
     }
@@ -122,7 +128,7 @@ impl Importer<'_> {
             // the main texture there when set. The ramp runs over half-Lambert `(n . l + 1) / 2` from
             // `_ShadowBorder - _ShadowBlur / 2` to `_ShadowBorder + _ShadowBlur / 2`, both clamped to 0 to 1; in MToon's
             // terms (a ramp over `n . l + shift` from `toony - 1` to `1 - toony`) that is the shift and toony below.
-            // The third shadow, the masks and the environment strength are not modelled.
+            // The third shadow (reported), the masks and the environment strength are not modelled.
             let toned = t.color_adjust.is_some();
             let shade_tex = self.liltoon_shadow_tex(x, base_rgb, toned);
             let shadow = p.rgb("_ShadowColor", [0.82, 0.76, 0.85, 1.0]);
@@ -267,6 +273,18 @@ impl Importer<'_> {
         if lite && p.on("_UseShadow") && has("_Shadow2ndColorTex") {
             lost("Lite's second shadow (_Shadow2ndColorTex)");
         }
+        if !lite && p.on("_UseShadow") {
+            let shown = |k: &str, default| p.color(k, default)[3] != 0.0;
+            let (second, third) = (shown("_Shadow2ndColor", WHITE), shown("_Shadow3rdColor", [0.0; 4]));
+            if lut(x) && (has("_ShadowColorTex") || second && has("_Shadow2ndColorTex")) {
+                lost("shadow colours by a lookup table (_ShadowColorType)");
+            } else if second && has("_Shadow2ndColorTex") {
+                lost("second shadow's texture (_Shadow2ndColorTex)");
+            }
+            if third {
+                lost("third shadow (_Shadow3rdColor)");
+            }
+        }
         // Lite masks the three by its channels.
         let masks = ["_UseMatCap", "_UseRim", "_UseEmission"].iter().any(|k| p.on(k));
         if lite && masks && has("_TriMask") {
@@ -277,6 +295,10 @@ impl Importer<'_> {
     /// lilToon's `_ShadowColorTex` as a shade texture; `None` where the shadow takes the lit colour. The shader mixes that in
     /// by one minus the texture's alpha (`lilGetShading`), the model does not: a texture of both is made then.
     fn liltoon_shadow_tex(&mut self, x: &XToonMaterial, color: Vec3, toned: bool) -> Option<TextureSlot> {
+        // A table's texels are nowhere on the surface, so the shadow of the lit colour is nearer.
+        if lut(x) {
+            return None;
+        }
         let set = |k: &str| x.textures.get(k).and_then(|t| t.index);
         let (tex, main) = (set("_ShadowColorTex")?, set("_MainTex"));
         let key = (tex, main, color.map(f32::to_bits));

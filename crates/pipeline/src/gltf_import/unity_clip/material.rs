@@ -440,11 +440,11 @@ pub(super) fn cut(keys: &[Key], times: &[f32]) -> Vec<Key> {
     times.iter().map(key).collect()
 }
 
-/// The materials whose base texture's tiling `clips` animate.
-fn moved(clips: &[Clip], meshes: &[Mesh]) -> BTreeSet<u32> {
+/// The materials whose `field` some of `clips` animate.
+fn animated(clips: &[Clip], meshes: &[Mesh], field: MaterialField) -> BTreeSet<u32> {
     let moved: BTreeSet<MeshIndex> = (clips.iter().flat_map(|c| &c.curves))
         .filter_map(|c| material(&c.target))
-        .filter(|m| m.1 == MaterialField::BaseColorTransform)
+        .filter(|m| m.1 == field)
         .map(|m| m.0)
         .collect();
     let drawn = moved.iter().flat_map(|&m| &meshes[m as usize].submeshes);
@@ -456,7 +456,7 @@ impl Importer<'_> {
     /// that texture: by another index they stay (ADR 0224).
     pub(in crate::gltf_import) fn own_shades(&mut self, clips: &[Clip]) {
         let mut copies: HashMap<u32, u32> = HashMap::new();
-        for i in moved(clips, &self.meshes) {
+        for i in animated(clips, &self.meshes, MaterialField::BaseColorTransform) {
             let family = self.families.get(i as usize).copied().flatten();
             let MaterialModel::Toon(t) = &mut self.materials[i as usize].model else {
                 continue;
@@ -508,7 +508,29 @@ pub(super) fn moved_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
             )
         })
     };
-    moved(clips, s.meshes).into_iter().filter_map(loss).collect()
+    (animated(clips, s.meshes, MaterialField::BaseColorTransform).into_iter())
+        .filter_map(loss)
+        .collect()
+}
+
+/// A loss per lilToon material whose `_Color` a clip animates while its shadow is made of the lit colour: that is in the shade's
+/// colour, or in a texture made of both, as saved.
+pub(super) fn coloured_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
+    let loss = |i: u32| {
+        let m = &s.materials[i as usize];
+        let MaterialModel::Toon(t) = &m.model else { return None };
+        let lil = matches!(s.families.get(i as usize), Some(Some(Family::LilToon(_))));
+        let lit = t.shade_tex == t.base_color_tex || t.shade_tex.is_some_and(|own| s.mixed.contains(&own.texture));
+        (lil && lit).then(|| {
+            format!(
+                "material `{}`: the animated _Color colours the lit side, not the shadow",
+                m.name
+            )
+        })
+    };
+    (animated(clips, s.meshes, MaterialField::BaseColor).into_iter())
+        .filter_map(loss)
+        .collect()
 }
 
 fn sum(a: &Key, b: &Key) -> Key {

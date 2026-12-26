@@ -88,6 +88,8 @@ pub(super) struct Scope<'a> {
     pub families: &'a [Option<Family>],
     /// Each material's emission colour and the factors on it, where there are any.
     pub emitted: &'a [Option<Emitted>],
+    /// The shade textures that have the main texture and `_Color` in them (`liltoon_shadow_tex`).
+    pub mixed: &'a [u32],
     /// Longest name a path can match, in bytes.
     pub string_len: usize,
 }
@@ -145,6 +147,7 @@ pub(super) fn lower(clips: Vec<XClip>, s: &Scope) -> (Vec<Clip>, Vec<String>, Ve
     let warnings = (dropped.into_iter())
         .map(|(reason, n)| format!("X_animator: {n} curves dropped: {reason}"))
         .chain(material::moved_alone(&clips, s))
+        .chain(material::coloured_alone(&clips, s))
         .chain(lost)
         .collect();
     (clips, warnings, bakes)

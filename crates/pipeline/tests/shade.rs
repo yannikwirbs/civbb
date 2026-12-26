@@ -252,3 +252,72 @@ fn liltoon_shadow_textures_alpha_mixes_the_lit_colour_in() {
     let (.., lost) = shade("lilToon", toned, &[main, veil(1)]);
     assert!(lost.len() == 1 && lost[0].contains("_MainTexHSVG"), "{lost:?}");
 }
+
+/// What the full shader's shadow has beyond one texture and two colours is reported where it shows; a lookup table
+/// (`_ShadowColorType` 1) is not drawn as if it were on the surface.
+#[test]
+fn liltoon_shadows_without_a_place_are_reported() {
+    let images = [plain([200, 100, 50, 255]), plain([90, 80, 70, 255])];
+    let lost = |shader: &str, floats: Value, textures: Value, colors: Value| {
+        let mut x = json!({"shader": shader, "floats": floats, "textures": textures, "colors": colors});
+        x["textures"]["_MainTex"] = slot(0);
+        let i = imported(&x, &images);
+        let follows = toon(&i).shade_tex == toon(&i).base_color_tex;
+        let what = |w: &String| {
+            let w = w
+                .strip_prefix("material `m`: lilToon ")
+                .and_then(|w| w.strip_suffix(" dropped"));
+            w.unwrap().to_owned()
+        };
+        (i.warnings.iter().map(what).collect::<Vec<_>>(), follows)
+    };
+    let on = json!({"_UseShadow": 1});
+    let table = json!({"_UseShadow": 1, "_ShadowColorType": 1});
+    let (first, second) = (
+        json!({"_ShadowColorTex": slot(1)}),
+        json!({"_Shadow2ndColorTex": slot(1)}),
+    );
+    let (none, unseen) = (
+        json!({}),
+        json!({"_Shadow2ndColor": [1, 1, 1, 0], "_Shadow3rdColor": [1, 1, 1, 0]}),
+    );
+    let by_table = "shadow colours by a lookup table (_ShadowColorType)";
+    for (floats, textures, colors, want, follows) in [
+        (
+            &on,
+            &second,
+            &none,
+            vec!["second shadow's texture (_Shadow2ndColorTex)"],
+            true,
+        ),
+        (&on, &second, &unseen, vec![], true),
+        (
+            &on,
+            &none,
+            &json!({"_Shadow3rdColor": [0, 0, 0, 0.5]}),
+            vec!["third shadow (_Shadow3rdColor)"],
+            true,
+        ),
+        (&table, &first, &none, vec![by_table], true),
+        (&table, &second, &none, vec![by_table], true),
+        (&table, &none, &none, vec![], true),
+        (&on, &first, &none, vec![], false),
+        (
+            &json!({"_UseShadow": 0, "_ShadowColorType": 1}),
+            &first,
+            &none,
+            vec![],
+            true,
+        ),
+    ] {
+        let got = lost("lilToon", floats.clone(), textures.clone(), colors.clone());
+        assert_eq!(
+            got,
+            (want.iter().map(|w| w.to_string()).collect(), follows),
+            "{floats} {textures} {colors}"
+        );
+    }
+    // Lite has neither a table nor a third shadow, whatever the full shader left behind.
+    let left = json!({"_Shadow3rdColor": [0, 0, 0, 1]});
+    assert_eq!(lost("Hidden/lilToonLite", table, first, left), (vec![], false));
+}

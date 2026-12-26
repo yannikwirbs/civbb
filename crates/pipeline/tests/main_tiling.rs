@@ -270,3 +270,29 @@ fn what_an_animated_main_tiling_leaves_behind_is_reported() {
         none
     );
 }
+
+/// lilToon's shadow has `_Color` in it unless a texture is all of it: a clip on `_Color` reaches the lit side alone, and that is
+/// reported.
+#[test]
+fn an_animated_colour_that_leaves_the_shadow_behind_is_reported() {
+    let load = |shader: &str, textures: &[&str]| {
+        let textures: serde_json::Map<_, _> = (textures.iter())
+            .map(|k| {
+                (
+                    k.to_string(),
+                    json!({"index": u8::from(*k == "_ShadowColorTex"), "scale_offset": IDENTITY}),
+                )
+            })
+            .collect();
+        let key = json!([{"time": 0.0, "value": 0.5, "in_tangent": 0.0, "out_tangent": 0.0}]);
+        let material = material(shader, json!({"_UseShadow": 1}), textures.into());
+        let mut warnings = load(&body(material, &[("_Color.r", key)])).warnings;
+        warnings.retain(|w| w.contains("animated _Color"));
+        warnings
+    };
+    let behind = ["material `Plain`: the animated _Color colours the lit side, not the shadow"];
+    assert_eq!(load("lilToon", &["_MainTex"]), behind);
+    let none: [&str; 0] = [];
+    assert_eq!(load("lilToon", &["_MainTex", "_ShadowColorTex"]), none);
+    assert_eq!(load("VRM/MToon", &["_MainTex"]), none);
+}

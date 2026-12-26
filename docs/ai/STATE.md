@@ -264,6 +264,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   colour times map; its second shadow and `_TriMask` are reported.
 - lilToon's `_ShadowColorTex` (ADR 0232) is the shadow without `_Color`. Its alpha mixes the lit colour in: where it varies, one texture
   of it and the main texture times `_Color` (`liltoon_shadow_tex`); where it is 0, the shadow follows the main texture.
+  Reported (#320): shadow textures as a lookup table (`_ShadowColorType` 1, not drawn), the full shader's second texture, a third
+  shadow, and a clip on `_Color`, which the shadow does not follow (`coloured_alone`, #321).
 - Standard without `_EMISSION` takes no emission curves; beside a material that
   does, or swapped in by a slot curve there, it gets a black emission texture (`keep_dark`).
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:

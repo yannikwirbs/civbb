@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use super::Importer;
 use super::unity_clip::{self, XClip};
+use super::unity_material::Shadow;
 use super::unity_shapes;
 use super::unity_state::{self, XAnimatorParameters, XExpressions};
 
@@ -230,6 +231,12 @@ impl Importer<'_> {
         s.expressions = expressions.map(|x| Expressions {
             menu: unity_state::menu(x.menu, &s.state),
         });
+        let mixed: Vec<u32> = (self.shadows.values())
+            .filter_map(|s| match s {
+                Ok(Shadow::Mixed(texture)) => Some(*texture),
+                _ => None,
+            })
+            .collect();
         let scope = unity_clip::Scope {
             nodes: &self.nodes,
             node_meshes: &self.node_meshes,
@@ -239,6 +246,7 @@ impl Importer<'_> {
             materials: &self.materials,
             families: &self.families,
             emitted: &self.emitted,
+            mixed: &mixed,
             string_len: self.caps.string_len,
         };
         let (clips, warnings, bakes) = unity_clip::lower(clips, &scope);
