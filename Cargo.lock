@@ -880,6 +880,7 @@ dependencies = [
  "civbb-corpus",
  "civbb-format",
  "civbb-hub-client",
+ "civbb-node",
  "civbb-protocol",
  "civbb-texture",
  "ed25519-dalek",

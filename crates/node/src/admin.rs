@@ -8,6 +8,8 @@
 //! | `PUT /instances/{id}` with a [`Host`] | opens it unless it is open: 200 and [`Ready`]; 409 `hub_key` or `certificate`; 503 `full` |
 //! | `DELETE /instances/{id}` | 204; 404 |
 //! | `GET /instances/{id}/players` | 200, `[Player]`; 404 |
+//! | `DELETE /instances/{id}/players/{account}` | 204, whether or not it was there: it leaves, and needs a new token to come back |
+//! | `DELETE /players/{account}` | 204: the same for every instance |
 //! | `GET /metrics` | 200, Prometheus text |
 
 use std::io::{self, Read, Write};
@@ -22,7 +24,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
-use civbb_protocol::{InstanceId, hex};
+use civbb_protocol::{AccountId, InstanceId, hex};
 use serde::{Deserialize, Serialize};
 
 use crate::manager::{InstanceInfo, Manager, OpenError};
@@ -125,6 +127,8 @@ pub async fn serve(
         .route("/instances", get(instances).post(open))
         .route("/instances/{id}", delete(close).put(host))
         .route("/instances/{id}/players", get(players))
+        .route("/instances/{id}/players/{account}", delete(remove))
+        .route("/players/{account}", delete(remove_everywhere))
         .route("/metrics", get(metrics))
         // Around the fallback too: without the token nothing tells which paths exist.
         .layer(middleware::from_fn_with_state(api.clone(), authorise))
@@ -209,6 +213,26 @@ async fn players(State(api): State<Arc<Api>>, Path(id): Path<u64>) -> Response {
         })
         .collect();
     Json(players).into_response()
+}
+
+async fn remove(State(api): State<Arc<Api>>, Path((id, account)): Path<(u64, String)>) -> StatusCode {
+    take_out(&api, &account, Some(InstanceId(id))).await
+}
+
+async fn remove_everywhere(State(api): State<Arc<Api>>, Path(account): Path<String>) -> StatusCode {
+    take_out(&api, &account, None).await
+}
+
+async fn take_out(api: &Api, account: &str, from: Option<InstanceId>) -> StatusCode {
+    let Some(id) = hex::array(account) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    api.manager.remove(AccountId(id), from).await;
+    match from {
+        Some(InstanceId(i)) => eprintln!("civbb-node: removed account {account} from instance {i}"),
+        None => eprintln!("civbb-node: removed account {account}"),
+    }
+    StatusCode::NO_CONTENT
 }
 
 async fn metrics(State(api): State<Arc<Api>>) -> String {

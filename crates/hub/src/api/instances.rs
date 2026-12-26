@@ -170,8 +170,14 @@ pub async fn token(
     let node = hub.node(&instance.node).ok_or(Error::NodeUnreachable)?;
     // A node that started anew has forgotten its instances: this opens it again.
     let place = node.open(&hub.join_key, number(&id)?, instance.max_players).await?;
-    // Closed meanwhile? Then nobody else would close what was just opened.
-    if let Err(e) = hub.instance(&me, &id).await {
+    // Closed meanwhile? Then nobody else would close what was just opened. And if the device was removed, the node may have been told
+    // so before it gave the time that the token counts from.
+    let (who, device, which) = (me.account.id.clone(), me.device, id.clone());
+    let still = hub.db(move |db| match db.has_device(&device)? {
+        true => db.instance(&who, &which),
+        false => Err(Error::Session),
+    });
+    if let Err(e) = still.await {
         hub.close_later(id, node).await?;
         return Err(e);
     }

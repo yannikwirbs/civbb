@@ -46,6 +46,8 @@ bevy_tasks.workspace = true
 civbb-client = { path = "../client", default-features = false }
 civbb-hub-client.workspace = true
 civbb-corpus.workspace = true
+# A real node to remove players from (#295); tests only, so the AGPL node is never in the hub.
+civbb-node = { path = "../node" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [[test]]

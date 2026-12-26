@@ -1019,6 +1019,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   once by `Hub::forgotten`) has the nodes close what is in `closing`. A row for an account that is gone fails its foreign key, which
   `Error::from` turns into `session`. `civbb-hub-client` has all calls. Tests: `hub/tests/devices.rs`; `hub/tests/node.rs` is a stand-in
   for a node's admin API that can be `away`.
+- Removing accounts (#295, ADR 0223): node `Manager::remove(account, Some(instance) | None)` (admin: `DELETE /instances/{id}/players/{account}`,
+  `DELETE /players/{account}`): `removed.rs` keeps for 60 s that tokens from before count no more (checked in `instance::run` at
+  `Event::Join`), `Event::Remove` ends player, seat and connection with `Refused(Token)`. A node knows no devices, so the account's others are out
+  too, until they have a new token. Hub: table `removals`, written with a removed device, `recover` and a deleted account
+  (`remove_from_nodes`), worked off by `tidy.rs`; `api::instances::token` checks the device again after the node's clock. #191 and #204 use the
+  same call. Tests: `node/tests/tokens.rs`, `hub/tests/removal.rs` (a real node, by the dev-dependency `civbb-node`).
 - Empty instances (#279, ADR 0216): each round of `tidy.rs` asks every node for `GET /instances` (`Node::busy`); `Db::close_empty` keeps
   `instances.empty_since` and forgets what was empty for `Config::empty` (15 min); no answer clears it (`Db::unwatched`), and so does a join
   token (`Db::joining`). `Db::forget_instance` is the only way an instance goes: into `closing`. Tests: `hub/tests/tidy.rs`,

@@ -65,7 +65,7 @@ pub struct Hub {
     patience: Duration,
     tidy: Duration,
     empty: Duration,
-    /// There are instances to close on their nodes.
+    /// There are instances to close or accounts to remove on nodes.
     forgotten: Notify,
     challenges: credentials::Challenges,
     rates: rates::Rates,

@@ -256,7 +256,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/api.rs`: The routes under `/v1` and what they do. `openapi.json` describes them for others; the tests hold the two together.
 - `src/check.rs`: Checks an uploaded package in a process of its own (ADRs 0152, 0210). `run` starts it, `answer` is what it does: it limits
 - `src/credentials.rs`: What proves who somebody is (ADR 0201): challenges, signatures of device keys, session tokens, invite codes.
-- `src/db/devices.rs`: The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215).
+- `src/db/devices.rs`: The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215); and whom nodes have
 - `src/db/instances.rs`: Instances, the links that invite to them, and the accounts that came by one (ADR 0204).
 - `src/db/packages.rs`: Packages and who has them (ADR 0210). The files themselves are `crate::packages`'s.
 - `src/db.rs`: The database: its schema and every query. Plain SQL that PostgreSQL would take too (ADR 0151): ids, hashes and keys are
@@ -277,6 +277,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/fetch.rs`: The hub's own client and the game's loader against a hub (#275, ADR 0210): one account uploads, another one's client finds the
 - `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
+- `tests/removal.rs`: Who loses a device or deletes the account is out of others' instances too (#295, ADR 0223): at once, with whatever tokens there still
 - `tests/tidy.rs`: Instances that nobody is in (#279, ADR 0216): the hub closes them after a while, unless their node does not say who is there. With
 
 ## `crates/hub-client` (civbb-hub-client)
@@ -306,6 +307,7 @@ Internal deps: civbb-format, civbb-protocol
 - `src/main.rs`: `civbb-node`: runs a node (`serve`) and manages a running one over its admin API.
 - `src/manager.rs`: The instances of a node and its capacity (ADR 0157): opening and closing instances, seats for players, and the
 - `src/metrics.rs`: What the node counts: dropped messages, bytes on the wire and tick times, and their Prometheus text.
+- `src/removed.rs`: Whom the hub had removed (ADR 0223): what it signed for them before that lets them in no more. After [`LIFE`] no such token counts
 - `src/secret.rs`: Files with secrets the node makes at its first start and keeps: its admin token and its certificate's private key.
 - `src/settings.rs`: The binary's settings: the config file (`node.example.toml` lists every key) and the command line's flags over it.
 - `src/things.rs`: The things in one instance (ADR 0217): what lies where, who holds what and who waits for it, and the rules by which
@@ -727,6 +729,7 @@ Internal deps: none
 - `docs/adr/0217-a-toy-box-before-world-objects.md`: 0217: A toy box before world objects: items are packages, the node keeps who holds what
 - `docs/adr/0219-one-grip-for-both-hands-and-the-compiler-in-the-zip.md`: 0219: One grip for both hands, written as directions; the compiler goes into the zip
 - `docs/adr/0221-the-cache-of-avatars-has-a-limit.md`: 0221: The cache of avatars from the hub has a limit, and only what the client wrote itself is deleted
+- `docs/adr/0223-the-hub-has-accounts-removed-from-nodes.md`: 0223: The hub has an account removed from its nodes, and tokens from before that count no more
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

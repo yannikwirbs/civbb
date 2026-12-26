@@ -166,6 +166,16 @@ CREATE TABLE closing (
 -- Since when its node has said without a break that nobody is in it; NULL: somebody is, may be on the way, or nobody knows.
 ALTER TABLE instances ADD COLUMN empty_since BIGINT;
 ",
+    "
+-- Accounts that nodes were not yet seen to remove from their instances. An account may be gone by then.
+CREATE TABLE removals (
+    account TEXT NOT NULL,
+    node TEXT NOT NULL,
+    -- How often that was wanted: what a node confirms may be older than the last time.
+    times BIGINT NOT NULL DEFAULT 1,
+    PRIMARY KEY (account, node)
+);
+",
 ];
 
 /// An account as others see it.
@@ -384,7 +394,7 @@ fn migrate(db: &mut Connection, steps: &[&str]) -> Result<(), Error> {
     Ok(tx.commit()?)
 }
 
-fn exists(tx: &Transaction, sql: &str, params: impl rusqlite::Params) -> Result<bool, Error> {
+fn exists(tx: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<bool, Error> {
     Ok(tx.query_row(sql, params, |_| Ok(())).optional()?.is_some())
 }
 

@@ -14,6 +14,7 @@ mod interest;
 pub mod items;
 pub mod manager;
 mod metrics;
+mod removed;
 pub mod secret;
 mod things;
 mod validate;

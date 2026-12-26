@@ -82,6 +82,8 @@ pub async fn add(
 
 pub async fn remove(State(hub): State<Arc<Hub>>, me: Me, Path(id): Path<String>) -> Result<StatusCode, Error> {
     hub.db(move |db| db.remove_device(&me.account.id, &id)).await?;
+    // Whoever has it may be in an instance.
+    hub.forgotten.notify_one();
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -10,7 +10,7 @@ depends on `civbb-protocol`, `civbb-format` and `civbb-texture`. Licence: MIT OR
 - `nodes`: the configured nodes and what the hub asks of their admin APIs; `keys`: the keys that sign join tokens and packages.
 - `packages`: the files of packages; `check`: the process that checks an upload, within limits it gives itself.
 - `tidy`: what the hub does by itself every minute: closes instances that nobody has been in for 15 minutes, and has nodes close those
-  that are gone here.
+  that are gone here, and remove accounts that are gone or lost a device (ADR 0223).
 - `rates`: token buckets per address and per account, and whose address a request counts for.
 - `db`: the schema, its versions and every query.
 - `error`: every refusal, with its status and code.
