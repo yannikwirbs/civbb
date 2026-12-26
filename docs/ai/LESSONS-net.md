@@ -26,3 +26,6 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   `stream_receive_window` (#304).
 - `hub/tests/removal.rs` has a real node in the hub's tests; `hub/tests/node.rs` is the stand-in (#295).
 - In the hub's `tidy.rs` instances close before accounts are removed, or who was in a closing one hears `Token` instead of `Closed` (#295).
+- Tests of the client library against a hub: `fetch::start()` and `fetch::device(&server, name)`, then `register`. For a hub that lies:
+  `hub-client/tests/lies.rs` (#305).
+- Errors of `serde_json` can quote the hub's text: show them only through `Error`'s `Display`, which cuts and cleans them (#305).
