@@ -3,7 +3,7 @@
 //!
 //! Everything a client sends is hostile until proven otherwise: `server` bounds connections, `api` requests, `rates` how
 //! many, `credentials` decides who somebody is, `db` keeps it. `nodes` host the instances and believe only what `keys` signs.
-//! `packages` keeps what `check` let pass. `tidy` does what nobody asks for.
+//! `packages` keeps what `check` let pass. `tidy` does what nobody asks for. `whereabouts` knows who is online.
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
@@ -27,6 +27,7 @@ mod packages;
 mod rates;
 mod server;
 mod tidy;
+mod whereabouts;
 
 pub use error::Error;
 pub use nodes::NodeConfig;
@@ -72,6 +73,8 @@ pub struct Hub {
     /// Signs join tokens, and nothing else.
     join_key: SigningKey,
     nodes: Vec<nodes::Node>,
+    /// Who is in which instance.
+    whereabouts: whereabouts::Whereabouts,
     /// Signs packages, and nothing else.
     package_key: SigningKey,
     packages: PackageConfig,
@@ -112,6 +115,7 @@ impl Hub {
             rates: rates::Rates::default(),
             join_key: keys::kept(&config.data, keys::JOIN)?,
             nodes: config.nodes.iter().map(nodes::Node::new).collect::<Result<_, _>>()?,
+            whereabouts: whereabouts::Whereabouts::new(config.nodes.iter().map(|n| n.name.as_str())),
             package_key: keys::kept(&config.data, keys::PACKAGES)?,
             packages: config.packages,
             store,

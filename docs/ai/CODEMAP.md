@@ -270,6 +270,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/db/devices.rs`: The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215); and whom nodes have
 - `src/db/instances.rs`: Instances, who may join one by its type (ADR 0226), the links that invite to them, and the accounts that came by one (ADR 0204).
 - `src/db/packages.rs`: Packages and who has them (ADR 0210). The files themselves are `crate::packages`'s.
+- `src/db/presence.rs`: Which friends are online and where, as far as somebody may know it (ADR 0228), and hiding from them.
 - `src/db.rs`: The database: its schema and every query. Plain SQL that PostgreSQL would take too (ADR 0151): ids, hashes and keys are
 - `src/error.rs`: Every way a request can fail, with the status and the code the client gets.
 - `src/keys.rs`: The keys the hub signs with: each a file of its own beside the database, made once and read by nobody else.
@@ -280,7 +281,8 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/rates.rs`: How often an address or an account may ask, and for how much at once: token buckets and seats in memory, and whose address a
 - `src/server.rs`: Accepts connections and speaks HTTP/1.1 on them, within limits on their number, age and slowness. `axum::serve` has none.
 - `src/settings.rs`: The binary's settings: the config file (`hub.example.toml` lists every key) and the command line's flags over it.
-- `src/tidy.rs`: What the hub does without being asked: it closes instances that nobody is in (ADR 0216), and has nodes close those that are gone
+- `src/tidy.rs`: What the hub does without being asked: it asks nodes who is where (ADR 0228), closes instances that nobody is in (ADR 0216), and has
+- `src/whereabouts.rs`: Who is where on the nodes, for their friends (ADR 0228): from what nodes answer to `tidy` and the tokens that were given since. In
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/api.rs`: The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
 - `tests/client/mod.rs`: A client for the hub's tests: raw HTTP over loopback, a device key, and a check of every answer against `openapi.json`.
@@ -290,6 +292,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/owners.rs`: What an instance's type lets in, and how its owner kicks, bans and locks (#191, ADR 0226): refused by the hub, and out of the node, with
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
+- `tests/presence.rs`: Which friends are online and where one can join them (#311, ADR 0228): with a real node and the game's network thread, and with nodes
 - `tests/removal.rs`: Who loses a device or deletes the account is out of others' instances too (#295, ADR 0223): at once, with whatever tokens there still
 - `tests/tidy.rs`: Instances that nobody is in (#279, ADR 0216): the hub closes them after a while, unless their node does not say who is there. With
 
@@ -299,8 +302,8 @@ The other end of the hub's API, for the creator's tool and the client: accounts 
 
 Internal deps: civbb-protocol
 
-- `src/friends.rs`: Accounts and who is friends with whom (ADR 0201).
-- `src/instances.rs`: Instances: opening and closing them, the links that invite to them, and what it takes to join one (ADR 0204).
+- `src/friends.rs`: Accounts, who is friends with whom (ADR 0201), and which friends are online and where (ADR 0228).
+- `src/instances.rs`: Instances: opening and closing them, the links that invite to them, what it takes to join one (ADR 0204), and what their owners do
 - `src/lib.rs`: The other end of the hub's API: signing in with a device key, an account's devices and packages (ADRs 0201, 0210, 0215), its friends
 - `tests/all.rs`: Every integration test of this crate as one program (ADR 0208). Those against a real hub are in `crates/hub/tests`.
 - `tests/lies.rs`: What a hub answers that is damaged or wants to do harm: the client gives none of it to its caller (#305).
@@ -752,6 +755,7 @@ Internal deps: none
 - `docs/adr/0224-the-shaded-side-is-tiled-with-the-base-texture-it-takes.md`: 0224: The shaded side is tiled with the base texture it takes
 - `docs/adr/0226-who-may-join-an-instance-and-whom-it-keeps-out.md`: 0226: The hub keeps an instance's type, bans and lock; a kick is a ban of five minutes
 - `docs/adr/0227-liltoon-lite-as-the-full-shader.md`: 0227: lilToon Lite is read as the full shader set to look like it; other shade images stay behind a moving tiling
+- `docs/adr/0228-a-friend-is-seen-where-one-may-go.md`: 0228: Friends see who is online, and where only if they may join; who hides is offline
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

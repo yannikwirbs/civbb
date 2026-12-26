@@ -1,10 +1,13 @@
-//! What the hub does without being asked: it closes instances that nobody is in (ADR 0216), and has nodes close those that are gone
-//! here (ADR 0215) and remove accounts that are gone or lost a device (ADR 0223), or whom an instance keeps out (ADR 0226).
+//! What the hub does without being asked: it asks nodes who is where (ADR 0228), closes instances that nobody is in (ADR 0216), and has
+//! nodes close those that are gone here (ADR 0215) and remove accounts that are gone or lost a device (ADR 0223), or whom an instance
+//! keeps out (ADR 0226).
 
 use std::convert::Infallible;
+use std::time::Instant;
 
 use crate::error::Error;
 use crate::nodes::number;
+use crate::whereabouts::Said;
 use crate::{Hub, now};
 
 impl Hub {
@@ -39,7 +42,11 @@ impl Hub {
             };
             let from = removal.instance.as_deref().map(number).transpose()?;
             match node.remove(&removal.account, from).await {
-                Ok(()) => self.db(move |db| db.removed(&removal)).await?,
+                Ok(()) => {
+                    let from = removal.instance.as_deref();
+                    self.whereabouts.removed(&removal.node, &removal.account, from);
+                    self.db(move |db| db.removed(&removal)).await?;
+                }
                 Err(e) => {
                     tell(&e);
                     away = Some(removal.node);
@@ -53,7 +60,12 @@ impl Hub {
     /// answer is not empty: nobody knows.
     async fn close_empty(&self) -> Result<(), Error> {
         for node in &self.nodes {
-            let busy = node.busy().await.inspect_err(tell).ok();
+            let asked = Instant::now();
+            let (busy, said) = match node.inside().await.inspect_err(tell) {
+                Ok(inside) => (Some(inside.busy), inside.who.map_or(Said::Numbers, Said::Who)),
+                Err(_) => (None, Said::Nothing),
+            };
+            self.whereabouts.heard(&node.name, said, asked);
             let (name, most) = (node.name.clone(), self.empty.as_secs() as i64);
             let closed = self
                 .db(move |db| match busy {

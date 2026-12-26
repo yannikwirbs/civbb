@@ -286,6 +286,15 @@ impl Db {
         tx.commit()?;
         self.instance(me, &id, now)
     }
+
+    /// `me` is no guest of the instance `id` any more.
+    pub fn leave(&self, me: &str, id: &str) -> Result<(), Error> {
+        let sql = "DELETE FROM guests WHERE instance = ?1 AND account = ?2";
+        match self.0.execute(sql, [id, me])? {
+            0 => Err(Error::NotFound),
+            _ => Ok(()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -330,6 +339,11 @@ mod tests {
         let code = db.link(&anna, "i", 1, 10, 10).unwrap();
         assert!(matches!(db.register("Eve", "k", &code, 10), Err(Error::Invite)));
 
+        db.leave(&cem, "i").unwrap();
+        assert!(db.instances(&cem, 0).unwrap().is_empty());
+        for (who, id) in [(&cem, "i"), (&anna, "i"), (&ben, "none")] {
+            assert!(matches!(db.leave(who, id), Err(Error::NotFound)), "no guest");
+        }
         db.forget_instance("i").unwrap();
         assert!(db.instances(&ben, 0).unwrap().is_empty());
         assert!(matches!(db.enter(&dora, &code, 10), Err(Error::Link)), "gone with it");

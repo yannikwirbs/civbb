@@ -1,18 +1,34 @@
-//! Instances: opening and closing them, the links that invite to them, and what it takes to join one (ADR 0204).
+//! Instances: opening and closing them, the links that invite to them, what it takes to join one (ADR 0204), and what their owners do
+//! with those in them (ADR 0226).
 
 use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
 
-use civbb_protocol::{InstanceId, Token, hex};
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer};
+use civbb_protocol::{AccountId, InstanceId, Token, hex};
+use serde::de::value::Error as NoKind;
+use serde::de::{Error as _, IntoDeserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
-use crate::{Account, Error, Hub, address, few, plain, read, refused};
+use crate::{Account, Error, Hub, address, few, is_code, plain, read, refused};
 
 /// Bytes of a node's certificate at most.
 const CERTIFICATE: usize = 16 << 10;
+
+/// Who may join an instance, besides its owner and who came by a link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Everybody with an account at the hub.
+    Public,
+    /// The owner's friends and theirs.
+    FriendsPlus,
+    /// The owner's friends.
+    FriendsOnly,
+    /// Nobody.
+    InviteOnly,
+}
 
 /// An instance that the account may join.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -25,6 +41,11 @@ pub struct Instance {
     /// What the hub calls the node it is on.
     #[serde(deserialize_with = "line")]
     pub node: String,
+    /// Who else may join; `None` if a newer hub has a kind that this library doesn't know.
+    #[serde(rename = "type", deserialize_with = "kind")]
+    pub kind: Option<Kind>,
+    /// Whether only its owner gets in now.
+    pub locked: bool,
 }
 
 /// What people pass on to invite to an instance: `https://hub.example.org/join#ABCD-EFGH-JKMN-PQRS`.
@@ -58,6 +79,12 @@ fn line<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
     Ok(plain(&String::deserialize(from)?))
 }
 
+fn kind<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Kind>, D::Error> {
+    let name = String::deserialize(from)?;
+    let known: Result<Kind, NoKind> = Kind::deserialize(name.into_deserializer());
+    Ok(known.ok())
+}
+
 fn token<'de, D: Deserializer<'de>>(from: D) -> Result<Token, D::Error> {
     let token = hex::array(&String::deserialize(from)?).map(Token);
     token.ok_or_else(|| D::Error::custom("the token is none"))
@@ -85,6 +112,11 @@ fn path(id: InstanceId) -> String {
     format!("/v1/instances/{}", hex::encode(&id.0.to_be_bytes()))
 }
 
+/// The path of `who` in the bans of an instance.
+fn ban(id: InstanceId, who: AccountId) -> String {
+    format!("{}/bans/{}", path(id), hex::encode(&who.0))
+}
+
 impl Link {
     /// The hub it is of, as [`Hub::new`] takes it: only an account there can use it.
     pub fn hub(&self) -> &str {
@@ -92,8 +124,7 @@ impl Link {
     }
 
     fn new(hub: &str, code: &str) -> Option<Link> {
-        let good = (1..=64).contains(&code.len()) && code.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-');
-        good.then(|| Link {
+        is_code(code).then(|| Link {
             hub: hub.into(),
             code: code.into(),
         })
@@ -119,7 +150,7 @@ impl FromStr for Link {
 }
 
 impl Hub {
-    /// The instances that the account may join, oldest first: those it opened, and those it came to by a link.
+    /// The instances that the account may join: first those it opened, then those it is a guest of, those of friends, and the others.
     pub fn instances(&self) -> Result<Vec<Instance>, Error> {
         #[derive(Deserialize)]
         struct Instances {
@@ -129,12 +160,53 @@ impl Hub {
         few(all.instances)
     }
 
-    /// Opens an instance. After [`Error::Unreachable`] there may be one all the same: look at [`Hub::instances`] before trying again.
-    pub fn open_instance(&self) -> Result<Instance, Error> {
-        self.signed_in(|token| read(self.post("/v1/instances", Some(&json!({})), token)?))
+    /// Opens an instance for `kind`, which it stays. After [`Error::Unreachable`] there may be one all the same: look at [`Hub::instances`] before trying again.
+    pub fn open_instance(&self, kind: Kind) -> Result<Instance, Error> {
+        let new = json!({ "type": kind });
+        self.signed_in(|token| read(self.post("/v1/instances", Some(&new), token)?))
     }
 
-    /// Closes the account's own instance `id` for everybody in it. A guest leaves by leaving the node; the hub has no part in that.
+    /// Locks the account's own instance `id`, so that nobody but the account gets in, or unlocks it. Who is inside stays.
+    pub fn lock(&self, id: InstanceId, locked: bool) -> Result<Instance, Error> {
+        let change = json!({ "locked": locked });
+        self.signed_in(|token| read(self.send_json("PATCH", &path(id), &change, token)?))
+    }
+
+    /// Has `who` leave the account's own instance `id` and stay out for five minutes, or until [`Hub::unban`].
+    pub fn kick(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
+        let path = format!("{}/players/{}", path(id), hex::encode(&who.0));
+        self.signed_in(|token| self.ask("DELETE", &path, token).map(|_| ()))
+    }
+
+    /// Has `who` leave the account's own instance `id` and stay out until [`Hub::unban`].
+    pub fn ban(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("PUT", &ban(id, who), token).map(|_| ()))
+    }
+
+    /// Lets `who` back into the account's own instance `id` after a ban or a kick.
+    pub fn unban(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("DELETE", &ban(id, who), token).map(|_| ()))
+    }
+
+    /// Who is banned from the account's own instance `id`, by name, without those who are only kicked.
+    pub fn banned(&self, id: InstanceId) -> Result<Vec<Account>, Error> {
+        #[derive(Deserialize)]
+        struct Bans {
+            accounts: Vec<Account>,
+        }
+        let path = format!("{}/bans", path(id));
+        let all: Bans = self.signed_in(|token| read(self.ask("GET", &path, token)?))?;
+        few(all.accounts)
+    }
+
+    /// Makes the account a guest of the instance `id` no more: that is gone from its list, unless its kind lets it in anyway. Who is
+    /// inside leaves by leaving the node; the hub has no part in that.
+    pub fn leave(&self, id: InstanceId) -> Result<(), Error> {
+        let path = format!("/v1/guests/{}", hex::encode(&id.0.to_be_bytes()));
+        self.signed_in(|token| self.ask("DELETE", &path, token).map(|_| ()))
+    }
+
+    /// Closes the account's own instance `id` for everybody in it.
     pub fn close_instance(&self, id: InstanceId) -> Result<(), Error> {
         self.signed_in(|token| self.ask("DELETE", &path(id), token).map(|_| ()))
     }

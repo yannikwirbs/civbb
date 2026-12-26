@@ -1,11 +1,11 @@
-//! Accounts and who is friends with whom (ADR 0201).
+//! Accounts, who is friends with whom (ADR 0201), and which friends are online and where (ADR 0228).
 
 use civbb_protocol::{AccountId, hex};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
-use crate::{Error, Hub, few, read};
+use crate::{Error, Hub, Instance, few, read};
 
 /// An account, as others see it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -30,13 +30,62 @@ pub enum State {
     Asking,
 }
 
+/// Whether a friend is online, as the hub knew it a minute or two ago.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Presence {
+    /// In an instance: this one, or one that this account may not join. If it is locked, only its owner gets in now.
+    Online(Option<Instance>),
+    /// In none, or hiding.
+    Offline,
+    /// The hub does not say: the server where the friend may be does not answer it.
+    Unknown,
+}
+
 /// Somebody this account is friends with, or may become.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(from = "Entry")]
 pub struct Friend {
     /// Who.
     pub account: Account,
     /// How it stands.
     pub state: State,
+    /// Whether they are online: known only of friends, and only in the list ([`Hub::friends`]).
+    pub presence: Presence,
+}
+
+/// A [`Friend`] as the hub writes it.
+#[derive(Deserialize)]
+struct Entry {
+    account: Account,
+    state: State,
+    #[serde(default)]
+    presence: Word,
+    instance: Option<Instance>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Word {
+    Online,
+    Offline,
+    /// Or not said, or a word from a newer hub.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl From<Entry> for Friend {
+    fn from(from: Entry) -> Friend {
+        Friend {
+            account: from.account,
+            state: from.state,
+            presence: match from.presence {
+                Word::Online => Presence::Online(from.instance),
+                Word::Offline => Presence::Offline,
+                Word::Unknown => Presence::Unknown,
+            },
+        }
+    }
 }
 
 fn account_id<'de, D: Deserializer<'de>>(from: D) -> Result<AccountId, D::Error> {
@@ -51,6 +100,30 @@ fn name<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
     match good {
         true => Ok(name),
         false => Err(D::Error::custom("the name of an account is none")),
+    }
+}
+
+/// What [`Account`] leaves out, as others don't see it.
+#[derive(Deserialize)]
+struct Own {
+    hidden: bool,
+}
+
+/// What [`Hub::register`] takes, for somebody else.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct InviteCode {
+    /// As `ABCD-EFGH-JKMN-PQRS`.
+    #[serde(deserialize_with = "code")]
+    pub code: String,
+    /// Seconds in which it counts.
+    pub expires_in: u64,
+}
+
+fn code<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    let code = String::deserialize(from)?;
+    match crate::is_code(&code) {
+        true => Ok(code),
+        false => Err(D::Error::custom("the invite code is none")),
     }
 }
 
@@ -72,7 +145,26 @@ impl Hub {
         self.signed_in(|token| read(self.ask("GET", "/v1/account", token)?))
     }
 
-    /// Friends and open questions, by name.
+    /// Whether the account hides from its friends: they see it as offline, wherever it is.
+    pub fn hidden(&self) -> Result<bool, Error> {
+        let own: Own = self.signed_in(|token| read(self.ask("GET", "/v1/account", token)?))?;
+        Ok(own.hidden)
+    }
+
+    /// Hides the account from its friends, or shows it again. Instances that it opened to them or to everybody are still listed with its
+    /// name, and who is in the same instance sees it there.
+    pub fn hide(&self, hidden: bool) -> Result<(), Error> {
+        let change = json!({ "hidden": hidden });
+        self.signed_in(|token| self.send_json("PATCH", "/v1/account", &change, token).map(|_| ()))
+    }
+
+    /// A code with which somebody else can make an account. The hub gives an account a few in 30 days.
+    pub fn invite(&self) -> Result<InviteCode, Error> {
+        self.signed_in(|token| read(self.post("/v1/invite-codes", None, token)?))
+    }
+
+    /// Friends, whether they are online and where, and open questions, by name. Cheap for the hub, but it learns nothing new more often
+    /// than once a minute, except of friends who just got a ticket.
     pub fn friends(&self) -> Result<Vec<Friend>, Error> {
         #[derive(Deserialize)]
         struct Friends {

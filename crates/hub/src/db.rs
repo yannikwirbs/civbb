@@ -14,6 +14,7 @@ mod bans;
 mod devices;
 mod instances;
 mod packages;
+mod presence;
 
 pub use devices::{DEVICE_CODE_LIFE, Device};
 pub use instances::{Instance, Kind, LINK_LIFE, LINK_USES};
@@ -205,6 +206,10 @@ INSERT INTO removals_new (account, node, instance, times) SELECT account, node, 
 DROP TABLE removals;
 ALTER TABLE removals_new RENAME TO removals;
 ",
+    "
+-- 1: its friends don't learn when it is online, nor where.
+ALTER TABLE accounts ADD COLUMN hidden BIGINT NOT NULL DEFAULT 0;
+",
 ];
 
 /// An account as others see it.
@@ -235,6 +240,23 @@ pub struct Friend {
     pub account: Account,
     /// How it stands.
     pub state: State,
+    /// `online`, `offline` or `unknown`: only of friends, and only in the list of them ([`Db::friends`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub presence: Option<&'static str>,
+    /// Where it is, if the viewer may join that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instance: Option<Instance>,
+}
+
+impl Friend {
+    fn new(account: Account, state: State) -> Friend {
+        Friend {
+            account,
+            state,
+            presence: None,
+            instance: None,
+        }
+    }
 }
 
 /// The one connection to the database.
@@ -345,11 +367,6 @@ impl Db {
         Ok(())
     }
 
-    /// Everybody `me` is friends with, has asked, or is asked by, by name.
-    pub fn friends(&self, me: &str) -> Result<Vec<Friend>, Error> {
-        friends(&self.0, me)
-    }
-
     /// `me` asks the account called `name`. Whoever is asked back by somebody they asked becomes a friend; asking again
     /// changes nothing.
     pub fn ask(&mut self, me: &str, name: &str, now: i64) -> Result<Friend, Error> {
@@ -378,7 +395,7 @@ impl Db {
             }
         };
         tx.commit()?;
-        Ok(Friend { account: other, state })
+        Ok(Friend::new(other, state))
     }
 
     /// `me` accepts what the account `other` asked.
@@ -388,10 +405,7 @@ impl Db {
         let friend = (friends(&tx, me)?.into_iter().find(asking)).ok_or(Error::NotFound)?;
         accept(&tx, me, other, now)?;
         tx.commit()?;
-        Ok(Friend {
-            state: State::Friends,
-            ..friend
-        })
+        Ok(Friend::new(friend.account, State::Friends))
     }
 
     /// Ends whatever is between the two: a friendship, or a question of either.
@@ -443,6 +457,7 @@ fn count(friends: &[Friend], state: State) -> usize {
     friends.iter().filter(|f| f.state == state).count()
 }
 
+/// Everybody `me` is friends with, has asked, or is asked by, by name.
 fn friends(db: &Connection, me: &str) -> Result<Vec<Friend>, Error> {
     let sql = "SELECT a.id, a.name, f.accepted IS NOT NULL, f.asked_by = ?1
         FROM friendships f JOIN accounts a ON a.id = CASE WHEN f.low = ?1 THEN f.high ELSE f.low END
@@ -454,10 +469,7 @@ fn friends(db: &Connection, me: &str) -> Result<Vec<Friend>, Error> {
             (false, true) => State::Asked,
             (false, false) => State::Asking,
         };
-        Ok(Friend {
-            account: account(r)?,
-            state,
-        })
+        Ok(Friend::new(account(r)?, state))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }

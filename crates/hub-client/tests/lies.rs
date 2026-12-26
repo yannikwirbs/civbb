@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
-use civbb_hub_client::{Error, Hub};
+use civbb_hub_client::{Error, Hub, Kind, Presence};
 use civbb_protocol::InstanceId;
 use ed25519_dalek::SigningKey;
 use serde_json::{Value, json};
@@ -111,7 +111,8 @@ fn lists_and_answers_end() {
 fn instances_have_ids_and_short_names_of_nodes() {
     let instance = |id: &str, node: &str| {
         let owner = json!({ "id": ID, "name": "Anna" });
-        says(json!({ "id": id, "owner": owner, "node": node })).open_instance()
+        let all = json!({ "id": id, "owner": owner, "node": node, "type": "public", "locked": false });
+        says(all).open_instance(Kind::Public)
     };
     let good = instance("000000000000000a", &"n\n".repeat(999)).unwrap();
     assert_eq!((good.id, good.node), (InstanceId(10), "n ".repeat(150)));
@@ -120,6 +121,41 @@ fn instances_have_ids_and_short_names_of_nodes() {
         let link = says(json!({ "code": code })).link(InstanceId(7), 1, Duration::from_secs(1));
         assert!(no_hub(link).contains("code of its link"), "{code:?}");
     }
+}
+
+#[test]
+fn what_a_newer_hub_says_leaves_the_rest_readable_and_damage_is_refused() {
+    let account = json!({ "id": ID, "name": "Anna" });
+    let instance = |kind: Value| json!({ "id": "000000000000000a", "owner": account, "node": "home", "type": kind, "locked": true });
+    let all = says(json!({ "instances": [instance(json!("group")), instance(json!("friends_plus"))] }));
+    let kinds: Vec<_> = all.instances().unwrap().iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [None, Some(Kind::FriendsPlus)]);
+    let friend = |more: Value| {
+        let mut one = json!({ "account": account, "state": "friends" });
+        one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        says(json!({ "friends": [one] })).friends()
+    };
+    let presence = |more| friend(more).unwrap().remove(0).presence;
+    assert_eq!(presence(json!({})), Presence::Unknown);
+    assert_eq!(presence(json!({ "presence": "dreaming" })), Presence::Unknown);
+    assert_eq!(presence(json!({ "presence": "online" })), Presence::Online(None));
+    // An instance is told only of who is online.
+    let odd = json!({ "presence": "offline", "instance": instance(json!("public")) });
+    assert_eq!(presence(odd), Presence::Offline);
+
+    let mut bad = instance(json!("public"));
+    bad["id"] = json!("../x");
+    let bad = friend(json!({ "presence": "online", "instance": bad }));
+    assert!(no_hub(bad).contains("id of an instance"));
+    let code = says(json!({ "code": "AB\u{1b}[2J", "expires_in": 1 })).invite();
+    assert!(no_hub(code).contains("invite code"));
+    let banned = says(json!({ "accounts": vec![account.clone(); 10_001] })).banned(InstanceId(7));
+    assert!(no_hub(banned).contains("entries"));
+    let head = format!("403 X\r\nRetry-After: {}", u64::MAX);
+    let kicked = hub(&head, r#"{"error":"kicked"}"#.into())
+        .ticket(InstanceId(7))
+        .unwrap_err();
+    assert!(kicked.to_string().ends_with("in 60 min"), "{kicked}");
 }
 
 #[test]

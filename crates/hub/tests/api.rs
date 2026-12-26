@@ -29,7 +29,7 @@ fn two_invited_accounts_become_friends() {
     let (anna_id, anna) = hub.signed_in("Anna");
     let (ben_id, ben) = hub.signed_in("Ben");
     let me = hub.send(Request::new("GET", "/v1/account").token(&anna));
-    assert_eq!(me, (200, json!({ "id": anna_id, "name": "Anna" })));
+    assert_eq!(me, (200, json!({ "id": anna_id, "name": "Anna", "hidden": false })));
 
     let ask = |token, name| {
         hub.send(
@@ -146,10 +146,12 @@ fn a_session_is_needed_and_ends() {
     }
     for (method, path) in [
         ("DELETE", "/v1/account"),
+        ("PATCH", "/v1/account"),
         ("GET", "/v1/devices"),
         ("POST", "/v1/devices"),
         ("DELETE", "/v1/devices/{id}"),
         ("GET", "/v1/friends"),
+        ("DELETE", "/v1/guests/{id}"),
         ("POST", "/v1/friends"),
         ("PUT", "/v1/friends/{id}"),
         ("DELETE", "/v1/friends/{id}"),

@@ -86,7 +86,10 @@ fn a_second_device_is_added_and_the_first_one_removed() {
     assert_eq!(add(&hub, &first, &code), (403, error("device_code")), "used");
 
     let second = sign_in(&hub, &new).unwrap();
-    assert_eq!(account(&hub, &second), (200, json!({ "id": anna_id, "name": "Anna" })));
+    assert_eq!(
+        account(&hub, &second),
+        (200, json!({ "id": anna_id, "name": "Anna", "hidden": false }))
+    );
     let all = list(&hub, &second);
     let (mine, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|d| d["current"] == true);
     assert_eq!((mine.len(), others.len(), &mine[0]["id"]), (1, 1, &added["id"]));

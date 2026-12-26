@@ -3,7 +3,7 @@
 //!
 //! | Request | Answer |
 //! | --- | --- |
-//! | `GET /instances` | 200, `[Instance]` |
+//! | `GET /instances` | 200, `[Listed]`: an [`Instance`] and the accounts in it |
 //! | `POST /instances` with an [`Open`] | 201 and the `Instance`; 409 `exists`; 503 `full` |
 //! | `PUT /instances/{id}` with a [`Host`] | opens it unless it is open: 200 and [`Ready`]; 409 `hub_key` or `certificate`; 503 `full` |
 //! | `DELETE /instances/{id}` | 204; 404 |
@@ -79,6 +79,15 @@ pub struct Instance {
     pub address: String,
 }
 
+/// An instance in the list: a hub learns with one request who is where (ADR 0228).
+#[derive(Debug, Serialize)]
+struct Listed {
+    #[serde(flatten)]
+    instance: Instance,
+    /// Its players' accounts as hex, also while a lost line keeps their seats. Empty on a node without a hub.
+    accounts: Vec<String>,
+}
+
 /// A player in an instance.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Player {
@@ -150,8 +159,18 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-async fn instances(State(api): State<Arc<Api>>) -> Json<Vec<Instance>> {
-    Json(api.manager.instances().into_iter().map(|i| api.instance(i)).collect())
+async fn instances(State(api): State<Arc<Api>>) -> Json<Vec<Listed>> {
+    let mut all = Vec::new();
+    for i in api.manager.instances() {
+        // None if it closes just now.
+        let players = api.manager.players(i.instance).await.unwrap_or_default();
+        let accounts = players.iter().filter_map(|p| p.account);
+        all.push(Listed {
+            accounts: accounts.map(|a| hex::encode(&a.0)).collect(),
+            instance: api.instance(i),
+        });
+    }
+    Json(all)
 }
 
 async fn open(State(api): State<Arc<Api>>, Json(open): Json<Open>) -> Response {

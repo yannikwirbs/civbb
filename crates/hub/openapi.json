@@ -62,7 +62,17 @@
         "summary": "The caller's own account",
         "security": [{ "session": [] }],
         "responses": {
-          "200": { "description": "The account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
+          "200": { "description": "The account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OwnAccount" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "summary": "Hide from friends, or no more",
+        "description": "To its friends an account that hides is like one that is not online: `GET /v1/friends` tells the two apart in nothing. Instances that it opened to friends or everybody are still listed with its name, and who is in the same instance sees it there.",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Hide" } } } },
+        "responses": {
+          "200": { "description": "The account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OwnAccount" } } } },
           "default": { "$ref": "#/components/responses/Error" }
         }
       },
@@ -133,6 +143,7 @@
     "/v1/friends": {
       "get": {
         "summary": "Friends and open questions, by name",
+        "description": "Of friends also `presence`: `online` is who is in an instance of this hub or just got a token for one, and `instance` says which, if the caller may join it (`POST /v1/instances/{id}/tokens`). Without `instance` it is one that the caller may not join. `offline` is who is in none, or hides. `unknown`: the node where the friend may be does not answer. The hub asks its nodes once a minute, so who left may be `online` for a minute more, or two after a token that was not used.",
         "security": [{ "session": [] }],
         "responses": {
           "200": { "description": "All of them", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Friends" } } } },
@@ -290,6 +301,18 @@
         }
       }
     },
+    "/v1/guests/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "delete": {
+        "summary": "Be a guest of an instance no more",
+        "description": "It is gone from the caller's list, unless its type lets the caller in without a link, and a new link leads back. Who is in it stays until leaving. Error: `not_found` (the caller is no guest there).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "The caller is no guest any more" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/v1/instances/{id}/tokens": {
       "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
       "post": {
@@ -417,6 +440,22 @@
           "name": { "$ref": "#/components/schemas/Name" }
         }
       },
+      "OwnAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "hidden"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "name": { "$ref": "#/components/schemas/Name" },
+          "hidden": { "type": "boolean", "description": "Whether it hides from its friends; not unless said" }
+        }
+      },
+      "Hide": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hidden"],
+        "properties": { "hidden": { "type": "boolean" } }
+      },
       "NewDevice": {
         "type": "object",
         "additionalProperties": false,
@@ -481,7 +520,9 @@
         "required": ["account", "state"],
         "properties": {
           "account": { "$ref": "#/components/schemas/Account" },
-          "state": { "type": "string", "enum": ["friends", "asked", "asking"], "description": "`asked`: the caller waits for the other; `asking`: the other waits for the caller" }
+          "state": { "type": "string", "enum": ["friends", "asked", "asking"], "description": "`asked`: the caller waits for the other; `asking`: the other waits for the caller" },
+          "presence": { "type": "string", "enum": ["online", "offline", "unknown"], "description": "Only in the list, and only of friends" },
+          "instance": { "$ref": "#/components/schemas/Instance" }
         }
       },
       "Friends": {

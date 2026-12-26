@@ -6,9 +6,12 @@ The other end of the hub's API (`crates/hub/openapi.json`), for `civbb` and the 
 - `Hub::new(url, device key)`: signs in at the first call that needs a session, and again when it has ended.
 - `ask_to_be_added` (on a new device: a code to show), `add_device`, `devices`, `remove_device`, `delete_account` (ADR 0215).
 - `register` (an account from an invite code and a name), `account` (whose this device is; `unknown_device` if nobody's).
-- `open_instance`, `instances`, `close_instance`; `link` makes a `Link`, the text that people pass on, and `enter` uses one. `ticket` is what
-  one join takes; after a lost connection ask for another one (ADR 0204). A guest who leaves tells the node, not the hub.
-- `friends`, `ask_friend`, `accept_friend`, `remove_friend`. The hub does not say who is online.
+- `sign_out`; `invite`: a code with which somebody else makes an account.
+- `open_instance` (for a `Kind` of people), `instances`, `close_instance`; `link` makes a `Link`, the text that people pass on, and `enter` uses one. `ticket` is what
+  one join takes; after a lost connection ask for another one (ADR 0204). `leave` takes a guest off the list for good.
+- For the owner of an instance: `lock`, `kick`, `ban`, `unban`, `banned` (ADR 0226).
+- `friends`, with who is online and the instance if one may join it (`Presence`, a minute or two old; `ticket` joins), `ask_friend`,
+  `accept_friend`, `remove_friend`; `hide` and `hidden` (ADR 0228).
 - `packages`, `upload`, `remove`, `download`, `package_key`. What `download` returns is only as good as the hub: the caller checks
   signature and id.
 - `device_key`: the file with an account's key, 64 hex digits, as `crates/hub/examples/visit.rs` writes it.
