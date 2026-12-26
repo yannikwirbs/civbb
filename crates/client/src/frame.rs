@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use civbb_core::math::Pose;
 use civbb_core::schedule::{self, Dt, Step};
 use civbb_core::{Counters, System, jobs, profile};
@@ -25,6 +26,7 @@ use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::{self, Handle, Package};
 use crate::player::{Input, Player, WorldRules, player_system};
+use crate::settings::{Kept, give_system, notice_system};
 use crate::sounds::{AvatarSounds, sounds_system};
 use crate::spawn::return_system;
 use crate::touch::touch_system;
@@ -344,6 +346,16 @@ impl Runtime {
             things_system.after(islands_system).in_set(Step::Avatars),
             marks_system.before(extract_system).in_set(Step::Extract),
         ));
+    }
+
+    /// Keeps what the player sets (ADR 0230, after [`Self::add_player`]). What there is gets its kept values now, what is added
+    /// later and every avatar put on at the start of the next frame; at a frame's end changes are noticed.
+    pub fn add_kept(&mut self, kept: Kept) {
+        self.world.insert_resource(kept);
+        (self.world.run_system_once(give_system)).expect("the player's resources are there");
+        let give = give_system.before(menu_system).before(vr_system).before(player_system);
+        self.schedule
+            .add_systems((give.in_set(Step::PosesIn), notice_system.in_set(Step::Extract)));
     }
 
     /// The packages things are shown with, once added.

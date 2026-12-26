@@ -497,23 +497,83 @@ fn in_vr_one_handed_the_hands_click_opens_the_menu_whose_page_sets_the_comfort_m
     frame(&mut runtime, true, None, 0.0);
     assert!(runtime.world.resource::<ExpressionMenu>().radial.is_open());
     // The locomotion page in VR without floor poses or flight: vignette, seated, left hand only, right hand only,
-    // bigger, smaller, my height (ADR 0144).
+    // bigger, smaller, my height (ADR 0144), and a page for the sticks (ADR 0230).
     press(&mut runtime, sector(pages, pages - 1));
-    press(&mut runtime, sector(7, 1));
+    press(&mut runtime, sector(8, 1));
     assert!(runtime.world.resource::<Vr>().seated);
     let own = package.avatar.avatar().unwrap().viewpoint[1];
-    press(&mut runtime, sector(7, 4));
+    press(&mut runtime, sector(8, 4));
     let eye_height = runtime.world.resource::<Player>().eye_height.unwrap();
     assert!((eye_height - own * RESIZE).abs() < 1e-5, "{eye_height}");
-    press(&mut runtime, sector(7, 5));
+    press(&mut runtime, sector(8, 5));
     let eye_height = runtime.world.resource::<Player>().eye_height.unwrap();
     assert!((eye_height - own).abs() < 1e-5, "{eye_height}");
     assert_eq!(runtime.world.resource::<Vr>().height, None);
-    press(&mut runtime, sector(7, 6));
+    press(&mut runtime, sector(8, 6));
     assert_eq!(runtime.world.resource::<Vr>().height, Some(1.6));
-    press(&mut runtime, sector(7, 3));
+    press(&mut runtime, sector(8, 3));
     assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
     // Now the right hand points: the left one's presses do nothing.
-    press(&mut runtime, sector(7, 3));
+    press(&mut runtime, sector(8, 3));
     assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
+}
+
+/// The headset's page for the sticks (ADR 0230): snap turning and steering by the hand, on and off again.
+#[test]
+fn in_vr_a_page_sets_how_the_sticks_turn_and_steer() {
+    use civbb_client::gamepad::{SMOOTH, SNAP, Turning};
+    use civbb_client::menu::PANEL;
+    use civbb_client::vr::{HeadsetPoses, Steer, Vr};
+    use civbb_core::math::{from_to, normalize, sub};
+    use civbb_xr::{Fingers, Poses};
+
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let menu = &package.avatar.avatar().unwrap().expressions.as_ref().unwrap().menu;
+    let pages = menu.controls.len() + 1;
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_headset(Vr::default());
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    let hand = [0.2, 1.3, 0.0];
+    let mut seen = Vec::new();
+    let ring = Ring::new([PANEL; 2]);
+    let frame = |runtime: &mut Runtime, menu: bool, at: Option<(usize, usize)>, trigger: f32| {
+        let panel = runtime.world.resource::<ExpressionMenu>().panel();
+        let aim = panel.zip(at).map_or([0.0, 0.0, 0.0, 1.0], |(panel, (n, i))| {
+            let at = ring.at((ring.inner + ring.outer) / 2.0, Ring::middle(n, i));
+            from_to([0.0, 0.0, -1.0], normalize(sub(panel.point(at), hand)))
+        });
+        let fingers = Fingers {
+            trigger,
+            ..Fingers::default()
+        };
+        runtime.world.insert_resource(HeadsetPoses(Poses {
+            head: Some(posef([0.0, 1.6, 0.0], [0.0, 0.0, 0.0, 1.0])),
+            aims: [None, Some(posef(hand, aim))],
+            fingers: [None, Some(fingers)],
+            menu,
+            ..Poses::default()
+        }));
+        runtime.step(DT);
+    };
+    frame(&mut runtime, true, None, 0.0);
+    // Locomotion, sticks, then both on it twice.
+    for at in [(pages, pages - 1), (8, 7), (2, 0), (2, 1), (2, 0), (2, 1)] {
+        frame(&mut runtime, false, Some(at), 0.0);
+        frame(&mut runtime, false, Some(at), 0.9);
+        let vr = runtime.world.resource::<Vr>();
+        seen.push((vr.pad.turning, vr.steer));
+    }
+    let (smooth, snap) = (Turning::Smooth(SMOOTH), Turning::Snap(SNAP));
+    assert_eq!(
+        seen[2..],
+        [
+            (snap, Steer::Head),
+            (snap, Steer::Hand),
+            (smooth, Steer::Hand),
+            (smooth, Steer::Head)
+        ]
+    );
 }

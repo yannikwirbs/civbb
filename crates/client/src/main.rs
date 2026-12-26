@@ -12,12 +12,13 @@ use civbb_client::gamepad::{self, Turning};
 use civbb_client::mirror::{Faced, Mirror};
 use civbb_client::net::{Connect, fetch, ticket};
 use civbb_client::package::{self, Package, load_avatar, read as load_package};
+use civbb_client::settings::{Flags, Kept};
 use civbb_client::station::Station;
 use civbb_client::toys::Folder;
 use civbb_client::tracking::Scripted;
 use civbb_client::voice::Talk;
 use civbb_client::vr::Steer;
-use civbb_client::{parity, view};
+use civbb_client::{data, parity, view};
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
 use civbb_hub_client::{Hub, device_key};
 use civbb_protocol::InstanceId;
@@ -36,7 +37,7 @@ const USAGE: &str = "usage:
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>)
                      [--cache <dir> [--hub <https://...> --account <key-file> [--cache-limit <GiB>]]] [--voice push|open]]
-                    [--items <dir>]
+                    [--items <dir>] [--data <dir>]
   civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <public-key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <public-key-file>
@@ -96,8 +97,8 @@ comes from that hub, for the account whose key --account holds, and packages sig
 in the folder from-hub in it, up to --cache-limit GiB (default 10, 0 keeps none), those seen last the longest; nothing else in --cache
 is ever deleted, and the viewer copies nothing there, since others get its avatars from the hub too (ADR 0221). Players whose avatar is not
 found show the lean corpus avatar (ADR 0141). The nearest
-others are heard on the default output. --voice opens the default microphone: push sends it while T is held, open
-always, and T mutes and unmutes it; without --voice it stays closed (ADR 0161). In the headset X on Touch, either
+others are heard on the default output. --voice opens the microphone: push sends it while T is held, open
+always, and T mutes and unmutes it; without --voice it is as the menu left it, closed at first (ADRs 0161, 0230). In the headset X on Touch, either
 trackpad's press on Index and the upper part of the right trackpad's click on Vive controllers do as T does. An icon low
 on the left is green while the microphone is on and struck through while not (ADR 0170). The menu's Voice page mutes,
 sets volumes, each player's too, and picks microphone, speakers and talk mode; whoever talks has a mark above the head
@@ -108,6 +109,9 @@ node's PC, clears all. A white ring is around the thing that would be taken: wit
 a pad with the shoulder buttons, in the headset by closing the hand at the thing or pointing at it. The same key, or opening
 the hand, puts it down, or gives it to who waits. Taking what somebody else holds is waiting for it: an orange ring is around it
 for both, with a hand over it for the holder (ADR 0222).
+What the menu sets and the avatars' saved parameters are kept for the next start, in settings.json in --data, by default
+%LOCALAPPDATA%\\CIVBB\\client or ~/.local/share/civbb/client. A flag wins over what is kept and is not kept itself. With --frames,
+so that such a run is the same on every PC, nothing is read or kept unless --data says where (ADR 0230).
 
 measure runs a package's avatar through bench on one worker (N avatars, default 100, W + F frames, default 60 +
 300) and through the viewer's frames on an offscreen 1280x720 target (N copies, same frames) and prints the times
@@ -224,15 +228,13 @@ fn run_view(args: &[String]) -> ExitCode {
     let mut warmup = 60;
     let (mut world, mut mirror) = (false, None);
     let (mut trackers, mut walk) = (None, None);
-    let mut turning = Turning::default();
-    let mut steer = Steer::Head;
-    let (mut vignette, mut seated, mut one_handed) = (None, false, None);
+    let mut flags = Flags::default();
     let mut msaa = view::MSAA;
     let (mut xr, mut tone) = (false, false);
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
     let (mut hub, mut server, mut account, mut limit) = (None, None, None, None);
-    let (mut talk, mut sounds, mut items) = (Talk::Off, 1.0, None);
+    let (mut items, mut data) = (None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let parsed = match arg.as_str() {
@@ -266,18 +268,18 @@ fn run_view(args: &[String]) -> ExitCode {
                 Some("snap") => Some(Turning::Snap(gamepad::SNAP)),
                 _ => None,
             })
-            .map(|t| turning = t),
+            .map(|t| flags.turning = Some(t)),
             "--steer" => (match it.next().map(String::as_str) {
                 Some("head") => Some(Steer::Head),
                 Some("hand") => Some(Steer::Hand),
                 _ => None,
             })
-            .map(|s| steer = s),
+            .map(|s| flags.steer = Some(s)),
             "--vignette" => (it.next().and_then(|v| v.parse::<f32>().ok()))
                 .filter(|v| (0.0..=1.0).contains(v))
-                .map(|v| vignette = Some(v)),
+                .map(|v| flags.vignette = Some(v)),
             "--seated" => {
-                seated = true;
+                flags.seated = Some(true);
                 Some(())
             }
             "--one-handed" => (match it.next().map(String::as_str) {
@@ -285,7 +287,7 @@ fn run_view(args: &[String]) -> ExitCode {
                 Some("right") => Some(1),
                 _ => None,
             })
-            .map(|h| one_handed = Some(h)),
+            .map(|h| flags.one_handed = Some(Some(h))),
             "--msaa" => it.next().and_then(|v| v.parse().ok()).map(|n| msaa = n),
             "--xr" => {
                 xr = true;
@@ -310,6 +312,7 @@ fn run_view(args: &[String]) -> ExitCode {
             "--account" => it.next().map(|v| account = Some(PathBuf::from(v))),
             "--cache" => it.next().map(|v| cache = Some(PathBuf::from(v))),
             "--items" => it.next().map(|v| items = Some(PathBuf::from(v))),
+            "--data" => it.next().map(|v| data = Some(PathBuf::from(v))),
             "--cache-limit" => (it.next().and_then(|v| v.parse::<f64>().ok()))
                 .filter(|gib| (0.0..=1e6).contains(gib))
                 .map(|gib| limit = Some((gib * f64::from(1 << 30)) as u64)),
@@ -318,10 +321,10 @@ fn run_view(args: &[String]) -> ExitCode {
                 Some("open") => Some(Talk::Open),
                 _ => None,
             })
-            .map(|t| talk = t),
+            .map(|t| flags.talk = Some(t)),
             "--avatar-sounds" => (it.next().and_then(|v| v.parse::<f32>().ok()))
                 .filter(|v| (0.0..=1.0).contains(v))
-                .map(|v| sounds = v),
+                .map(|v| flags.sounds = Some(v)),
             s if !s.starts_with('-') => {
                 packages.push(s.to_owned());
                 Some(())
@@ -345,7 +348,7 @@ fn run_view(args: &[String]) -> ExitCode {
         eprintln!("civbb-client: --ticket says where to connect, without --connect and --cert\n{USAGE}");
         return ExitCode::from(2);
     }
-    if talk != Talk::Off && connect.is_none() && hub.is_none() {
+    if flags.talk.is_some() && connect.is_none() && hub.is_none() {
         eprintln!("civbb-client: --voice needs --connect or --ticket\n{USAGE}");
         return ExitCode::from(2);
     }
@@ -436,6 +439,10 @@ fn run_view(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Runs of so many frames are for measuring and looking (all --offscreen ones are): the same on every PC.
+    let data = data.or_else(|| frames.is_none().then(data::folder).flatten());
+    let mut kept = data.map(Kept::open);
+    let set = flags.over(kept.as_mut(), xr);
     let cfg = view::Config {
         packages: loads,
         copies,
@@ -446,18 +453,19 @@ fn run_view(args: &[String]) -> ExitCode {
         mirror: world.then(|| test_mirror(mirror)),
         trackers,
         walk,
-        turning,
-        steer,
-        vignette: vignette.unwrap_or(if xr { 1.0 } else { 0.0 }),
-        seated,
-        one_handed,
+        turning: set.turning.unwrap_or_default(),
+        steer: set.steer.unwrap_or_default(),
+        vignette: set.vignette.unwrap_or(if xr { 1.0 } else { 0.0 }),
+        seated: set.seated.unwrap_or(false),
+        one_handed: set.one_handed.flatten(),
         msaa,
         connect,
-        talk,
+        talk: set.talk.unwrap_or_default(),
         // Offscreen frames are not paced, and nobody listens.
-        sounds: offscreen.is_none().then_some(sounds),
+        sounds: offscreen.is_none().then_some(set.sounds.unwrap_or(1.0)),
         find,
         items,
+        kept,
     };
     let _playing = tone.then(test_tone);
     let ran = match offscreen {
@@ -733,6 +741,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         sounds: None,
         find: None,
         items: None,
+        kept: None,
     };
     let gpu = match view::run_headless(view, width, height) {
         Ok((s, device)) => match s.gpu_ms {

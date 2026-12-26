@@ -21,6 +21,7 @@ mod parity;
 mod player;
 mod reconnect;
 mod remote;
+mod settings;
 mod spawn;
 mod stall;
 mod touch;

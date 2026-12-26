@@ -38,6 +38,7 @@ use crate::net::{Connect, INTERVAL, Link, Network};
 use crate::package::{Handle, Package};
 use crate::player::{Input, Player, RESIZE, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
+use crate::settings::Kept;
 use crate::sounds::AvatarSounds;
 use crate::station::Station;
 use crate::toys;
@@ -94,6 +95,9 @@ pub struct Config {
     /// The packages of the things there are to hold (ADR 0222). Without a node there are those; with one, its things that are not
     /// here are plain boxes.
     pub items: Option<toys::Folder>,
+    /// What the player set before, and keeps what is set now (ADR 0230); the fields above win over it. `None` in runs that have to
+    /// be the same on every PC.
+    pub kept: Option<Kept>,
 }
 
 /// What a run measured, past the warm-up.
@@ -377,6 +381,9 @@ impl Viewer {
         }
         if cfg.items.is_some() || runtime.world.contains_resource::<Network>() {
             runtime.add_toys(cfg.items);
+        }
+        if let Some(kept) = cfg.kept {
+            runtime.add_kept(kept);
         }
         runtime.extract_to_snapshot();
         Viewer {

@@ -129,6 +129,7 @@ fn headless_frames_draw_two_packages_in_the_test_world_without_validation_errors
         sounds: None,
         find: None,
         items: None,
+        kept: None,
     };
     let mut draws = Vec::new();
     for on in [false, true] {

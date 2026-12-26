@@ -580,7 +580,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   through `Island::set_param` (coerced to the type the entry holds; `Island::params` reads), draws into `Overlay` (atlas
   `Arc` and the island key for icons), which `extract_system` copies into `Snapshot::overlay`. The viewer starts
   `ExpressionMenu::load_fonts` (a thread) at start; opening frees the cursor, closing recaptures outside orbit view.
-  Toggles persist only in the running animator (no saved parameters yet). Sticks (#158): `ExpressionMenu::stick`
+  Sticks (#158): `ExpressionMenu::stick`
   (x right, y up) replaces the mouse position by `Ring::stick` (full deflection at the outer radius, under 0.3 the
   centre disc, puppets read the deflection); the viewer sets it from the pad's right stick from its first move until
   the mouse moves; while the menu is open `Pad::menu_button` maps South to press/release and East to back, other
@@ -589,6 +589,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   package id, `civbb/pose` presence and `WorldRules::flight`): Stand/Sit/Lie down on synthetic entry n (the island's
   parameter count), Fly on n + 1; the menu reads `fill`'s buffer (island params then those two from `Player`) and
   routes writes at or past n to `Player::floor_pose`/`flying`.
+- Kept settings (#306, ADR 0230): `settings.rs`, resource `Kept` (`Kept::open(folder)`, `Runtime::add_kept`, `view::Config::kept`; `None` in
+  tests, `measure` and `view --frames` without `--data`). `give_system` (`PosesIn`, before the menu's) gives kept values to whatever appeared
+  (`Hearing`, `Voice`, `Devices`, `Vr`, the avatar worn); `notice_system` (`Extract`) compares with the last frame and keeps what changed, so
+  flags and defaults never get into the file. A new setting: a field in `Settings`, one in `Seen`, lines in `give` (or `Flags::over` where
+  `view::Config` has it) and `notice`, bounds in `checked`. `settings/avatars.rs`: saved parameters by content id, for a rebuilt avatar by name.
+  `settings/file.rs`: the thread that merges changes into the file under a lock, atomically; keys it doesn't know stay. `data::folder()` is
+  the client's folder. Headset menu: Locomotion, Sticks (snap turning, steer by hand). Tests: `tests/settings.rs`, `tests/alloc.rs`.
 - Lip sync (ADR 0172): `civbb_anim::mouth` fades the face's viseme shapes, at rest until `Island::speak`, so parity is
   unchanged; it stays out while the animator has the `Mouth` part or the avatar's mouth is tracked. Menu page "Voice":
   `menu/voice.rs`, entries after the locomotion page's; only there when the `Hearing` resource is.

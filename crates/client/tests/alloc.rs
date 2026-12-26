@@ -8,9 +8,12 @@ use std::sync::Arc;
 use civbb_anim::ik::{Goal, Targets};
 use civbb_audio::clip::Clip;
 use civbb_audio::mixer::mixer;
+use civbb_client::comfort::Comfort;
 use civbb_client::frame::{self, Runtime};
+use civbb_client::hearing::{Devices, Hearing};
 use civbb_client::package::Package;
 use civbb_client::player::{Input, Player};
+use civbb_client::settings::Kept;
 use civbb_client::sounds::AvatarSounds;
 use civbb_client::toys::Toys;
 use civbb_client::{Island, Model};
@@ -331,4 +334,49 @@ fn a_worn_thing_does_not_allocate_after_warm_up() {
     frames(&mut runtime, 200);
     assert_eq!(allocations() - before, 0, "heap allocations in 200 frames");
     assert!(worn(&runtime));
+}
+
+/// Looking for changed settings (ADR 0230), here of an avatar whose parameters are all saved, and with a speaker chosen; dials
+/// being turned take memory only when the writer has fetched what they said before.
+#[test]
+fn noticing_what_is_set_does_not_allocate_after_warm_up() {
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::bloated());
+    avatar.state.entries.iter_mut().for_each(|e| e.saved = true);
+    let package = Package::named(avatar, Vec::new(), Some(civbb_protocol::AvatarId([1; 32])));
+    let folder = std::env::temp_dir().join(format!("civbb-alloc-{}", std::process::id()));
+    let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
+    runtime.add_player();
+    let (control, _mixer) = mixer();
+    runtime.world.insert_resource(Hearing::new(control));
+    let mut devices = Devices::listed(None, Default::default);
+    let host = if cfg!(windows) { "wasapi" } else { "alsa" };
+    devices.choose(Some(civbb_audio::device::Device {
+        id: format!("{host}:speakers").parse().expect("an id"),
+        name: "speakers".into(),
+    }));
+    runtime.world.insert_resource(devices);
+    runtime.add_kept(Kept::open(folder.clone()));
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    let mut frames = |turn: bool| {
+        let before = allocations();
+        for f in 0..200 {
+            if turn {
+                runtime.world.resource_mut::<Comfort>().vignette = (f % 50) as f32 / 50.0;
+                runtime.island_mut(0).set_param(0, (f % 2) as f32);
+            }
+            runtime.step(1.0 / 90.0);
+        }
+        allocations() - before
+    };
+    frames(true);
+    let turned = frames(true);
+    frames(false);
+    assert_eq!(frames(false), 0, "heap allocations in 200 frames");
+    assert!(
+        turned < 50,
+        "{turned} heap allocations in 200 frames with dials being turned"
+    );
+    drop(runtime);
+    let _ = std::fs::remove_dir_all(folder);
 }
