@@ -979,8 +979,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   steps the rest. `remote_system` plays each buffer at `Network::server_time()`. Tests: `tests/jitter.rs`
   (simulated delay, jitter and loss; numbers in the ADR).
   `Library`: `add` packages shown here (by
-  `Package::content`), else a `Loader` (`view --cache <dir>` of `<hex id>.civpkg`, `--key`; the viewer copies its
-  own packages there). Content ids: `civbb_format::Package::id()` (BLAKE3 of the manifest CBOR),
+  `Package::content`), else a `Loader` (`view --cache <dir>` of `<hex id>.civpkg`, `--key`; without a hub
+  the viewer copies its own packages there). Content ids: `civbb_format::Package::id()` (BLAKE3 of the manifest CBOR),
   `package::read_named`, `package::generated_id` for corpus documents. The viewer calls `Network::set_avatar` with
   the player package's id. Tests: `tests/remote.rs` (unpack, recorded messages drive an island, two runtimes over a
   loopback node see each other walk, placeholder, leave).
@@ -1030,7 +1030,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`PackageError::NotCanonical`). `civbb-hub-client`: `Hub` (sign-in when needed, `packages`, `upload`, `remove`, `download`,
   `package_key`; blocking `ureq`, plain HTTP only to loopback), `device_key` (hex file, as `visit` writes it), `Error::again`; #276 can
   use it. `civbb upload|uploads|remove --hub <url> --account <key file>`; `view --cache <dir> --hub <url> --account <key file>` finds
-  others' avatars through `net::fetch::loader` (cache, else the hub, on 4 threads of its own; checked, then kept in the cache). Tests:
+  others' avatars through `net::fetch::loader` (cache, else the hub, on 4 threads of its own; checked, shown, then kept). What is kept
+  (ADR 0221): `net/fetch/cache.rs`, `<cache>/from-hub/<id>.<FORMAT_VERSION>.fetched`, up to `--cache-limit <GiB>` (default 10); older
+  formats go first, then the least recently seen (the file's modification time, which `InUse` sets), never one that a client holds
+  (`Package::kept`, a shared file lock) and never another file. Tests:
   `hub/tests/packages.rs`, `hub/tests/fetch.rs` (with the real client library, a dev-dependency). `civbb-texture`: the texture decoders of client and hub; `civbb_client::view` re-exports them.
 
 ## Release
