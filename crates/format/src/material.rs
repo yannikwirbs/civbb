@@ -59,7 +59,8 @@ pub enum MaterialField {
     RimPower,
     /// The first toon matcap's strength.
     MatcapStrength,
-    /// The base colour texture's [`TextureSlot::scale_offset`].
+    /// The base colour texture's [`TextureSlot::scale_offset`], and the toon shade texture's where that is the same texture on the
+    /// same UV set.
     BaseColorTransform,
     /// Toon light clamp's lower bound.
     LightMin,
@@ -208,6 +209,15 @@ pub struct Toon {
     /// An inverted-hull outline pass.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline: Option<Outline>,
+}
+
+impl Toon {
+    /// Whether the shaded side takes the base colour's texture, on the same UV set: [`MaterialField::BaseColorTransform`] then
+    /// moves both. Told by the index, not by the tiling, which two textures can share for a moment.
+    pub fn shade_follows_base(&self) -> bool {
+        let at = |s: TextureSlot| (s.texture, s.uv_set);
+        self.shade_tex.is_some() && self.shade_tex.map(at) == self.base_color_tex.map(at)
+    }
 }
 
 /// Matcaps a toon material may have.

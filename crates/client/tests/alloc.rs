@@ -13,7 +13,9 @@ use civbb_client::package::Package;
 use civbb_client::sounds::AvatarSounds;
 use civbb_client::{Island, Model};
 use civbb_core::math::Pose;
+use civbb_format::animator::{Curve, Key, MeshProperty, Target};
 use civbb_format::audio::{AudioSource, Rolloff};
+use civbb_format::material::{MaterialField, MaterialModel, TextureSlot};
 
 /// The system allocator, counting allocations made on the current thread.
 struct Counting;
@@ -94,6 +96,55 @@ fn island_steps_do_not_allocate_after_warm_up() {
             "{name}: heap allocations in 200 island steps"
         );
     }
+}
+
+/// The materials of a scrolling texture on both sides of a toon (ADR 0224), into the same buffer every frame.
+#[test]
+fn animated_materials_do_not_allocate_after_warm_up() {
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    let material = avatar.meshes[0].submeshes[0].material as usize;
+    let MaterialModel::Toon(t) = &mut avatar.materials[material].model else {
+        panic!("not a toon");
+    };
+    t.base_color_tex = Some(TextureSlot {
+        texture: 0,
+        uv_set: 0,
+        scale_offset: [1.0, 1.0, 0.0, 0.0],
+    });
+    t.shade_tex = t.base_color_tex;
+    let key = |time: f32| Key {
+        time,
+        value: time,
+        in_tangent: 1.0,
+        out_tangent: 1.0,
+    };
+    for c in &mut avatar.clips {
+        (c.length, c.looping) = (1.0, true);
+        let property = MeshProperty::Material {
+            field: MaterialField::BaseColorTransform,
+            component: 2,
+            srgb: false,
+        };
+        let target = Target::Mesh { mesh: 0, property };
+        let keys = vec![key(0.0), key(1.0)];
+        c.curves.push(Curve { target, keys });
+    }
+    let mut island = Island::new(Arc::new(Model::new(&avatar)), 0, true, Pose::IDENTITY);
+    let (mut counters, mut out) = (Default::default(), Vec::new());
+    let mut frame = || {
+        island.step(1.0 / 90.0, &mut counters);
+        island.materials(&mut out);
+        let MaterialModel::Toon(t) = &out[0].model else {
+            panic!("not a toon");
+        };
+        assert_eq!(t.shade_tex, t.base_color_tex);
+        t.base_color_tex.map(|s| s.scale_offset[2])
+    };
+    let first = (0..10).map(|_| frame()).last();
+    let before = allocations();
+    let moved = (0..50).filter(|_| Some(frame()) != first).count();
+    assert_eq!(allocations() - before, 0, "heap allocations in 50 frames");
+    assert!(moved > 0, "the texture stands still");
 }
 
 #[test]

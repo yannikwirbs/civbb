@@ -11,7 +11,10 @@ pub(in crate::gltf_import) enum Family {
     /// lilToon; the variant decides transparency and outline when the GUID or name gives it.
     LilToon(Option<LilVariant>),
     Poiyomi,
-    Uts2,
+    /// UTS2, whose shaded side may have a texture of its own (`_1st_ShadeMap`), tiled by itself.
+    Uts2 {
+        own_shade: bool,
+    },
     MToon,
     /// Unity's Standard shader, which `glows` with its `_EMISSION` keyword only.
     Standard {
@@ -133,18 +136,18 @@ const CURVE_NAMES: &[(&str, MaterialField, Reads)] = {
     use Family as Fa;
     use MaterialField as F;
     &[
-        ("_Color", F::BaseColor, |f| !matches!(f, Fa::Uts2)),
-        ("_BaseColor", F::BaseColor, |f| matches!(f, Fa::Uts2)),
+        ("_Color", F::BaseColor, |f| !matches!(f, Fa::Uts2 { .. })),
+        ("_BaseColor", F::BaseColor, |f| matches!(f, Fa::Uts2 { .. })),
         ("_EmissionColor", F::Emission, |f| matches!(f, Fa::Standard { glows: true } | Fa::LilToon(_) | Fa::Poiyomi | Fa::MToon)),
-        ("_Emissive_Color", F::Emission, |f| matches!(f, Fa::Uts2)),
+        ("_Emissive_Color", F::Emission, |f| matches!(f, Fa::Uts2 { .. })),
         ("_ShadeColor", F::ShadeColor, |f| matches!(f, Fa::MToon)),
         ("_ShadowColor", F::ShadeColor, |f| matches!(f, Fa::LilToon(_))),
-        ("_1st_ShadeColor", F::ShadeColor, |f| matches!(f, Fa::Uts2)),
+        ("_1st_ShadeColor", F::ShadeColor, |f| matches!(f, Fa::Uts2 { .. })),
         ("_RimColor", F::RimColor, |f| matches!(f, Fa::LilToon(_) | Fa::MToon)),
-        ("_RimLightColor", F::RimColor, |f| matches!(f, Fa::Poiyomi | Fa::Uts2)),
+        ("_RimLightColor", F::RimColor, |f| matches!(f, Fa::Poiyomi | Fa::Uts2 { .. })),
         ("_OutlineColor", F::OutlineColor, |f| matches!(f, Fa::LilToon(_) | Fa::MToon)),
         ("_LineColor", F::OutlineColor, |f| matches!(f, Fa::Poiyomi)),
-        ("_Outline_Color", F::OutlineColor, |f| matches!(f, Fa::Uts2)),
+        ("_Outline_Color", F::OutlineColor, |f| matches!(f, Fa::Uts2 { .. })),
         ("_Metallic", F::Metallic, |f| matches!(f, Fa::Standard { .. })),
         ("_Glossiness", F::Roughness, |f| matches!(f, Fa::Standard { .. })),
         ("_Smoothness", F::Roughness, |_| false), // URP
@@ -176,6 +179,12 @@ pub(in crate::gltf_import) fn family(x: &XToonMaterial) -> Family {
     if let Some((_, file)) = LILTOON.iter().find(|(g, _)| *g == x.shader_guid) {
         return Family::LilToon(Some(lil_variant(file)));
     }
+    let has = |k: &str| x.floats.contains_key(k);
+    // `UCTS_DoubleShadeWithFeather.cginc`.
+    let shade_map = x.textures.get("_1st_ShadeMap").is_some_and(|t| t.index.is_some());
+    let uts2 = Family::Uts2 {
+        own_shade: shade_map && x.floats.get("_Use_BaseAs1st").is_none_or(|f| *f == 0.0),
+    };
     let name = x.shader.to_ascii_lowercase();
     let missing = name.is_empty() || name == "hidden/internalerrorshader";
     if !missing {
@@ -201,7 +210,7 @@ pub(in crate::gltf_import) fn family(x: &XToonMaterial) -> Family {
             return Family::LilToon(Some(lil_variant(&name)));
         }
         if name.contains("unitychantoonshader") || name.contains("toon_doubleshadewithfeather") {
-            return Family::Uts2;
+            return uts2;
         }
         if name.contains("mtoon") {
             return Family::MToon;
@@ -212,13 +221,12 @@ pub(in crate::gltf_import) fn family(x: &XToonMaterial) -> Family {
         }
         return Family::Unknown;
     }
-    let has = |k: &str| x.floats.contains_key(k);
     if has("_lilToonVersion") {
         Family::LilToon(None)
     } else if has("shader_master_label") || has("_ShaderOptimizerEnabled") {
         Family::Poiyomi
     } else if has("_utsVersion") {
-        Family::Uts2
+        uts2
     } else if has("_MToonVersion") {
         Family::MToon
     } else {

@@ -1256,7 +1256,7 @@
         },
         {
           "const": "base_color_transform",
-          "description": "The base colour texture's [`TextureSlot::scale_offset`].",
+          "description": "The base colour texture's [`TextureSlot::scale_offset`], and the toon shade texture's where that is the same texture on the\nsame UV set.",
           "type": "string"
         },
         {

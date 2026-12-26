@@ -453,7 +453,7 @@ impl Importer<'_> {
                 let alpha = queue_alpha.unwrap_or_else(|| mode_alpha(p.f("_Mode", 0.0)));
                 (MaterialModel::Toon(t), alpha, p.f("_Cull", 2.0))
             }
-            Family::Uts2 => (
+            Family::Uts2 { .. } => (
                 MaterialModel::Toon(self.uts2(x, main)),
                 queue_alpha.unwrap_or(Alpha::Opaque),
                 p.f("_CullMode", 2.0),

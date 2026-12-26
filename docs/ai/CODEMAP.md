@@ -378,6 +378,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/item.rs`: Items (ADR 0217) from a model and a settings file through `civbb build --item` to what the client loads, and what is refused
 - `tests/lod.rs`: LOD chain (ADR 0031): levels fall in triangles within their error caps, keep submesh borders and UV seams, keep
 - `tests/machines.rs`: Transitions and sub-state machines as Unity plays them (#278, ADR 0211): the cases of `tests/unity/transitions.txt` and
+- `tests/main_tiling.rs`: An animated main tiling (`_MainTex_ST`, ADR 0224) from the import to the avatar's materials: it moves the shaded side with the
 - `tests/material_records.rs`: The material records the renderer uploads (`civbb_render::material::pack`), pinned so a restructuring of the
 - `tests/merge.rs`: Mesh merging (ADR 0027): meshes always visible together merge and same-material submeshes join, everything
 - `tests/native_fixtures.rs`: Frozen `CIVBB_*` fixtures (ADR 0087 point 2): every version of every extension, with the newest of the others,
@@ -730,6 +731,7 @@ Internal deps: none
 - `docs/adr/0219-one-grip-for-both-hands-and-the-compiler-in-the-zip.md`: 0219: One grip for both hands, written as directions; the compiler goes into the zip
 - `docs/adr/0221-the-cache-of-avatars-has-a-limit.md`: 0221: The cache of avatars from the hub has a limit, and only what the client wrote itself is deleted
 - `docs/adr/0223-the-hub-has-accounts-removed-from-nodes.md`: 0223: The hub has an account removed from its nodes, and tokens from before that count no more
+- `docs/adr/0224-the-shaded-side-is-tiled-with-the-base-texture-it-takes.md`: 0224: The shaded side is tiled with the base texture it takes
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
