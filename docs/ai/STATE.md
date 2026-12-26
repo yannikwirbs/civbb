@@ -601,7 +601,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   tests, `measure` and `view --frames` without `--data`). `give_system` (`PosesIn`, before the menu's) gives kept values to whatever appeared
   (`Hearing`, `Voice`, `Devices`, `Vr`, `Toys`, the avatar worn); `notice_system` (`Extract`) compares with the last frame and keeps what changed, so
   flags and defaults never get into the file. A new setting: a field in `Settings`, one in `Seen`, lines in `give` (or `Flags::over` where
-  `view::Config` has it) and `notice`, bounds in `checked`. `settings/avatars.rs`: saved parameters by content id, for a rebuilt avatar by name.
+  `view::Config` has it) and `notice`, bounds in `checked`. `settings/avatars.rs`: saved parameters by content id, for a rebuilt avatar by name; the body
+  trackers' calibration (ADR 0235) by content id only, neither given nor kept with `Scripted` trackers, and given only if `Trackers`
+  is there before the avatar is.
   `settings/items.rs` (ADR 0235): how worn items sit, by content id and part.
   `settings/file.rs`: the thread that merges changes into the file under a lock, atomically; keys it doesn't know stay. `data::folder()` is
   the client's folder. Headset menu: Locomotion, Sticks (snap turning, steer by hand). Tests: `tests/settings.rs`, `tests/alloc.rs`.

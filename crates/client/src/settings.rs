@@ -15,8 +15,8 @@ use bevy_ecs::system::SystemParam;
 use civbb_audio::device::Device;
 use serde::{Deserialize, Serialize};
 
-pub use self::avatars::Avatar;
 use self::avatars::Worn;
+pub use self::avatars::{Avatar, Tracker};
 use self::file::Writer;
 pub use self::items::Item;
 use crate::comfort::Comfort;
@@ -27,6 +27,7 @@ use crate::island::Island;
 use crate::player::{EYE_MAX, EYE_MIN, Player};
 use crate::sounds::AvatarSounds;
 use crate::toys::Toys;
+use crate::tracking::{Scripted, Trackers};
 use crate::voice::{Talk, Voice};
 use crate::vr::{Steer, Vr};
 
@@ -436,6 +437,9 @@ pub(crate) struct Live<'w> {
     devices: Option<ResMut<'w, Devices>>,
     vr: Option<ResMut<'w, Vr>>,
     toys: Option<ResMut<'w, Toys>>,
+    trackers: Option<ResMut<'w, Trackers>>,
+    /// The script calibrates by itself: nothing is given or kept.
+    scripted: Option<Res<'w, Scripted>>,
 }
 
 /// The system of `PosesIn` before all that reads settings: what is new, the avatar worn too, gets what is kept for it.
@@ -443,7 +447,10 @@ pub(crate) fn give_system(mut kept: ResMut<Kept>, mut live: Live, mut islands: Q
     kept.give(&mut live);
     let island = live.player.island;
     match island.and_then(|e| Some((e, islands.get_mut(e).ok()?))) {
-        Some((e, (mut island, shows))) => kept.wear(e, &shows.0, &mut island),
+        Some((e, (mut island, shows))) => {
+            let trackers = live.trackers.as_deref_mut().filter(|_| live.scripted.is_none());
+            kept.wear(e, &shows.0, &mut island, trackers);
+        }
         None => kept.worn = None,
     }
 }
@@ -455,6 +462,7 @@ pub(crate) fn notice_system(mut kept: ResMut<Kept>, mut live: Live, islands: Que
         kept.notice_items(toys);
     }
     if let Some(island) = live.player.island.and_then(|e| islands.get(e).ok()) {
-        kept.notice_avatar(island);
+        let trackers = live.trackers.as_deref().filter(|_| live.scripted.is_none());
+        kept.notice_avatar(island, trackers);
     }
 }

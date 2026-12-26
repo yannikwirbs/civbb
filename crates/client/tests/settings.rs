@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use civbb_anim::ik::Targets;
 use civbb_audio::capture::frames;
 use civbb_audio::device::Device;
 use civbb_audio::mixer::mixer;
@@ -17,15 +18,17 @@ use civbb_client::hearing::{Devices, Hearing};
 use civbb_client::net::{Connect, Link};
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{Input, Player};
-use civbb_client::settings::{Flags, Hands, Kept, Pick, Settings, Turn};
+use civbb_client::settings::{Flags, Hands, Kept, Pick, Settings, Tracker, Turn};
 use civbb_client::sounds::AvatarSounds;
 use civbb_client::toys::Toys;
+use civbb_client::tracking::Scripted;
 use civbb_client::voice::{Talk, Voice};
-use civbb_client::vr::{Steer, Vr};
+use civbb_client::vr::{HeadsetPoses, Steer, Vr};
 use civbb_core::math::Pose;
 use civbb_format::state::{Entry, EntryKind, Range};
 use civbb_protocol::thing::{Adjust, Item, Part, Spot};
 use civbb_protocol::{AvatarId, InstanceId};
+use civbb_xr::{Poses, xr};
 use serde_json::{Value, json};
 
 const DT: f32 = 1.0 / 60.0;
@@ -592,12 +595,108 @@ fn each_hand_has_its_own_and_a_silly_number_is_none() {
     assert_eq!(folder.json()["items"][&key]["parts"]["right_hand"], right);
 }
 
+/// A client on `folder` with the trackers that `add` adds, as `view` does before the avatar is there.
+fn with_trackers(folder: &Folder, package: &Handle, add: impl FnOnce(&mut Runtime)) -> Runtime {
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    add(&mut runtime);
+    runtime.add_kept(folder.open());
+    wear(&mut runtime, package);
+    runtime.step(DT);
+    runtime
+}
+
+/// A headset client on `folder`, the player wearing `package`.
+fn tracked(folder: &Folder, package: &Handle) -> Runtime {
+    with_trackers(folder, package, |runtime| runtime.add_headset(Vr::default()))
+}
+
+/// Steps with the headset at head height and body trackers where `trackers` says (hips, chest, left foot, right foot); the
+/// targets the player's island then has.
+fn tracks(runtime: &mut Runtime, trackers: &[usize], calibrate: bool) -> Targets {
+    let at = |x: f32, y: f32| xr::Posef {
+        orientation: xr::Quaternionf {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            w: 1.0,
+        },
+        position: xr::Vector3f { x, y, z: 0.0 },
+    };
+    let mut poses = Poses {
+        head: Some(at(0.0, 1.6)),
+        calibrate,
+        ..Poses::default()
+    };
+    for &i in trackers {
+        poses.trackers[i] = Some(at(0.1 * i as f32, 1.0 - 0.3 * i as f32));
+    }
+    runtime.world.insert_resource(HeadsetPoses(poses));
+    run(runtime, 2);
+    runtime.islands()[0].targets
+}
+
+#[test]
+fn a_calibration_is_there_at_the_next_start_for_that_build_only() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let mut runtime = tracked(&folder, &package);
+    tracks(&mut runtime, &[0, 2], false);
+    let calibrated = {
+        tracks(&mut runtime, &[0, 2], true);
+        tracks(&mut runtime, &[0, 2], false)
+    };
+    assert!(calibrated.hips.is_some() && calibrated.feet[0].is_some());
+    drop(runtime);
+    let kept = &folder.json()["avatars"][&"01".repeat(32)]["trackers"];
+    assert_eq!(
+        (&kept[0]["role"], &kept[1]["role"]),
+        (&json!("hips"), &json!("left_foot"))
+    );
+    let mut runtime = tracked(&folder, &package);
+    assert_eq!(tracks(&mut runtime, &[0, 2], false), calibrated, "without calibrating");
+    drop(runtime);
+
+    // Built again, the avatar may have other bones.
+    let again = hat_and_hue("Mia", 2);
+    let mut runtime = tracked(&folder, &again);
+    let targets = tracks(&mut runtime, &[0, 2], false);
+    assert_eq!((targets.hips, targets.feet), (None, [None; 2]));
+    drop(runtime);
+
+    // With one tracker fewer.
+    let mut runtime = tracked(&folder, &package);
+    tracks(&mut runtime, &[0], true);
+    drop(runtime);
+    let mut runtime = tracked(&folder, &package);
+    let targets = tracks(&mut runtime, &[0, 2], false);
+    assert!(targets.hips.is_some() && targets.feet[0].is_none());
+}
+
+#[test]
+fn scripted_trackers_are_not_kept() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let hips = json!([{ "role": "hips", "pos": [0.0, 9.0, 0.0], "rot": [0.0, 0.0, 0.0, 1.0] }]);
+    let avatar = json!({ "name": "Mia", "used": 1, "trackers": hips });
+    folder.put(
+        json!({ "version": 1, "avatars": { "01".repeat(32): avatar } })
+            .to_string()
+            .as_bytes(),
+    );
+    let mut runtime = with_trackers(&folder, &package, |runtime| runtime.add_trackers(Scripted::new(6)));
+    run(&mut runtime, 3);
+    let hips_now = runtime.islands()[0].targets.hips.expect("scripted");
+    assert!(hips_now.pos[1] < 5.0, "what was kept is not given: {hips_now:?}");
+    drop(runtime);
+    assert_eq!(folder.json()["avatars"][&"01".repeat(32)]["trackers"], hips);
+}
+
 /// The words in the file, as an owner may read and change them.
 #[test]
 fn the_file_reads_as_it_is_meant() {
     let settings: Settings = serde_json::from_value(json!({
         "talk": "push", "speakers": "default", "microphone": { "device": { "id": "wasapi:x", "name": "Headset" } },
         "headset": { "turning": "snap", "steering": "hand", "hands": "left" },
+        "avatars": { "cd": { "trackers": [{ "role": "left_foot", "pos": [1, 2, 3], "rot": [0, 0, 0, 1] }] } },
         "items": { "ab": { "used": 2, "parts": { "back": [1, 2, 3, 4, 5, 6, 7] } } },
     }))
     .expect("settings");
@@ -616,4 +715,10 @@ fn the_file_reads_as_it_is_meant() {
         (Some(Turn::Snap), Some(Steer::Hand), Some(Hands::Left))
     );
     assert_eq!(settings.items["ab"].parts["back"], [1, 2, 3, 4, 5, 6, 7]);
+    let foot = Tracker {
+        role: "left_foot".into(),
+        pos: [1.0, 2.0, 3.0],
+        rot: [0.0, 0.0, 0.0, 1.0],
+    };
+    assert_eq!(settings.avatars["cd"].trackers, Some(vec![foot]));
 }
