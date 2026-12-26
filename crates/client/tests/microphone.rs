@@ -5,7 +5,7 @@
 use civbb_audio::mixer::mixer;
 use civbb_client::frame::Runtime;
 use civbb_client::menu::{ExpressionMenu, Overlay};
-use civbb_client::net::{Connect, Link};
+use civbb_client::net::{Connect, Link, Network};
 use civbb_client::package::Package;
 use civbb_client::player::{Input, Player};
 use civbb_client::voice::{Talk, Voice};
@@ -94,5 +94,33 @@ fn the_talk_button_mutes_and_unmutes_an_open_microphone() {
 #[test]
 fn a_microphone_that_is_never_opened_shows_nothing() {
     let mut runtime = player(Talk::Off);
+    assert_eq!(presses(&mut runtime), [None; 7]);
+}
+
+/// A moderator has the player muted for everybody (ADR 0233): nothing is sent whatever is pressed, the icon and the menu say so, and when
+/// it ends nobody but the player turns an open microphone on.
+#[test]
+fn a_muted_player_sends_nothing_and_an_open_microphone_stays_off_after_it() {
+    let silence = |runtime: &mut Runtime, muted| runtime.world.resource_mut::<Network>().muted = muted;
+    let silenced = |runtime: &Runtime| runtime.world.resource::<Overlay>().silenced;
+    for (talk, after) in [
+        (Talk::Open, [false, true, true, true, false, false, false]),
+        (Talk::Push, [false, true, true, false, true, true, false]),
+    ] {
+        let mut runtime = player(talk);
+        assert_eq!(frame(&mut runtime, false, false), Some(talk == Talk::Open));
+        assert!(!silenced(&runtime));
+        silence(&mut runtime, true);
+        assert_eq!(presses(&mut runtime), [Some(false); 7]);
+        assert!(silenced(&runtime));
+        // The menu's switch does no more than the key.
+        runtime.world.resource_mut::<Voice>().mute(false);
+        assert_eq!(frame(&mut runtime, false, false), Some(false));
+        silence(&mut runtime, false);
+        assert_eq!(presses(&mut runtime), after.map(Some));
+        assert!(!silenced(&runtime));
+    }
+    let mut runtime = player(Talk::Off);
+    silence(&mut runtime, true);
     assert_eq!(presses(&mut runtime), [None; 7]);
 }

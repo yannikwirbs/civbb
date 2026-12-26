@@ -295,7 +295,7 @@
       ],
       "put": {
         "summary": "Name a friend as moderator of an instance of the caller",
-        "description": "A moderator may join whatever the instance's type is and while it is locked, kick, ban, let back in, lock and unlock, but not against the owner or another moderator. Naming ends a ban or a kick; naming again changes nothing. The right ends with the friendship, with a ban by the owner, with `DELETE`, and with the instance; while the owner's kick lasts it rests. Errors: `not_found` (no friend of the caller, whether or not there is such an account; also for somebody else's instance), `yourself`, `too_many` (20 moderators).",
+        "description": "A moderator may join whatever the instance's type is and while it is locked, kick, ban, let back in, mute, lock and unlock, but not against the owner or another moderator. Naming ends a ban or a kick; naming again changes nothing. The right ends with the friendship, with a ban by the owner, with `DELETE`, and with the instance; while the owner's kick lasts it rests. Errors: `not_found` (no friend of the caller, whether or not there is such an account; also for somebody else's instance), `yourself`, `too_many` (20 moderators).",
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "The account is a moderator" },
@@ -308,6 +308,42 @@
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "The account is no moderator any more" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/mutes": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "get": {
+        "summary": "Who is muted for everybody in an instance, by name",
+        "description": "For its owner and moderators. Errors: `not_found` (also for an instance where the caller is neither), `kicked`.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "All of them, inside or not", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Mutes" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/instances/{id}/mutes/{account}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } },
+        { "name": "account", "in": "path", "required": true, "description": "The other account's id", "schema": { "$ref": "#/components/schemas/Id" } }
+      ],
+      "put": {
+        "summary": "Mute an account for everybody in an instance",
+        "description": "For the instance's owner and moderators. The node passes its voice on to nobody, whatever its client does, until the mute is lifted or the instance is closed; leaving and joining again, a kick and a restart of the node don't end it. The client is told. Muting again changes nothing. Errors: `not_found` (no such account; also for an instance where the caller is neither owner nor moderator), `yourself`, `protected` (the other one is the owner, or a moderator and the caller not the owner), `too_many` (500 muted), `kicked` (the caller is a moderator whom the owner kicked).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Its node is told, at once or as soon as it answers" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "summary": "Let an account be heard again that was muted",
+        "description": "For the instance's owner and moderators, whoever muted. Errors: `not_found` (it is not muted; also for an instance where the caller is neither owner nor moderator), `yourself`, `protected`, `kicked`, as for muting.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Its node is told, at once or as soon as it answers" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -595,6 +631,12 @@
         "required": ["accounts"],
         "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
       },
+      "Mutes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accounts"],
+        "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
+      },
       "Instance": {
         "type": "object",
         "additionalProperties": false,
@@ -605,7 +647,7 @@
           "node": { "type": "string", "description": "What the hub calls the node it is on" },
           "type": { "$ref": "#/components/schemas/Type" },
           "locked": { "type": "boolean", "description": "Whether only its owner and moderators get in" },
-          "role": { "type": "string", "enum": ["owner", "moderator", "visitor"], "description": "What the caller may do: an `owner` everything, a `moderator` kick, ban, let back in and lock, a `visitor` join" }
+          "role": { "type": "string", "enum": ["owner", "moderator", "visitor"], "description": "What the caller may do: an `owner` everything, a `moderator` kick, ban, let back in, mute and lock, a `visitor` join" }
         }
       },
       "Instances": {

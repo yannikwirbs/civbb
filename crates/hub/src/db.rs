@@ -14,11 +14,13 @@ mod bans;
 mod devices;
 mod instances;
 mod moderators;
+mod mutes;
 mod packages;
 mod presence;
 
 pub use devices::{DEVICE_CODE_LIFE, Device};
 pub use instances::{Instance, Kind, LINK_LIFE, LINK_USES};
+pub use mutes::{Mutes, Untold};
 pub use packages::{Package, Quota};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -220,6 +222,19 @@ CREATE TABLE moderators (
     PRIMARY KEY (instance, account)
 );
 CREATE INDEX moderators_account ON moderators (account);
+",
+    "
+-- Accounts that nobody hears in an instance.
+CREATE TABLE mutes (
+    instance TEXT NOT NULL REFERENCES instances (id) ON DELETE CASCADE,
+    account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    created BIGINT NOT NULL,
+    PRIMARY KEY (instance, account)
+);
+CREATE INDEX mutes_account ON mutes (account);
+-- How often its mutes have changed, and up to which change its node knows them.
+ALTER TABLE instances ADD COLUMN mutes_changed BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE instances ADD COLUMN mutes_told BIGINT NOT NULL DEFAULT 0;
 ",
 ];
 

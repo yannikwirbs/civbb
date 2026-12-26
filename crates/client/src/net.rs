@@ -73,6 +73,8 @@ pub struct Network {
     pub players: BTreeMap<PlayerId, Remote>,
     /// The toy box (ADR 0217).
     pub things: Things,
+    /// Nobody hears this player: the instance's owner or a moderator has it muted (ADR 0233).
+    pub muted: bool,
     /// Poses handed to the network thread.
     pub sent: u64,
     /// How far the player was moved to its place in the instance, for a camera that does not follow it; whoever moves
@@ -103,6 +105,7 @@ impl Network {
             status: Status::Joining,
             players: BTreeMap::new(),
             things: Things::default(),
+            muted: false,
             sent: 0,
             moved: None,
             present: false,
@@ -165,7 +168,7 @@ impl Network {
             Event::Joined { you } => {
                 eprintln!("civbb-client: network: joined as player {}", you.0);
                 self.status = Status::Joined(you);
-                self.present = false;
+                (self.present, self.muted) = (false, false);
                 self.things.join(you);
                 let numbering = self.link.numbering();
                 if std::mem::replace(&mut self.numbering, numbering) != numbering {
@@ -212,6 +215,15 @@ impl Network {
             Event::Items { host, items } => self.things.offer(host, items),
             Event::Things(things) => self.things.put(things),
             Event::ThingsGone(gone) => gone.iter().for_each(|id| _ = self.things.all.remove(id)),
+            Event::Muted(muted) => {
+                let now = if muted {
+                    "nobody hears you"
+                } else {
+                    "you may be heard again"
+                };
+                eprintln!("civbb-client: network: a moderator decided: {now}");
+                self.muted = muted;
+            }
             Event::Lost(why) => {
                 let status = Status::Lost(why);
                 if self.status != status {

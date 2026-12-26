@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpStream;
 
 use crate::credentials;
+use crate::db::Mutes;
 use crate::error::Error;
 use crate::whereabouts::There;
 
@@ -116,9 +117,15 @@ impl Node {
         })
     }
 
-    /// Has the instance open, whether or not it was, and returns the claims of a token for it: they name this run of the node and
-    /// an expiry on its clock.
-    pub async fn open(&self, key: &SigningKey, instance: InstanceId, max_players: Option<u32>) -> Result<Place, Error> {
+    /// Has the instance open, whether or not it was, with those muted whom the hub has muted there, and returns the claims of a token
+    /// for it: they name this run of the node and an expiry on its clock.
+    pub async fn open(
+        &self,
+        key: &SigningKey,
+        instance: InstanceId,
+        max_players: Option<u32>,
+        mutes: &Mutes,
+    ) -> Result<Place, Error> {
         let node = NodeId::of(&self.certificate);
         let mut host = json!({
             "hub_key": hex::encode(key.verifying_key().as_bytes()),
@@ -126,6 +133,10 @@ impl Node {
         });
         if let Some(max_players) = max_players {
             host["max_players"] = max_players.into();
+        }
+        // A node from before ADR 0233 refuses this, so it does without only as long as nobody is muted.
+        if mutes.changes > 0 {
+            host["muted"] = json!({ "changes": mutes.changes, "accounts": mutes.accounts });
         }
         let (status, answer) = self.ask(Method::PUT, &one(instance), Some(host)).await?;
         let wrong = |why: &str| Err(Error::Internal(format!("node {:?}: {why}", self.name)));

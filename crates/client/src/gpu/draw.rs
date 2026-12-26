@@ -221,6 +221,6 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
     if let Some(ray) = &o.ray {
         ray.draw(out);
     }
-    crate::microphone::draw(o.microphone, out);
+    crate::microphone::draw(o.microphone, o.silenced, out);
     Ok(())
 }

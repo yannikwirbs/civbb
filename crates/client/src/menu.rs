@@ -285,6 +285,8 @@ pub struct Overlay {
     pub ray: Option<Ray>,
     /// Whether the microphone is on, shown in a corner of the view ([`crate::microphone`]); `None`: not shown.
     pub microphone: Option<bool>,
+    /// Whether a moderator has the player muted for everybody: the icon says that instead.
+    pub silenced: bool,
     /// The marks above the heads of those who talk ([`crate::talking`]).
     pub talkers: Vec<Talker>,
     /// The marks on things ([`crate::toys::marks`]).

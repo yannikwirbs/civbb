@@ -4,6 +4,7 @@ mod client;
 mod hostile;
 mod loopback;
 mod manager;
+mod muted;
 mod seats;
 mod things;
 mod tokens;

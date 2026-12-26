@@ -30,6 +30,7 @@ use crate::frame::Shows;
 use crate::hearing::Hearing;
 use crate::island::Island;
 use crate::menu::Overlay;
+use crate::net::Network;
 use crate::net::link::Line;
 use crate::net::remote::RemotePlayer;
 use crate::player::{Input, Player, WorldRules};
@@ -118,6 +119,8 @@ pub struct Voice {
     muted: bool,
     /// The talk key is down.
     held: bool,
+    /// The node passes on nothing ([`Network::muted`]).
+    silenced: bool,
 }
 
 impl Voice {
@@ -141,6 +144,7 @@ impl Voice {
             talk,
             muted: false,
             held: false,
+            silenced: false,
         };
         voice.press(false);
         Ok(voice)
@@ -222,11 +226,25 @@ impl Voice {
         self.press(self.held);
     }
 
+    /// Whether the node passes on nothing of the player's voice (ADR 0233).
+    pub fn silenced(&self) -> bool {
+        self.silenced
+    }
+
+    /// Sends nothing while `silenced`, whatever the key and the menu say. An open microphone is muted when that ends, or somebody else
+    /// would turn it on.
+    pub fn silence(&mut self, silenced: bool) {
+        self.silenced = silenced;
+        self.muted |= silenced && self.talk == Talk::Open;
+        self.press(self.held);
+    }
+
     /// Whether the talk key is `down` now.
     pub fn press(&mut self, down: bool) {
-        self.muted ^= self.talk == Talk::Open && down && !self.held;
+        self.muted ^= self.talk == Talk::Open && down && !self.held && !self.silenced;
         self.held = down;
         let open = match self.talk {
+            _ if self.silenced => false,
             Talk::Off => false,
             Talk::Push => down,
             Talk::Open => !self.muted,
@@ -287,8 +305,13 @@ impl Drop for Voice {
     }
 }
 
-/// The system of `NetworkApply` before the network's: passes the talk key on and gives the player its platform values.
-pub(crate) fn voice_system(mut voice: ResMut<Voice>, input: Res<Input>, mut player: ResMut<Player>) {
+/// The system of `NetworkApply` before the network's: passes the talk key and the node's word on and gives the player its platform values.
+pub(crate) fn voice_system(
+    mut voice: ResMut<Voice>,
+    (input, net): (Res<Input>, Option<Res<Network>>),
+    mut player: ResMut<Player>,
+) {
+    voice.silence(net.is_some_and(|n| n.muted));
     voice.press(input.talk);
     (player.voice, player.muted) = (voice.mouth().level, !voice.open());
 }

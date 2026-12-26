@@ -335,6 +335,12 @@ pub enum ServerControl {
         /// Their numbers, at most [`thing::MAX_THINGS`].
         things: Vec<ThingId>,
     },
+    /// Whether the client's own voice is passed on to nobody, as the hub has it (ADR 0233); every change after a join, and right after
+    /// [`ServerControl::Joined`] if so: until told otherwise it is not.
+    Muted {
+        /// It is.
+        muted: bool,
+    },
 }
 
 impl Message for ServerControl {
@@ -397,6 +403,10 @@ impl Message for ServerControl {
                 out.push(10);
                 thing::write_ids(out, things);
             }
+            ServerControl::Muted { muted } => {
+                out.push(11);
+                out.push(u8::from(*muted));
+            }
         }
     }
 
@@ -450,6 +460,9 @@ impl Message for ServerControl {
             },
             10 => ServerControl::ThingsGone {
                 things: thing::read_ids(r)?,
+            },
+            11 => ServerControl::Muted {
+                muted: thing::flag(r, "muted")?,
             },
             tag => {
                 return Err(Error::UnknownTag {

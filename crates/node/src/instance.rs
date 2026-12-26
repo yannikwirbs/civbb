@@ -2,7 +2,7 @@
 //! every tick acknowledged and relayed to the players they are due for, against each one's acknowledged state. What becomes of
 //! things is decided in [`things`](crate::things).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -123,6 +123,13 @@ pub enum Event {
         /// Who.
         seat: Seat,
     },
+    /// The hub says who is muted for everybody (ADR 0233): these accounts and no others, here now or not.
+    Mute {
+        /// How often the hub has changed that: who is muted by an older count doesn't count any more.
+        changes: u64,
+        /// Who.
+        accounts: BTreeSet<AccountId>,
+    },
     /// The hub has an account removed, wherever its line is.
     Remove {
         /// Who.
@@ -199,6 +206,8 @@ struct Player {
     spoke: Option<Instant>,
     /// Whose voices it hears ([`voice::choose`]).
     hears: Vec<PlayerId>,
+    /// Nobody hears it: the hub has its account muted.
+    muted: bool,
     /// When its last pose came, applied or not.
     heard: Instant,
     /// Jumps past the speed limit it may still make.
@@ -385,6 +394,8 @@ pub async fn run(
     let mut waiting = false;
     // The first tick that may tell what became of things.
     let mut tell = 0;
+    // Whom the hub has muted, and its count of the changes.
+    let mut muted = (0, BTreeSet::new());
     // When it was last chosen who hears whom.
     let mut chosen = Instant::now();
     loop {
@@ -481,6 +492,7 @@ pub async fn run(
                             heard: Instant::now(),
                             spoke: None,
                             hears: Vec::new(),
+                            muted: guest.account.is_some_and(|a| muted.1.contains(&a)),
                             teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
                             climb: Climb::default(),
                             unseen: false,
@@ -492,6 +504,9 @@ pub async fn run(
                 // The join snapshot (ADR 0141): every player's avatar and newest pose, the pose as the first update
                 // of the newcomer's relay, so later deltas build on it. Queued before any datagram is relayed.
                 player.tell(ServerControl::Joined { instance: id, you });
+                if player.muted {
+                    player.tell(ServerControl::Muted { muted: true });
+                }
                 for (&other, p) in &players {
                     let pose = p.newest.as_ref().map(|n| {
                         let relay = player.relays.entry(other).or_default();
@@ -579,6 +594,10 @@ pub async fn run(
                 let Some(speaker) = sits(&mut players, seat) else {
                     continue;
                 };
+                if speaker.muted {
+                    counters.count(Reason::Muted);
+                    continue;
+                }
                 let starts = !speaker.talking(now);
                 speaker.spoke = Some(now);
                 if starts || now.duration_since(chosen) >= voice::CHOOSE {
@@ -625,6 +644,20 @@ pub async fn run(
                 };
                 if let Err(truth) = table.ask(seat.player, host, &request, |id| stand(&players, id)) {
                     players[&seat.player].tell_change(&truth);
+                }
+            }
+            Event::Mute { changes, accounts } => {
+                if changes <= muted.0 {
+                    continue;
+                }
+                muted = (changes, accounts);
+                for p in players.values_mut() {
+                    let now = p.account.is_some_and(|a| muted.1.contains(&a));
+                    if std::mem::replace(&mut p.muted, now) != now {
+                        // It talks no more, so its place among those heard is free.
+                        p.spoke = None;
+                        p.tell(ServerControl::Muted { muted: now });
+                    }
                 }
             }
             Event::Close => return,

@@ -1,7 +1,7 @@
 //! The instances of a node and its capacity (ADR 0157): opening and closing instances, seats for players, and the
 //! limits that refuse either.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -189,6 +189,14 @@ impl Manager {
             .collect();
         for events in there {
             let _ = events.send(Event::Remove { account }).await;
+        }
+    }
+
+    /// In the instance `id` nobody hears `accounts` from now on, nor when they come later, and everybody else again (ADR 0233), unless
+    /// the instance knows a later state: `changes` is the hub's count of its changes, from 1 on.
+    pub async fn mute(&self, id: InstanceId, changes: u64, accounts: BTreeSet<AccountId>) {
+        if let Some(events) = self.events(id) {
+            let _ = events.send(Event::Mute { changes, accounts }).await;
         }
     }
 

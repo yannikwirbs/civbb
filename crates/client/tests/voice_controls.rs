@@ -458,6 +458,19 @@ fn the_voice_page_picks_devices_and_talk_modes() {
     runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
     held(&mut runtime);
     assert_eq!(held(&mut runtime), Some(false));
+    // Nor has it one while a moderator has the player muted for everybody (ADR 0233), and it says so; one held is let go.
+    walk(&mut runtime, &[page, (7, 6)]);
+    assert_eq!(held(&mut runtime), Some(true));
+    runtime.world.resource_mut::<Network>().muted = true;
+    held(&mut runtime);
+    walk(&mut runtime, &[page, (6, 5)]);
+    assert!(runtime.world.resource::<Hearing>().earmuffs);
+    walk(&mut runtime, &[page, (6, 5)]);
+    assert!(!runtime.world.resource::<Hearing>().earmuffs);
+    assert_eq!(held(&mut runtime), Some(false));
+    runtime.world.resource_mut::<Network>().muted = false;
+    held(&mut runtime);
+    assert_eq!(held(&mut runtime), Some(false));
     // Off: nothing is sent and the page has no such control.
     walk(&mut runtime, &[page, (7, 1), (7, 0)]);
     assert_eq!(on(&runtime), None);

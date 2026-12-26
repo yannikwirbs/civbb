@@ -201,6 +201,8 @@ pub enum Reason {
     Busy,
     /// A rise past what walking and a jump allow, where the world forbids flight.
     Flight,
+    /// A voice frame of a player whom the hub has muted.
+    Muted,
 }
 
 /// Messages dropped since the node started, by reason.
@@ -222,11 +224,13 @@ pub struct Dropped {
     pub busy: u64,
     /// [`Reason::Flight`].
     pub flight: u64,
+    /// [`Reason::Muted`].
+    pub muted: u64,
 }
 
 /// The node's drop counters, shared by its connections and instances.
 #[derive(Debug, Default)]
-pub struct Counters([AtomicU64; 8]);
+pub struct Counters([AtomicU64; 9]);
 
 impl Counters {
     /// Counts one message dropped for `reason`.
@@ -236,7 +240,7 @@ impl Counters {
 
     /// The counts so far.
     pub fn dropped(&self) -> Dropped {
-        let [malformed, rate, range, speed, stale, spoofed, busy, flight] =
+        let [malformed, rate, range, speed, stale, spoofed, busy, flight, muted] =
             self.0.each_ref().map(|c| c.load(Ordering::Relaxed));
         Dropped {
             malformed,
@@ -247,6 +251,7 @@ impl Counters {
             spoofed,
             busy,
             flight,
+            muted,
         }
     }
 }

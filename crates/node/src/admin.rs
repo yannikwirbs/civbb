@@ -5,7 +5,7 @@
 //! | --- | --- |
 //! | `GET /instances` | 200, `[Listed]`: an [`Instance`] and the accounts in it |
 //! | `POST /instances` with an [`Open`] | 201 and the `Instance`; 409 `exists`; 503 `full` |
-//! | `PUT /instances/{id}` with a [`Host`] | opens it unless it is open: 200 and [`Ready`]; 409 `hub_key` or `certificate`; 503 `full` |
+//! | `PUT /instances/{id}` with a [`Host`] | opens it unless it is open, and mutes: 200 and [`Ready`]; 400; 409 `hub_key` or `certificate`; 503 `full` |
 //! | `DELETE /instances/{id}` | 204; 404 |
 //! | `GET /instances/{id}/players` | 200, `[Player]`; 404 |
 //! | `DELETE /instances/{id}/players/{account}` | 204, whether or not it was there: it leaves, and needs a new token to come back |
@@ -55,6 +55,19 @@ pub struct Host {
     /// As in [`Open`], if it is not open yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_players: Option<usize>,
+    /// Whom nobody hears there; if absent, that stays as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<Muted>,
+}
+
+/// Whom nobody hears in an instance, whether they are there or not (ADR 0233). Everybody else is heard.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Muted {
+    /// The hub's count of the changes, from 1 on. An older state than the instance has does nothing, so requests may overtake each other.
+    pub changes: u64,
+    /// Their accounts, as hex.
+    pub accounts: Vec<String>,
 }
 
 /// What a hub needs to sign a token ([`civbb_protocol::token::Claims`]) for an instance that is open.
@@ -194,6 +207,13 @@ async fn host(State(api): State<Arc<Api>>, Path(id): Path<u64>, Json(host): Json
     if host.node != hex::encode(&door.node.0) {
         return (StatusCode::CONFLICT, "certificate").into_response();
     }
+    let muted = host.muted.map(|m| {
+        let accounts = m.accounts.iter().map(|a| hex::array(a).map(AccountId));
+        accounts.collect::<Option<_>>().map(|accounts| (m.changes, accounts))
+    });
+    if muted == Some(None) {
+        return (StatusCode::BAD_REQUEST, "account").into_response();
+    }
     match api.manager.open(InstanceId(id), host.max_players) {
         Err(OpenError::Full) => return (StatusCode::SERVICE_UNAVAILABLE, "full").into_response(),
         Ok(i) => eprintln!(
@@ -201,6 +221,10 @@ async fn host(State(api): State<Arc<Api>>, Path(id): Path<u64>, Json(host): Json
             i.max_players
         ),
         Err(OpenError::Exists) => {}
+    }
+    // Before the answer: whoever joins with a token that the hub signs then is muted from the start.
+    if let Some(Some((changes, accounts))) = muted {
+        api.manager.mute(InstanceId(id), changes, accounts).await;
     }
     Json(Ready {
         run: door.run,

@@ -54,11 +54,17 @@ pub(crate) struct Controls<'w> {
 }
 
 impl Controls<'_> {
+    /// Whether nobody hears the player, whatever it sets here.
+    fn silenced(&self) -> bool {
+        self.voice.as_ref().is_some_and(|v| v.silenced())
+    }
+
     /// The page's name, which also says when there is nobody to talk to.
     fn name(&self) -> &'static str {
         match self.net.as_ref().map(|n| &n.status) {
             Some(Status::Lost(_)) => "Voice (reconnecting)",
             Some(Status::Ended(_)) => "Voice (disconnected)",
+            _ if self.silenced() => "Voice (muted by a moderator)",
             _ => "Voice",
         }
     }
@@ -87,8 +93,8 @@ pub(super) struct Page {
     looking: Option<JoinHandle<[Vec<Device>; 2]>>,
     /// The talk control is held.
     talk: bool,
-    /// The talk mode, and whether there are avatars' sounds.
-    built: Option<(Option<Talk>, bool)>,
+    /// The talk mode, whether that counts for nothing as the player is muted for everybody, and whether there are avatars' sounds.
+    built: Option<(Option<Talk>, bool, bool)>,
     /// The page's name as it was built.
     name: &'static str,
 }
@@ -145,7 +151,8 @@ impl Page {
         }
         let name = controls.name();
         changed |= std::mem::replace(&mut self.name, name) != name;
-        let built = Some((controls.voice.as_ref().map(|v| v.talk()), controls.sounds.is_some()));
+        let talk = controls.voice.as_ref().map(|v| v.talk());
+        let built = Some((talk, controls.silenced(), controls.sounds.is_some()));
         if self.built != built {
             self.built = built;
             self.talk = false;
@@ -206,7 +213,7 @@ impl Page {
         }
         page.push(toggle("Earmuffs", EARMUFFS, 1));
         // Last, as they come and go with the talk mode while the pages before are open.
-        match talk {
+        match talk.filter(|_| !controls.silenced()) {
             Some(Talk::Push) => page.push(control("Talk", ControlKind::Button, Some(first + TALK), 1.0)),
             Some(Talk::Open) => page.push(toggle("Mute me", MUTE, 1)),
             Some(Talk::Off) | None => {}

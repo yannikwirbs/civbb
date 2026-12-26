@@ -12,6 +12,7 @@ The other end of the hub's API (`crates/hub/openapi.json`), for `civbb` and the 
 - For the owner of an instance: `lock`, `kick`, `ban`, `unban`, `banned` (ADR 0226).
 - `name_moderator`, `remove_moderator` for its owner; its moderators may use the calls above too, and `moderators` (ADR 0231). `Instance::role`
   says what the account may do.
+- `mute`, `unmute`, `muted` for owner and moderators: whom nobody hears in the instance (ADR 0233).
 - `friends`, with who is online and the instance if one may join it (`Presence`, a minute or two old; `ticket` joins), `ask_friend`,
   `accept_friend`, `remove_friend`; `hide` and `hidden` (ADR 0228).
 - `packages`, `upload`, `remove`, `download`, `package_key`. What `download` returns is only as good as the hub: the caller checks

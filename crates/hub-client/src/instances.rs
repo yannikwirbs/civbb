@@ -140,6 +140,11 @@ fn ban(id: InstanceId, who: AccountId) -> String {
     format!("{}/bans/{}", path(id), hex::encode(&who.0))
 }
 
+/// The path of `who` among those muted in an instance.
+fn mute(id: InstanceId, who: AccountId) -> String {
+    format!("{}/mutes/{}", path(id), hex::encode(&who.0))
+}
+
 /// The path of `who` among the moderators of an instance.
 fn moderator(id: InstanceId, who: AccountId) -> String {
     format!("{}/moderators/{}", path(id), hex::encode(&who.0))
@@ -224,6 +229,28 @@ impl Hub {
         }
         let path = format!("{}/bans", path(id));
         let all: Bans = self.signed_in(|token| read(self.ask("GET", &path, token)?))?;
+        few(all.accounts)
+    }
+
+    /// Has nobody hear `who` in the instance `id`, there or later, until [`Hub::unmute`]; for its owner and moderators. The node drops the
+    /// voice, and `who` is told.
+    pub fn mute(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("PUT", &mute(id, who), token).map(|_| ()))
+    }
+
+    /// Ends a mute, whoever made it.
+    pub fn unmute(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("DELETE", &mute(id, who), token).map(|_| ()))
+    }
+
+    /// Who is muted in the instance `id`, by name, inside or not.
+    pub fn muted(&self, id: InstanceId) -> Result<Vec<Account>, Error> {
+        #[derive(Deserialize)]
+        struct Mutes {
+            accounts: Vec<Account>,
+        }
+        let path = format!("{}/mutes", path(id));
+        let all: Mutes = self.signed_in(|token| read(self.ask("GET", &path, token)?))?;
         few(all.accounts)
     }
 

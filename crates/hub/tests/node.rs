@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use civbb_hub::NodeConfig;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// What it has open and how it behaves.
 #[derive(Default)]
@@ -20,6 +20,8 @@ pub struct State {
     pub removed: Vec<String>,
     /// Which accounts are in which instance, by its number; `None`: it is a node from before ADR 0228, which does not say.
     pub who: Option<Vec<(u64, String)>>,
+    /// The `muted` of each request to open an instance, by its number.
+    pub muted: Vec<(u64, Value)>,
     /// It takes requests and closes the connection without an answer.
     pub away: bool,
     /// What happens before it opens the next instance.
@@ -89,7 +91,8 @@ fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
             length = n.trim().parse().unwrap();
         }
     }
-    reader.read_exact(&mut vec![0; length]).unwrap();
+    let mut asked = vec![0; length];
+    reader.read_exact(&mut asked).unwrap();
     let before = state.lock().unwrap().before.take_if(|_| first.starts_with("PUT"));
     if let Some(before) = before {
         before();
@@ -104,6 +107,8 @@ fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
     let (status, body) = match (method, number) {
         ("PUT", Some(n)) => {
             state.open.entry(n).or_default();
+            let asked: Value = serde_json::from_slice(&asked).unwrap();
+            state.muted.push((n, asked["muted"].clone()));
             (200, json!({ "run": 1, "clock": 1 }).to_string())
         }
         ("DELETE", Some(n)) => (if state.open.remove(&n).is_some() { 204 } else { 404 }, String::new()),

@@ -55,7 +55,7 @@ impl Kind {
 pub enum Role {
     /// Everything: it opened it.
     Owner,
-    /// Kick, ban, lock, and take those back; not against the owner or other moderators.
+    /// Kick, ban, mute, lock, and take those back; not against the owner or other moderators.
     Moderator,
     /// Join.
     Visitor,
@@ -151,7 +151,7 @@ pub fn ruled_over(db: &Connection, me: &str, id: &str, other: &str, now: i64) ->
     Ok(instance)
 }
 
-/// Forgets an instance, its links, guests, moderators and bans, and leaves it to be closed on its node.
+/// Forgets an instance, its links, guests, moderators, bans and mutes, and leaves it to be closed on its node.
 fn forget(db: &Connection, id: &str) -> Result<(), Error> {
     db.execute(
         "INSERT INTO closing (id, node) SELECT id, node FROM instances WHERE id = ?1",
