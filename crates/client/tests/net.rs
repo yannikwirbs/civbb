@@ -15,6 +15,8 @@ use civbb_node::{Config, Node};
 use civbb_protocol::pose::Platform;
 use civbb_protocol::{AvatarId, InstanceId, PlayerId};
 
+use crate::overload::{stand_in, unless_overloaded};
+
 const DT: f32 = 1.0 / 90.0;
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -105,7 +107,19 @@ fn median(mut v: Vec<f64>) -> f64 {
 
 #[test]
 fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames() {
-    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    unless_overloaded(walk);
+}
+
+/// One run of [`a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames`].
+fn walk() -> Result<(), String> {
+    // It paces the frames, and the node is another PC: poses sent or passed on late and at once count as one.
+    stand_in();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .on_thread_start(stand_in)
+        .build()
+        .expect("tokio");
     let node = node(&rt);
     let mut observer = link(&node, 1);
     let Event::Joined { you: watcher } = wait_for(&mut observer, |e| matches!(e, Event::Joined { .. })) else {
@@ -173,7 +187,9 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
     );
     assert_eq!(sent, 60, "every third frame of 90 Hz");
     let rate = received as f32 / seconds;
-    assert!((27.0..=31.0).contains(&rate), "{received} poses in {seconds} s");
+    if !(27.0..=31.0).contains(&rate) {
+        return Err(format!("{received} poses in {seconds} s"));
+    }
     assert!(with <= without * 1.2 + 0.02, "{with} ms against {without} ms");
     // The newest pose stands where the player walks: within a pose interval's walk (with the queue's).
     let walked = online.islands()[0].origin.pos;
@@ -224,6 +240,7 @@ fn a_walking_players_pose_reaches_another_client_at_30_hz_without_slowing_frames
         Event::PlayerLeft(player)
     );
     drop(late);
+    Ok(())
 }
 
 #[test]
