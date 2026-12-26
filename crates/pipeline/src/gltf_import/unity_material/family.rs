@@ -126,6 +126,11 @@ pub(super) fn lil_multi(x: &XToonMaterial) -> bool {
     file.unwrap_or(&x.shader).to_ascii_lowercase().contains("multi")
 }
 
+/// Whether the family is lilToon with the properties that its Lite shaders lack.
+fn full_lil(f: Family) -> bool {
+    matches!(f, Family::LilToon(v) if !v.is_some_and(|v| v.lite))
+}
+
 /// Whether a family's shaders read a property.
 type Reads = fn(Family) -> bool;
 
@@ -141,7 +146,7 @@ const CURVE_NAMES: &[(&str, MaterialField, Reads)] = {
         ("_EmissionColor", F::Emission, |f| matches!(f, Fa::Standard { glows: true } | Fa::LilToon(_) | Fa::Poiyomi | Fa::MToon)),
         ("_Emissive_Color", F::Emission, |f| matches!(f, Fa::Uts2 { .. })),
         ("_ShadeColor", F::ShadeColor, |f| matches!(f, Fa::MToon)),
-        ("_ShadowColor", F::ShadeColor, |f| matches!(f, Fa::LilToon(_))),
+        ("_ShadowColor", F::ShadeColor, full_lil),
         ("_1st_ShadeColor", F::ShadeColor, |f| matches!(f, Fa::Uts2 { .. })),
         ("_RimColor", F::RimColor, |f| matches!(f, Fa::LilToon(_) | Fa::MToon)),
         ("_RimLightColor", F::RimColor, |f| matches!(f, Fa::Poiyomi | Fa::Uts2 { .. })),
@@ -151,12 +156,12 @@ const CURVE_NAMES: &[(&str, MaterialField, Reads)] = {
         ("_Metallic", F::Metallic, |f| matches!(f, Fa::Standard { .. })),
         ("_Glossiness", F::Roughness, |f| matches!(f, Fa::Standard { .. })),
         ("_Smoothness", F::Roughness, |_| false), // URP
-        ("_BumpScale", F::NormalScale, |f| matches!(f, Fa::Standard { .. } | Fa::LilToon(_) | Fa::MToon)),
+        ("_BumpScale", F::NormalScale, |f| matches!(f, Fa::Standard { .. } | Fa::MToon) || full_lil(f)),
         ("_Cutoff", F::Cutoff, |_| true),
         ("_ShadeShift", F::ShadeShift, |f| matches!(f, Fa::MToon)),
         ("_ShadeToony", F::ShadeToony, |f| matches!(f, Fa::MToon)),
         ("_RimFresnelPower", F::RimPower, |f| matches!(f, Fa::MToon)),
-        ("_MatCapBlend", F::MatcapStrength, |f| matches!(f, Fa::LilToon(_))),
+        ("_MatCapBlend", F::MatcapStrength, full_lil),
         ("_MainTex_ST", F::BaseColorTransform, |_| true),
         ("_LightMinLimit", F::LightMin, |f| matches!(f, Fa::LilToon(_))),
         ("_LightMaxLimit", F::LightMax, |f| matches!(f, Fa::LilToon(_))),

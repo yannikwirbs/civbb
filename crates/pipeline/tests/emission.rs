@@ -320,6 +320,27 @@ fn liltoon_emission_map_takes_its_uv_set() {
     assert_eq!(shown(4), (0, Some(rim.into())));
 }
 
+/// lilToon reads the emission's mask on the first UV set while the code that scrolls it is compiled in, else over the main
+/// tiling too (`LIL_FEATURE_ANIMATE_EMISSION_MASK_UV`): where the two differ, that is reported.
+#[test]
+fn liltoon_emission_mask_beside_a_tiled_main_texture_is_reported() {
+    let grey = RgbaImage::from_pixel(1, 1, Rgba([128, 128, 128, 255]));
+    let mask = json!({"index": 1, "scale_offset": [1, 1, 0, 0]});
+    let reported = |main: Value, mut more: Value| {
+        more["textures"] = json!({"_MainTex": {"index": 0, "scale_offset": main}, "_EmissionBlendMask": mask});
+        let warnings = liltoon(more, &grey, &grey).warnings;
+        assert!(warnings.iter().all(|w| w.contains("_MainTex_ST")), "{warnings:?}");
+        !warnings.is_empty()
+    };
+    let tiled = json!([2, 1, 0, 0]);
+    assert!(reported(tiled.clone(), json!({})));
+    assert!(!reported(json!([1, 1, 0, 0]), json!({})));
+    let scrolls = json!({"colors": {"_EmissionBlendMask_ScrollRotate": [0.1, 0, 0, 0]}});
+    assert!(!reported(tiled.clone(), scrolls));
+    let multi = json!({"shader": "_lil/lilToonMulti", "keywords": ["_SUNDISK_SIMPLE"]});
+    assert!(!reported(tiled, multi));
+}
+
 /// The model has one emission; lilToon's second is reported where it shows.
 #[test]
 fn liltoon_second_emission_is_reported() {

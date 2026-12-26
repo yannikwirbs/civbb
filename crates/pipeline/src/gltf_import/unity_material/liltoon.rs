@@ -23,6 +23,37 @@ fn over_main(x: &XToonMaterial, slot: TextureSlot) -> TextureSlot {
     }
 }
 
+/// A lilToon Lite material as the full shader's that looks like it (`LIL_LITE` in `lil_common_frag.hlsl`): what Lite does not
+/// read, which a material keeps from the full shader it used before, is off or neutral. The emission is not here.
+fn lite_as_full(x: &XToonMaterial) -> XToonMaterial {
+    let mut full = x.clone();
+    let blend_mode = if Props(x).on("_MatCapMul") { 3.0 } else { 1.0 };
+    for (name, value) in [
+        ("_UseBumpMap", 0.0),
+        ("_UseRimShade", 0.0),
+        ("_ShadowStrength", 1.0),
+        ("_ShadowMainStrength", 0.0),
+        ("_MatCapBlend", 1.0),
+        ("_MatCapBlendMode", blend_mode),
+        ("_RimMainStrength", 0.0),
+    ] {
+        full.floats.insert(name.into(), value);
+    }
+    for (name, value) in [
+        ("_ShadowColor", WHITE),
+        ("_Shadow2ndColor", [0.0; 4]),
+        ("_MatCapColor", WHITE),
+    ] {
+        full.colors.insert(name.into(), value);
+    }
+    if let Some(rim) = full.colors.get_mut("_RimColor") {
+        rim[3] = 1.0;
+    }
+    full.colors.remove("_MainTexHSVG");
+    full.textures.remove("_MatCapBlendMask");
+    full
+}
+
 impl Importer<'_> {
     /// lilToon: main colour, normal map, first shadow, rim, first matcap, emission and outline when enabled.
     pub(super) fn liltoon(
@@ -31,8 +62,10 @@ impl Importer<'_> {
         main: Option<TextureSlot>,
         variant: Option<LilVariant>,
     ) -> Toon {
-        let p = Props(x);
         let (outline, lite) = variant.map_or((false, false), |v| (v.outline, v.lite));
+        let full = lite.then(|| lite_as_full(x));
+        let x = full.as_ref().unwrap_or(x);
+        let p = Props(x);
         let srgb = ColorSpace::Srgb;
         let base = p.color("_Color", WHITE);
         let mut t = plain_toon(base, main);
@@ -41,7 +74,7 @@ impl Importer<'_> {
             min: p.f("_LightMinLimit", 0.05),
             max: p.f("_LightMaxLimit", 1.0),
         });
-        // Tone correction: every variant applies it, the multi shader only with its keyword (`EFFECT_HUE_VARIATION`,
+        // Tone correction: every variant but Lite applies it, the multi shader only with its keyword (`EFFECT_HUE_VARIATION`,
         // lilToon's `lil_replace_keywords.hlsl`). A vector, not a colour: as saved. The mask is not modelled.
         let identity = [0.0, 1.0, 1.0, 1.0];
         let hsvg = x.colors.get("_MainTexHSVG").copied().unwrap_or(identity);
@@ -64,12 +97,18 @@ impl Importer<'_> {
             // `_ShadowBorder - _ShadowBlur / 2` to `_ShadowBorder + _ShadowBlur / 2`, both clamped to 0 to 1; in MToon's
             // terms (a ramp over `n . l + shift` from `toony - 1` to `1 - toony`) that is the shift and toony below.
             // The third shadow, the masks and the environment strength are not modelled.
-            t.shade_color = mul(base_rgb, p.rgb("_ShadowColor", [0.82, 0.76, 0.85, 1.0]));
             // On the main texture's tiling; its own is `[NoScaleOffset]`.
             let shade_tex = self.unity_slot(x, "_ShadowColorTex", srgb).map(|s| TextureSlot {
                 scale_offset: main_st(x),
                 ..s
             });
+            let shadow = p.rgb("_ShadowColor", [0.82, 0.76, 0.85, 1.0]);
+            // Lite's shadow texture is the whole colour, without `_Color`.
+            t.shade_color = if lite && shade_tex.is_some() {
+                shadow
+            } else {
+                mul(base_rgb, shadow)
+            };
             t.shade_tex = shade_tex.or(main);
             let second = [0.68, 0.66, 0.79, 1.0];
             t.shade = Some(Shade {
@@ -200,9 +239,14 @@ impl Importer<'_> {
         if second && p.f("_Emission2ndBlend", 1.0) * a != 0.0 && [r, g, b] != [0.0; 3] {
             lost("second emission (_UseEmission2nd)");
         }
+        let has = |k: &str| x.textures.get(k).is_some_and(|t| t.index.is_some());
+        // The model's second shade is the lit colour times a tint, Lite's a texture alone.
+        if lite && p.on("_UseShadow") && has("_Shadow2ndColorTex") {
+            lost("Lite's second shadow (_Shadow2ndColorTex)");
+        }
         // Lite masks the three by its channels.
         let masks = ["_UseMatCap", "_UseRim", "_UseEmission"].iter().any(|k| p.on(k));
-        if lite && masks && x.textures.get("_TriMask").is_some_and(|t| t.index.is_some()) {
+        if lite && masks && has("_TriMask") {
             lost("Lite's mask of matcap, rim and emission (_TriMask)");
         }
     }
@@ -225,6 +269,17 @@ impl Importer<'_> {
             };
             match masked {
                 Ok(Some(texture)) => {
+                    // `LIL_FEATURE_ANIMATE_EMISSION_MASK_UV`: always in the multi shader, elsewhere on until the upload
+                    // removes what no material uses; without it the mask is sampled over `uvMain`.
+                    let scroll = x.colors.get("_EmissionBlendMask_ScrollRotate");
+                    let animated = lil_multi(x) || scroll.is_some_and(|s| *s != [0.0; 4]);
+                    if !animated && main_st(x) != [1.0, 1.0, 0.0, 0.0] {
+                        self.warnings.push(
+                            "X_toon_material: _EmissionBlendMask is read without _MainTex_ST, as in the Editor; an \
+                             uploaded lilToon may tile it by both"
+                                .into(),
+                        );
+                    }
                     return Some(TextureSlot {
                         texture,
                         uv_set: 0,

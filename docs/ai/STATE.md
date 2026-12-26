@@ -255,8 +255,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   with extra keys. A component no clip animates is 0, lilToon's alpha too (`tests/unity/emission.json`).
 - Textures made at import (ADRs 0212, 0214): lilToon's emission map times its alpha and `_EmissionBlendMask` (`Importer::masked`; other
   coordinates, blend modes other than add: reported). `_EmissionMap_UVMode` takes the second UV set, the other modes and the second
-  emission are reported (`liltoon_losses`, #288). Lite's emission is colour times map; its other features are mapped as the full
-  shader's. Standard without `_EMISSION` takes no emission curves; beside a material that
+  emission are reported (`liltoon_losses`, #288), and a mask beside a tiled main texture (an uploaded lilToon may tile it too).
+- lilToon Lite (ADR 0227): `lite_as_full` makes what Lite does not read neutral, then the full shader's code maps it. Its emission is
+  colour times map; its second shadow and `_TriMask` are reported.
+- Standard without `_EMISSION` takes no emission curves; beside a material that
   does, or swapped in by a slot curve there, it gets a black emission texture (`keep_dark`).
 - Per-avatar report (ADR 0032): `civbb build <src> --key <k> --report r.json [--measure]` writes `r.json` and `r.md`:
   stats after import and after each stage (`civbb_pipeline::compile` runs them), package size, and with

@@ -7,6 +7,8 @@ use civbb_format::math::Vec3;
 use civbb_pipeline::gltf_import::{Imported, Limits, import};
 use serde_json::{Value, json};
 
+use crate::unity_dialect::{emission_clips, flat_key};
+
 /// lilToon's `lts_trans_o` (transparent, outline) shader GUID.
 const LTS_TRANS_O: &str = "3c79b10c7e0b2784aaa4c2f8dd17d55e";
 
@@ -681,5 +683,76 @@ fn liltoon_outline_width_mask_takes_the_main_tiling() {
         let o = toon(&m).outline.unwrap();
         assert_eq!(o.width_tex.unwrap().scale_offset, [2.0, 3.0, 0.25, -2.5]);
         assert_eq!(o.tex.unwrap().scale_offset, [5.0, 5.0, 0.0, -4.0]);
+    }
+}
+
+/// lilToon Lite reads neither the matcap's tint, blend and mask nor the shadow's colours and strength, and has no normal map,
+/// rim shade or tone correction (`LIL_LITE` in `lil_common_frag.hlsl`): what the full shader left behind changes nothing.
+#[test]
+fn liltoon_lite_ignores_what_only_the_full_shader_reads() {
+    let map = tex([1.0, 1.0, 0.0, 0.0]);
+    let lite = |floats: Value, colors: Value, textures: Value| {
+        let mut x = json!({"shader": "Hidden/lilToonLite", "colors": {"_Color": [0.5, 0.5, 0.5, 1], "_RimColor": [1, 0, 0, 0.5]},
+            "floats": {"_UseShadow": 1, "_UseMatCap": 1, "_UseRim": 1, "_ShadowBorder": 0.6, "_ShadowBorderRange": 0.2},
+            "textures": {"_MainTex": map, "_MatCapTex": map}});
+        for (k, more) in [("floats", floats), ("colors", colors), ("textures", textures)] {
+            x[k].as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        }
+        let i = import_material(x);
+        (toon(&i.avatar.materials[0]).clone(), i.warnings)
+    };
+    let (t, warnings) = lite(json!({}), json!({}), json!({}));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let left = lite(
+        json!({"_UseBumpMap": 1, "_UseRimShade": 1, "_ShadowStrength": 0.5, "_ShadowMainStrength": 1, "_MatCapBlend": 0.3,
+            "_MatCapBlendMode": 3, "_RimMainStrength": 1}),
+        json!({"_ShadowColor": [0, 0, 1, 1], "_Shadow2ndColor": [0, 1, 0, 1], "_MatCapColor": [1, 0, 0, 0.5],
+            "_MainTexHSVG": [0.5, 1, 1, 1]}),
+        json!({"_BumpMap": map, "_MatCapBlendMask": map}),
+    );
+    assert_eq!(left, (t.clone(), vec![]));
+
+    // Without its texture the shadow is the lit colour, and there is no second one.
+    let half = 0.21404114; // sRGB 0.5 in linear
+    assert!(close(t.shade_color[0], half) && t.shade_tex == t.base_color_tex);
+    let bands = t.shade.unwrap();
+    assert_eq!(
+        (bands.strength, bands.second_strength, bands.border_range),
+        (1.0, 0.0, 0.2)
+    );
+    let m = &t.matcaps[0];
+    assert_eq!(
+        (m.strength, m.color, m.blend, m.mask_tex),
+        (1.0, [1.0; 3], MatcapBlend::Add, None)
+    );
+    let rim = t.rim.unwrap();
+    assert_eq!(
+        (rim.color, rim.main_strength),
+        ([1.0, 0.0, 0.0], 0.0),
+        "without the alpha"
+    );
+
+    // Its own: the matcap multiplies, the shadow's texture is the whole colour, the second one is reported.
+    let (t, warnings) = lite(
+        json!({"_MatCapMul": 1}),
+        json!({}),
+        json!({"_ShadowColorTex": map, "_Shadow2ndColorTex": map}),
+    );
+    assert_eq!((t.matcaps[0].blend, t.shade_color), (MatcapBlend::Multiply, [1.0; 3]));
+    assert!(close(t.base_color[0], half) && t.shade_tex.is_some());
+    assert_eq!(
+        warnings,
+        ["material `m`: lilToon Lite's second shadow (_Shadow2ndColorTex) dropped"]
+    );
+
+    // Nor do curves of the full shader's reach it.
+    let animated = |shader: &str, name: &str| {
+        let x = json!({"shader": shader, "floats": {"_UseShadow": 1, "_UseMatCap": 1}});
+        let (a, _) = emission_clips(&[x], &[json!({name: flat_key(0.5)})]);
+        a.clips[1].curves.len()
+    };
+    for name in ["_ShadowColor.r", "_BumpScale", "_MatCapBlend"] {
+        let curves = ["lilToon", "Hidden/lilToonLite"].map(|shader| animated(shader, name));
+        assert_eq!(curves, [1, 0], "{name}");
     }
 }
