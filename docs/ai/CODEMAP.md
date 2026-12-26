@@ -118,7 +118,8 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/mirror.rs`: The world's mirror (design doc §6, ADR 0174): one rectangle that the player switches on and off (M, or the menu's
 - `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
 - `src/net/clock.rs`: The server clock as the client estimates it (design doc §12 Timing, ADR 0148): an offset to the local clock from
-- `src/net/fetch.rs`: Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, and kept
+- `src/net/fetch/cache.rs`: The packages kept from the hub, up to a size (ADR 0221): the least recently seen goes first, never one in use, and never a file
+- `src/net/fetch.rs`: Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, shown,
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
 - `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
@@ -724,6 +725,7 @@ Internal deps: none
 - `docs/adr/0216-empty-instances-close.md`: 0216: An instance closes for good after 15 minutes without anybody in it
 - `docs/adr/0217-a-toy-box-before-world-objects.md`: 0217: A toy box before world objects: items are packages, the node keeps who holds what
 - `docs/adr/0219-one-grip-for-both-hands-and-the-compiler-in-the-zip.md`: 0219: One grip for both hands, written as directions; the compiler goes into the zip
+- `docs/adr/0221-the-cache-of-avatars-has-a-limit.md`: 0221: The cache of avatars from the hub has a limit, and only what the client wrote itself is deleted
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

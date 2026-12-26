@@ -3,8 +3,8 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 use civbb_audio::clip::Clip;
@@ -14,6 +14,7 @@ use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, Verifying
 use civbb_protocol::AvatarId;
 
 use crate::island::Model;
+use crate::net::fetch::InUse;
 use crate::net::remote::{Loader, hex};
 use crate::view::{TextureImage, decode_textures};
 
@@ -32,6 +33,8 @@ pub struct Package {
     pub model: Arc<Model>,
     /// Its decoded textures, kept for the next upload after its last island left (ADR 0163).
     pub textures: Vec<Option<TextureImage>>,
+    /// Keeps its file in the cache from the hub while it is in use (ADR 0221).
+    pub(crate) kept: OnceLock<InUse>,
 }
 
 impl Package {
@@ -59,6 +62,7 @@ impl Package {
             model: Arc::new(Model::new(&avatar).with_clips(clips)),
             avatar,
             textures,
+            kept: OnceLock::new(),
         })
     }
 }

@@ -1,5 +1,7 @@
-//! Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, and kept
-//! in the cache under its content id.
+//! Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, shown,
+//! and then kept in the cache.
+
+mod cache;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -10,6 +12,9 @@ use civbb_format::VerifyingKey;
 use civbb_hub_client::{Error, Hub};
 use civbb_protocol::AvatarId;
 
+use self::cache::Cache;
+pub(crate) use self::cache::InUse;
+pub use self::cache::LIMIT;
 use super::remote::{Loader, hex};
 use crate::package::{self, Handle};
 
@@ -30,15 +35,40 @@ fn downloads() -> &'static TaskPool {
     })
 }
 
-/// Finds avatars among the packages in the folder `cache`, as [`package::finder`] does, and at `hub`, whose key it trusts beside
-/// `keys`.
-pub fn loader(cache: PathBuf, keys: Vec<VerifyingKey>, hub: Arc<Hub>) -> Loader {
+/// The thread that writes and deletes in the cache, one after the other, while the avatars are shown already.
+fn disk() -> &'static TaskPool {
+    static POOL: OnceLock<TaskPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        (TaskPoolBuilder::new().num_threads(1))
+            .thread_name("civbb cache".into())
+            .build()
+    })
+}
+
+/// Finds avatars among those kept from the hub, `limit` bytes at most, and among the packages people put into the folder `cache`,
+/// as [`package::finder`] does, else at `hub`, whose key it trusts beside `keys`.
+pub fn loader(cache: PathBuf, limit: u64, keys: Vec<VerifyingKey>, hub: Arc<Hub>) -> Loader {
+    let kept = Arc::new(Cache::new(&cache, limit));
+    let start = kept.clone();
+    disk().spawn(async move { start.make_room(0) }).detach();
     Box::new(move |id| {
-        let (cache, mut keys, hub) = (cache.clone(), keys.clone(), hub.clone());
+        let (cache, kept, mut keys, hub) = (cache.clone(), kept.clone(), keys.clone(), hub.clone());
         Some(downloads().spawn(async move {
             // Without it, what other keys signed can still be shown.
             let hubs = patiently(|| hub.package_key());
             keys.extend(hubs.as_ref().ok());
+            let (from, trusted) = (kept.clone(), keys.clone());
+            let here = package::spawn(move || {
+                let (bytes, in_use) = from.read(id).ok_or("it is not kept")?;
+                // Damaged, or from another hub: this one's takes its place.
+                let package =
+                    load(&bytes, &trusted, id).inspect_err(|e| eprintln!("civbb-client: kept {}: {e}", hex(id)))?;
+                let _ = package.kept.set(in_use);
+                Ok(package)
+            });
+            if let Ok(package) = here.await {
+                return Ok(package);
+            }
             if let Some(path) = package::find_package(&cache, id) {
                 let (keys, shown) = (keys.clone(), path.clone());
                 match package::spawn(move || load(&read(&path)?, &keys, id)).await {
@@ -51,9 +81,14 @@ pub fn loader(cache: PathBuf, keys: Vec<VerifyingKey>, hub: Arc<Hub>) -> Loader 
             let bytes = patiently(|| hub.download(&hex(id))).map_err(|e| e.to_string())?;
             package::spawn(move || {
                 let package = load(&bytes, &keys, id)?;
-                if let Err(e) = keep(&cache, id, &bytes) {
-                    eprintln!("civbb-client: {} keeps no avatars: {e}", cache.display());
-                }
+                let shown = package.clone();
+                let write = async move {
+                    match kept.write(id, &bytes) {
+                        Ok(in_use) => drop(in_use.map(|kept| shown.kept.set(kept))),
+                        Err(e) => eprintln!("civbb-client: {} keeps no avatars: {e}", cache.display()),
+                    }
+                };
+                disk().spawn(write).detach();
                 Ok(package)
             })
             .await
@@ -85,16 +120,4 @@ fn load(bytes: &[u8], keys: &[VerifyingKey], id: AvatarId) -> Result<Handle, Str
         true => Ok(package),
         false => Err("it is another avatar".into()),
     }
-}
-
-/// Puts a package into the cache: under another name first, so that nobody finds half of it.
-fn keep(cache: &Path, id: AvatarId, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::create_dir_all(cache)?;
-    let part = cache.join(format!("{}.{}.part", hex(id), std::process::id()));
-    let kept =
-        std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, cache.join(format!("{}.civpkg", hex(id)))));
-    if kept.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    kept
 }

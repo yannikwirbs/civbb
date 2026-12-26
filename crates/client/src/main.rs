@@ -34,7 +34,7 @@ const USAGE: &str = "usage:
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>)
-                     [--cache <dir> [--hub <https://...> --account <key-file>]] [--voice push|open]]
+                     [--cache <dir> [--hub <https://...> --account <key-file> [--cache-limit <GiB>]]] [--voice push|open]]
   civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <public-key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <public-key-file>
@@ -90,7 +90,9 @@ Once joined, the player is moved to a free place on a ring around the origin, fa
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
 others in --cache, a directory of packages of any name, signed by a key in --key; the viewer copies its
 own packages there, as <content id in hex>.civpkg, unless they are there already (ADR 0181). With --hub, what the cache lacks
-comes from that hub, for the account whose key --account holds, and packages signed by the hub count too (ADR 0210). Players whose avatar is not
+comes from that hub, for the account whose key --account holds, and packages signed by the hub count too (ADR 0210). They are kept
+in the folder from-hub in it, up to --cache-limit GiB (default 10, 0 keeps none), those seen last the longest; nothing else in --cache
+is ever deleted, and the viewer copies nothing there, since others get its avatars from the hub too (ADR 0221). Players whose avatar is not
 found show the lean corpus avatar (ADR 0141). The nearest
 others are heard on the default output. --voice opens the default microphone: push sends it while T is held, open
 always, and T mutes and unmutes it; without --voice it stays closed (ADR 0161). In the headset X on Touch, either
@@ -221,7 +223,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut xr, mut tone) = (false, false);
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
-    let (mut hub, mut server, mut account) = (None, None, None);
+    let (mut hub, mut server, mut account, mut limit) = (None, None, None, None);
     let (mut talk, mut sounds) = (Talk::Off, 1.0);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -299,6 +301,9 @@ fn run_view(args: &[String]) -> ExitCode {
             "--hub" => it.next().map(|v| server = Some(v.clone())),
             "--account" => it.next().map(|v| account = Some(PathBuf::from(v))),
             "--cache" => it.next().map(|v| cache = Some(PathBuf::from(v))),
+            "--cache-limit" => (it.next().and_then(|v| v.parse::<f64>().ok()))
+                .filter(|gib| (0.0..=1e6).contains(gib))
+                .map(|gib| limit = Some((gib * f64::from(1 << 30)) as u64)),
             "--voice" => (match it.next().map(String::as_str) {
                 Some("push") => Some(Talk::Push),
                 Some("open") => Some(Talk::Open),
@@ -335,8 +340,14 @@ fn run_view(args: &[String]) -> ExitCode {
         eprintln!("civbb-client: --voice needs --connect or --ticket\n{USAGE}");
         return ExitCode::from(2);
     }
+    if limit.is_some() && server.is_none() {
+        eprintln!("civbb-client: --cache-limit is for what comes from a --hub\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    // Others get this player's avatars from the hub, if there is one, else from a folder that they share.
+    let shared = cache.clone().filter(|_| server.is_none());
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
-    let find = match (server, account, cache.clone()) {
+    let find = match (server, account, cache) {
         (None, None, cache) => (cache.zip(key.clone())).map(|(dir, key)| package::finder(dir, key.into())),
         (Some(server), Some(account), Some(cache)) => {
             let hub = device_key(&account).and_then(|device| Hub::new(&server, device));
@@ -344,7 +355,7 @@ fn run_view(args: &[String]) -> ExitCode {
                 .as_ref()
                 .map_or(Ok(Vec::new()), |k| package::trusted_keys(Path::new(k)));
             match hub.and_then(|hub| Ok((hub, keys?))) {
-                Ok((hub, keys)) => Some(fetch::loader(cache, keys, hub.into())),
+                Ok((hub, keys)) => Some(fetch::loader(cache, limit.unwrap_or(fetch::LIMIT), keys, hub.into())),
                 Err(e) => {
                     eprintln!("civbb-client: {e}");
                     return ExitCode::FAILURE;
@@ -359,8 +370,8 @@ fn run_view(args: &[String]) -> ExitCode {
     let loads = match (packages.is_empty(), key, corpus) {
         (false, Some(key), None) => (packages.into_iter())
             .map(|p| {
-                let (key, cache) = (key.clone(), cache.clone());
-                package::spawn(move || load_avatar(Path::new(&p), Path::new(&key), lod, cache.as_deref()))
+                let (key, shared) = (key.clone(), shared.clone());
+                package::spawn(move || load_avatar(Path::new(&p), Path::new(&key), lod, shared.as_deref()))
             })
             .collect(),
         // A key without packages verifies cached avatars of other players (--cache).
