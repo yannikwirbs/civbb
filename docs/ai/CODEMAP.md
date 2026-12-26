@@ -778,6 +778,7 @@ Internal deps: none
 - `docs/adr/0233-who-is-muted-for-everybody-is-dropped-at-the-node.md`: 0233: Who is muted for everybody is remembered by the hub and dropped at the node
 - `docs/adr/0236-the-coordinator-reads-and-a-stuck-agent-is-replaced.md`: 0236: The coordinator reads and briefs, workers build on a cheaper model, and a stuck agent is replaced
 - `docs/adr/0237-nothing-new-starts-near-the-usage-limit.md`: 0237: Nothing new starts near the usage limit
+- `docs/adr/0238-waiting-tests-share-slots-and-workers-gate-quickly.md`: 0238: Tests that wait share slots, dev builds carry small debug info, and workers have a quick gate
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
