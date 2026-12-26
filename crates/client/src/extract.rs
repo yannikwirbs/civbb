@@ -205,6 +205,7 @@ pub(crate) fn extract_system(
             (s.atlas, s.icons, s.panel, s.vignette, s.ray) = (o.atlas.clone(), o.icons, o.panel, o.vignette, o.ray);
             s.microphone = o.microphone;
             s.talkers.clone_from(&o.talkers);
+            s.marks.clone_from(&o.marks);
         }
         None => *s = Overlay::default(),
     }

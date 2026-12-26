@@ -3,9 +3,10 @@
 //! Metres, +Y up, the front towards +Z. The duck and the hammer are red on their left (+X) and green on their right, as a ship
 //! is, and the flag flies to its left, so that one sees which way round somebody holds them.
 
-use civbb_format::Document;
 use civbb_format::hierarchy::{Hierarchy, Node};
+use civbb_format::item::{Grip, Item};
 use civbb_format::math::{Transform, Vec3};
+use civbb_format::{Document, Role};
 
 use crate::world::{Part, pbr};
 
@@ -28,11 +29,39 @@ const YELLOW: Vec3 = [1.0, 0.68, 0.03];
 const ORANGE: Vec3 = [1.0, 0.25, 0.02];
 const BLUE: Vec3 = [0.05, 0.2, 0.75];
 const WHITE: Vec3 = [0.85, 0.85, 0.82];
+const GREY: Vec3 = [0.3, 0.3, 0.32];
 const BLACK: Vec3 = [0.01, 0.01, 0.01];
 
 /// All examples.
 pub fn items() -> Vec<Example> {
     vec![duck(), hammer(), flag()]
+}
+
+/// What stands in for an item whose package is not here: a grey box, held by its right side with the thumb up.
+pub fn unknown() -> Document {
+    let half = 0.05;
+    // Around the upright axis, its corners in the diagonals.
+    let out = half * std::f32::consts::SQRT_2;
+    let corners = [1.0f32, 3.0, 5.0, 7.0].map(|k| (k * std::f32::consts::FRAC_PI_4).sin_cos());
+    let at = |k: usize, y: f32| {
+        let (sin, cos) = corners[k % 4];
+        [out * sin, y, out * cos]
+    };
+    let mut faces: Faces = (0..4)
+        .map(|k| vec![at(k, 0.0), at(k + 1, 0.0), at(k + 1, 2.0 * half), at(k, 2.0 * half)])
+        .collect();
+    faces.push((0..4).map(|k| at(k, 2.0 * half)).collect());
+    faces.push((0..4).rev().map(|k| at(k, 0.0)).collect());
+    let mut item = model(vec![("Box", GREY, faces)]);
+    let turn = std::f32::consts::FRAC_1_SQRT_2;
+    item.role = Role::Item(Item {
+        grip: Grip {
+            position: [-half - 0.02, half, -0.06],
+            // The fingers forward, the back of the hand to the right.
+            rotation: [turn, -turn, 0.0, 0.0],
+        },
+    });
+    item
 }
 
 /// Lies on the open hand.
@@ -217,7 +246,12 @@ mod tests {
 
     #[test]
     fn the_examples_are_small_and_look_outwards() {
-        for e in items() {
+        let box_ = Example {
+            file: "box",
+            model: unknown(),
+            settings: "",
+        };
+        for e in items().into_iter().chain([box_]) {
             let a = &e.model;
             validate(a, &Caps::of(ContentKind::Item), |_| true).unwrap_or_else(|x| panic!("{}: {x:?}", e.file));
             for m in &a.meshes {

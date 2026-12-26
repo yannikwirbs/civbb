@@ -62,6 +62,25 @@ impl WorldMesh {
         Self { triangles }
     }
 
+    /// How far from `from` along the unit vector `along` the first triangle is, seen from either side, up to `max` metres.
+    pub fn ray(&self, from: Vec3, along: Vec3, max: f32) -> Option<f32> {
+        let hits = self.triangles.iter().filter_map(|[a, b, c]| {
+            // Moller and Trumbore's: where the ray meets the plane, in the triangle's own coordinates.
+            let (ab, ac, to) = (sub(*b, *a), sub(*c, *a), sub(from, *a));
+            let p = cross(along, ac);
+            let det = dot(ab, p);
+            if det.abs() < 1e-9 {
+                return None;
+            }
+            let (u, q) = (dot(to, p) / det, cross(to, ab));
+            let (v, t) = (dot(along, q) / det, dot(ac, q) / det);
+            // A little over the edges, so that nothing falls through between two triangles.
+            const EDGE: f32 = 1e-4;
+            (u >= -EDGE && v >= -EDGE && u + v <= 1.0 + EDGE && t >= 0.0 && t <= max).then_some(t)
+        });
+        hits.min_by(f32::total_cmp)
+    }
+
     /// Moves a capsule standing at `pos` by `delta` and pushes it out of the triangles; returns where it ends and what
     /// it touched. Edges up to a step above `floor`, the feet's height before the move, are stood on. The capsule is
     /// `height` high; it, its radius and the step are `size` times that and their constants.
@@ -375,6 +394,29 @@ mod tests {
         assert!(length(sub(s, p)) < 1e-6 && (p[1]).abs() < 1e-6);
         let (s, p) = closest_segment_triangle([0.5, -1.0, -0.5], [0.5, 1.0, -0.5], &t);
         assert!((length(sub(s, p)) - 0.5).abs() < 1e-5, "{s:?} {p:?}");
+    }
+
+    #[test]
+    fn a_ray_finds_the_first_triangle_from_either_side() {
+        let world = step_world(0.3);
+        let down = [0.0, -1.0, 0.0];
+        for (from, hit) in [
+            ([0.0, 2.0, 0.0], Some(2.0)),
+            ([0.0, 2.0, 2.0], Some(1.7)),
+            ([0.0, 0.1, 2.0], Some(0.1)),
+            ([0.0, 11.0, 0.0], None),
+            ([0.0, -1.0, 0.0], None),
+        ] {
+            let got = world.ray(from, down, 10.0);
+            assert_eq!(
+                got.map(|t| (t * 1e4).round()),
+                hit.map(|t: f32| (t * 1e4).round()),
+                "{from:?}"
+            );
+        }
+        assert_eq!(world.ray([0.0, -2.0, 0.0], [0.0, 1.0, 0.0], 10.0), Some(2.0));
+        let ahead = world.ray([0.1, 0.1, 0.0], [0.0, 0.0, 1.0], 10.0);
+        assert!((ahead.expect("the step's front") - 1.0).abs() < 1e-5);
     }
 
     /// The plane and a step `height` high from z 1 on.

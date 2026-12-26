@@ -13,6 +13,7 @@ use civbb_client::mirror::{Faced, Mirror};
 use civbb_client::net::{Connect, fetch, ticket};
 use civbb_client::package::{self, Package, load_avatar, read as load_package};
 use civbb_client::station::Station;
+use civbb_client::toys::Folder;
 use civbb_client::tracking::Scripted;
 use civbb_client::voice::Talk;
 use civbb_client::vr::Steer;
@@ -35,6 +36,7 @@ const USAGE: &str = "usage:
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>)
                      [--cache <dir> [--hub <https://...> --account <key-file> [--cache-limit <GiB>]]] [--voice push|open]]
+                    [--items <dir>]
   civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <public-key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <public-key-file>
@@ -99,7 +101,13 @@ always, and T mutes and unmutes it; without --voice it stays closed (ADR 0161). 
 trackpad's press on Index and the upper part of the right trackpad's click on Vive controllers do as T does. An icon low
 on the left is green while the microphone is on and struck through while not (ADR 0170). The menu's Voice page mutes,
 sets volumes, each player's too, and picks microphone, speakers and talk mode; whoever talks has a mark above the head
-(ADR 0172).
+(ADR 0172). --items is a directory of packages of things to hold, of any name, signed by a key in --key. A node that has
+some lets everybody make, take and hand over things; those that are not in --items are shown as plain boxes. Without a node
+the player can use its own. The menu's Items page puts one in front of the player, puts away what it holds and, on the
+node's PC, clears all. A white ring is around the thing that would be taken: with Q into the left hand and R into the right, on
+a pad with the shoulder buttons, in the headset by closing the hand at the thing or pointing at it. The same key, or opening
+the hand, puts it down, or gives it to who waits. Taking what somebody else holds is waiting for it: an orange ring is around it
+for both, with a hand over it for the holder (ADR 0222).
 
 measure runs a package's avatar through bench on one worker (N avatars, default 100, W + F frames, default 60 +
 300) and through the viewer's frames on an offscreen 1280x720 target (N copies, same frames) and prints the times
@@ -224,7 +232,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
     let (mut hub, mut server, mut account, mut limit) = (None, None, None, None);
-    let (mut talk, mut sounds) = (Talk::Off, 1.0);
+    let (mut talk, mut sounds, mut items) = (Talk::Off, 1.0, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let parsed = match arg.as_str() {
@@ -301,6 +309,7 @@ fn run_view(args: &[String]) -> ExitCode {
             "--hub" => it.next().map(|v| server = Some(v.clone())),
             "--account" => it.next().map(|v| account = Some(PathBuf::from(v))),
             "--cache" => it.next().map(|v| cache = Some(PathBuf::from(v))),
+            "--items" => it.next().map(|v| items = Some(PathBuf::from(v))),
             "--cache-limit" => (it.next().and_then(|v| v.parse::<f64>().ok()))
                 .filter(|gib| (0.0..=1e6).contains(gib))
                 .map(|gib| limit = Some((gib * f64::from(1 << 30)) as u64)),
@@ -344,6 +353,14 @@ fn run_view(args: &[String]) -> ExitCode {
         eprintln!("civbb-client: --cache-limit is for what comes from a --hub\n{USAGE}");
         return ExitCode::from(2);
     }
+    let items = match (items, &key) {
+        (Some(dir), Some(key)) => Some(Folder { dir, keys: key.into() }),
+        (Some(_), None) => {
+            eprintln!("civbb-client: --items needs the --key they are signed with\n{USAGE}");
+            return ExitCode::from(2);
+        }
+        (None, _) => None,
+    };
     // Others get this player's avatars from the hub, if there is one, else from a folder that they share.
     let shared = cache.clone().filter(|_| server.is_none());
     // Each package loads on the I/O pool while the window opens and frames run (ADR 0104).
@@ -440,6 +457,7 @@ fn run_view(args: &[String]) -> ExitCode {
         // Offscreen frames are not paced, and nobody listens.
         sounds: offscreen.is_none().then_some(sounds),
         find,
+        items,
     };
     let _playing = tone.then(test_tone);
     let ran = match offscreen {
@@ -714,6 +732,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         talk: Talk::Off,
         sounds: None,
         find: None,
+        items: None,
     };
     let gpu = match view::run_headless(view, width, height) {
         Ok((s, device)) => match s.gpu_ms {

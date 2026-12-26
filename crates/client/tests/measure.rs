@@ -128,6 +128,7 @@ fn headless_frames_draw_two_packages_in_the_test_world_without_validation_errors
         talk: civbb_client::voice::Talk::Off,
         sounds: None,
         find: None,
+        items: None,
     };
     let mut draws = Vec::new();
     for on in [false, true] {

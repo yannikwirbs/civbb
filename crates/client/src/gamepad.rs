@@ -57,7 +57,8 @@ impl Pad {
     }
 
     /// A button pressed. South jumps, East crouches, North lies prone, West uses a station (as Space, C, Z and E),
-    /// D-pad down cycles floor poses and up flies (as X and F), a click of the left stick runs. Returns whether it
+    /// D-pad down cycles floor poses and up flies (as X and F), the shoulder buttons take and let go (as Q and R), a click of the
+    /// left stick runs. Returns whether it
     /// asks to cycle the view (Select, as V), the viewer's job. Start is left for the menu (#149).
     pub fn button(&mut self, button: Button, input: &mut Input) -> bool {
         match button {
@@ -67,6 +68,8 @@ impl Pad {
             Button::West => input.interact = true,
             Button::DPadDown => input.pose = true,
             Button::DPadUp => input.fly = true,
+            Button::LeftTrigger => input.take[0] = true,
+            Button::RightTrigger => input.take[1] = true,
             Button::LeftThumb => self.run = true,
             Button::Select => return true,
             _ => {}

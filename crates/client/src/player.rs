@@ -77,6 +77,11 @@ pub struct Input {
     /// The talk key or a controller's talk button (ADR 0170) is held: talk, or mute and unmute an open microphone once
     /// (ADR 0161).
     pub talk: bool,
+    /// Take the marked thing with the left or the right hand, or let go of what it holds or waits for, once (ADR 0222).
+    pub take: [bool; 2],
+    /// Which hands are closed as around something, by the controllers or the tracked fingers: a hand holds a thing as long.
+    /// `None` on the desktop.
+    pub grips: Option<[bool; 2]>,
 }
 
 /// What the world allows the player (ADR 0119); worlds set it from their document in Phase 2.

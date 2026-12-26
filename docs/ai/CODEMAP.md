@@ -112,6 +112,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
 - `src/look.rs`: Automatic eyes (design doc §7, ADR 0168): the system that lets every avatar blink and look at the nearest head in view,
 - `src/main.rs`: `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
+- `src/menu/items.rs`: The menu's page of the toy box (ADR 0222): what the hands hold goes away, for a host everything does, and one of every item there
 - `src/menu/voice.rs`: The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/microphone.rs`: Whether the microphone is on, shown fixed to the view, low on the left, in the headset and in the window (ADR
@@ -123,6 +124,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
 - `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
+- `src/net/things.rs`: The toy box as the node tells it (ADRs 0217, 0222): the items there are to spawn, and every thing made of them. The network
 - `src/net/ticket.rs`: What a hub answers to who may join an instance (ADR 0204): the node's address and certificate, and a token.
 - `src/net.rs`: The client's network side (design doc §12, ADR 0140): the [`Network`] resource, which holds the network thread's
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
@@ -136,6 +138,11 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
+- `src/toys/alone.rs`: The toy box without a node (ADR 0222): one player's things, by the rules that a node has for its own, as far as they matter alone.
+- `src/toys/marks.rs`: The marks on things (ADR 0222), drawn over the world: a white ring around the one that a hand would take, an orange one around what
+- `src/toys/reach.rs`: What this player's hands do with things (ADR 0222): which one each would take, taking it, letting go of it onto the ground or to who
+- `src/toys/shape.rs`: An item as hands and the ground meet it (ADR 0222): where its middle is and how large it is, how high it stands, and how a hand
+- `src/toys.rs`: The toy box in the world (ADRs 0217, 0222): an island for every thing, at the place where it lies or in the hand of its holder as
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
@@ -168,6 +175,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
+- `tests/toys.rs`: The toy box (ADRs 0217, 0222): the menu's Items page, on the desktop and in VR, puts things in front of the player, who takes
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
 - `tests/viewer.rs`: The client as it is put together (#258): two viewers without a window join a node, with avatars loaded from packages. Each
@@ -730,6 +738,7 @@ Internal deps: none
 - `docs/adr/0217-a-toy-box-before-world-objects.md`: 0217: A toy box before world objects: items are packages, the node keeps who holds what
 - `docs/adr/0219-one-grip-for-both-hands-and-the-compiler-in-the-zip.md`: 0219: One grip for both hands, written as directions; the compiler goes into the zip
 - `docs/adr/0221-the-cache-of-avatars-has-a-limit.md`: 0221: The cache of avatars from the hub has a limit, and only what the client wrote itself is deleted
+- `docs/adr/0222-hands-want-and-the-node-decides.md`: 0222: Things in the client: hands want, the node decides, and a ring shows it
 - `docs/adr/0223-the-hub-has-accounts-removed-from-nodes.md`: 0223: The hub has an account removed from its nodes, and tokens from before that count no more
 - `docs/adr/0224-the-shaded-side-is-tiled-with-the-base-texture-it-takes.md`: 0224: The shaded side is tiled with the base texture it takes
 - `docs/adr/README.md`: Architecture decision records

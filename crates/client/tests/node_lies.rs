@@ -3,13 +3,15 @@
 use std::time::{Duration, Instant};
 
 use civbb_client::net::{Connect, Event, Link};
+use civbb_protocol::thing::{Place, Spot, Thing, ThingId};
 use civbb_protocol::{ClientControl, Identity, InstanceId, PlayerId, ServerControl, frame};
 
-/// What the lying node does: its clock at each ping, and whether it announces every player there can be.
+/// What the lying node does: its clock at each ping, and whether it announces every player, or every thing, that there can be.
 #[derive(Clone, Copy)]
 struct Lies {
     clock: fn(usize) -> u64,
     crowd: bool,
+    hoard: bool,
 }
 
 /// Connects to a node telling `lies`; returns what the client heard, up to the end of the connection.
@@ -53,6 +55,17 @@ fn hear(lies: Lies) -> Vec<Event> {
                         }));
                     }
                 }
+                if joined && lies.hoard {
+                    for id in (0..=u16::MAX).map(ThingId) {
+                        let thing = Thing {
+                            id,
+                            item: u8::MAX,
+                            owner: PlayerId(1),
+                            spot: Spot::Lying(Place { pos: [0; 3], rot: 0 }),
+                        };
+                        bytes.extend(frame::encode(&ServerControl::Things { things: vec![thing] }));
+                    }
+                }
                 // Fails once the client has had enough.
                 let _ = send.write_all(&bytes).await;
             }
@@ -82,6 +95,7 @@ fn a_node_that_announces_everyone_there_can_be_ends_the_connection() {
     let events = hear(Lies {
         clock: |_| 0,
         crowd: true,
+        hoard: false,
     });
     let players = events
         .iter()
@@ -95,6 +109,21 @@ fn a_node_that_announces_everyone_there_can_be_ends_the_connection() {
 }
 
 #[test]
+fn a_node_that_announces_things_without_end_ends_the_connection() {
+    let events = hear(Lies {
+        clock: |_| 0,
+        crowd: false,
+        hoard: true,
+    });
+    let things = events.iter().filter(|e| matches!(e, Event::Things(_))).count();
+    assert!((64..=128).contains(&things), "{things}");
+    assert_eq!(
+        events.last(),
+        Some(&Event::Ended("the node announced too many things".into()))
+    );
+}
+
+#[test]
 fn a_node_whose_clock_cannot_be_ends_the_connection() {
     let ended = Some(Event::Ended("the node sent an impossible time".into()));
     // Before the join, and after it.
@@ -102,7 +131,11 @@ fn a_node_whose_clock_cannot_be_ends_the_connection() {
         ((|_| 1 << 63) as fn(usize) -> u64, false),
         (|n| if n < 2 { 0 } else { u64::MAX }, true),
     ] {
-        let events = hear(Lies { clock, crowd: false });
+        let events = hear(Lies {
+            clock,
+            crowd: false,
+            hoard: false,
+        });
         assert_eq!(events.last(), ended.as_ref());
         assert_eq!(events.contains(&Event::Joined { you: PlayerId(0) }), joins);
     }

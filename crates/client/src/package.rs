@@ -12,6 +12,7 @@ use civbb_format::audio::{OpusClip, check_clips};
 use civbb_format::package::{ContentKind, Header, MAX_HEAD, PackageError, Platform};
 use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, VerifyingKey, validate};
 use civbb_protocol::AvatarId;
+use civbb_protocol::thing::MAX_ITEMS;
 
 use crate::island::Model;
 use crate::net::fetch::InUse;
@@ -85,7 +86,7 @@ pub fn free(package: Handle) {
 
 /// Runs `load` on the I/O pool; poll the task between frames. A panic in it is an error like any other: one package a
 /// decoder cannot take must not end the client.
-pub fn spawn(load: impl FnOnce() -> Result<Handle, String> + Send + 'static) -> Task<Result<Handle, String>> {
+pub fn spawn<T: Send + 'static>(load: impl FnOnce() -> Result<T, String> + Send + 'static) -> Task<Result<T, String>> {
     pool().spawn(async move {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
             .unwrap_or_else(|_| Err("the package made the loader panic".into()))
@@ -241,6 +242,43 @@ pub fn load_item(path: &Path, keys: &Path) -> Result<Handle, String> {
     let keys = trusted_keys(keys)?;
     let (id, item, textures, clips) = read_bytes(&bytes, &keys, ContentKind::Item).map_err(failed)?;
     Ok(Package::sounding(item, textures, clips, Some(id)))
+}
+
+/// Finds items among the packages in `dir` signed by a key in the file `keys`, as [`load_item`] loads them.
+pub fn item_finder(dir: PathBuf, keys: PathBuf) -> Loader {
+    Box::new(move |id| {
+        let (dir, keys) = (dir.clone(), keys.clone());
+        // The folder is searched there too: a node may name many at once.
+        Some(spawn(move || {
+            let path = find_package(&dir, id).ok_or_else(|| format!("not in {}", dir.display()))?;
+            load_item(&path, &keys)
+        }))
+    })
+}
+
+/// Packages' content ids and the names they have for themselves.
+pub type Named = Vec<(AvatarId, String)>;
+
+/// The items in `dir` that [`load_item`] takes, by their files' names, each under its own; a line on stderr for every other
+/// package there.
+pub fn items_in(dir: &Path, keys: &Path) -> Result<Named, String> {
+    let files = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut paths: Vec<PathBuf> = (files.flatten().map(|f| f.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "civpkg"))
+        .collect();
+    paths.sort();
+    let mut items = Vec::new();
+    for path in paths {
+        if items.len() == MAX_ITEMS {
+            eprintln!("civbb-client: {}: more than {MAX_ITEMS} items", path.display());
+            break;
+        }
+        match load_item(&path, keys) {
+            Ok(item) => items.extend(item.content.map(|id| (id, item.avatar.name.clone()))),
+            Err(e) => eprintln!("civbb-client: {e}"),
+        }
+    }
+    Ok(items)
 }
 
 fn shown(

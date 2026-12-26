@@ -204,6 +204,7 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
     let atlas = b.atlas.map_or(NO_TEXTURE, |(slot, _)| slot);
     out.clear();
     crate::talking::draw(&o.talkers, out);
+    crate::toys::marks::draw(&o.marks, out);
     crate::comfort::vignette(o.vignette, out);
     out.extend(o.list.vertices.iter().map(|v| Vertex {
         pos: v.pos,

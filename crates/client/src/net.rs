@@ -8,6 +8,7 @@ pub mod fetch;
 pub mod link;
 pub mod pose;
 pub mod remote;
+pub mod things;
 pub mod ticket;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +18,7 @@ use bevy_ecs::prelude::*;
 use civbb_core::math::sub;
 use civbb_core::schedule::Dt;
 use civbb_format::math::Vec3;
+use civbb_protocol::thing::Request;
 use civbb_protocol::{AvatarId, Identity, PlayerId};
 
 pub use buffer::Buffer;
@@ -29,6 +31,7 @@ use crate::hearing::Hearing;
 use crate::island::Island;
 use crate::player::{Input, Player};
 use crate::spawn;
+use things::Things;
 
 /// Seconds between the player's poses: 30 Hz (design doc §12 State sync).
 pub const INTERVAL: f32 = 1.0 / 30.0;
@@ -68,6 +71,8 @@ pub struct Network {
     pub status: Status,
     /// The other players in the instance.
     pub players: BTreeMap<PlayerId, Remote>,
+    /// The toy box (ADR 0217).
+    pub things: Things,
     /// Poses handed to the network thread.
     pub sent: u64,
     /// How far the player was moved to its place in the instance, for a camera that does not follow it; whoever moves
@@ -97,6 +102,7 @@ impl Network {
             link,
             status: Status::Joining,
             players: BTreeMap::new(),
+            things: Things::default(),
             sent: 0,
             moved: None,
             present: false,
@@ -130,6 +136,12 @@ impl Network {
         self.link.set_avatar(avatar);
     }
 
+    /// Asks the node to do something with things (ADR 0217); what comes of it is in [`Network::things`]. `false` when it can't be
+    /// sent now.
+    pub fn ask(&self, request: Request) -> bool {
+        matches!(self.status, Status::Joined(_)) && self.link.ask(request)
+    }
+
     /// Applies every event waiting. Each frame does; while none runs somebody else must, or the queue fills up and the
     /// network thread waits for room, with everyone's voices.
     pub fn receive(&mut self) {
@@ -154,15 +166,19 @@ impl Network {
                 eprintln!("civbb-client: network: joined as player {}", you.0);
                 self.status = Status::Joined(you);
                 self.present = false;
+                self.things.join(you);
                 let numbering = self.link.numbering();
                 if std::mem::replace(&mut self.numbering, numbering) != numbering {
                     self.renumbered = true;
                     self.named.clear();
+                    // Those shown may be in the hands of who has the holder's number now.
+                    self.things.settled = true;
                     self.let_go();
                 }
             }
             Event::Present => {
                 (self.present, self.lost) = (true, None);
+                self.things.settled = true;
                 self.let_go();
             }
             Event::PlayerJoined { player, who, avatar } => {
@@ -193,6 +209,9 @@ impl Network {
                     remote.buffer.push(time, arrival, pose);
                 }
             }
+            Event::Items { host, items } => self.things.offer(host, items),
+            Event::Things(things) => self.things.put(things),
+            Event::ThingsGone(gone) => gone.iter().for_each(|id| _ = self.things.all.remove(id)),
             Event::Lost(why) => {
                 let status = Status::Lost(why);
                 if self.status != status {
@@ -206,6 +225,11 @@ impl Network {
                 eprintln!("civbb-client: network: {why}");
                 self.status = Status::Ended(why);
                 self.players.clear();
+                self.things = Things {
+                    lists: self.things.lists.wrapping_add(1),
+                    settled: true,
+                    ..Things::default()
+                };
             }
         }
     }

@@ -2,7 +2,7 @@
 //! the simulation by bounded queues that the simulation only ever tries, so a frame never waits on the network.
 
 use std::any::Any;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, RandomState};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
+use civbb_protocol::thing::{Item, MAX_THINGS, Request, Thing, ThingId};
 use civbb_protocol::{
     ALPN, AvatarId, ClientControl, ClientDatagram, Identity, InstanceId, Message, PlayerId, Refusal, SeatKey,
     ServerControl, ServerDatagram, Token, VERSION, frame,
@@ -35,6 +36,11 @@ const HEARD: usize = 128;
 /// The other players a client believes in: more than six times a full instance (design doc §12). The node is not trusted, and
 /// each costs an island.
 const PLAYERS: usize = 512;
+/// The things a client believes in: a full instance, and as many again, as a node may name new ones before it says that old ones are
+/// gone. The node is not trusted, and each costs an island.
+const THINGS: usize = 2 * MAX_THINGS;
+/// Requests about things queued for the network thread; one that finds it full is lost, as one past the node's rate is.
+const REQUESTS: usize = 16;
 /// The error of a node whose pong cannot be.
 const CLOCK: &str = "the node sent an impossible time";
 /// How long connecting, the hello and the join may take together.
@@ -128,6 +134,17 @@ pub enum Event {
         /// The full pose, its update applied.
         pose: Box<Pose>,
     },
+    /// What the node offers to make things of, and whether this player is the host (ADR 0217).
+    Items {
+        /// It may remove all things.
+        host: bool,
+        /// The items.
+        items: Vec<Item>,
+    },
+    /// How it is with these things now.
+    Things(Vec<Thing>),
+    /// These things are gone.
+    ThingsGone(Vec<ThingId>),
     /// The connection was lost, and why, or could not be made. It is tried again until [`Event::Joined`] or
     /// [`Event::Ended`] follows.
     Lost(String),
@@ -196,6 +213,7 @@ impl Line {
 /// The simulation's end of the network thread. Dropping it leaves the instance and ends the thread.
 pub struct Link {
     poses: mpsc::Sender<(i64, Pose)>,
+    requests: mpsc::Sender<Request>,
     avatar: watch::Sender<Option<AvatarId>>,
     events: mpsc::Receiver<Event>,
     clock: Arc<Clock>,
@@ -206,6 +224,7 @@ impl Link {
     /// Starts the network thread, which connects to `to.addr` and joins `to.place`.
     pub fn connect(to: Connect) -> std::io::Result<Link> {
         let (poses, poses_rx) = mpsc::channel(POSES);
+        let (requests, requests_rx) = mpsc::channel(REQUESTS);
         let (events_tx, events) = mpsc::channel(EVENTS);
         let (avatar, avatar_rx) = watch::channel(None);
         let (spoken, spoken_rx) = mpsc::channel(SPOKEN);
@@ -218,6 +237,7 @@ impl Link {
             to,
             key: SeatKey(key),
             poses: poses_rx,
+            requests: requests_rx,
             avatar: avatar_rx,
             events: events_tx,
             spoken: spoken_rx,
@@ -234,6 +254,7 @@ impl Link {
         })?;
         Ok(Link {
             poses,
+            requests,
             avatar,
             events,
             line: Some(Line {
@@ -254,6 +275,12 @@ impl Link {
     /// full or the connection is over.
     pub fn send(&self, pose: Pose) -> bool {
         self.poses.try_send((self.clock.now(), pose)).is_ok()
+    }
+
+    /// Asks the node to do something with things; `false` when the queue is full or the connection is over. Before the next
+    /// [`Event::Joined`] it is for nobody.
+    pub fn ask(&self, request: Request) -> bool {
+        self.requests.try_send(request).is_ok()
     }
 
     /// The server clock now, in microseconds: synced before [`Event::Joined`], refined by a ping a second.
@@ -446,6 +473,7 @@ struct Far {
     /// By which the node knows the player again.
     key: SeatKey,
     poses: mpsc::Receiver<(i64, Pose)>,
+    requests: mpsc::Receiver<Request>,
     avatar: watch::Receiver<Option<AvatarId>>,
     events: mpsc::Sender<Event>,
     spoken: mpsc::Receiver<Spoken>,
@@ -595,6 +623,7 @@ async fn relay(
 ) -> Result<(), End> {
     let Far {
         poses,
+        requests,
         avatar,
         events,
         spoken,
@@ -605,8 +634,11 @@ async fn relay(
     let (events, clock) = (&*events, &**clock);
     let mut sender = pose::Sender::default();
     let mut receivers: HashMap<PlayerId, pose::Receiver> = HashMap::new();
-    // What was said before the join was for nobody, and its times are from before the clock was synced.
+    let mut things = BTreeSet::new();
+    // What was said before the join was for nobody, and its times are from before the clock was synced. What was asked for was
+    // about things that may be others now.
     while spoken.try_recv().is_ok() {}
+    while requests.try_recv().is_ok() {}
     // An avatar named before the join is sent now.
     avatar.mark_changed();
     let mut acks = BTreeMap::new();
@@ -638,6 +670,9 @@ async fn relay(
                 }
                 .encode();
                 conn.send_datagram(datagram.into())?;
+            }
+            Some(request) = requests.recv() => {
+                send.write_all(&frame::encode(&ClientControl::Thing { request })).await?;
             }
             _ = ack.tick(), if !acks.is_empty() => {
                 let mut newest: Vec<_> = std::mem::take(&mut acks).into_iter().collect();
@@ -693,8 +728,20 @@ async fn relay(
                     }
                 }
                 ServerControl::Refused { reason } => return Err(End::Over(format!("refused: {reason}"))),
-                // The toy box (ADR 0217) is not shown yet (#298).
-                ServerControl::Items { .. } | ServerControl::Things { .. } | ServerControl::ThingsGone { .. } => {}
+                ServerControl::Items { host, items } => {
+                    let _ = events.send(Event::Items { host, items }).await;
+                }
+                ServerControl::Things { things: now } => {
+                    things.extend(now.iter().map(|t| t.id));
+                    if things.len() > THINGS {
+                        return Err(End::Over("the node announced too many things".into()));
+                    }
+                    let _ = events.send(Event::Things(now)).await;
+                }
+                ServerControl::ThingsGone { things: gone } => {
+                    gone.iter().for_each(|id| _ = things.remove(id));
+                    let _ = events.send(Event::ThingsGone(gone)).await;
+                }
                 other => return Err(End::Over(format!("node sent {other:?} after the join"))),
             },
             d = conn.read_datagram() => {

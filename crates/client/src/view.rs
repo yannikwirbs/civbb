@@ -40,6 +40,7 @@ use crate::player::{Input, Player, RESIZE, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::sounds::AvatarSounds;
 use crate::station::Station;
+use crate::toys;
 use crate::tracking::Scripted;
 use crate::voice::{Talk, Voice};
 use crate::vr::{Haptics, HeadsetPoses, Steer, Vr};
@@ -90,6 +91,9 @@ pub struct Config {
     pub sounds: Option<f32>,
     /// Finds other players' avatars that are not shown here by content id (a cache directory, ADR 0141).
     pub find: Option<Loader>,
+    /// The packages of the things there are to hold (ADR 0222). Without a node there are those; with one, its things that are not
+    /// here are plain boxes.
+    pub items: Option<toys::Folder>,
 }
 
 /// What a run measured, past the warm-up.
@@ -370,6 +374,9 @@ impl Viewer {
             }
             Some(Err(e)) => eprintln!("civbb-client: network thread not started: {e}"),
             None => {}
+        }
+        if cfg.items.is_some() || runtime.world.contains_resource::<Network>() {
+            runtime.add_toys(cfg.items);
         }
         runtime.extract_to_snapshot();
         Viewer {
@@ -852,6 +859,8 @@ impl ApplicationHandler for Viewer {
                     KeyCode::KeyC => self.runtime.world.resource_mut::<Input>().crouch = true,
                     KeyCode::KeyZ => self.runtime.world.resource_mut::<Input>().prone = true,
                     KeyCode::KeyE => self.runtime.world.resource_mut::<Input>().interact = true,
+                    KeyCode::KeyQ => self.runtime.world.resource_mut::<Input>().take[0] = true,
+                    KeyCode::KeyR => self.runtime.world.resource_mut::<Input>().take[1] = true,
                     KeyCode::KeyX => self.runtime.world.resource_mut::<Input>().pose = true,
                     KeyCode::KeyF => self.runtime.world.resource_mut::<Input>().fly = true,
                     KeyCode::Equal => self.runtime.world.resource_mut::<Input>().resize = Some(RESIZE),

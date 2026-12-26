@@ -7,10 +7,13 @@ use civbb_anim::eyes::{self, Eyes, Gaze};
 use civbb_anim::ik::{Solver, Targets};
 use civbb_anim::material;
 use civbb_anim::mouth;
+use civbb_anim::tracking::{Calibration, Role};
 use civbb_anim::{Constraints, Controller, Instance, Slot, Target, on};
 use civbb_audio::clip::Clip;
 use civbb_audio::lips::Mouth;
-use civbb_core::math::{Pose, evenly_scaled, length, sub, transform_point, world_matrices_into, world_poses_into};
+use civbb_core::math::{
+    Pose, conj, evenly_scaled, length, mul, qnormalize, sub, transform_point, world_matrices_into, world_poses_into,
+};
 use civbb_core::{Counters, System};
 use civbb_dynamics::Drawn;
 use civbb_dynamics::contact::{Participant, Receiver};
@@ -20,7 +23,7 @@ use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::audio::AudioSource;
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
-use civbb_format::math::{Mat4, Transform, Vec3};
+use civbb_format::math::{Mat4, Quat, Transform, Vec3};
 use civbb_format::mesh::MeshIndex;
 use civbb_format::state::{EntryIndex, EntryKind, Platform};
 
@@ -54,6 +57,8 @@ pub struct Model {
     swaps: Vec<Vec<(u8, Slot)>>,
     /// The humanoid head and, per node, whether it is the head or below it; `None` without a head.
     head: Option<(NodeIndex, Vec<bool>)>,
+    /// Each hand's wrist, left and right.
+    wrists: [Wrist; 2],
     /// The player's hand receivers (ADR 0136), left and right; `None` without both humanoid hands.
     hands: Option<[Receiver; 2]>,
     /// Automatic blinking and eye look (ADR 0168); `None` for a face set up for neither.
@@ -69,6 +74,35 @@ pub struct Model {
     audio: Vec<AudioSource>,
     /// The avatar's clips; empty until [`Model::with_clips`].
     clips: Vec<Arc<Clip>>,
+}
+
+/// Where a wrist is (the frame of ADR 0144), which things are held by (ADR 0217).
+#[derive(Clone, Copy, Debug)]
+enum Wrist {
+    /// At this bone, whose axes this rotation turns into the wrist's.
+    Bone(NodeIndex, Quat),
+    /// Without a hand: at this place in avatar space, as if holding something up with the thumb on top.
+    Beside(Vec3),
+}
+
+impl Wrist {
+    /// The left and right ones of `avatar`.
+    fn of(avatar: &Document) -> [Wrist; 2] {
+        let offsets = Calibration::new(avatar).offsets;
+        let humanoid = avatar.avatar().and_then(|a| a.humanoid.as_ref());
+        let eyes = avatar.avatar().map_or(0.0, |a| a.viewpoint[1]);
+        let hands = [
+            (Role::LeftHand, HumanBone::LeftHand, 1.0),
+            (Role::RightHand, HumanBone::RightHand, -1.0),
+        ];
+        hands.map(|(role, bone, side)| {
+            let hand = offsets[role as usize].zip(humanoid.and_then(|h| h.node(bone)));
+            hand.map_or(
+                Wrist::Beside([side * 0.2 * eyes, 0.65 * eyes, 0.2 * eyes]),
+                |(offset, node)| Wrist::Bone(node, conj(offset.rot)),
+            )
+        })
+    }
 }
 
 /// A state entry a system writes, with the type it holds to coerce the value to.
@@ -191,6 +225,7 @@ impl Model {
             renderers,
             swaps,
             head,
+            wrists: Wrist::of(avatar),
             hands: crate::touch::receivers(avatar),
             audio: avatar.audio.sources.clone(),
             clips: Vec::new(),
@@ -344,6 +379,32 @@ impl Island {
     pub fn head(&self) -> Option<Vec3> {
         let (head, _) = self.model.head.as_ref()?;
         self.world.get(*head as usize).map(|p| p.pos)
+    }
+
+    /// Where the wrist of a hand (0 left, 1 right) is in the world after the last step: the origin at the hand bone, -Z from there to
+    /// the fingers and +Y out of the back of the hand (ADR 0144), in metres whatever the avatar's size.
+    pub fn wrist(&self, hand: usize) -> Pose {
+        let (pos, rot) = match self.model.wrists[hand] {
+            Wrist::Bone(node, turn) => {
+                let bone = self.world.get(node as usize).unwrap_or(&self.origin);
+                (bone.pos, mul(bone.rot, turn))
+            }
+            Wrist::Beside(at) => {
+                // The fingers forward, the back of the hand outwards.
+                let half = std::f32::consts::FRAC_1_SQRT_2;
+                let turn = if hand == 0 {
+                    [half, half, 0.0, 0.0]
+                } else {
+                    [half, -half, 0.0, 0.0]
+                };
+                (self.origin.point(at), mul(self.origin.rot, turn))
+            }
+        };
+        Pose {
+            pos,
+            rot: qnormalize(rot),
+            scale: 1.0,
+        }
     }
 
     /// Tells the sounds where `listener` is after the last step, `dt` seconds after the last time (ADR 0195).

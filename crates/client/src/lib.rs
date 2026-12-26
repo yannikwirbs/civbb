@@ -29,6 +29,7 @@ pub mod spawn;
 pub mod station;
 pub mod talking;
 pub mod touch;
+pub mod toys;
 pub mod tracking;
 pub mod view;
 pub mod voice;

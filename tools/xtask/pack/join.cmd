@@ -74,9 +74,9 @@ if not defined AVATAR del "%DATA%\avatar.txt" 2>nul
 set "KEYS="
 if defined KEY set KEYS=--key "%DATA%\keys.txt" --cache shared
 
-rem The toy box. For the client of #298, which knows --items, take the "rem" off the second line:
+rem The toy box.
 set "ITEMS="
-rem if defined KEY if exist shared\items set "ITEMS=--items shared\items"
+if defined KEY if exist shared\items set "ITEMS=--items shared\items"
 
 set "VR="
 if not exist openxr_loader.dll goto start
