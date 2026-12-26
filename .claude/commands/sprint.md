@@ -25,4 +25,6 @@ name the issues or the number of workers: $ARGUMENTS
    (`cmd //c rmdir <its target>`), then `git worktree remove`, its branch and its folder beside `main`'s real `target`.
 8. **End** when the owner says so, nothing suitable is left, or the context hook reports. Let running workers finish and
    merge them, run the measurements that waited, then CLAUDE.md's end-of-session steps. Tell the owner what was closed,
-   what is unfinished and what to try by hand.
+   what is unfinished and what to try by hand. Last of all, after the push, send a
+   `PushNotification` (load it with ToolSearch): issues closed, what is unfinished, what the owner has to do. Send one earlier only
+   if the whole sprint is stuck on the owner. It reaches the phone only while Remote Control is connected (`/remote-control`).
