@@ -42,3 +42,5 @@ Read before working in `civbb-client` or `civbb-xr`.
 - A new setting: see "Kept settings" in STATE.md. A test that builds a `view::Config` sets `kept: None` or uses a folder of its own, never
   `data::folder()` (#306).
 - Keys of avatars start again in a new world: whatever is held by key across worlds (`Gpu::sync`) has to compare the package too (#307).
+- A test of the start screen that answers `Ready` has to press `Act::Open` (or join) first: without `going` the answer counts for nothing, and
+  pictures silently show the page before (#308).

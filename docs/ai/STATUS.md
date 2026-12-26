@@ -15,12 +15,11 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 7 and format 39 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then, for a sprint, two briefs are ready** as the last comments on their issues, with design, places, tests and traps from reading the code
-after #307: **#308** (friends page, choosing the avatar; ADR 0239) and **#317 with #155 and #319** (all kept settings; ADR 0235). They can run side by side:
-both add a field to `Settings` (`settings.rs`), nothing else in common. Add the rules for workers and go. **#300** (the toy box's effects on the view; ADR 0234) is not
-designed yet; it may add to wire 7 and format 39 while no zip with them is out. #318 (buttons for moderators) comes after #308. Smaller: #316, #310.
-Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: measure the next
-sprint with ADR 0238 (before: 150 s on main, 113 s in worktrees; since then twice on main: 157 and 69 s). Each worktree first builds everything once more, about 4 min. #205 needs `corpus/local`: not for a sprint worker.
+**Then #308, second half: choosing the avatar** (ADR 0240). Design, places, tests and traps are its last two comments; one worker. After it #318 (buttons
+for moderators). **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may add to wire 7 and format 39 while no zip with them is out.
+In the pipeline: **#321** (clips on `_Color` leave the shaded side behind; the way is in the issue, needs parity). Smaller: #316, #310.
+Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69 and 115 s
+(before: 150 s; the later ones are in session 71's line). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -40,7 +39,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 ## Now
 
 - The hub has instance types, kick, ban, lock (ADR 0226), friends' presence (ADR 0228) and removes accounts from nodes (ADR 0223). The client's
-  start screen signs in, opens, enters and leaves instances (ADR 0229); friends, avatars and moderation have no interface yet (#308, #318). Update nodes together with the hub.
+  start screen signs in, opens, enters and leaves instances (ADR 0229); friends have their pages there (ADR 0239); avatars and moderation have no interface yet (#308, #318). Update nodes together with the hub.
 - M1.1 to M1.3 code done (#195 open in M1.3). M1.4 code done, waiting for the owner. M1.5 done.
 - The December review (`docs/ai/reviews/2026-12-review.md`) reordered Phase 1: ADRs 0149 to 0151, issues #201 to #212.
 - Direction (ADRs 0152, 0153): creators compile, the hub checks and signs; spikes #213 (UdonSharp) and #214 (Quest) come
@@ -48,7 +47,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s70-315` (equal to s68-299 in all 928 views).
+  Last full run: `corpus/local/unity-ref/scores/s71-320` (equal to s70-315 in every view).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -106,6 +105,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - Start screen (#307): `civbb-client` without arguments, and a second one with `--data out/ben`; the steps are in `crates/hub/README.md`. Make an account with
     an invite code, open an instance, Escape, copy the link, follow it with the other, leave. Are the words clear? With `--xr`: the panel, the trigger, "Paste".
     Not tried yet in a window, in a headset or from the packed zip.
+  - Friends (#308): the paragraph "Friends" in `crates/hub/README.md` with two clients: ask, accept, go there, hide. With `--xr` the same pages on the panel.
+  - Kept things (#317, #155, #319): wear a hat, turn its dials, take it off, restart, put it on: as before. With a gamepad: menu, Locomotion, "Snap
+    turning", restart. "Reset avatar" there undoes toggles. In the headset with body trackers: calibrate, restart, the body fits without calibrating.
   - Hub (#274): two accounts meet by an invite link; the steps are in `crates/hub/README.md` and `examples/visit.rs`. Then (#275) `civbb upload`
     with one account, and join with two viewers, the second with `--cache <dir> --hub <url> --account <key file>`: it shows the first one's avatar by
     itself. The second keeps it in `<dir>/from-hub`; with `--cache-limit 0.05` and several avatars that folder stays at about 50 MB and
@@ -128,11 +130,10 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-26 (68): tenth sprint, eleven issues closed: #298 (ADR 0222) and #299 (ADR 0225, protocol 6, format 39), the toy box in the client; #295 (ADR 0223),
-  #304, #292, #191 (ADR 0226), #305, #311 (ADR 0228), the hub and node; #293 (ADR 0224), #294, #309 (ADR 0227). #276 split into #305 to #308. A sprint ends with
-  a notification to the owner's phone now. Next: #202 by the owner, #307.
 - 2026-12-26 (69): eleventh sprint, stopped by the usage limit: #306 (ADR 0230), #312 (ADR 0231), #313 (ADR 0233, protocol 7) are on `main`; #307 and #315 are finished
   on their branches. Then the loop was changed (ADR 0236): the coordinator reads and briefs, workers run on Sonnet, three tries and a fresh agent takes over,
   nothing new starts from 80 % of the usage limit (ADR 0237), workers gate quickly and tests share slots (ADR 0238).
 - 2026-12-26 (70): twelfth sprint, without workers: reviewed and merged what the eleventh left, #307 (start screen, ADR 0229) and #315 (UTS2's and lilToon's shades,
   ADR 0232; parity equal). Reading for the next issues filled the context, so their designs are comments on #308 and #317. Next: #202 by the owner, those two.
+- 2026-12-26 (71): thirteenth sprint, four issues closed by two workers and the coordinator: #317, #155, #319 (ADR 0235), #320 (parity equal); of #308 the
+  friends' half (ADR 0239). Filed #321. No try was lost, no brief lacked anything. Next: #202 by the owner, #308's second half.

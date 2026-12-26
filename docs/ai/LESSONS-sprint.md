@@ -23,3 +23,5 @@ Read by the coordinator of a sprint.
   a compile error. In the background, with a log (#296).
 - Read for one issue, brief it, start its worker, and only then read for the next. Reviewing two finished branches and reading for three issues took 250 k tokens
   before a worker had started (session 70). Review large diffs by their design, state and glue; leave out tests, golden files and what the report covers.
+- Briefs with places, signatures, a test to copy and the traps (about 110 lines) took two workers on Sonnet through three issues and a half without a failed try
+  (session 71). Reading for them and for the next issues filled the coordinator's context to 250 k: read for a third issue only if a worker is to start on it.

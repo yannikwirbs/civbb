@@ -117,5 +117,6 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0236: 0160's "stays silent in subagents" and who reads the code; 0206's worker model, effort and gate per commit; adds to 0092 (three tries).
 - 0233 closes 0226's missing muting, and narrows 0231's point 2 for mutes (lifting one takes the right to mute that person; wire 7).
 - 0229: 0213's point that a refused token ends the link (it asks for a new one now); adds to 0204, 0215 and 0117 (a form beside the menu).
+- 0239 adds to 0229 and 0228 (friends' pages; being in an instance no longer means its page is shown).
 - 0235 adds to 0230 (its point 8: worn items and tracker calibrations are kept; a gamepad's turning is no longer only a flag).
 - 0232 adds to 0224 and 0227 (UTS2's shades without maps, the alpha of lilToon's shadow texture).
