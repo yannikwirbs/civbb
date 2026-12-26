@@ -97,6 +97,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 
 - `src/affinity.rs`: Pins the calling thread to a performance core, so one-worker timings on hybrid CPUs do not depend on where the
 - `src/bench.rs`: Headless CPU benchmark: N avatar islands stepped for a number of frames at each worker count (design doc §21).
+- `src/body.rs`: Where things are worn on an avatar (ADR 0225): for each part of its body a point, axes and a width, measured once on the avatar
 - `src/comfort.rs`: The comfort vignette (design doc §18, ADR 0131): how far it closes, from the artificial motion of what carries the
 - `src/controller.rs`: The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 - `src/cull.rs`: Frustum culling of mesh instances before skinning (design doc §6, ADR 0077): conservative world bounds from
@@ -112,7 +113,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
 - `src/look.rs`: Automatic eyes (design doc §7, ADR 0168): the system that lets every avatar blink and look at the nearest head in view,
 - `src/main.rs`: `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
-- `src/menu/items.rs`: The menu's page of the toy box (ADR 0222): what the hands hold goes away, for a host everything does, and one of every item there
+- `src/menu/items.rs`: The menu's page of the toy box (ADRs 0222, 0225): what the hands hold goes away or onto the body, what is worn comes off or is moved a
 - `src/menu/voice.rs`: The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/microphone.rs`: Whether the microphone is on, shown fixed to the view, low on the left, in the headset and in the window (ADR
@@ -138,12 +139,13 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
-- `src/toys/alone.rs`: The toy box without a node (ADR 0222): one player's things, by the rules that a node has for its own, as far as they matter alone.
+- `src/toys/alone.rs`: The toy box without a node (ADRs 0222, 0225): one player's things, by the rules that a node has for its own, as far as they matter alone.
 - `src/toys/arm.rs`: The arms of a player at a desktop (ADR 0222): a hand that holds something raises it in front of the face, so that the player
 - `src/toys/marks.rs`: The marks on things (ADR 0222), drawn over the world: a white ring around the one that a hand would take, an orange one around what
 - `src/toys/reach.rs`: What this player's hands do with things (ADR 0222): which one each would take, taking it, letting go of it onto the ground or to who
 - `src/toys/shape.rs`: An item as hands and the ground meet it (ADR 0222): where its middle is and how large it is, how high it stands, and how a hand
-- `src/toys.rs`: The toy box in the world (ADRs 0217, 0222): an island for every thing, at the place where it lies or in the hand of its holder as
+- `src/toys/wear.rs`: Wearing things (ADR 0225): where one is on the part of a body that wears it, and what the menu asks for: putting on what a hand
+- `src/toys.rs`: The toy box in the world (ADRs 0217, 0222, 0225): an island for every thing, at the place where it lies, in the hand of its holder or
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
@@ -176,7 +178,8 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
-- `tests/toys.rs`: The toy box (ADRs 0217, 0222): the menu's Items page, on the desktop and in VR, puts things in front of the player, who takes
+- `tests/toys/wear.rs`: Wearing things (ADR 0225): a hat fits every head for everybody, but isn't in its wearer's view; its wearer adjusts it, takes it off
+- `tests/toys.rs`: The toy box (ADRs 0217, 0222, 0225): the menu's Items page, on the desktop and in VR, puts things in front of the player, who takes
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
 - `tests/viewer.rs`: The client as it is put together (#258): two viewers without a window join a node, with avatars loaded from packages. Each
@@ -234,7 +237,7 @@ Internal deps: none
 - `src/expressions.rs`: Expression menu (design doc §7).
 - `src/face.rs`: Face setup: blendshapes driven by lip sync, automatic blinking and eye look (design doc §7, `X_avatar`).
 - `src/hierarchy.rs`: Node hierarchy (bones and other transforms) and the humanoid bone mapping.
-- `src/item.rs`: The item role: what a document needs to be held (ADR 0217).
+- `src/item.rs`: The item role: what a document needs to be held and worn (ADRs 0217, 0225).
 - `src/lib.rs`: CIVBB content format: the document model and signed, content-addressed runtime packages (design doc §9).
 - `src/material.rs`: Materials (PBR, Toon, Unlit models) and texture references.
 - `src/math.rs`: Plain math types used by the format: vectors, quaternions and transforms as arrays.
@@ -330,7 +333,7 @@ Internal deps: civbb-format, civbb-protocol
 - `src/removed.rs`: Whom the hub had removed (ADR 0223): what it signed for them before that lets them in no more. After [`LIFE`] no such token counts
 - `src/secret.rs`: Files with secrets the node makes at its first start and keeps: its admin token and its certificate's private key.
 - `src/settings.rs`: The binary's settings: the config file (`node.example.toml` lists every key) and the command line's flags over it.
-- `src/things.rs`: The things in one instance (ADR 0217): what lies where, who holds what and who waits for it, and the rules by which
+- `src/things.rs`: The things in one instance (ADRs 0217, 0225): what lies where, who holds or wears what and who waits for it, and the rules by which
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
 - `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
@@ -376,7 +379,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/gltf_import/vrm/springs.rs`: VRM spring bones (0.x `secondaryAnimation`, 1.0 `VRMC_springBone`) to chains and colliders (ADR 0006).
 - `src/gltf_import/vrm.rs`: VRM 0.x (`VRM`) and 1.0 (`VRMC_vrm`, `VRMC_springBone`, `VRMC_materials_mtoon`, `VRMC_node_constraint`) to native
 - `src/gltf_import.rs`: glTF 2.0 importer: nodes, meshes, skins, morph targets, materials, textures and animations to a format [`Document`],
-- `src/item.rs`: Items from plain models (ADR 0217): a creator's settings file beside the model says the item's name and how a hand holds it.
+- `src/item.rs`: Items from plain models (ADRs 0217, 0225): a creator's settings file beside the model says the item's name, how a hand holds it and
 - `src/lib.rs`: Content compiler: imports glTF/VRM sources into the format model and builds runtime packages (design doc §9).
 - `src/lod.rs`: Compiler stage 3 LOD chain: up to three simplified levels per mesh from meshoptimizer, weighing where skinning and
 - `src/main.rs`: `civbb`: build, validate and inspect packages of avatars and items from the command line (design doc §9, creator tooling).
@@ -428,7 +431,7 @@ Internal deps: none
 - `src/message.rs`: The messages of the protocol, one enum per direction and channel, and their canonical encoding.
 - `src/pose.rs`: The avatar pose on the wire (ADR 0139): quantised IK targets, platform values and synced parameter bytes, sent
 - `src/seat.rs`: Seats (ADR 0213): the secret by which a client gets its player back after a lost connection, and who that player is to the
-- `src/thing.rs`: The toy box on the wire (ADR 0217): the items a node offers, the things people made of them, and what a client asks for.
+- `src/thing.rs`: The toy box on the wire (ADRs 0217, 0225): the items a node offers, the things people made of them, and what a client asks for.
 - `src/token.rs`: Join tokens (ADR 0204): what a hub signs so that a node lets one account into one instance once, checked by the node alone.
 - `src/wire.rs`: The bounded little-endian reader and writer every message is built on: lengths are checked before anything is read or allocated.
 - `tests/golden.rs`: Pins the wire bytes of every message and, with [`WIRE`], the version they belong to (a change needs a new one, ADR 0181),
@@ -511,7 +514,8 @@ Internal deps: civbb-format
 - `examples/items.rs`: Writes the example items' models and settings files into the folder given, for `civbb build --item`.
 - `src/eyes.rs`: Eyes for a generated avatar: eye bones, lids that blink and an eye look by bones or by shapes, as VRM and legacy avatars
 - `src/gltf.rs`: Exports an avatar's node, mesh, skin and morph subset as GLB, the importer's test input.
-- `src/items.rs`: The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer and a flag, each with its settings file.
+- `src/heads.rs`: Avatars of any size with a head of any size (ADR 0225): the lean one with a ball for a head, for what has to fit both.
+- `src/items.rs`: The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag and a hat, each with its settings file.
 - `src/lib.rs`: Deterministic synthetic avatars: a lean control and a deliberately bloated worst case (design doc §21).
 - `src/scales.rs`: Parts below mirrored and unevenly scaled nodes for a generated avatar, as creators build them (#253, ADR 0189).
 - `src/world.rs`: The test world (ADR 0110): ground, stairs and two ramps up to a platform, and a wall, as rigid meshes, CC0.
@@ -753,6 +757,7 @@ Internal deps: none
 - `docs/adr/0222-hands-want-and-the-node-decides.md`: 0222: Things in the client: hands want, the node decides, and a ring shows it
 - `docs/adr/0223-the-hub-has-accounts-removed-from-nodes.md`: 0223: The hub has an account removed from its nodes, and tokens from before that count no more
 - `docs/adr/0224-the-shaded-side-is-tiled-with-the-base-texture-it-takes.md`: 0224: The shaded side is tiled with the base texture it takes
+- `docs/adr/0225-items-are-worn-by-the-parts-of-a-body.md`: 0225: Worn items fit a part of the body, measured on each avatar
 - `docs/adr/0226-who-may-join-an-instance-and-whom-it-keeps-out.md`: 0226: The hub keeps an instance's type, bans and lock; a kick is a ban of five minutes
 - `docs/adr/0227-liltoon-lite-as-the-full-shader.md`: 0227: lilToon Lite is read as the full shader set to look like it; other shade images stay behind a moving tiling
 - `docs/adr/0228-a-friend-is-seen-where-one-may-go.md`: 0228: Friends see who is online, and where only if they may join; who hides is offline

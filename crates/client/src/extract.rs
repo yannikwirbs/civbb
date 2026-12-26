@@ -40,9 +40,10 @@ pub enum Seen {
     /// All of them.
     #[default]
     Everywhere,
-    /// The eyes', not a mirror's: an avatar drawn without its head for its own first-person view.
+    /// The eyes', not a mirror's: an avatar drawn without its head for its own first-person view, and what it wears there, not drawn
+    /// at all.
     Directly,
-    /// Only a mirror's: that avatar as it is.
+    /// Only a mirror's: these as they are.
     InMirror,
 }
 
@@ -71,7 +72,7 @@ pub struct IslandSnapshot {
 pub struct Snapshot {
     /// The camera.
     pub camera: Camera,
-    /// Every island, in spawn order; after them, with a mirror, a second entry for one whose head is hidden, under
+    /// Every island, in spawn order; after them, with a mirror, a second entry for one that is hidden or whose head is, under
     /// the complement of its key ([`Seen::InMirror`]).
     pub islands: Vec<IslandSnapshot>,
     /// The mirror, while it is on (ADR 0174).
@@ -116,7 +117,7 @@ impl Snapshot {
         if self.mirror.is_some() {
             for k in 0..all.len() {
                 let (key, package, island) = all[k].0;
-                if island.hidden().is_some() {
+                if island.hide_all || island.hidden().is_some() {
                     all[k].1 = Seen::Directly;
                     all.push(((!key, package, island), Seen::InMirror));
                 }
@@ -157,7 +158,7 @@ impl IslandSnapshot {
         let drawn = island.drawn();
         let hidden = island.hidden().filter(|_| seen != Seen::InMirror);
         for (m, mesh) in avatar.meshes.iter().enumerate() {
-            if drawn[m] {
+            if drawn[m] && (!island.hide_all || seen == Seen::InMirror) {
                 let joints = self.joints[m].get_or_insert_with(Vec::new);
                 skin_matrices(mesh, island, joints);
                 if let Some((under, head)) = hidden {

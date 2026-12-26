@@ -1,7 +1,7 @@
-//! The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer and a flag, each with its settings file.
+//! The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag and a hat, each with its settings file.
 //!
-//! Metres, +Y up, the front towards +Z. The duck and the hammer are red on their left (+X) and green on their right, as a ship
-//! is, and the flag flies to its left, so that one sees which way round somebody holds them.
+//! Metres, +Y up, the front towards +Z. The duck, the hammer and the hat are red on their left (+X) and green on their right,
+//! as a ship is, and the flag flies to its left, so that one sees which way round somebody holds them.
 
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::item::{Grip, Item};
@@ -34,7 +34,7 @@ const BLACK: Vec3 = [0.01, 0.01, 0.01];
 
 /// All examples.
 pub fn items() -> Vec<Example> {
-    vec![duck(), hammer(), flag()]
+    vec![duck(), hammer(), flag(), hat()]
 }
 
 /// What stands in for an item whose package is not here: a grey box, held by its right side with the thumb up.
@@ -60,6 +60,7 @@ pub fn unknown() -> Document {
             // The fingers forward, the back of the hand to the right.
             rotation: [turn, -turn, 0.0, 0.0],
         },
+        wear: None,
     });
     item
 }
@@ -167,8 +168,56 @@ back = [-1.0, 0.0, 0.0]
     }
 }
 
+/// A cone with a brim; its dot looks forward.
+fn hat() -> Example {
+    let dot = |at: Vec3| ellipsoid(at, [0.013; 3]);
+    // As far from the axis as the cone is there.
+    let (low, high) = (0.062, 0.043);
+    Example {
+        file: "party-hat",
+        model: model(vec![
+            // Open below, so with an inside of its own.
+            (
+                "Cone",
+                BLUE,
+                turned(&[(0.0, 0.03), (0.085, 0.004), (0.085, 0.0), (0.0, 0.2)], |p| p),
+            ),
+            (
+                "Brim",
+                WHITE,
+                turned(
+                    &[
+                        (0.085, 0.0),
+                        (0.098, 0.0),
+                        (0.098, 0.006),
+                        (0.0825, 0.006),
+                        (0.085, 0.0),
+                    ],
+                    |p| p,
+                ),
+            ),
+            ("Tip", YELLOW, ellipsoid([0.0, 0.205, 0.0], [0.022; 3])),
+            ("Front dot", ORANGE, dot([0.0, 0.055, low])),
+            ("Left dot", RED, dot([high, 0.1, 0.0])),
+            ("Right dot", GREEN, dot([-high, 0.1, 0.0])),
+        ]),
+        settings: "name = \"Party hat\"
+
+[grip]  # the hand around the cone from the right, thumb up
+wrist = [-0.075, 0.09, -0.06]
+fingers = [0.0, 0.0, 1.0]
+back = [-1.0, 0.0, 0.0]
+
+[wear]  # the brim a little below the top of a head as wide as that
+on = \"head\"
+at = [0.0, 0.035, 0.0]
+width = 0.18
+",
+    }
+}
+
 /// Flat polygons, their corners counter-clockwise seen from outside.
-type Faces = Vec<Vec<Vec3>>;
+pub(crate) type Faces = Vec<Vec<Vec3>>;
 
 /// A `profile` of radii and heights, from below to above, turned about the upright axis, then moved by `place`.
 fn turned(profile: &[(f32, f32)], place: impl Fn(Vec3) -> Vec3) -> Faces {
@@ -198,7 +247,7 @@ fn turned(profile: &[(f32, f32)], place: impl Fn(Vec3) -> Vec3) -> Faces {
     faces
 }
 
-fn ellipsoid(at: Vec3, radii: Vec3) -> Faces {
+pub(crate) fn ellipsoid(at: Vec3, radii: Vec3) -> Faces {
     let rings = SIDES / 2;
     let profile: Vec<(f32, f32)> = (0..=rings)
         .map(|k| {

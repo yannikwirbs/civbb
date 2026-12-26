@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 5
+# CIVBB network protocol, version 6
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -156,7 +156,7 @@ is whether the client may clear all things. A node without items sends no `Items
 shows something in the place of one it lacks.
 
 - `Thing`: `id: u16`, `item: u8`, `owner: u16`, then the spot: tag 1 `Lying { place }`, tag 2 `Held { by: u16, grip, waits: flag,
-  who: u16 if waits is 1 }`. `by`, `owner` and `who` are players.
+  who: u16 if waits is 1 }`, tag 3 `Worn { by: u16, part, adjust }`. `by`, `owner` and `who` are players.
 - `place`: 3 x `i32`, world metres x 1024, then a rotation `u32` (see Pose updates).
 - `grip`: `hand: flag` (0 left, 1 right), then a point (3 x `i16`, metres x 2048) and a rotation `u32`: where the thing's origin is
   in the frame of the holder's wrist. That frame has its origin at the hand bone and the axes of OpenXR's hand joints (ADR 0144): -Z
@@ -164,19 +164,31 @@ shows something in the place of one it lacks.
   pointing away. Both hands have the same axes, not mirrored ones. The lengths are metres in the world, whatever the avatar's scale. A
   held thing is drawn from the holder's pose; nothing is sent while it is held.
 
+- `part` (ADR 0225): `u8`, 1 head, 2 face, 3 back, 4 left hand, 5 right hand, 6 hips. `adjust`: 7 x `i8`, how the wearer moved the thing
+  from where its item belongs on that part: to the wearer's left, up and to the front in 1/256 of the part's width (on a hand: up is out of its
+  back and the front is to the fingers), the turn about the part's point as a rotation vector along these three axes in 1/128 of 45 degrees,
+  and the size, x 2^(n / 128). Every value is
+  valid, so nothing moves a thing further than that. Where the part is on an avatar, how wide it is and how the item fits it are the
+  client's to know, from the two packages; it is not checked that the item is made for the part. A worn thing is drawn from the wearer's
+  pose; nothing is sent while it is worn.
+
 `Request`:
 
 | Tag | Request | Fields | Refused unless |
 | --- | --- | --- | --- |
 | 1 | `Spawn` | `item: u8`, `place` | there is such an item; the player owns fewer than 8 things and there are fewer than 64; it may put something there |
-| 2 | `Take` | `thing: u16`, `grip` | the thing is in reach, the hand holds nothing else, the offset is no longer than the reach |
-| 3 | `PutDown` | `thing: u16`, `place` | the player holds it and may put something there, or waits for it |
-| 4 | `PutAway` | `thing: u16` | the player owns or holds it |
+| 2 | `Take` | `thing: u16`, `grip` | the thing is in reach and not worn by another, the hand holds nothing else, the offset is no longer than the reach |
+| 3 | `PutDown` | `thing: u16`, `place` | the player holds or wears it and may put something there, or waits for it |
+| 4 | `PutAway` | `thing: u16` | the player owns, holds or wears it |
 | 5 | `Clear` | | the player is the host |
+| 6 | `Wear` | `thing: u16`, `part`, `adjust` | the player holds or wears it, and wears nothing else on that part |
 
 - `Take` of a lying thing puts it into the hand; of one's own, changes the grip or the hand; of one that another holds, makes the player
   the one who waits, unless somebody else in reach does already. A hand holds one thing or waits for one: a `Take` ends what the
   hand waited for.
+- `Wear` puts on what the player has in a hand, and whoever waited for it waits no more; of what it wears already, changes the part or
+  how it sits. So nobody puts something on another or takes it off them; the owner of a worn thing can only put it away. A hand of the wearer
+  takes it off by `Take`.
 - `PutDown` by the holder gives the thing to who waits, if they are still in reach of each other, else lays it at `place`, which the
   client finds on the ground below. By who waits, it ends the waiting; `place` means nothing then.
 - **Reach** is 6 m from the root of the player's newest pose to the thing, x eye height / 1.6 m for eye heights of 1.6 to 5 m. For a thing in
@@ -187,8 +199,8 @@ shows something in the place of one it lacks.
   request changes nothing; if it named a thing, the client alone is told of its state, and of all that is about to be told. A client shows what the node says, not what it asked for. The node takes 10 requests at
   once and 4 a second after; those past that are dropped without an answer, so a client that lets go and still holds the thing a
   second later asks again.
-- When a player leaves, what it holds goes to who waits or lies where it stood; then its own things go, but those in others' hands
-  become theirs. This is told before `PlayerLeft`. Things of a player whose seat is kept (see Seats) stay as they are.
+- When a player leaves, what it holds goes to who waits or lies where it stood, as what it wears does; then its own things go, but those
+  that others hold or wear become theirs. This is told before `PlayerLeft`. Things of a player whose seat is kept (see Seats) stay as they are.
 - The host is who connects from a loopback address.
 
 ## Session

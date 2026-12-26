@@ -1,6 +1,6 @@
 //! Validation of the item role, and the limits that are smaller for an item than for an avatar (ADR 0217).
 
-use crate::item::Item;
+use crate::item::{Item, Wear};
 use crate::package::{ContentKind, ReadLimits};
 
 use super::{Caps, MAX_LENGTH, V};
@@ -77,17 +77,34 @@ impl ReadLimits {
     }
 }
 
+/// The furthest that an item's own space may have the point where it is worn, in metres.
+const MAX_WORN: f32 = 10.0;
+/// The widths in metres that a worn item may be made for: it is scaled by the wearer's own width through this one.
+const WIDTHS: std::ops::RangeInclusive<f32> = 0.01..=10.0;
+
 impl V {
     pub(super) fn item(&mut self, item: &Item) {
         let path = || "item.grip".to_owned();
         self.bounded(&item.grip.position, MAX_LENGTH, path);
         self.rotation(&item.grip.rotation, path);
+        if let Some(Wear {
+            position,
+            rotation,
+            width,
+            ..
+        }) = &item.wear
+        {
+            let path = || "item.wear".to_owned();
+            self.bounded(position, MAX_WORN, path);
+            self.rotation(rotation, path);
+            self.ensure(WIDTHS.contains(width), path, "width outside 0.01 to 10 m");
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::item::Grip;
+    use crate::item::{Grip, Part};
     use crate::testutil::sample_avatar;
     use crate::{Document, Role, cbor, validate};
 
@@ -101,7 +118,22 @@ mod tests {
                 position: [0.0, 0.1, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
             },
+            wear: None,
         });
+        item
+    }
+
+    /// [`sample`], worn on the head.
+    fn worn(position: [f32; 3], rotation: [f32; 4], width: f32) -> Document {
+        let mut item = sample();
+        if let Role::Item(i) = &mut item.role {
+            i.wear = Some(Wear {
+                part: Part::Head,
+                position,
+                rotation,
+                width,
+            });
+        }
         item
     }
 
@@ -119,8 +151,12 @@ mod tests {
         assert_eq!(item.kind(), ContentKind::Item);
         assert!(item.avatar().is_none() && item.avatar_mut().is_none());
         assert!(item.item().is_some() && sample_avatar().item().is_none());
-        let bytes = cbor::to_vec(&item);
-        assert_eq!(cbor::from_slice::<Document>(&bytes, 1 << 20, 1 << 20).unwrap(), item);
+        let hat = worn([0.0, 0.05, 0.0], [0.0, 0.0, 0.0, 1.0], 0.18);
+        assert_eq!(errors(&hat), "");
+        for item in [item, hat] {
+            let bytes = cbor::to_vec(&item);
+            assert_eq!(cbor::from_slice::<Document>(&bytes, 1 << 20, 1 << 20).unwrap(), item);
+        }
     }
 
     #[test]
@@ -135,12 +171,31 @@ mod tests {
             let mut item = sample();
             item.role = Role::Item(Item {
                 grip: Grip { position, rotation },
+                wear: None,
             });
             assert!(errors(&item).contains(why), "{position:?} {rotation:?}");
         }
-        // Fields no reader knows, and a role nobody has heard of.
-        let whole = serde_json::to_value(sample()).unwrap();
-        for (at, field) in [("/role", "worn"), ("/role/grip", "scale")] {
+        let unit = [0.0, 0.0, 0.0, 1.0];
+        for (why, position, rotation, width) in [
+            ("item.wear", [0.0, f32::INFINITY, 0.0], unit, 0.2),
+            ("item.wear", [0.0, 11.0, 0.0], unit, 0.2),
+            ("item.wear: rotation", [0.0; 3], [1.0; 4], 0.2),
+            ("item.wear: width", [0.0; 3], unit, 0.0),
+            ("item.wear: width", [0.0; 3], unit, -0.2),
+            ("item.wear: width", [0.0; 3], unit, 11.0),
+            ("item.wear: width", [0.0; 3], unit, f32::NAN),
+        ] {
+            let all = errors(&worn(position, rotation, width));
+            assert!(all.contains(why), "{position:?} {rotation:?} {width}: {all}");
+        }
+        // Fields no reader knows, a part nobody has, and a role nobody has heard of.
+        let whole = serde_json::to_value(worn([0.0; 3], unit, 0.2)).unwrap();
+        for (at, field) in [
+            ("/role", "worn"),
+            ("/role/grip", "scale"),
+            ("/role/wear", "part"),
+            ("/role/wear", "of"),
+        ] {
             let mut v = whole.clone();
             v.pointer_mut(at).unwrap()[field] = 1.into();
             assert!(serde_json::from_value::<Document>(v).is_err(), "{at} {field}");

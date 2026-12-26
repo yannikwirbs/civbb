@@ -225,7 +225,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Caps::of(kind)`, `ReadLimits::of(kind)`, texture sides half an avatar's. `Package::peek(head) -> (id, kind)` needs the first
   `package::MAX_HEAD` bytes, refuses other format versions and verifies nothing. `civbb build <model.glb> --item <settings.toml>`
   (`crates/pipeline/src/item.rs`: name, `[grip]` wrist, fingers, back); a model with a humanoid is refused. Client:
-  `package::load_item`; `load_avatar` refuses items and the hub too. Examples: `civbb_corpus::items`. Test: `crates/pipeline/tests/item.rs`.
+  `package::load_item`; `load_avatar` refuses items and the hub too. `Item::wear: Option<Wear {part, position, rotation, width}>` (ADR 0225,
+  settings `[wear]`: on, at, width, up, front): the point and width of the body part it fits, in the item's space; its doc says which
+  point and width each `item::Part` has. Examples: `civbb_corpus::items`. Test: `crates/pipeline/tests/item.rs`.
 - Importer layout (health check): `gltf_import.rs` (entry, parsing, URI resolver, buffers, hierarchy) with
   `gltf_import/{material,mesh,animation,source,unity_clip,unity_material,unity_state}.rs` and `vrm.rs` (entry, humanoid, node constraints,
   first person) with `vrm/{springs,mtoon,expressions,meta}.rs`. vrm keeps its own `qmul`/`rotate`/`from_to` (core's
@@ -786,7 +788,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   solver and contacts must not `clamp` with computed bounds. All chains of an avatar share 16,384 particles; a contact over more
   than 27 grid cells is compared with every other. `crates/client/tests/hostile/avatar.rs` is the avatar with some of
   everything, shared by the gate test and the fuzz target `avatar_run`. An avatar at the caps still costs up to 74 ms a frame.
-- Things in the client (#298, ADR 0222): `view --items <dir>` (with `--key`; needed without a node), `Runtime::add_toys(Option<Folder>)`.
+- Things in the client (#298, #299, ADRs 0222, 0225): `view --items <dir>` (with `--key`; needed without a node), `Runtime::add_toys(Option<Folder>)`.
   `net/things.rs`: `Things`, the node's table as told (`Network::things`; forgotten at `Joined`, `settled` once the snapshot is through);
   `Network::ask(Request)`; more than 128 ids at once end the connection (`net/link.rs`). `toys/alone.rs`: the table without a node.
   `toys.rs`: resource `Toys`; `things_system` (`Avatars`, after `islands_system`, which leaves out islands with `Toy`) reconciles what is
@@ -795,6 +797,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   `reach_system` (`PosesIn`, after the player's and headset's): a `Grasp` per hand with what it wants, the target, put down (ray down),
   spawn in front. `toys/arm.rs`: `arms_system` after it raises the arm that holds something
   (`Island::reach`), only without `Trackers`. `toys/shape.rs`: grip for a hand of any size. `toys/marks.rs`: rings, drawn by the overlay in world space.
+  Worn things (ADR 0225): `body.rs` measures an avatar's parts once at rest (`Model`; rays against the visible triangles of the head, chest and
+  hips, medians so that hair and ears don't count), `Island::part(Part)` has them after a step (width as the scale), `toys/wear.rs`: `worn` (item
+  on part), `put_on`, `Dresser` (dials, a request every 0.3 s until the node has it). `Island::hide_all`: on the player's own
+  head or face, drawn only in a mirror while `hide_head`. In VR a touch takes it off the head; all else is the menu's page "Wear".
+  `civbb_corpus::heads::headed(size, width)`: avatars with any head.
   `menu/items.rs`: the page, only while there are items. Input: `Input::take` (Q/R, `LeftTrigger`/`RightTrigger`), `Input::grips` (VR,
   closed at a squeeze of 0.5, open below 0.3). Tests: `tests/toys.rs`, `tests/alloc.rs`, `tests/node_lies.rs`. Not yet seen in a headset.
 - Room to move (#248): growing (`=`, Bigger, another avatar) only where `WorldMesh::grown` finds room: pushed off walls, refused under
@@ -942,13 +949,15 @@ What exists, by area. Read the section for the area you touch; update it when th
   client is `tests/client/mod.rs`.
   Load test (#190): `benches/load.rs`, numbers in `docs/load-test.md` (80 players: 10.5 MB/s, 0.38 cores; one crowd
   16.6 MB/s, #219).
-- Things (#297, ADR 0217): `protocol::thing` (`Item`, `Thing`, `Spot`, `Grip`: the wrist frame is in its doc, `Request`),
+- Things (#297, #299, ADRs 0217, 0225): `protocol::thing` (`Item`, `Thing`, `Spot`, `Grip`: the wrist frame is in its doc, `Request`),
   `ClientControl::Thing`, `ServerControl::{Items, Things, ThingsGone}`; rules and limits in the spec's section Things. Node:
   `items::read` (heads of the `.civpkg` in `items` / `--items`, at start; by `Package::peek`, items only) fills
   `Config::items`; `things.rs`: `Table` (pure: `ask` gives `Err` for who asked, `leave`, `all`, `news`: what changed since the last time), `Stand`
   (reach), `is_host` (loopback); `instance::run` calls it and tells all the `news` every `TELL` (3) ticks at most, and before a
   `PlayerLeft` (#304). Without items nothing new is sent. The snapshot is one message each. Tests: in
   `things.rs`, `node/tests/things.rs`. The client's side: "Things in the client" under Runtime.
+  Worn (ADR 0225): `Spot::Worn {by, part, adjust}`, `Request::Wear`, one thing per `Part` and player, only from the wearer's own hand; `Adjust`
+  is bounded by its encoding. It stays through a loss with a kept seat; who leaves for good drops others' things.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the

@@ -81,12 +81,14 @@ fn main() {
         params: vec![0x5a; 8],
         ..Pose::default()
     };
-    use civbb_protocol::thing::{Grip, Hand, Item, Place, Request, Spot, Thing, ThingId};
+    use civbb_protocol::thing::{Adjust, Grip, Hand, Item, Part, Place, Request, Spot, Thing, ThingId};
     let (thing, place) = (ThingId(1), Place { pos: [1, 2, 3], rot: 0x4000_0000 });
     let grip = Grip { hand: Hand::Right, offset: Goal { pos: Point([1, 2, 3]), rot: 0x4000_0000 } };
     let lying = Thing { id: thing, item: 1, owner: PlayerId(1), spot: Spot::Lying(place) };
     let held = Spot::Held { by: PlayerId(1), grip, waits: Some(PlayerId(2)) };
     let held = Thing { spot: held, ..lying };
+    let (part, adjust) = (Part::Face, Adjust { shift: [1, -2, 3], turn: [4, 5, -6], size: 7 });
+    let worn = Thing { spot: Spot::Worn { by: PlayerId(1), part, adjust }, ..lying };
     let asks = |request| ClientControl::Thing { request }.encode();
     let messages = [
         ClientDatagram::Pose { time: 1_000_000, update: Update::new(9, &pose, None).into() }.encode(),
@@ -108,8 +110,9 @@ fn main() {
         asks(Request::PutDown { thing, place }),
         asks(Request::PutAway { thing }),
         asks(Request::Clear),
+        asks(Request::Wear { thing, part, adjust }),
         ServerControl::Items { host: true, items: vec![Item { package: [0x5a; 32], name: "Cup".into() }] }.encode(),
-        ServerControl::Things { things: vec![lying, held] }.encode(),
+        ServerControl::Things { things: vec![lying, held, worn] }.encode(),
         ServerControl::ThingsGone { things: vec![thing] }.encode(),
     ];
     for (i, m) in messages.iter().enumerate() {

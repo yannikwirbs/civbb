@@ -42,6 +42,7 @@ fn an_item_with_some_of_everything_runs() {
             position: [0.0; 3],
             rotation: [0.0, 0.0, 0.0, 1.0],
         },
+        wear: None,
     });
     validate(&item, &Caps::default(), |_| true).expect("valid");
     show(item);

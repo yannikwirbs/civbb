@@ -43,6 +43,11 @@ a gamepad these are the shoulder buttons. In VR, point at it or touch it and clo
 
 To hand something over, the other one takes it while you hold it: an orange ring appears. Let go, and they have it.
 
+A hat you hold you can wear: menu, "Items", "Wear", "Put on what I hold". It fits your avatar's head, whatever its size. The same
+page has a part of the body each, where you take it off or move it a little; choose a dial, turn it, and click to keep it. In
+first person you don't see your own hat, but the others do, and so does the mirror. In VR you can also take it off your head by
+hand. Nobody can put something on you.
+
 "Put away what I hold" makes it disappear, "Clear all" everything; only the host has that. Everybody can have 8 things out.
 
 The folder shared\items is the toy box. A few things are in it. The host can add more, up to 64. You need a model as a .glb
@@ -59,6 +64,18 @@ file (Blender exports it as glTF 2.0) as large as the real thing, upright, and s
       wrist = [-0.06, 0.05, -0.06]    # where the wrist is; the palm's middle is 6 cm further along the fingers
       fingers = [0.0, 0.0, 1.0]       # where straight fingers point: here to the front
       back = [-1.0, 0.0, 0.0]         # where the back of the hand looks: here to the right
+
+   Something to wear also needs this, here for a hat. Its size follows the avatar that wears it:
+
+      [wear]
+      on = "head"               # head, face, back, hand or hips
+      at = [0.0, 0.05, 0.0]     # where the top of the head is, in the model
+      width = 0.18              # how wide the head is that it fits as you made it
+
+   For the others, "at" and "width" are: face: between the eyes, and the head's width there. back: the skin between the
+   shoulders, and from one shoulder to the other. hand: the wrist, and from there to the middle knuckle. hips: the middle of the
+   body, and its width. If the model's front is not the wearer's, add front = [0.0, 0.0, -1.0]; on a hand that is where the
+   fingers point, and up = [...] where its back looks. What is held in one hand goes onto the other.
 
 2. Click into the address bar of the CIVBB folder's window, type cmd, press Enter, and type (the first line only once, ever):
 

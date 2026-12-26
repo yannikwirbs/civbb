@@ -364,6 +364,7 @@ pub(crate) fn menu_system(
     };
     let mut vr = vr.as_deref_mut();
     fill(&mut m.params, &island, &player, &comfort, vr.as_deref());
+    items::fill(&mut m.params, toys.as_deref(), controls.net.as_deref());
     m.voice.fill(&mut m.params, &controls);
     m.writes.clear();
     if toggle {
@@ -412,12 +413,17 @@ pub(crate) fn menu_system(
                 _ => {}
             },
             Some(ITEMS) => toys.iter_mut().for_each(|toys| items::apply(v, toys)),
+            Some(p) if (p as usize) < LOCOMOTION => {
+                let (i, net) = ((p - ITEMS - 1) as usize, controls.net.as_deref());
+                toys.iter_mut().for_each(|toys| items::dial(i, v, toys, net));
+            }
             Some(p) => m.voice.apply(p - LOCOMOTION as EntryIndex, v, &mut controls),
         }
     }
     let text = m.text.get_or_insert_with(Text::without_fonts);
     text.begin();
     fill(&mut m.params, &island, &player, &comfort, vr.as_deref());
+    items::fill(&mut m.params, toys.as_deref(), controls.net.as_deref());
     m.voice.fill(&mut m.params, &controls);
     m.radial.draw(page, &m.params, text, &mut overlay.list, screen);
     overlay.atlas = Some(Arc::clone(text.atlas()));
@@ -428,9 +434,9 @@ pub(crate) fn menu_system(
 }
 
 /// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed and sizes, then
-/// [`ITEMS`].
-pub const LOCOMOTION: usize = 7;
-/// Of them, the items page's.
+/// [`ITEMS`] and what belongs to that.
+pub const LOCOMOTION: usize = 7 + items::SITS;
+/// Of them, the items page's; those after it are its dials.
 const ITEMS: EntryIndex = 6;
 
 /// The parameters the menu reads: the island's, then [`LOCOMOTION`] entries.

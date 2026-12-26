@@ -1,7 +1,8 @@
-//! Items from plain models (ADR 0217): a creator's settings file beside the model says the item's name and how a hand holds it.
+//! Items from plain models (ADRs 0217, 0225): a creator's settings file beside the model says the item's name, how a hand holds it and
+//! how a body wears it.
 
 use civbb_core::math::{Pose, add, cross, dot, qnormalize, rotate, scale, sub, transform_point, unit, world_matrices};
-use civbb_format::item::{Grip, Item};
+use civbb_format::item::{Grip, Item, Part, Wear};
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::package::ContentKind;
 use civbb_format::{Caps, Document, Role, validate};
@@ -26,6 +27,8 @@ pub struct Settings {
     name: String,
     /// How the right hand holds it; by default from its right side, thumb up, fingers forward.
     grip: Option<Hold>,
+    /// How it is worn; without, it is only held.
+    wear: Option<Fit>,
 }
 
 /// The right hand on the item, in the model's space: metres, +Y up, the model's front towards +Z. The left hand is its
@@ -39,6 +42,32 @@ struct Hold {
     fingers: Vec3,
     /// The direction in which the back of the hand looks, away from the palm.
     back: Vec3,
+}
+
+/// The part of a body in the item, in the model's space like [`Hold`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fit {
+    /// Which part.
+    on: Part,
+    /// Where that part's point is ([`Part`]).
+    at: Vec3,
+    /// How wide the part is that it fits as it is.
+    width: f32,
+    /// The direction in which the part's up is, by default the model's.
+    #[serde(default = "up")]
+    up: Vec3,
+    /// The direction in which its front is, by default the model's.
+    #[serde(default = "front")]
+    front: Vec3,
+}
+
+fn up() -> Vec3 {
+    [0.0, 1.0, 0.0]
+}
+
+fn front() -> Vec3 {
+    [0.0, 0.0, 1.0]
 }
 
 impl Settings {
@@ -55,25 +84,58 @@ impl Settings {
         if let Some(hold) = &settings.grip {
             hold.grip()?;
         }
+        if let Some(fit) = &settings.wear {
+            fit.wear()?;
+        }
         Ok(settings)
     }
 }
 
+/// `a` and `b` as unit vectors at right angles. Nobody measures a right angle by eye: `a` counts, and `b` as far as it can follow.
+fn directions(a: (&str, Vec3), b: (&str, Vec3)) -> Result<[Vec3; 2], String> {
+    let direction = |(name, v): (&str, Vec3)| {
+        let v = v.iter().all(|c| c.is_finite()).then(|| unit(v)).flatten();
+        v.ok_or(format!("{name}: not a direction"))
+    };
+    let (first, second) = (direction(a)?, direction(b)?);
+    let across = sub(second, scale(first, dot(second, first)));
+    let across = (dot(across, across) > 0.01).then(|| unit(across)).flatten();
+    Ok([
+        first,
+        across.ok_or(format!("{}: along {}, it has to look across", b.0, a.0))?,
+    ])
+}
+
+/// The furthest from the model's origin that a wrist or a worn part may be, in metres.
+const FAR: f32 = 10.0;
+
 impl Hold {
     fn grip(&self) -> Result<Grip, String> {
-        let direction = |v: Vec3| v.iter().all(|c| c.is_finite()).then(|| unit(v)).flatten();
-        let fingers = direction(self.fingers).ok_or("grip.fingers: not a direction")?;
-        let back = direction(self.back).ok_or("grip.back: not a direction")?;
-        // Nobody measures a right angle by eye: the fingers count, and the back of the hand as far as it can follow them.
-        let back = sub(back, scale(fingers, dot(back, fingers)));
-        let back = (dot(back, back) > 0.01).then(|| unit(back)).flatten();
-        let back = back.ok_or("grip.back: along the fingers, it has to look across them")?;
-        if !self.wrist.iter().all(|c| c.abs() <= 10.0) {
-            return Err("grip.wrist: more than 10 m away".into());
+        let [fingers, back] = directions(("grip.fingers", self.fingers), ("grip.back", self.back))?;
+        if !self.wrist.iter().all(|c| c.abs() <= FAR) {
+            return Err(format!("grip.wrist: more than {FAR} m away"));
         }
         Ok(Grip {
             position: self.wrist,
             rotation: rotation(back, scale(fingers, -1.0)),
+        })
+    }
+}
+
+impl Fit {
+    fn wear(&self) -> Result<Wear, String> {
+        let [up, front] = directions(("wear.up", self.up), ("wear.front", self.front))?;
+        if !self.at.iter().all(|c| c.abs() <= FAR) {
+            return Err(format!("wear.at: more than {FAR} m away"));
+        }
+        if !(0.01..=10.0).contains(&self.width) {
+            return Err("wear.width: 0.01 to 10 m".into());
+        }
+        Ok(Wear {
+            part: self.on,
+            position: self.at,
+            rotation: rotation(up, front),
+            width: self.width,
         })
     }
 }
@@ -103,7 +165,8 @@ pub fn item(imported: &mut Imported, settings: &Settings) -> Result<(), String> 
     }
     let grip = settings.grip.as_ref().map_or_else(|| Ok(beside(lo, hi)), Hold::grip)?;
     model.name = settings.name.trim().into();
-    model.role = Role::Item(Item { grip });
+    let wear = settings.wear.as_ref().map(Fit::wear).transpose()?;
+    model.role = Role::Item(Item { grip, wear });
     let blobs = &imported.blobs;
     validate(model, &Caps::of(ContentKind::Item), |id| blobs.contains_key(&id)).map_err(|errors| {
         let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -198,9 +261,29 @@ mod tests {
     }
 
     #[test]
+    fn a_worn_item_says_where_the_body_is_in_it() {
+        let wear = |text: &str| {
+            let settings = Settings::parse(&format!("name = \"x\"\n[wear]\n{text}")).unwrap();
+            settings.wear.unwrap().wear().unwrap()
+        };
+        let hat = wear("on = \"head\"\nat = [0, 0.06, 0]\nwidth = 0.17");
+        assert_eq!(
+            (hat.part, hat.position, hat.width),
+            (Part::Head, [0.0, 0.06, 0.0], 0.17)
+        );
+        assert!(near(rotate(hat.rotation, up()), up()) && near(rotate(hat.rotation, front()), front()));
+        // A backpack modelled with its front away from who wears it, leaning a little.
+        let bag = wear("on = \"back\"\nat = [0, 0.4, -0.1]\nwidth = 0.3\nup = [0, 2, 0]\nfront = [0, 0.1, -1]");
+        assert!(near(rotate(bag.rotation, up()), up()) && near(rotate(bag.rotation, front()), [0.0, 0.0, -1.0]));
+    }
+
+    #[test]
     fn hostile_settings_are_refused() {
         let hold = |wrist: &str, fingers: &str, back: &str| {
             format!("name = \"x\"\n[grip]\nwrist = {wrist}\nfingers = {fingers}\nback = {back}")
+        };
+        let wear = |on: &str, at: &str, width: &str, more: &str| {
+            format!("name = \"x\"\n[wear]\non = {on}\nat = {at}\nwidth = {width}\n{more}")
         };
         let cases = [
             ("name", String::new()),
@@ -221,6 +304,16 @@ mod tests {
             ("fingers", hold("[0, 0, 0]", "[0, inf, 0]", "[0, 1, 0]")),
             ("back", hold("[0, 0, 0]", "[0, 0, 1]", "[nan, 1, 0]")),
             ("back", hold("[0, 0, 0]", "[0, 0, 1]", "[0, 0.01, -5]")),
+            ("unknown variant", wear("\"tail\"", "[0, 0, 0]", "0.2", "")),
+            ("wear.at", wear("\"head\"", "[0, -11, 0]", "0.2", "")),
+            ("wear.width", wear("\"head\"", "[0, 0, 0]", "0", "")),
+            ("wear.width", wear("\"head\"", "[0, 0, 0]", "nan", "")),
+            ("wear.front", wear("\"back\"", "[0, 0, 0]", "0.2", "front = [0, 5, 0]")),
+            ("wear.up", wear("\"back\"", "[0, 0, 0]", "0.2", "up = [0, 0, 0]")),
+            (
+                "missing field",
+                "name = \"x\"\n[wear]\non = \"head\"\nat = [0, 0, 0]".into(),
+            ),
             ("bytes", format!("name = \"x\" #{}", " ".repeat(MAX_SETTINGS))),
         ];
         for (why, text) in cases {

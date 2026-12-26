@@ -26,6 +26,7 @@ use civbb_format::material::{Material, MaterialField};
 use civbb_format::math::{Mat4, Quat, Transform, Vec3};
 use civbb_format::mesh::MeshIndex;
 use civbb_format::state::{EntryIndex, EntryKind, Platform};
+use civbb_protocol::thing::Part;
 
 use crate::sounds::sources::{Playing, Sources};
 
@@ -59,6 +60,8 @@ pub struct Model {
     head: Option<(NodeIndex, Vec<bool>)>,
     /// Each hand's wrist, left and right.
     wrists: [Wrist; 2],
+    /// Where things are worn, by [`Part::ALL`].
+    parts: [crate::body::Fixed; 6],
     /// The player's hand receivers (ADR 0136), left and right; `None` without both humanoid hands.
     hands: Option<[Receiver; 2]>,
     /// Automatic blinking and eye look (ADR 0168); `None` for a face set up for neither.
@@ -226,6 +229,7 @@ impl Model {
             swaps,
             head,
             wrists: Wrist::of(avatar),
+            parts: crate::body::parts(avatar),
             hands: crate::touch::receivers(avatar),
             audio: avatar.audio.sources.clone(),
             clips: Vec::new(),
@@ -267,6 +271,8 @@ pub struct Island {
     pub origin: Pose,
     /// Drawn for its own first-person view: the head and everything below it shrink to the head (ADR 0106).
     pub hide_head: bool,
+    /// Not drawn in that view at all, only in a mirror: something worn on such a head (ADR 0225).
+    pub hide_all: bool,
     /// IK targets in avatar space for the next step (ADR 0111); the default leaves the animated pose.
     pub targets: Targets,
     model: Arc<Model>,
@@ -303,6 +309,7 @@ impl Island {
             local,
             origin,
             hide_head: false,
+            hide_all: false,
             targets: Targets::default(),
             animator: model.controller.as_ref().map(|c| Instance::new(c, local)),
             chains: State::new(&model.chains),
@@ -404,6 +411,30 @@ impl Island {
             pos,
             rot: qnormalize(rot),
             scale: 1.0,
+        }
+    }
+
+    /// Where a part of the body is in the world after the last step: its point, its axes, and its width in metres as the scale
+    /// ([`civbb_format::item::Part`], ADR 0225).
+    pub fn part(&self, part: Part) -> Pose {
+        let (node, at) = self.model.parts[part as usize];
+        let bone = node.and_then(|n| self.world.get(n as usize)).unwrap_or(&self.origin);
+        let (pos, rot) = match part {
+            Part::LeftHand | Part::RightHand => {
+                let wrist = self.wrist(usize::from(part == Part::RightHand));
+                // Its -Z, to the fingers, is the part's front.
+                (wrist.pos, mul(wrist.rot, [0.0, 1.0, 0.0, 0.0]))
+            }
+            _ => {
+                let drawn = node.filter(|&n| self.world.len() > n as usize);
+                let pos = drawn.map_or_else(|| bone.point(at.pos), |n| self.place(n, at.pos));
+                (pos, mul(bone.rot, at.rot))
+            }
+        };
+        Pose {
+            pos,
+            rot: qnormalize(rot),
+            scale: bone.scale.abs() * at.scale,
         }
     }
 

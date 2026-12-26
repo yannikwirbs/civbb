@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::{self, Goal, Point, Pose};
 use civbb_protocol::thing::{
-    Grip, Hand, Item, MAX_ITEM_NAME, MAX_ITEMS, MAX_THINGS, Place, Request, Spot, Thing, ThingId,
+    Adjust, Grip, Hand, Item, MAX_ITEM_NAME, MAX_ITEMS, MAX_THINGS, Part, Place, Request, Spot, Thing, ThingId,
 };
 use civbb_protocol::{ClientControl, InstanceId, PlayerId, Refusal, ServerControl, VERSION};
 use tokio::time::timeout;
@@ -236,6 +236,56 @@ async fn who_is_lost_keeps_what_it_holds_until_it_leaves() {
     a.expect(ServerControl::ThingsGone { things: vec![own] }).await;
     assert_eq!(thing(&mut a).await.spot, held(pa, None));
     a.expect(ServerControl::PlayerLeft { player: pb }).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_somebody_wears_is_there_for_who_joins_and_after_a_loss() {
+    let node = node(1);
+    let (mut a, pa) = frail(&node, key()).await.enter().await;
+    snapshot(&mut a, 0, 1).await;
+    let (mut b, pb) = steady(&node).await;
+    snapshot(&mut b, 1, 1).await;
+    stands(&a, 0.0).await;
+    stands(&b, 1.0).await;
+    let (item, place) = (0, place(1.0));
+    ask(&mut a, Request::Spawn { item, place }).await;
+    let thing = thing(&mut b).await.id;
+    ask(&mut a, Request::Take { thing, grip: GRIP }).await;
+    assert_eq!(self::thing(&mut b).await.spot, held(pa, None));
+    let (part, adjust) = (
+        Part::Head,
+        Adjust {
+            shift: [0, 127, -128],
+            ..Adjust::default()
+        },
+    );
+    // Not by another, and the wearer's own way.
+    ask(&mut b, Request::Wear { thing, part, adjust }).await;
+    assert_eq!(self::thing(&mut b).await.spot, held(pa, None));
+    ask(&mut a, Request::Wear { thing, part, adjust }).await;
+    let worn = Spot::Worn { by: pa, part, adjust };
+    assert_eq!(self::thing(&mut b).await.spot, worn);
+
+    let (mut c, _) = steady(&node).await;
+    snapshot(&mut c, 2, 1).await;
+    assert_eq!(self::thing(&mut c).await.spot, worn);
+    // A's line breaks: it still wears it, for the others and for itself when it is back, and can take it off.
+    lost(&a).await;
+    let (mut a, again) = frail(&node, a.key).await.enter().await;
+    assert_eq!(again, pa);
+    snapshot(&mut a, 2, 1).await;
+    assert_eq!(self::thing(&mut a).await.spot, worn);
+    ask(&mut a, Request::PutDown { thing, place }).await;
+    for c in [&mut a, &mut b, &mut c] {
+        assert_eq!(self::thing(c).await.spot, Spot::Lying(place));
+    }
+    // One that belongs to another lies there when its wearer leaves, before that is told.
+    ask(&mut b, Request::Take { thing, grip: GRIP }).await;
+    ask(&mut b, Request::Wear { thing, part, adjust }).await;
+    while self::thing(&mut c).await.spot != (Spot::Worn { by: pb, part, adjust }) {}
+    b.send(ClientControl::Leave).await;
+    assert!(matches!(self::thing(&mut c).await.spot, Spot::Lying(_)));
+    c.expect(ServerControl::PlayerLeft { player: pb }).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

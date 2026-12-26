@@ -5,7 +5,7 @@ use civbb_protocol::frame::{self, MAX_FRAME};
 use civbb_protocol::message::{MAX_ACKS, MAX_BUILD, MAX_VOICE};
 use civbb_protocol::pose::{self, Eyes, Goal, MAX_PARAMS, Platform, Point, Pose, Update};
 use civbb_protocol::thing::{
-    Grip, Hand, Item, MAX_ITEM_NAME, MAX_ITEMS, MAX_THINGS, Place, Request, Spot, Thing, ThingId,
+    Adjust, Grip, Hand, Item, MAX_ITEM_NAME, MAX_ITEMS, MAX_THINGS, Part, Place, Request, Spot, Thing, ThingId,
 };
 use civbb_protocol::token::{Claims, SigningKey};
 use civbb_protocol::{
@@ -104,6 +104,14 @@ fn client_controls() -> Vec<(ClientControl, &'static str)> {
         ),
         (asks(Request::PutAway { thing: THING }), "07 04 0201"),
         (asks(Request::Clear), "07 05"),
+        (
+            asks(Request::Wear {
+                thing: THING,
+                part: Part::Hips,
+                adjust: ADJUST,
+            }),
+            "07 06 0201 06 01fe03 fc0580 7f",
+        ),
     ]
 }
 
@@ -111,6 +119,12 @@ const THING: ThingId = ThingId(0x0102);
 const PLACE: Place = Place {
     pos: [1, -2, 0x0102_0304],
     rot: 0x0a0b_0c0d,
+};
+
+const ADJUST: Adjust = Adjust {
+    shift: [1, -2, 3],
+    turn: [-4, 5, -128],
+    size: 127,
 };
 
 fn grip(hand: Hand) -> Grip {
@@ -136,6 +150,11 @@ fn things() -> Vec<Thing> {
         Spot::Lying(PLACE),
         held(Hand::Left, None),
         held(Hand::Right, Some(PlayerId(7))),
+        Spot::Worn {
+            by: PlayerId(6),
+            part: Part::Head,
+            adjust: ADJUST,
+        },
     ];
     let thing = |spot| Thing {
         id: THING,
@@ -239,9 +258,10 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
         ),
         (
             ServerControl::Things { things: things() },
-            "09 03 0201 03 0500 01 01000000feffffff04030201 0d0c0b0a \
+            "09 04 0201 03 0500 01 01000000feffffff04030201 0d0c0b0a \
              0201 03 0500 02 0600 00 0100feff2c01 0d0c0b0a 00 \
-             0201 03 0500 02 0600 01 0100feff2c01 0d0c0b0a 01 0700",
+             0201 03 0500 02 0600 01 0100feff2c01 0d0c0b0a 01 0700 \
+             0201 03 0500 03 0600 01 01fe03 fc0580 7f",
         ),
         (
             ServerControl::ThingsGone {
@@ -416,6 +436,7 @@ const WIRE: &[(u16, u64)] = &[
     (3, 0x36c6_0017_40a2_bdd6),
     (4, 0x2320_5676_9487_66e7),
     (5, 0x8476_cd05_3edd_6ea6),
+    (6, 0x77a3_0529_6f3a_2487),
 ];
 
 /// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
@@ -438,6 +459,8 @@ fn wire() -> u64 {
         pose::VELOCITY_STEP,
         pose::ANGULAR_STEP,
         pose::GAZE_STEP,
+        Adjust::SHIFT,
+        Adjust::TURN,
     ];
     let bounds = [
         MAX_FRAME,
@@ -597,16 +620,22 @@ fn non_canonical_and_unknown_bytes_fail() {
             tag: 0xff
         })
     );
-    // Things: a third hand, a flag that is neither yes nor no, a spot there is not.
+    // Things: a third hand, a flag that is neither yes nor no, a spot and parts there are not.
     assert_eq!(
         ClientControl::decode(&hex("07 02 0201 02 0100feff2c01 0d0c0b0a")),
         Err(Error::Invalid("hand"))
     );
     assert_eq!(ServerControl::decode(&hex("08 02 00")), Err(Error::Invalid("host")));
     assert_eq!(
-        ServerControl::decode(&hex("09 01 0201 03 0500 03")),
-        Err(Error::UnknownTag { what: "spot", tag: 3 })
+        ServerControl::decode(&hex("09 01 0201 03 0500 04")),
+        Err(Error::UnknownTag { what: "spot", tag: 4 })
     );
+    for tag in [0, 7] {
+        assert_eq!(
+            ClientControl::decode(&[&hex("07 06 0201")[..], &[tag], &[0; 7]].concat()),
+            Err(Error::UnknownTag { what: "part", tag })
+        );
+    }
     assert_eq!(
         ServerControl::decode(&hex("05 09")),
         Err(Error::UnknownTag {

@@ -1,14 +1,17 @@
-//! The toy box (ADRs 0217, 0222): the menu's Items page, on the desktop and in VR, puts things in front of the player, who takes
+//! The toy box (ADRs 0217, 0222, 0225): the menu's Items page, on the desktop and in VR, puts things in front of the player, who takes
 //! them into either hand, where they stay while it walks, and puts them down; through a node one player hands a thing to another,
-//! and who joins later sees it there; what is not in the folder is a plain box.
+//! and who joins later sees it there; what is not in the folder is a plain box. Wearing is in `wear`.
+
+mod wear;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use civbb_client::extract::Snapshot;
+use civbb_client::extract::{Seen, Snapshot};
 use civbb_client::frame::Runtime;
 use civbb_client::island::Island;
 use civbb_client::menu::{ExpressionMenu, PANEL};
+use civbb_client::mirror::Mirror;
 use civbb_client::net::remote::{Library, RemotePlayer};
 use civbb_client::net::{Connect, Link, Network, Status};
 use civbb_client::package::{self, Handle, Package};
@@ -18,16 +21,21 @@ use civbb_client::toys::shape::{Shape, held, lying, palm};
 use civbb_client::toys::{Folder, Toy, Toys};
 use civbb_client::vr::{Haptics, HeadsetPoses, Vr};
 use civbb_core::math::{Pose, from_to, length, normalize, rotate, sub};
+use civbb_corpus::heads::headed;
+use civbb_format::hierarchy::HumanBone;
+use civbb_format::item::{Part as For, Wear};
 use civbb_format::package::{ContentKind, Header, Package as File, Platform};
-use civbb_format::{BlobId, Document, FORMAT_VERSION, SigningKey};
+use civbb_format::{BlobId, Document, FORMAT_VERSION, Role, SigningKey};
 use civbb_node::{Config, Node};
-use civbb_protocol::thing::{Hand, Request, Spot, Thing, ThingId};
+use civbb_protocol::thing::{Adjust, Hand, Part, Request, Spot, Thing, ThingId};
 use civbb_protocol::{AvatarId, InstanceId, PlayerId};
 use civbb_ui::radial::{Pointer, Ring};
 use civbb_xr::{Fingers, Poses, xr};
 
 const DT: f32 = 1.0 / 60.0;
 const WAIT: Duration = Duration::from_secs(20);
+/// Once more poses than that are sent, the node has one: it does nothing for who has no place, and a request may overtake the first.
+const POSES: u64 = 5;
 const SCREEN: [f32; 2] = [1280.0, 720.0];
 
 /// An item: the plain box, by another name and that much higher off its origin.
@@ -35,6 +43,24 @@ fn item(name: &str, up: f32) -> Document {
     let mut item = civbb_corpus::items::unknown();
     item.name = name.into();
     (item.meshes.iter_mut().flat_map(|m| &mut m.positions)).for_each(|p| p[1] += up);
+    item
+}
+
+/// The plain box as a hat, as wide as the head that it stands on.
+fn hat() -> Document {
+    worn("Hat", For::Head)
+}
+
+fn worn(name: &str, part: For) -> Document {
+    let mut item = item(name, 0.0);
+    if let Role::Item(i) = &mut item.role {
+        i.wear = Some(Wear {
+            part,
+            position: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            width: 0.1,
+        });
+    }
     item
 }
 
@@ -85,14 +111,21 @@ impl Dir {
 }
 
 fn lean() -> Handle {
-    let avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    named(civbb_corpus::generate(&civbb_corpus::lean()))
+}
+
+fn named(avatar: Document) -> Handle {
     let id = package::generated_id(&avatar);
     Package::named(avatar, Vec::new(), Some(id))
 }
 
 /// A runtime with a player, a menu and marks, that shows things with what `folder` has.
 fn runtime(folder: Option<&Path>, connect: Option<Link>, vr: bool) -> Runtime {
-    let package = lean();
+    runtime_as(&lean(), &[], folder, connect, vr)
+}
+
+/// [`runtime`] of who wears the avatar `package` and knows `others`.
+fn runtime_as(package: &Handle, others: &[Handle], folder: Option<&Path>, connect: Option<Link>, vr: bool) -> Runtime {
     let mut runtime = Runtime::default();
     runtime.add_player();
     runtime.add_menu();
@@ -102,7 +135,8 @@ fn runtime(folder: Option<&Path>, connect: Option<Link>, vr: bool) -> Runtime {
     if let Some(link) = connect {
         runtime.add_network(link);
         let mut library = Library::new(lean(), None);
-        library.add(&package);
+        library.add(package);
+        others.iter().for_each(|p| library.add(p));
         runtime.add_remotes(library);
         let net = runtime.world.resource::<Network>();
         net.set_avatar(package.content.expect("named"));
@@ -112,7 +146,7 @@ fn runtime(folder: Option<&Path>, connect: Option<Link>, vr: bool) -> Runtime {
         keys: dir.join("key"),
     }));
     runtime.extract_to_snapshot();
-    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    let e = runtime.spawn_package(package, 0, true, Pose::IDENTITY);
     runtime.world.resource_mut::<Player>().island = Some(e);
     runtime.world.resource_mut::<Player>().view = View::Third;
     runtime.world.resource_mut::<ExpressionMenu>().screen = SCREEN;
@@ -225,9 +259,9 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
     let mut runtime = runtime(Some(&dir.0), None, false);
     until(&mut [&mut runtime], "the folder is read", |r| offered(r[0]) == 2);
 
-    // Put away, clear, low, high.
+    // Put away, wear, clear, low, high.
     open_items(&mut runtime);
-    press(&mut runtime, 4, 3);
+    press(&mut runtime, 5, 4);
     let [thing] = things(&runtime)[..] else {
         panic!("one press, one thing: {:?}", things(&runtime));
     };
@@ -239,7 +273,7 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
     assert!(close(ahead.pos, [0.0, 0.0, 1.0], 0.02), "{ahead:?}");
     assert!(rotate(ahead.rot, [0.0, 0.0, 1.0])[2] < -0.99, "it faces the player");
     // The next one lies beside it.
-    press(&mut runtime, 4, 2);
+    press(&mut runtime, 5, 3);
     let both: Vec<_> = things(&runtime).iter().map(|t| t.spot).collect();
     let [Spot::Lying(a), Spot::Lying(b)] = both[..] else {
         panic!("{both:?}")
@@ -320,15 +354,15 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
     let held = |r: &Runtime| things(r).iter().filter(|t| matches!(t.spot, Spot::Held { .. })).count();
     assert_eq!(held(&runtime), 1, "in orbit view what is near is taken");
     open_items(&mut runtime);
-    press(&mut runtime, 4, 0);
+    press(&mut runtime, 5, 0);
     assert_eq!((things(&runtime).len(), held(&runtime)), (1, 0));
-    press(&mut runtime, 4, 1);
+    press(&mut runtime, 5, 2);
     assert!(things(&runtime).is_empty());
     runtime.step(DT);
     assert_eq!(islands(&mut runtime), 0);
     // Eight and no more.
     for _ in 0..10 {
-        press(&mut runtime, 4, 2);
+        press(&mut runtime, 5, 3);
     }
     assert_eq!(things(&runtime).len(), 8);
 }
@@ -339,7 +373,7 @@ fn whoever_has_grown_holds_it_by_the_palm_again() {
     let mut runtime = runtime(Some(&dir.0), None, false);
     until(&mut [&mut runtime], "the folder is read", |r| offered(r[0]) == 1);
     open_items(&mut runtime);
-    press(&mut runtime, 3, 2);
+    press(&mut runtime, 4, 3);
     runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
     until(&mut [&mut runtime], "it is shown", |r| islands(r[0]) == 1);
     runtime.step(DT);
@@ -420,7 +454,7 @@ fn in_vr_a_hand_that_closes_takes_and_one_that_opens_puts_down() {
     };
     let pages = pages();
     pick(&mut runtime, pages, pages - 1);
-    pick(&mut runtime, 3, 2);
+    pick(&mut runtime, 4, 3);
     let [thing] = things(&runtime)[..] else {
         panic!("one press, one thing: {:?}", things(&runtime));
     };
@@ -560,7 +594,7 @@ fn a_thing_goes_from_one_player_to_the_other_and_a_third_who_joins_sees_it() {
         r.world.resource_mut::<ExpressionMenu>().toggle = true;
         r.step(DT);
         press(r, pages, pages - 1);
-        press(r, 4, 2);
+        press(r, 5, 3);
         r.world.resource_mut::<ExpressionMenu>().toggle = true;
         r.step(DT);
     };
@@ -621,7 +655,7 @@ fn a_thing_goes_from_one_player_to_the_other_and_a_third_who_joins_sees_it() {
     c.world.resource_mut::<ExpressionMenu>().toggle = true;
     c.step(DT);
     press(&mut c, pages, pages - 1);
-    press(&mut c, 4, 1);
+    press(&mut c, 5, 2);
     until(&mut [&mut a, &mut c], "all is gone for both", |r| {
         r.iter_mut().all(|r| islands(r) == 0)
     });
@@ -637,7 +671,7 @@ fn a_hand_and_the_node_agree_in_the_end() {
     let mut a = runtime(Some(&dir.0), Some(link(&node)), false);
     a.world.resource_mut::<Player>().view = View::Orbit;
     until(&mut [&mut a], "it has a place", |r| {
-        offered(r[0]) == 1 && r[0].world.resource::<Network>().sent > 0
+        offered(r[0]) == 1 && r[0].world.resource::<Network>().sent > POSES
     });
     let place = civbb_client::toys::shape::place(a.world.resource::<Player>().pos, 0.0);
     // Past the hands: asked for by the network's side alone.

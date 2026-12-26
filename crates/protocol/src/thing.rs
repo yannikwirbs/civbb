@@ -1,4 +1,4 @@
-//! The toy box on the wire (ADR 0217): the items a node offers, the things people made of them, and what a client asks for.
+//! The toy box on the wire (ADRs 0217, 0225): the items a node offers, the things people made of them, and what a client asks for.
 
 use crate::message::PlayerId;
 use crate::pose::{Goal, Point};
@@ -58,6 +58,55 @@ pub struct Grip {
     pub offset: Goal,
 }
 
+/// Where on a body a thing is worn (ADR 0225).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Part {
+    /// On top of the head.
+    Head,
+    /// Before the face.
+    Face,
+    /// On the back.
+    Back,
+    /// On the left hand.
+    LeftHand,
+    /// On the right hand.
+    RightHand,
+    /// Around the hips.
+    Hips,
+}
+
+impl Part {
+    /// All of them, by their numbers on the wire from 1.
+    pub const ALL: [Part; 6] = [
+        Part::Head,
+        Part::Face,
+        Part::Back,
+        Part::LeftHand,
+        Part::RightHand,
+        Part::Hips,
+    ];
+}
+
+/// How far a wearer moved a thing from where its item belongs on the part: a little, whatever the numbers are, and in proportion to
+/// the part, so that it means the same on every avatar. 0 leaves it as it is made.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Adjust {
+    /// To the wearer's left, up and to the front (on a hand: up is out of its back, the front to the fingers), in 128ths of
+    /// [`Adjust::SHIFT`].
+    pub shift: [i8; 3],
+    /// The turn about the part's point as a rotation vector along those three axes, in 128ths of [`Adjust::TURN`].
+    pub turn: [i8; 3],
+    /// Larger or smaller: 128 would be twice as large, -128 is half.
+    pub size: i8,
+}
+
+impl Adjust {
+    /// The furthest that it moves along one axis, in widths of the part.
+    pub const SHIFT: f32 = 0.5;
+    /// The largest turn about one axis, in radians.
+    pub const TURN: f32 = std::f32::consts::FRAC_PI_4;
+}
+
 /// Where a thing is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spot {
@@ -72,6 +121,15 @@ pub enum Spot {
         /// Who reaches for it and gets it when it is let go.
         waits: Option<PlayerId>,
     },
+    /// It moves with a part of somebody's body, who alone put it there and can take it off.
+    Worn {
+        /// Whose.
+        by: PlayerId,
+        /// Where.
+        part: Part,
+        /// How.
+        adjust: Adjust,
+    },
 }
 
 /// The whole state of a spawned item.
@@ -81,7 +139,7 @@ pub struct Thing {
     pub id: ThingId,
     /// Which of the node's items.
     pub item: u8,
-    /// Whose it is: who spawned it, or who held it when that player left.
+    /// Whose it is: who spawned it, or who held or wore it when that player left.
     pub owner: PlayerId,
     /// Where it is.
     pub spot: Spot,
@@ -97,27 +155,37 @@ pub enum Request {
         /// Where it lies.
         place: Place,
     },
-    /// Take a thing that lies, wait for one that another holds, or hold one's own another way.
+    /// Take a thing that lies or that one wears, wait for one that another holds, or hold one's own another way.
     Take {
         /// Which.
         thing: ThingId,
         /// With which hand and how.
         grip: Grip,
     },
-    /// Let go of a thing: it goes to who waits for it, else to `place`. From who waits, it ends the waiting.
+    /// Let go of a thing: it goes to who waits for it, else to `place`, as one that is worn does. From who waits, it ends the
+    /// waiting.
     PutDown {
         /// Which.
         thing: ThingId,
         /// Where it comes to lie.
         place: Place,
     },
-    /// Remove a thing that one owns or holds.
+    /// Remove a thing that one owns, holds or wears.
     PutAway {
         /// Which.
         thing: ThingId,
     },
     /// Remove every thing: only for the host.
     Clear,
+    /// Put on a thing that one holds, or wear one's own on another part or another way.
+    Wear {
+        /// Which.
+        thing: ThingId,
+        /// Where.
+        part: Part,
+        /// How.
+        adjust: Adjust,
+    },
 }
 
 /// Reads a yes or no.
@@ -241,6 +309,37 @@ impl Grip {
     }
 }
 
+impl Part {
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        let tag = r.u8("part")?;
+        let part = usize::from(tag).checked_sub(1).and_then(|i| Part::ALL.get(i));
+        part.copied().ok_or(Error::UnknownTag { what: "part", tag })
+    }
+}
+
+/// Appends where a thing is worn and how.
+fn write_worn(out: &mut Vec<u8>, part: Part, adjust: Adjust) {
+    let Adjust {
+        shift: [sx, sy, sz],
+        turn: [tx, ty, tz],
+        size,
+    } = adjust;
+    out.push(part as u8 + 1);
+    out.extend([sx, sy, sz, tx, ty, tz, size].map(i8::cast_unsigned));
+}
+
+/// Reads what [`write_worn`] wrote.
+fn read_worn(r: &mut Reader<'_>) -> Result<(Part, Adjust), Error> {
+    let part = Part::read(r)?;
+    let [sx, sy, sz, tx, ty, tz, size] = r.array::<7>("adjust")?.map(u8::cast_signed);
+    let adjust = Adjust {
+        shift: [sx, sy, sz],
+        turn: [tx, ty, tz],
+        size,
+    };
+    Ok((part, adjust))
+}
+
 impl Thing {
     fn write(&self, out: &mut Vec<u8>) {
         put_u16(out, self.id.0);
@@ -260,6 +359,11 @@ impl Thing {
                     put_u16(out, who.0);
                 }
             }
+            Spot::Worn { by, part, adjust } => {
+                out.push(3);
+                put_u16(out, by.0);
+                write_worn(out, *part, *adjust);
+            }
         }
     }
 
@@ -278,6 +382,11 @@ impl Thing {
                         false => None,
                     },
                 },
+                3 => {
+                    let by = PlayerId(r.u16("wearer")?);
+                    let (part, adjust) = read_worn(r)?;
+                    Spot::Worn { by, part, adjust }
+                }
                 tag => return Err(Error::UnknownTag { what: "spot", tag }),
             },
         })
@@ -306,6 +415,11 @@ impl Request {
                 put_u16(out, thing.0);
             }
             Request::Clear => out.push(5),
+            Request::Wear { thing, part, adjust } => {
+                out.push(6);
+                put_u16(out, thing.0);
+                write_worn(out, *part, *adjust);
+            }
         }
     }
 
@@ -327,6 +441,11 @@ impl Request {
                 thing: ThingId::read(r)?,
             },
             5 => Request::Clear,
+            6 => {
+                let thing = ThingId::read(r)?;
+                let (part, adjust) = read_worn(r)?;
+                Request::Wear { thing, part, adjust }
+            }
             tag => return Err(Error::UnknownTag { what: "request", tag }),
         })
     }

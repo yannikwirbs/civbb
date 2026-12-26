@@ -3,6 +3,7 @@
 
 pub mod affinity;
 pub mod bench;
+mod body;
 pub mod comfort;
 pub mod controller;
 pub mod cull;
