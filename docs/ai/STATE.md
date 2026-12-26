@@ -784,6 +784,16 @@ What exists, by area. Read the section for the area you touch; update it when th
   solver and contacts must not `clamp` with computed bounds. All chains of an avatar share 16,384 particles; a contact over more
   than 27 grid cells is compared with every other. `crates/client/tests/hostile/avatar.rs` is the avatar with some of
   everything, shared by the gate test and the fuzz target `avatar_run`. An avatar at the caps still costs up to 74 ms a frame.
+- Things in the client (#298, ADR 0222): `view --items <dir>` (with `--key`; needed without a node), `Runtime::add_toys(Option<Folder>)`.
+  `net/things.rs`: `Things`, the node's table as told (`Network::things`; forgotten at `Joined`, `settled` once the snapshot is through);
+  `Network::ask(Request)`; more than 128 ids at once end the connection (`net/link.rs`). `toys/alone.rs`: the table without a node.
+  `toys.rs`: resource `Toys`; `things_system` (`Avatars`, after `islands_system`, which leaves out islands with `Toy`) reconciles what is
+  shown, places it by `Island::wrist` of the holder or the ground and steps it; `sync` (between frames, own `Library` in `Runtime::toys`) spawns
+  and despawns, a plain box (`civbb_corpus::items::unknown`) for what is missing or untrusted; `marks_system`. `toys/reach.rs`:
+  `reach_system` (`PosesIn`, after the player's and headset's): a `Grasp` per hand with what it wants, the target, put down (ray down),
+  spawn in front. `toys/shape.rs`: grip for a hand of any size. `toys/marks.rs`: rings, drawn by the overlay in world space.
+  `menu/items.rs`: the page, only while there are items. Input: `Input::take` (Q/R, `LeftTrigger`/`RightTrigger`), `Input::grips` (VR,
+  closed at a squeeze of 0.5, open below 0.3). Tests: `tests/toys.rs`, `tests/alloc.rs`, `tests/node_lies.rs`. Not yet seen in a headset.
 - Room to move (#248): growing (`=`, Bigger, another avatar) only where `WorldMesh::grown` finds room: pushed off walls, refused under
   a ceiling (in a seat: at its exit), else eye height and scale stay; the menu sets `Input::resize`. A seat ends the floor pose
   and flight and neither starts in one (`player_system`); whoever gets up stands. Below the world (ADR 0182):
@@ -933,7 +943,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `items::read` (heads of the `.civpkg` in `items` / `--items`, at start; by `Package::peek`, items only) fills
   `Config::items`; `things.rs`: `Table` (pure: `ask` gives `Err` for who asked, `leave`, `all`, `news`: what changed since the last time), `Stand`
   (reach), `is_host` (loopback); `instance::run` calls it and tells all the `news` every `TELL` (3) ticks at most, and before a
-  `PlayerLeft` (#304). Without items nothing new is sent. The snapshot is one message each. The client ignores the messages until #298. Tests: in `things.rs`, `node/tests/things.rs`.
+  `PlayerLeft` (#304). Without items nothing new is sent. The snapshot is one message each. Tests: in
+  `things.rs`, `node/tests/things.rs`. The client's side: "Things in the client" under Runtime.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the

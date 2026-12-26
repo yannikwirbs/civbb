@@ -66,7 +66,7 @@ impl Library {
 
     /// Takes in the loads that are done, wanted still or not, and frees the packages nothing else has held for
     /// [`Library::keep`].
-    fn tidy(&mut self) {
+    pub(crate) fn tidy(&mut self) {
         let now = Instant::now();
         for (id, task) in self.loading.extract_if(|_, task| task.is_finished()) {
             match bevy_tasks::block_on(task) {
@@ -74,8 +74,8 @@ impl Library {
                     self.known.insert(id, (p, now));
                     continue;
                 }
-                Ok(_) => eprintln!("civbb-client: avatar {}: the cached package has another id", hex(id)),
-                Err(e) => eprintln!("civbb-client: avatar {}: {e}", hex(id)),
+                Ok(_) => eprintln!("civbb-client: package {}: the one found has another id", hex(id)),
+                Err(e) => eprintln!("civbb-client: package {}: {e}", hex(id)),
             }
             self.missing.insert(id);
         }
@@ -89,8 +89,26 @@ impl Library {
         unused.for_each(|(_, (p, _))| package::free(p));
     }
 
+    /// Forgets which packages were not found, but for those `wanted`, once there are more than `most`: a node could name new ones
+    /// for ever.
+    pub(crate) fn forget(&mut self, most: usize, wanted: impl Fn(AvatarId) -> bool) {
+        if self.missing.len() > most {
+            self.missing.retain(|id| wanted(*id));
+        }
+    }
+
+    /// Whether `id` is loading.
+    pub(crate) fn loads(&self, id: AvatarId) -> bool {
+        self.loading.contains_key(&id)
+    }
+
+    /// What is shown for packages that are not found.
+    pub(crate) fn placeholder(&self) -> &Handle {
+        &self.placeholder
+    }
+
     /// The package with content id `id`, if it is here; else starts loading it once.
-    fn get(&mut self, id: AvatarId) -> Option<Handle> {
+    pub(crate) fn get(&mut self, id: AvatarId) -> Option<Handle> {
         if let Some((p, _)) = self.known.get(&id) {
             return Some(Handle::clone(p));
         }
@@ -132,10 +150,7 @@ pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
         .filter_map(|(&p, r)| Some((p, r.avatar, origin(r.buffer.newest()?, 0.0))))
         .collect();
     library.tidy();
-    // Unknown avatars nobody wears any more are forgotten, or a node could name new ones for ever.
-    if library.missing.len() > players.len() {
-        (library.missing).retain(|id| players.iter().any(|(_, a, _)| *a == Some(*id)));
-    }
+    library.forget(players.len(), |id| players.iter().any(|(_, a, _)| *a == Some(id)));
     let mut have: HashMap<PlayerId, (Entity, Option<AvatarId>)> = HashMap::new();
     let mut gone = Vec::new();
     let mut query = runtime.world.query::<(Entity, &RemotePlayer)>();

@@ -10,12 +10,15 @@ use civbb_audio::clip::Clip;
 use civbb_audio::mixer::mixer;
 use civbb_client::frame::{self, Runtime};
 use civbb_client::package::Package;
+use civbb_client::player::{Input, Player};
 use civbb_client::sounds::AvatarSounds;
+use civbb_client::toys::Toys;
 use civbb_client::{Island, Model};
 use civbb_core::math::Pose;
 use civbb_format::animator::{Curve, Key, MeshProperty, Target};
 use civbb_format::audio::{AudioSource, Rolloff};
 use civbb_format::material::{MaterialField, MaterialModel, TextureSlot};
+use civbb_protocol::thing::Item;
 
 /// The system allocator, counting allocations made on the current thread.
 struct Counting;
@@ -237,4 +240,47 @@ fn sounds_do_not_allocate_after_warm_up() {
         runtime.step(1.0 / 90.0);
     }
     assert_eq!(allocations() - before, 0, "heap allocations in 200 frames");
+}
+
+/// Six things of the toy box (ADR 0222): the player walks with one in a hand, and the other hand would take the nearest.
+#[test]
+fn things_do_not_allocate_after_warm_up() {
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_toys(None);
+    runtime.world.insert_resource(Toys::offering(vec![Item {
+        package: [1; 32],
+        name: "Box".into(),
+    }]));
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    for _ in 0..6 {
+        runtime.world.resource_mut::<Toys>().make(0);
+        runtime.step(1.0 / 90.0);
+    }
+    runtime.step(1.0 / 90.0);
+    runtime.world.resource_mut::<Input>().take[1] = true;
+    runtime.world.resource_mut::<Input>().forward = 0.1;
+    for _ in 0..30 {
+        runtime.step(1.0 / 90.0);
+    }
+    let held = |runtime: &Runtime| {
+        let toys = runtime.world.resource::<Toys>();
+        assert_eq!(toys.targets().map(|t| t.is_some()), [true, false]);
+        let things = toys.things(None).expect("without a node");
+        (things
+            .all
+            .values()
+            .filter(|t| matches!(t.spot, civbb_protocol::thing::Spot::Held { .. })))
+        .count()
+    };
+    assert_eq!(held(&runtime), 1);
+    let before = allocations();
+    for _ in 0..200 {
+        runtime.step(1.0 / 90.0);
+    }
+    assert_eq!(allocations() - before, 0, "heap allocations in 200 frames");
+    assert_eq!(held(&runtime), 1);
 }

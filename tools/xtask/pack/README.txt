@@ -14,7 +14,7 @@ JOINING A FRIEND
 3. Double-click join.cmd. If Windows says it protected your PC: "More info", "Run anyway" (we are too small to be known).
 4. Type the address your friend told you, and the number of your avatar. Enter takes what you chose last time.
 
-Walk: W A S D, jump: Space, look: drag with the mouse. Hold T to talk. Tab opens the menu: volume, microphone, mirror.
+Walk: W A S D, jump: Space, look: drag with the mouse. Hold T to talk. Tab opens the menu: volume, microphone, mirror, items.
 In VR: start your headset's software first and answer y to "In the headset?". The window's title says whether you are
 connected. Close the window to leave.
 
@@ -37,8 +37,15 @@ anybody. The same goes for a key file without .pub.
 
 THINGS TO HOLD
 
-The folder shared\items is the toy box: what is in it, everybody can spawn, hold and hand over. A few things are in it. The
-host can add more, up to 64. You need a model as a .glb file (Blender exports it as glTF 2.0) as large as the real thing,
+Open the menu (Tab, in VR the left menu button) and choose something on the page "Items": it appears in front of you. The thing you
+would take has a white ring. Q takes it with the left hand, R with the right; the same key again puts it down. On a gamepad
+these are the shoulder buttons. In VR, point at it or touch it and close your hand; open it to put it down.
+
+To hand something over, the other one takes it while you hold it: an orange ring appears. Let go, and they have it.
+
+"Put away what I hold" makes it disappear, "Clear all" everything; only the host has that. Everybody can have 8 things out.
+
+The folder shared\items is the toy box. A few things are in it. The host can add more, up to 64. You need a model as a .glb file (Blender exports it as glTF 2.0) as large as the real thing,
 upright, and seen from its front in Blender's front view.
 
 1. Put the model, say mug.glb, into the CIVBB folder, and beside it a text file mug.toml:

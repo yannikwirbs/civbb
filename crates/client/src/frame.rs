@@ -23,11 +23,13 @@ use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::microphone::microphone_system;
 use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
-use crate::package::Handle;
+use crate::package::{self, Handle, Package};
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::sounds::{AvatarSounds, sounds_system};
 use crate::spawn::return_system;
 use crate::touch::touch_system;
+use crate::toys::reach::reach_system;
+use crate::toys::{self, Toy, Toys, marks_system, things_system};
 use crate::tracking::{Scripted, Trackers, scripted_system, trackers_system};
 use crate::voice::{self, Voice, mouth_system, voice_system};
 use crate::vr::{Haptics, HeadsetPoses, Vr, stage_system, vr_system};
@@ -113,9 +115,9 @@ impl Default for Permits {
 #[derive(Resource)]
 pub struct Workers(pub Arc<jobs::Pool>);
 
-/// The island step of [`Step::Avatars`]: one job per island; replaces the frame's [`Counters`].
+/// The island step of [`Step::Avatars`]: one job per island that is not a thing; replaces the frame's [`Counters`].
 fn islands_system(
-    mut q: Query<&mut Island>,
+    mut q: Query<&mut Island, Without<Toy>>,
     dt: Res<Dt>,
     workers: Res<Workers>,
     mut counters: ResMut<Counters>,
@@ -164,6 +166,8 @@ pub struct Runtime {
     spawned: u64,
     /// The packages remote players are shown with, once [`Runtime::add_remotes`] made them.
     library: Option<Library>,
+    /// The packages things are shown with, once [`Runtime::add_toys`] made them.
+    toys: Option<Library>,
 }
 
 impl Default for Runtime {
@@ -192,6 +196,7 @@ impl Runtime {
             order: Vec::new(),
             spawned: 0,
             library: None,
+            toys: None,
         }
     }
 
@@ -323,6 +328,28 @@ impl Runtime {
         (self.schedule).add_systems(remote_system.after(network_system).in_set(Step::NetworkApply));
     }
 
+    /// Shows the things of the toy box and lets the player make, take and hand them over (ADR 0222; after [`Self::add_menu`] and,
+    /// for a node's things, [`Self::add_network`]): between frames an island per thing, showing its package from `folder`, in
+    /// `PosesIn` what the hands do, in `Avatars` the things' own step after their holders', in `Extract` the marks. Without a node
+    /// the box has what is in the folder.
+    pub fn add_toys(&mut self, folder: Option<toys::Folder>) {
+        let load = folder.clone().map(|f| package::item_finder(f.dir, f.keys));
+        let unknown = Package::new(civbb_corpus::items::unknown(), Vec::new());
+        self.toys = Some(Library::new(unknown, load));
+        self.world.insert_resource(Toys::new(folder));
+        let reach = (reach_system.after(player_system).after(trackers_system)).after(stage_system);
+        self.schedule.add_systems((
+            reach.in_set(Step::PosesIn),
+            things_system.after(islands_system).in_set(Step::Avatars),
+            marks_system.before(extract_system).in_set(Step::Extract),
+        ));
+    }
+
+    /// The packages things are shown with, once added.
+    pub fn items_mut(&mut self) -> Option<&mut Library> {
+        self.toys.as_mut()
+    }
+
     /// The packages remote players are shown with, once added.
     pub fn library_mut(&mut self) -> Option<&mut Library> {
         self.library.as_mut()
@@ -359,6 +386,10 @@ impl Runtime {
         if let Some(mut library) = self.library.take() {
             remote::sync(self, &mut library);
             self.library = Some(library);
+        }
+        if let Some(mut library) = self.toys.take() {
+            toys::sync(self, &mut library);
+            self.toys = Some(library);
         }
         profile::frame_mark();
         *self.world.resource::<Counters>()

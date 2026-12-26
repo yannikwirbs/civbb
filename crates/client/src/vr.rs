@@ -161,6 +161,22 @@ pub fn curled(fingers: &Fingers) -> [bool; 5] {
     [fingers.thumb, index, grip, grip, grip]
 }
 
+/// A closed hand opens when its grip is let go to here: a little less than [`CURLED`], so that a trembling hand drops nothing.
+const OPENED: f32 = 0.3;
+
+/// Whether a hand is closed as around something, by the controller's grip or the three fingers that hold: all of them close it, and
+/// all have to open again. As it was where neither is known, as when tracking is lost.
+fn closed(was: bool, fingers: Option<&Fingers>, tracked: Option<&[f32; civbb_anim::muscle::HAND]>) -> bool {
+    match (fingers, tracked) {
+        (Some(f), _) => f.squeeze >= if was { OPENED } else { CURLED },
+        (None, Some(muscles)) => {
+            let curled = &hands::curled(muscles)[2..];
+            curled.iter().filter(|c| **c).count() >= if was { 1 } else { curled.len() }
+        }
+        (None, None) => was,
+    }
+}
+
 /// The yaw a device in tracking space points in: 0 when its forward (OpenXR's -Z) is the avatar's, positive to the left.
 fn heading(rot: Quat) -> f32 {
     let [x, _, z] = rotate(rot, [0.0, 0.0, -1.0]);
@@ -298,6 +314,8 @@ pub(crate) fn vr_system(
         (None, Some(f)) => (gesture(curled(&f)), f.trigger),
         (None, None) => (0, 0.0),
     });
+    let was = input.grips.unwrap_or_default();
+    input.grips = Some([0, 1].map(|h| closed(was[h], poses.fingers[h].as_ref(), tracked[h].as_ref())));
     input.gestures = hands.map(|h| h.0);
     input.weights = Some(hands.map(|h| h.1));
     vr.pad.apply(&mut input, dt.0, true);

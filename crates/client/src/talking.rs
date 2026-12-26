@@ -64,19 +64,23 @@ pub(crate) fn draw(talkers: &[Talker], out: &mut Vec<Vertex>) {
         if !talker.heard {
             list.line([-0.6, -0.6], [0.6, 0.6], 0.16, [0.8, 0.03, 0.03, 1.0]);
         }
-        let [right, up] = talker.axes;
-        out.extend(list.vertices.iter().map(|v| {
-            let [x, y, z] = add(talker.at, sub(scale(right, v.pos[0]), scale(up, v.pos[1])));
-            Vertex {
-                pos: [x, y],
-                uv: [0.0; 2],
-                color: v.color,
-                texture: NO_TEXTURE,
-                space: WORLD,
-                depth: z,
-            }
-        }));
+        face(&list, talker.at, talker.axes, out);
     }
+}
+
+/// Appends `list` in the world: its origin at `at`, one to its right and one upwards as `axes` say, in plain colours.
+pub(crate) fn face(list: &DrawList, at: Vec3, [right, up]: [Vec3; 2], out: &mut Vec<Vertex>) {
+    out.extend(list.vertices.iter().map(|v| {
+        let [x, y, z] = add(at, sub(scale(right, v.pos[0]), scale(up, v.pos[1])));
+        Vertex {
+            pos: [x, y],
+            uv: [0.0; 2],
+            color: v.color,
+            texture: NO_TEXTURE,
+            space: WORLD,
+            depth: z,
+        }
+    }));
 }
 
 #[cfg(test)]

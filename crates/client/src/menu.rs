@@ -3,8 +3,9 @@
 //! into the [`Overlay`] that the extract step hands to the renderer. The client appends its own locomotion page (ADR
 //! 0121): floor poses and flight, set on the [`Player`], and the comfort settings (ADR 0131). In VR the pointing
 //! controller ticks when the pointer moves onto another sector and pulses on a press (ADR 0133); its ray and the hit
-//! are drawn (ADR 0145). A page after that one holds what concerns voices ([`voice`], ADR 0172).
+//! are drawn (ADR 0145). Pages after that one hold what concerns voices ([`voice`], ADR 0172) and things ([`items`], ADR 0222).
 
+mod items;
 mod voice;
 
 use std::f32::consts::TAU;
@@ -30,6 +31,8 @@ use crate::mirror::Mirror;
 use crate::net::remote::RemotePlayer;
 use crate::player::{FloorPose, Player, RESIZE, WorldRules};
 use crate::talking::Talker;
+use crate::toys::Toys;
+use crate::toys::marks::Mark;
 use crate::vr::{CURLED, Haptics, HeadsetPoses, Vr};
 
 /// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
@@ -77,6 +80,7 @@ pub struct ExpressionMenu {
     fonts: Option<JoinHandle<Text>>,
     writes: Writes,
     voice: voice::Page,
+    items: items::Page,
     /// The avatar's menu with the client's pages, and what it was built for: package id, floor poses, flight, VR.
     menu: Option<Menu>,
     built: Option<(u64, bool, bool, bool)>,
@@ -282,6 +286,8 @@ pub struct Overlay {
     pub microphone: Option<bool>,
     /// The marks above the heads of those who talk ([`crate::talking`]).
     pub talkers: Vec<Talker>,
+    /// The marks on things ([`crate::toys::marks`]).
+    pub marks: Vec<Mark>,
 }
 
 /// The menu system of [`civbb_core::schedule::Step::PosesIn`]: opens, closes and drives the player avatar's menu
@@ -293,7 +299,7 @@ pub(crate) fn menu_system(
     (rules, headset, mut vr): (Res<WorldRules>, Option<Res<HeadsetPoses>>, Option<ResMut<Vr>>),
     mut q: Query<(&Shows, &mut Island, Option<&RemotePlayer>)>,
     mut controls: voice::Controls,
-    mut overlay: ResMut<Overlay>,
+    (mut overlay, mut toys): (ResMut<Overlay>, Option<ResMut<Toys>>),
     mut mirror: Option<ResMut<Mirror>>,
 ) {
     let m = &mut *menu;
@@ -335,7 +341,8 @@ pub(crate) fn menu_system(
     if m.built != built {
         m.voice.release();
     }
-    if m.voice.refresh(&mut controls) || m.built != built {
+    let changed = m.items.refresh(toys.as_deref(), controls.net.as_deref());
+    if m.voice.refresh(&mut controls) || changed || m.built != built {
         let own = (shows.0.avatar.avatar()).and_then(|r| r.expressions.as_ref());
         let mut root = with_locomotion(
             own.map(|x| &x.menu),
@@ -347,6 +354,8 @@ pub(crate) fn menu_system(
         );
         root.controls
             .extend(m.voice.build(first + LOCOMOTION as EntryIndex, &controls));
+        let items = (m.items).build(first + ITEMS, toys.as_deref(), controls.net.as_deref());
+        root.controls.extend(items);
         (m.menu, m.built) = (Some(root), built);
     }
     let Some(page) = &m.menu else {
@@ -402,6 +411,7 @@ pub(crate) fn menu_system(
                 4 => mirror.iter_mut().for_each(|m| m.toggle()),
                 _ => {}
             },
+            Some(ITEMS) => toys.iter_mut().for_each(|toys| items::apply(v, toys)),
             Some(p) => m.voice.apply(p - LOCOMOTION as EntryIndex, v, &mut controls),
         }
     }
@@ -417,10 +427,13 @@ pub(crate) fn menu_system(
         .and_then(|(panel, h)| Some(panel.ray(h.0.aims[m.hand].as_ref()?, h.0.head.as_ref()?)));
 }
 
-/// Entries of the locomotion page after the island's own: floor pose, flight, vignette, seated, one-handed, sizes.
-pub const LOCOMOTION: usize = 6;
+/// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed and sizes, then
+/// [`ITEMS`].
+pub const LOCOMOTION: usize = 7;
+/// Of them, the items page's.
+const ITEMS: EntryIndex = 6;
 
-/// The parameters the menu reads: the island's, then the locomotion page's [`LOCOMOTION`] entries.
+/// The parameters the menu reads: the island's, then [`LOCOMOTION`] entries.
 fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfort, vr: Option<&Vr>) {
     params.clear();
     params.extend_from_slice(island.params());
@@ -431,6 +444,7 @@ fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfo
         comfort.vignette,
         flag(vr.is_some_and(|v| v.seated)),
         vr.and_then(|v| v.one_handed).map_or(0.0, |h| h as f32 + 1.0),
+        0.0,
         0.0,
     ]);
 }

@@ -135,6 +135,7 @@ fn view(connect: Connect, path: PathBuf, talker: PlayerId, viewers: &AtomicUsize
         talk: Talk::Off,
         sounds: None,
         find: Some(find),
+        items: None,
     };
     let (mut report, mut done, start) = (Report::default(), false, Instant::now());
     let ran = run_watched(cfg, 64, 64, |runtime: &mut Runtime| {
