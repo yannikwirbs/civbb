@@ -22,3 +22,7 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - A test hub's folder is named by process number, and Windows gives those again: close a `rusqlite::Connection` before the `Server` is
   dropped, or the folder stays (#289, #301).
 - `fetch::loader` writes to the cache after the avatar is shown: tests wait for the file (`Cache::wait` in `hub/tests/fetch.rs`, #289).
+- A control queue fills only after the client's stream window (1.25 MB by default): a test of a full queue needs a client with a small
+  `stream_receive_window` (#304).
+- `hub/tests/removal.rs` has a real node in the hub's tests; `hub/tests/node.rs` is the stand-in (#295).
+- In the hub's `tidy.rs` instances close before accounts are removed, or who was in a closing one hears `Token` instead of `Closed` (#295).
