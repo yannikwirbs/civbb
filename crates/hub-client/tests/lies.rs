@@ -1,0 +1,156 @@
+//! What a hub answers that is damaged or wants to do harm: the client gives none of it to its caller (#305).
+
+use std::fmt::Debug;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+
+use civbb_hub_client::{Error, Hub};
+use civbb_protocol::InstanceId;
+use ed25519_dalek::SigningKey;
+use serde_json::{Value, json};
+
+const ID: &str = "000102030405060708090a0b0c0d0e0f";
+
+/// A client of a hub that signs everybody in and gives this answer to everything else.
+fn hub(head: &str, body: String) -> Hub {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let head = head.to_owned();
+    // Runs until the test's process ends.
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let (head, body) = match asked(&stream).as_str() {
+                "/v1/challenges" => ("201 X", r#"{"challenge":"c"}"#),
+                "/v1/sessions" => ("201 X", r#"{"token":"t"}"#),
+                _ => (head.as_str(), body.as_str()),
+            };
+            let length = body.len();
+            // Fails when the client has read enough.
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {head}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            );
+        }
+    });
+    Hub::new(&url, SigningKey::from_bytes(&[1; 32])).unwrap()
+}
+
+/// Reads a request; its path.
+fn asked(stream: &TcpStream) -> String {
+    let mut reader = BufReader::new(stream);
+    let (mut first, mut length) = (String::new(), 0);
+    reader.read_line(&mut first).unwrap();
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap() < 3 {
+            break;
+        }
+        if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+            length = n.trim().parse().unwrap();
+        }
+    }
+    reader.read_exact(&mut vec![0; length]).unwrap();
+    first.split(' ').nth(1).unwrap_or_default().to_owned()
+}
+
+fn says(answer: Value) -> Hub {
+    hub("200 X", answer.to_string())
+}
+
+/// Why an answer is none.
+fn no_hub<T: Debug>(answer: Result<T, Error>) -> String {
+    match answer {
+        Err(e @ Error::NoHub(_)) => e.to_string(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The answer with what it needs to join instance 7, and one field of it changed.
+fn ticket(field: &str, value: Value) -> Hub {
+    let mut token = [0; 152];
+    token[40] = 7;
+    let mut all = json!({
+        "token": civbb_protocol::hex::encode(&token), "expires_in": 60, "address": "node.example.org:7777", "certificate": "00ff",
+    });
+    all[field] = value;
+    says(all)
+}
+
+#[test]
+fn accounts_have_ids_and_plain_names() {
+    let account = |id: &str, name: &str| says(json!({ "id": id, "name": name })).account();
+    assert_eq!(account(ID, "Anna_9").unwrap().name, "Anna_9");
+    for id in ["", "../account", &ID[2..], &ID.to_uppercase()] {
+        assert!(no_hub(account(id, "Anna")).contains("id of an account"), "{id}");
+    }
+    let long = "a".repeat(21);
+    for name in ["", "A\u{1b}[2J", "Ann\u{430}", "An\u{202e}na", &long] {
+        assert!(no_hub(account(ID, name)).contains("name of an account"), "{name:?}");
+    }
+}
+
+#[test]
+fn lists_and_answers_end() {
+    let friend = json!({ "account": { "id": ID, "name": "Anna" }, "state": "friends" });
+    let friends = |n| says(json!({ "friends": vec![friend.clone(); n] })).friends();
+    assert_eq!(friends(10_000).unwrap().len(), 10_000);
+    assert!(no_hub(friends(10_001)).contains("entries"));
+    // Longer than what the client reads.
+    let long = hub("200 X", format!("{{}}{}", " ".repeat(5 << 20)));
+    assert!(no_hub(long.instances()).contains("bytes"));
+
+    // Nor does its text fill the screen or turn it.
+    let bad = says(json!({ "friends": [{ "account": { "id": ID, "name": "Anna" }, "state": "\u{1b}".repeat(9999) }] }));
+    let error = no_hub(bad.friends());
+    assert!(error.len() < 400 && !error.contains('\u{1b}'), "{error}");
+}
+
+#[test]
+fn instances_have_ids_and_short_names_of_nodes() {
+    let instance = |id: &str, node: &str| {
+        let owner = json!({ "id": ID, "name": "Anna" });
+        says(json!({ "id": id, "owner": owner, "node": node })).open_instance()
+    };
+    let good = instance("000000000000000a", &"n\n".repeat(999)).unwrap();
+    assert_eq!((good.id, good.node), (InstanceId(10), "n ".repeat(150)));
+    assert!(no_hub(instance("a", "home")).contains("id of an instance"));
+    for code in ["", "AB\r\nCD", "AB#CD", &"A".repeat(65)] {
+        let link = says(json!({ "code": code })).link(InstanceId(7), 1, Duration::from_secs(1));
+        assert!(no_hub(link).contains("code of its link"), "{code:?}");
+    }
+}
+
+#[test]
+fn a_ticket_is_for_the_instance_asked_for_and_a_node() {
+    let seven = InstanceId(7);
+    let good = ticket("expires_in", json!(60)).ticket(seven).unwrap();
+    assert_eq!(
+        (good.address.as_str(), good.certificate),
+        ("node.example.org:7777", vec![0, 255])
+    );
+    let good = ticket("address", json!("[::1]:7777")).ticket(seven).unwrap();
+    assert_eq!(good.address, "[::1]:7777");
+    for (field, value, why) in [
+        ("token", "00".repeat(152), "another instance"),
+        ("token", "00".repeat(151), "token is none"),
+        ("certificate", "0".into(), "certificate"),
+        ("certificate", "00".repeat(16 * 1024 + 1), "certificate"),
+        ("address", "node.example.org".into(), "address"),
+        ("address", "node.example.org:0".into(), "address"),
+        ("address", ":7777".into(), "address"),
+        ("address", "a b:7777".into(), "address"),
+        ("address", format!("{}:7777", "a".repeat(256)), "address"),
+    ] {
+        let error = no_hub(ticket(field, json!(value)).ticket(seven));
+        assert!(error.contains(why), "{field}: {error}");
+    }
+}
+
+#[test]
+fn nobody_is_told_to_wait_for_ever() {
+    let head = format!("429 X\r\nRetry-After: {}", u64::MAX);
+    let error = hub(&head, r#"{"error":"rate"}"#.into()).account().unwrap_err();
+    assert_eq!(error.again(), Some(Duration::from_secs(60 * 60)));
+}

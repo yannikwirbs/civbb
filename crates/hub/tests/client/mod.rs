@@ -261,12 +261,7 @@ impl Device {
     }
 
     pub fn register(&self, invite: &str, challenge: &str) -> Request<'static> {
-        self.register_at(HOST, invite, challenge)
-    }
-
-    /// Makes an account at the hub with this host.
-    pub fn register_at(&self, host: &str, invite: &str, challenge: &str) -> Request<'static> {
-        let lines = ["civbb-hub new account v1", host, challenge, &self.name, invite];
+        let lines = ["civbb-hub new account v1", HOST, challenge, &self.name, invite];
         Request::new("POST", "/v1/accounts").body(json!({
             "name": self.name,
             "invite": invite,
