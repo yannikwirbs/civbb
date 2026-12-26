@@ -11,9 +11,11 @@ pub mod dev;
 mod door;
 mod instance;
 mod interest;
+pub mod items;
 pub mod manager;
 mod metrics;
 pub mod secret;
+mod things;
 mod validate;
 mod voice;
 
@@ -24,10 +26,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use civbb_protocol::InstanceId;
+use civbb_protocol::thing::{Item, MAX_ITEM_NAME, MAX_ITEMS};
 use civbb_protocol::token::VerifyingKey;
 pub use connection::{GRACE, JOIN};
 use door::Door;
 pub use instance::PlayerInfo;
+use instance::Rules;
 use manager::{Limits, Manager};
 use quinn::rustls::pki_types::CertificateDer;
 pub use validate::Dropped;
@@ -46,6 +50,8 @@ pub struct Config {
     pub max_players: usize,
     /// Whether the instances' worlds allow flying (ADR 0147); a server setting until worlds carry the rule.
     pub flight: bool,
+    /// What players may spawn (ADR 0217), as [`items::read`] finds it: at most [`MAX_ITEMS`].
+    pub items: Vec<Item>,
     /// The file its certificate and private key are kept in, made at the first start; a new certificate every time without
     /// one ([`dev::server_config`]).
     pub identity: Option<PathBuf>,
@@ -57,13 +63,14 @@ pub struct Config {
 }
 
 impl Default for Config {
-    /// All interfaces, port 7777, no instance, a new certificate, no hub.
+    /// All interfaces, port 7777, no instance, no items, a new certificate, no hub.
     fn default() -> Self {
         Config {
             listen: SocketAddr::from(([0, 0, 0, 0], 7777)),
             instances: Vec::new(),
             max_players: MAX_PLAYERS,
             flight: false,
+            items: Vec::new(),
             identity: None,
             hub: None,
             limits: Limits::default(),
@@ -97,12 +104,21 @@ impl Clock {
 impl Node {
     /// Binds the endpoint, opens the instances and accepts connections on the current Tokio runtime.
     pub fn start(config: Config) -> io::Result<Node> {
+        // What the protocol could not say.
+        if config.items.len() > MAX_ITEMS || config.items.iter().any(|i| i.name.len() > MAX_ITEM_NAME) {
+            return Err(io::Error::other("too many items, or one with too long a name"));
+        }
         let (certificate, server) = dev::server_config(config.identity.as_deref())?;
         let endpoint = quinn::Endpoint::server(server, config.listen)?;
         let addr = endpoint.local_addr()?;
         let clock = Clock(Instant::now());
         let door = config.hub.map(|hub| Door::new(hub, &certificate, clock)).transpose()?;
-        let manager = Arc::new(Manager::new(config.limits, config.max_players, config.flight, door));
+        let rules = Rules {
+            max_players: config.max_players,
+            flight: config.flight,
+            items: config.items.into(),
+        };
+        let manager = Arc::new(Manager::new(config.limits, rules, door));
         for id in config.instances {
             (manager.open(id, None)).map_err(|e| io::Error::other(format!("instance {}: {e:?}", id.0)))?;
         }

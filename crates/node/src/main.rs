@@ -13,7 +13,7 @@ use settings::{Admin, Settings};
 
 const USAGE: &str = "usage:
   civbb-node serve [--config <node.toml>] [--listen <addr:port>] [--instance <id>]... [--max-players N] [--flight]
-                   [--identity <file.pem>] [--cert <out.der>]
+                   [--items <folder>] [--identity <file.pem>] [--cert <out.der>]
   civbb-node instances                     [--config <node.toml>]
   civbb-node players <instance>            [--config <node.toml>]
   civbb-node open <instance> [--max-players N] [--config <node.toml>]
@@ -24,8 +24,9 @@ serve listens on --listen (default 0.0.0.0:7777) with the self-signed certificat
 start (default: node.pem in %LOCALAPPDATA%\\CIVBB, on other systems in ~/.local/share/civbb). That file also holds the
 private key: give it to nobody. --cert writes the certificate alone, as DER, for clients to trust. The node opens each
 --instance for up to --max-players (default 80); without a config file and --instance it opens instance 1. --flight lets
-players fly (the client's test world allows it); without it the node drops flying movement. Flags win over the config
-file, whose settings crates/node/node.example.toml lists.
+players fly (the client's test world allows it); without it the node drops flying movement. --items is a folder of
+item packages (.civpkg), read at the start, which players may spawn; whoever plays on this PC may clear them all. Flags win over
+the config file, whose settings crates/node/node.example.toml lists.
 
 The other commands talk to the running node whose config file (default node.toml) has an [admin] section.";
 

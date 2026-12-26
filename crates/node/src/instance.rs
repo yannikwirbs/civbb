@@ -1,5 +1,6 @@
 //! One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
-//! every tick acknowledged and relayed to the players they are due for, against each one's acknowledged state.
+//! every tick acknowledged and relayed to the players they are due for, against each one's acknowledged state. What becomes of
+//! things is decided in [`things`](crate::things).
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use civbb_protocol::pose::{self, Pose, Update};
+use civbb_protocol::thing::{Item, Request};
 use civbb_protocol::{
     AccountId, AvatarId, Identity, InstanceId, Message, PlayerId, Refusal, SeatKey, ServerControl, ServerDatagram,
 };
@@ -17,11 +19,23 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 use crate::interest::{Rate, TICK};
 use crate::manager::Seats;
 use crate::metrics::Metrics;
+use crate::things::{Change, Stand, Table, is_host};
 use crate::validate::{self, Bucket, Climb, Reason};
 use crate::voice;
 
 /// QUIC application close code for a client that doesn't take in its control messages.
 pub const CLOSE_SLOW: u32 = 2;
+
+/// What holds in an instance.
+#[derive(Debug, Clone)]
+pub struct Rules {
+    /// Players at most.
+    pub max_players: usize,
+    /// Whether its world allows flying.
+    pub flight: bool,
+    /// What may be spawned.
+    pub items: Arc<[Item]>,
+}
 
 /// Who asks to join.
 pub struct Guest {
@@ -90,6 +104,13 @@ pub enum Event {
         seat: Seat,
         /// The avatar.
         avatar: AvatarId,
+    },
+    /// A player asks for something to be done with the things here.
+    Thing {
+        /// Who.
+        seat: Seat,
+        /// What.
+        request: Request,
     },
     /// A player left, or has not come back in time.
     Leave {
@@ -184,6 +205,13 @@ impl Player {
         }
     }
 
+    /// Tells what became of things.
+    fn tell_change(&self, change: &Change) {
+        for m in change.messages() {
+            self.tell(m);
+        }
+    }
+
     /// Who it is to the others.
     fn who(&self) -> Identity {
         self.account.map_or_else(|| self.key.identity(), |a| Identity(a.0))
@@ -205,6 +233,11 @@ impl Player {
     /// Where it stands, once it said so.
     fn place(&self) -> Option<[f32; 3]> {
         self.newest.as_ref().map(|n| n.pose.root_metres())
+    }
+
+    /// Whether it may clear the things of all.
+    fn hosts(&self) -> bool {
+        is_host(self.conn.remote_address().ip())
     }
 
     /// Sends a datagram. Datagrams past QUIC's send buffer replace older ones; the node holds nothing for a slow
@@ -300,18 +333,22 @@ fn sits(players: &mut BTreeMap<PlayerId, Player>, seat: Seat) -> Option<&mut Pla
     players.get_mut(&seat.player).filter(|p| p.join == seat.join)
 }
 
-/// Runs the instance until [`Event::Close`]; `flight` is whether its world allows flying, `count` is kept at the number
-/// of players, each of whom has one of the node's `seats`.
+/// Where a player stands, for what it does with things; `None` until it has sent a pose.
+fn stand(players: &BTreeMap<PlayerId, Player>, id: PlayerId) -> Option<Stand> {
+    Some(Stand::of(&players.get(&id)?.newest.as_ref()?.pose))
+}
+
+/// Runs the instance until [`Event::Close`]; `count` is kept at the number of players, each of whom has one of the node's `seats`.
 pub async fn run(
     id: InstanceId,
-    max_players: usize,
-    flight: bool,
+    rules: Rules,
     mut events: mpsc::Receiver<Event>,
     metrics: Arc<Metrics>,
     count: Arc<AtomicUsize>,
     seats: Seats,
 ) {
     let counters = &metrics.dropped;
+    let mut table = Table::new(rules.items.len());
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let (mut next, mut joins) = (0u16, 0u64);
     let start = tokio::time::Instant::now();
@@ -370,7 +407,7 @@ pub async fn run(
                     None => {
                         let place = if !guest.new {
                             Err(Refusal::Token)
-                        } else if players.len() >= max_players.min(usize::from(u16::MAX)) {
+                        } else if players.len() >= rules.max_players.min(usize::from(u16::MAX)) {
                             Err(Refusal::Full)
                         } else {
                             seats.take().ok_or(Refusal::Full)
@@ -436,6 +473,14 @@ pub async fn run(
                         });
                     }
                 }
+                // One message each, however many there are, so that they fit the queue beside the players.
+                if !rules.items.is_empty() {
+                    player.tell(ServerControl::Items {
+                        host: player.hosts(),
+                        items: rules.items.to_vec(),
+                    });
+                }
+                player.tell_change(&table.all());
                 players.insert(you, player);
                 count.store(players.len(), Relaxed);
                 let _ = reply.send(Ok(Seat {
@@ -459,7 +504,7 @@ pub async fn run(
                     None => Climb::at(&pose),
                     Some(old) => {
                         let climb = sender.climb.step(old, &pose);
-                        let unseen = sender.back && climb.is_none() && !flight;
+                        let unseen = sender.back && climb.is_none() && !rules.flight;
                         if unseen || validate::too_fast(old, &pose, sender.moved.elapsed()) {
                             if !sender.teleports.take(1.0) {
                                 counters.count(Reason::Speed);
@@ -468,7 +513,7 @@ pub async fn run(
                             Climb::at(&pose)
                         } else if let Some(climb) = climb {
                             climb
-                        } else if flight {
+                        } else if rules.flight {
                             Climb::at(&pose)
                         } else {
                             counters.count(Reason::Flight);
@@ -532,6 +577,15 @@ pub async fn run(
                     }
                 }
             }
+            Event::Thing { seat, request } => {
+                let Some(host) = sits(&mut players, seat).map(|p| p.hosts()) else {
+                    continue;
+                };
+                match table.ask(seat.player, host, &request, |id| stand(&players, id)) {
+                    Ok(change) => players.values().for_each(|p| p.tell_change(&change)),
+                    Err(truth) => players[&seat.player].tell_change(&truth),
+                }
+            }
             Event::Close => return,
             Event::List { reply } => {
                 let list = players.iter().map(|(&player, p)| PlayerInfo {
@@ -546,10 +600,13 @@ pub async fn run(
             Event::Leave { seat } => {
                 let player = seat.player;
                 if sits(&mut players, seat).is_some() {
+                    let change = table.leave(player, |id| stand(&players, id));
                     players.remove(&player);
                     count.store(players.len(), Relaxed);
                     for p in players.values_mut() {
                         p.relays.remove(&player);
+                        // First, so that no thing is ever in the hand of nobody.
+                        p.tell_change(&change);
                         p.tell(ServerControl::PlayerLeft { player });
                     }
                 }

@@ -9,7 +9,7 @@ use civbb_protocol::{ClientControl, InstanceId, Refusal};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
 use crate::door::Door;
-use crate::instance::{self, Event, Guest, PlayerInfo};
+use crate::instance::{self, Event, Guest, PlayerInfo, Rules};
 use crate::metrics::Metrics;
 
 /// Events queued for one instance; poses past it are dropped, joins and leaves wait.
@@ -92,16 +92,15 @@ pub struct Manager {
     instances: Mutex<BTreeMap<InstanceId, Instance>>,
     limits: Limits,
     seats: Seats,
-    /// Players per instance at most.
-    pub(crate) max_players: usize,
-    flight: bool,
+    /// Those of every instance, unless one is opened for fewer players.
+    pub(crate) rules: Rules,
     /// Checks join tokens, on a node of a hub.
     pub(crate) door: Option<Door>,
     pub(crate) metrics: Arc<Metrics>,
 }
 
 impl Manager {
-    pub(crate) fn new(mut limits: Limits, max_players: usize, flight: bool, door: Option<Door>) -> Manager {
+    pub(crate) fn new(mut limits: Limits, rules: Rules, door: Option<Door>) -> Manager {
         limits.players = limits.players.min(Semaphore::MAX_PERMITS);
         let metrics = Arc::<Metrics>::default();
         Manager {
@@ -112,8 +111,7 @@ impl Manager {
                 metrics: metrics.clone(),
             },
             limits,
-            max_players,
-            flight,
+            rules,
             door,
             metrics,
         }
@@ -136,14 +134,16 @@ impl Manager {
         {
             return Err(OpenError::Full);
         }
-        let max_players = max_players.unwrap_or(self.max_players).min(self.max_players);
+        let max_players = max_players.unwrap_or(usize::MAX).min(self.rules.max_players);
         let (events, queue) = mpsc::channel(INSTANCE_QUEUE);
         let players = Arc::new(AtomicUsize::new(0));
         let metrics = self.metrics.clone();
         tokio::spawn(instance::run(
             id,
-            max_players,
-            self.flight,
+            Rules {
+                max_players,
+                ..self.rules.clone()
+            },
             queue,
             metrics,
             players.clone(),

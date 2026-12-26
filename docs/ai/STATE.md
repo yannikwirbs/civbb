@@ -859,7 +859,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   pause, a gap in both is loss. `--voice push|open`, key T; sets `Voice` and `MuteSelf`. About 65 ms capture to mixer on
   loopback (`crates/client/tests/voice.rs`). The voice thread owns the mixer's `Control`; #226 has to share it.
 
-- `civbb-protocol` (ADR 0137, spec `docs/spec/protocol.md`): version 1, hand-written bounded canonical codec
+- `civbb-protocol` (ADR 0137, spec `docs/spec/protocol.md`): hand-written bounded canonical codec
   (`wire::Reader`, varints minimal, no trailing bytes), `ClientControl`/`ServerControl` framed on one bidirectional
   control stream the client opens (`frame`, 16 KiB max), `ClientDatagram`/`ServerDatagram` (poses and acks).
   `pose` (ADR 0139): integer-quantised `Pose` (root, heading, 7 goals, 4 bends, fingers, eyes (ADR 0177: `Option<Eyes>`,
@@ -867,7 +867,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   ≤ 128 B), `Update` carries changed fields against the state `back` updates earlier (0 = full), `pose::Sender` /
   `pose::Receiver` keep 64 states; sizes 153 B full 10-point, 122 moving, 57 3-point, 46 desktop (with the 4-byte
   sample time, ADR 0148). `Ping { time }` / `Pong { time, server }` on the control stream; pose datagrams and the
-  snapshot pose carry `time: u32`, the low bits of the server time in µs at sampling. ALPN `civbb`; `negotiate` accepts `OLDEST..=VERSION` (both 1). Golden bytes and a
+  snapshot pose carry `time: u32`, the low bits of the server time in µs at sampling. ALPN `civbb`; `negotiate` accepts `OLDEST..=VERSION`. Golden bytes and a
   mutation test in `tests/golden.rs`; fuzz target `protocol_decode` (decoded messages must re-encode identically).
 - `civbb-node` (ADR 0138, AGPL-3.0-only): `Node::start(Config)` on a Tokio runtime, self-signed dev certificate
   (`dev::server_config`, `dev::client_config` for test clients, server name `localhost`); `connection::serve` per
@@ -920,6 +920,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   client is `tests/client/mod.rs`.
   Load test (#190): `benches/load.rs`, numbers in `docs/load-test.md` (80 players: 10.5 MB/s, 0.38 cores; one crowd
   16.6 MB/s, #219).
+- Things (#297, ADR 0217): `protocol::thing` (`Item`, `Thing`, `Spot`, `Grip`: the wrist frame is in its doc, `Request`),
+  `ClientControl::Thing`, `ServerControl::{Items, Things, ThingsGone}`; rules and limits in the spec's section Things. Node:
+  `items::read` (heads of the `.civpkg` in `items` / `--items`, at start; `package` there is the one place that says what an item is) fills
+  `Config::items`; `things.rs`: `Table` (pure: `ask` gives `Ok` for all or `Err` for who asked, `leave`, `all`), `Stand` (reach),
+  `is_host` (loopback); `instance::run` calls it and tells the `Change`. Without items nothing new is sent. The snapshot is one message
+  each. The client ignores the messages until #298. Tests: in `things.rs`, `node/tests/things.rs`.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
@@ -977,7 +983,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   than `PLAYERS` 512 others or an impossible time (`Estimator::pong` is `None`) ends the connection; poses of players not
   announced are dropped. `Library::tidy` (each `remote::sync`) takes in finished loads and frees packages nothing else has held
   for `Library::keep` (5 min) through `package::free` on the I/O pool.
-- `protocol::VERSION` 4, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
+- `protocol::VERSION` 5, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
   known tags, bounds, steps); a changed wire needs a new version and a new line, pushed lines are never edited. `Hello` and
   `Refused(Version)` are frozen frames. `Refusal` has a `Display` for players. Node certificate: `Config::identity` /
   `--identity`, default `node.pem` in `%LOCALAPPDATA%\CIVBB` or `~/.local/share/civbb`, made once by `secret::kept` (also the

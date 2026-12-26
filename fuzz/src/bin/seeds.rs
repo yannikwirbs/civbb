@@ -81,6 +81,13 @@ fn main() {
         params: vec![0x5a; 8],
         ..Pose::default()
     };
+    use civbb_protocol::thing::{Grip, Hand, Item, Place, Request, Spot, Thing, ThingId};
+    let (thing, place) = (ThingId(1), Place { pos: [1, 2, 3], rot: 0x4000_0000 });
+    let grip = Grip { hand: Hand::Right, offset: Goal { pos: Point([1, 2, 3]), rot: 0x4000_0000 } };
+    let lying = Thing { id: thing, item: 1, owner: PlayerId(1), spot: Spot::Lying(place) };
+    let held = Spot::Held { by: PlayerId(1), grip, waits: Some(PlayerId(2)) };
+    let held = Thing { spot: held, ..lying };
+    let asks = |request| ClientControl::Thing { request }.encode();
     let messages = [
         ClientDatagram::Pose { time: 1_000_000, update: Update::new(9, &pose, None).into() }.encode(),
         ClientDatagram::Pose { time: 1_033_333, update: Update::new(9, &pose, Some((8, &Pose::default()))).into() }.encode(),
@@ -96,6 +103,14 @@ fn main() {
         ServerControl::PlayerJoined { player: PlayerId(1), who: Identity([0x5a; 16]), avatar: None, pose: None }.encode(),
         ServerControl::Refused { reason: Refusal::Version { oldest: 1, newest: 1 } }.encode(),
         civbb_protocol::frame::encode(&ClientControl::Leave),
+        asks(Request::Spawn { item: 1, place }),
+        asks(Request::Take { thing, grip }),
+        asks(Request::PutDown { thing, place }),
+        asks(Request::PutAway { thing }),
+        asks(Request::Clear),
+        ServerControl::Items { host: true, items: vec![Item { package: [0x5a; 32], name: "Cup".into() }] }.encode(),
+        ServerControl::Things { things: vec![lying, held] }.encode(),
+        ServerControl::ThingsGone { things: vec![thing] }.encode(),
     ];
     for (i, m) in messages.iter().enumerate() {
         write("protocol_decode", &format!("message-{i}.bin"), m);
