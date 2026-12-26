@@ -1,0 +1,49 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #283): a blend tree's length is its clips' lengths weighted and divided by the sum of the weights, but only up to a sum of 1: a direct tree whose clips weigh more plays slower, and reaches an exit time later.",
+  "nodes": [{"name": "two"}, {"name": "both_a"}, {"name": "both_b"}, {"name": "lengths_a"}, {"name": "lengths_b"}, {"name": "below_a"}, {"name": "below_b"}, {"name": "inner_a"}, {"name": "inner_b"}, {"name": "inner_c"}, {"name": "outer_a"}, {"name": "outer_b"}, {"name": "outer_c"}, {"name": "one_a"}, {"name": "one_b"}, {"name": "exit_a"}, {"name": "exit_b"}],
+  "params": [{"name": "p1", "kind": "float", "default": 1}, {"name": "p2", "kind": "float", "default": 2}, {"name": "p075", "kind": "float", "default": 0.75}, {"name": "p05", "kind": "float", "default": 0.5}, {"name": "p025", "kind": "float", "default": 0.25}, {"name": "p0", "kind": "float", "default": 0}],
+  "clips": {
+    "Rtwo": {"length": 1, "curves": [["two.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rboth_a": {"length": 1, "curves": [["both_a.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rboth_b": {"length": 1, "curves": [["both_b.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rlengths_a": {"length": 1, "curves": [["lengths_a.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rlengths_b": {"length": 2, "curves": [["lengths_b.x", [[0, 0], [2, 1]]]], "looping": true},
+    "Rbelow_a": {"length": 1, "curves": [["below_a.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rbelow_b": {"length": 2, "curves": [["below_b.x", [[0, 0], [2, 1]]]], "looping": true},
+    "Rinner_a": {"length": 1, "curves": [["inner_a.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rinner_b": {"length": 1, "curves": [["inner_b.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rinner_c": {"length": 1, "curves": [["inner_c.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Router_a": {"length": 1, "curves": [["outer_a.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Router_b": {"length": 1, "curves": [["outer_b.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Router_c": {"length": 1, "curves": [["outer_c.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rone_a": {"length": 1, "curves": [["one_a.x", [[0, 0], [1, 1]]]], "looping": true},
+    "Rone_b": {"length": 2, "curves": [["one_b.x", [[0, 0], [2, 1]]]], "looping": true},
+    "Rexit_a": {"length": 0.4, "curves": [["exit_a.x", [[0, 0], [0.4, 1]]]], "looping": false},
+    "Rexit_b": {"length": 0.4, "curves": [["exit_b.x", [[0, 0], [0.4, 1]]]], "looping": false}
+  },
+  "layers": [
+    {"name": "Ltwo", "states": [{"name": "a", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "Rtwo"}, "param": "p2"}]}}, "wd": true}]},
+    {"name": "Lboth", "states": [{"name": "a", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "Rboth_a"}, "param": "p1"}, {"motion": {"clip": "Rboth_b"}, "param": "p1"}]}}, "wd": true}]},
+    {"name": "Llengths", "states": [{"name": "a", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "Rlengths_a"}, "param": "p075"}, {"motion": {"clip": "Rlengths_b"}, "param": "p075"}]}}, "wd": true}]},
+    {"name": "Lbelow", "states": [{"name": "a", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "Rbelow_a"}, "param": "p05"}, {"motion": {"clip": "Rbelow_b"}, "param": "p025"}]}}, "wd": true}]},
+    {"name": "Linner", "states": [{"name": "a", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "Rinner_a"}, "param": "p025"}, {"motion": {"clip": "Rinner_b"}, "param": "p025"}]}}, "param": "p1"}, {"motion": {"clip": "Rinner_c"}, "param": "p1"}]}}, "wd": true}]},
+    {"name": "Louter", "states": [{"name": "a", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "Router_a"}, "param": "p1"}, {"motion": {"clip": "Router_b"}, "param": "p1"}]}}, "param": "p05"}, {"motion": {"clip": "Router_c"}, "param": "p025"}]}}, "wd": true}]},
+    {"name": "Lone", "states": [{"name": "a", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"tree": {"kind": "Simple1D", "params": ["p05"], "children": [{"motion": {"clip": "Rone_a"}, "threshold": 0}, {"motion": {"clip": "Rone_b"}, "threshold": 1}]}}, "param": "p2"}]}}, "wd": true}]},
+    {"name": "Lexit", "states": [{"name": "a", "motion": {"tree": {"kind": "Direct", "children": [{"motion": {"clip": "Rexit_a"}, "param": "p1"}, {"motion": {"clip": "Rexit_b"}, "param": "p1"}]}}, "wd": true, "transitions": [{"to": "b", "exit_time": 1, "duration": 0}]}, {"name": "b", "motion": null, "wd": true}]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"two.x": 0.1, "both_a.x": 0.05, "both_b.x": 0.05, "lengths_a.x": 0.03333, "lengths_b.x": 0.03333, "below_a.x": 0.0375, "below_b.x": 0.01875, "inner_a.x": 0.01667, "inner_b.x": 0.01667, "inner_c.x": 0.06667, "outer_a.x": 0.04, "outer_b.x": 0.04, "outer_c.x": 0.02, "one_a.x": 0.03333, "one_b.x": 0.03333, "exit_a.x": 0.125, "exit_b.x": 0.125, "Lexit": "a"}},
+    {"expect": {"two.x": 0.2, "both_a.x": 0.1, "both_b.x": 0.1, "lengths_a.x": 0.06667, "lengths_b.x": 0.06667, "below_a.x": 0.075, "below_b.x": 0.0375, "inner_a.x": 0.03333, "inner_b.x": 0.03333, "inner_c.x": 0.13333, "outer_a.x": 0.08, "outer_b.x": 0.08, "outer_c.x": 0.04, "one_a.x": 0.06667, "one_b.x": 0.06667, "exit_a.x": 0.25, "exit_b.x": 0.25, "Lexit": "a"}},
+    {"expect": {"two.x": 0.3, "both_a.x": 0.15, "both_b.x": 0.15, "lengths_a.x": 0.1, "lengths_b.x": 0.1, "below_a.x": 0.1125, "below_b.x": 0.05625, "inner_a.x": 0.05, "inner_b.x": 0.05, "inner_c.x": 0.2, "outer_a.x": 0.12, "outer_b.x": 0.12, "outer_c.x": 0.06, "one_a.x": 0.1, "one_b.x": 0.1, "exit_a.x": 0.375, "exit_b.x": 0.375, "Lexit": "a"}},
+    {"expect": {"two.x": 0.4, "both_a.x": 0.2, "both_b.x": 0.2, "lengths_a.x": 0.13333, "lengths_b.x": 0.13333, "below_a.x": 0.15, "below_b.x": 0.075, "inner_a.x": 0.06667, "inner_b.x": 0.06667, "inner_c.x": 0.26667, "outer_a.x": 0.16, "outer_b.x": 0.16, "outer_c.x": 0.08, "one_a.x": 0.13333, "one_b.x": 0.13333, "exit_a.x": 0.5, "exit_b.x": 0.5, "Lexit": "a"}},
+    {"expect": {"two.x": 0.5, "both_a.x": 0.25, "both_b.x": 0.25, "lengths_a.x": 0.16667, "lengths_b.x": 0.16667, "below_a.x": 0.1875, "below_b.x": 0.09375, "inner_a.x": 0.08333, "inner_b.x": 0.08333, "inner_c.x": 0.33333, "outer_a.x": 0.2, "outer_b.x": 0.2, "outer_c.x": 0.1, "one_a.x": 0.16667, "one_b.x": 0.16667, "exit_a.x": 0.625, "exit_b.x": 0.625, "Lexit": "a"}},
+    {"expect": {"two.x": 0.6, "both_a.x": 0.3, "both_b.x": 0.3, "lengths_a.x": 0.2, "lengths_b.x": 0.2, "below_a.x": 0.225, "below_b.x": 0.1125, "inner_a.x": 0.1, "inner_b.x": 0.1, "inner_c.x": 0.4, "outer_a.x": 0.24, "outer_b.x": 0.24, "outer_c.x": 0.12, "one_a.x": 0.2, "one_b.x": 0.2, "exit_a.x": 0.75, "exit_b.x": 0.75, "Lexit": "a"}},
+    {"expect": {"two.x": 0.7, "both_a.x": 0.35, "both_b.x": 0.35, "lengths_a.x": 0.23333, "lengths_b.x": 0.23333, "below_a.x": 0.2625, "below_b.x": 0.13125, "inner_a.x": 0.11667, "inner_b.x": 0.11667, "inner_c.x": 0.46667, "outer_a.x": 0.28, "outer_b.x": 0.28, "outer_c.x": 0.14, "one_a.x": 0.23333, "one_b.x": 0.23333, "exit_a.x": 0.875, "exit_b.x": 0.875, "Lexit": "a"}},
+    {"expect": {"two.x": 0.8, "both_a.x": 0.4, "both_b.x": 0.4, "lengths_a.x": 0.26667, "lengths_b.x": 0.26667, "below_a.x": 0.3, "below_b.x": 0.15, "inner_a.x": 0.13333, "inner_b.x": 0.13333, "inner_c.x": 0.53333, "outer_a.x": 0.32, "outer_b.x": 0.32, "outer_c.x": 0.16, "one_a.x": 0.26667, "one_b.x": 0.26667, "exit_a.x": 0, "exit_b.x": 0, "Lexit": "b"}},
+    {"expect": {"two.x": 0.9, "both_a.x": 0.45, "both_b.x": 0.45, "lengths_a.x": 0.3, "lengths_b.x": 0.3, "below_a.x": 0.3375, "below_b.x": 0.16875, "inner_a.x": 0.15, "inner_b.x": 0.15, "inner_c.x": 0.6, "outer_a.x": 0.36, "outer_b.x": 0.36, "outer_c.x": 0.18, "one_a.x": 0.3, "one_b.x": 0.3, "exit_a.x": 0, "exit_b.x": 0, "Lexit": "b"}},
+    {"expect": {"two.x": 1.0, "both_a.x": 0.5, "both_b.x": 0.5, "lengths_a.x": 0.33333, "lengths_b.x": 0.33333, "below_a.x": 0.375, "below_b.x": 0.1875, "inner_a.x": 0.16667, "inner_b.x": 0.16667, "inner_c.x": 0.66667, "outer_a.x": 0.4, "outer_b.x": 0.4, "outer_c.x": 0.2, "one_a.x": 0.33333, "one_b.x": 0.33333, "exit_a.x": 0, "exit_b.x": 0, "Lexit": "b"}},
+    {"expect": {"two.x": 1.1, "both_a.x": 0.55, "both_b.x": 0.55, "lengths_a.x": 0.36667, "lengths_b.x": 0.36667, "below_a.x": 0.4125, "below_b.x": 0.20625, "inner_a.x": 0.18333, "inner_b.x": 0.18333, "inner_c.x": 0.73333, "outer_a.x": 0.44, "outer_b.x": 0.44, "outer_c.x": 0.22, "one_a.x": 0.36667, "one_b.x": 0.36667, "exit_a.x": 0, "exit_b.x": 0, "Lexit": "b"}},
+    {"expect": {"two.x": 1.2, "both_a.x": 0.6, "both_b.x": 0.6, "lengths_a.x": 0.4, "lengths_b.x": 0.4, "below_a.x": 0.45, "below_b.x": 0.225, "inner_a.x": 0.2, "inner_b.x": 0.2, "inner_c.x": 0.8, "outer_a.x": 0.48, "outer_b.x": 0.48, "outer_c.x": 0.24, "one_a.x": 0.4, "one_b.x": 0.4, "exit_a.x": 0, "exit_b.x": 0, "Lexit": "b"}}
+  ]
+}

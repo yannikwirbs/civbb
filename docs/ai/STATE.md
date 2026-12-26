@@ -769,7 +769,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   Switches (node, renderer, constraint) go through `civbb_anim::on` (|value| > 0.001). Additive layers measure from
   `Clip::reference_time`. Material slots are replaced, never blended (`Mixer::give`, `mix::put`). The exporter lets the body pose past
   the mask of a controller's only layer, except in Gesture and FX. Golden keys: `.enabled`, `.slot`, and `reference` on a clip.
-  Remaining differences from Unity: ADR 0205, #283.
+  Remaining differences from Unity: ADR 0205, without its last (a tree's length divides by its weights' sum up to 1, #283).
 - What validation bounds in a stranger's avatar (#245, ADR 0179): unit rotations (the importer normalises others), offsets up to
   1e5, scales up to 1e4, settings up to 1e6, and a cap on every list that costs time per frame (`Caps`, table in
   `docs/spec/README.md`; checks in `validate/dynamics.rs`, `validate/animator.rs`). Clips can still move bones to any number, so IK,
