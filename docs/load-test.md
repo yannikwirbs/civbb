@@ -85,3 +85,15 @@ As on 2026-12-22, with no player lost.
 
 `--seconds 10`; protocol 5, the node without items: 80 players 10.47 MB/s out, 0.29 cores, latency 12.9 / 31.3 / 33.9 ms; one crowd 16.51 MB/s,
 0.49 cores, 9.7 / 17.3 / 18.5 ms. As before, every pose applied.
+
+With `--things` (64 held things, the most an instance has; so many changes per second and holder, each told to all 80), run one after another:
+
+| Things | Changes/s | Told/s to all | Packets/s out | Out MB/s | In MB/s | CPU cores | Latency ms p50 / p95 / p99 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| no items | | | 9,619 | 10.47 | 1.19 | 0.44 | 12.5 / 31.5 / 33.9 |
+| only held | 0 | 0 | 9,831 | 10.48 | 1.20 | 0.34 | 12.8 / 31.3 / 33.9 |
+| `--things 0.2` | 12.8 | 1,024 | 10,772 | 10.56 | 1.23 | 0.45 | 12.5 / 31.3 / 33.8 |
+| `--things 3.8` | 243 | 19,462 | 29,173 | 12.13 | 1.78 | 1.05 | 12.6 / 31.3 / 34.0 |
+
+Holding costs nothing that shows. CPU without items read 0.29 an hour before, so differences below 0.15 cores say nothing. The last row is
+about the most the node's rate allows (4 per second and player): each change goes out in a message of its own (#304).
