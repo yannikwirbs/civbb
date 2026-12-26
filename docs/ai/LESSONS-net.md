@@ -19,3 +19,6 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - `hub/tests/node.rs` is a stand-in for a node's admin API that can be away, or run something before it opens an instance (#279).
 - A node with items (`Config::items`) sends `Items` and, if there are any, `Things` after the players' snapshot: tests that count what
   comes after a join must expect them (#297).
+- A test hub's folder is named by process number, and Windows gives those again: close a `rusqlite::Connection` before the `Server` is
+  dropped, or the folder stays (#289, #301).
+- `fetch::loader` writes to the cache after the avatar is shown: tests wait for the file (`Cache::wait` in `hub/tests/fetch.rs`, #289).

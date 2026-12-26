@@ -94,3 +94,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   whole gate (#282).
 - `cargo test -p <crate>` can fail with LNK1104 on a proc-macro DLL: it builds dependencies with other features than the workspace and
   rust-analyzer holds the file. `cargo nextest run --workspace -E 'package(<crate>)'` uses what the gate built (#283).
+- On Windows a shared file lock keeps its own holder from writing too, and `DirEntry::metadata` may show old times while a file is open:
+  write, then lock, and ask `symlink_metadata` (from Windows' documentation, #289).
