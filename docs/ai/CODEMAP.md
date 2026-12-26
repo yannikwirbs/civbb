@@ -712,6 +712,7 @@ Internal deps: none
 - `docs/adr/0214-what-of-liltoon-and-uts2-is-read-and-what-is-reported.md`: 0214: What of lilToon and UTS2 is read and what is reported
 - `docs/adr/0215-devices-and-the-end-of-an-account.md`: 0215: A new device shows a code, an account's device takes it, and deleting an account waits for no node
 - `docs/adr/0216-empty-instances-close.md`: 0216: An instance closes for good after 15 minutes without anybody in it
+- `docs/adr/0217-a-toy-box-before-world-objects.md`: 0217: A toy box before world objects: items are packages, the node keeps who holds what
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
