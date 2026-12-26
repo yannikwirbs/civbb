@@ -189,7 +189,7 @@ pub enum Request {
 }
 
 /// Reads a yes or no.
-fn flag(r: &mut Reader<'_>, what: &'static str) -> Result<bool, Error> {
+pub(crate) fn flag(r: &mut Reader<'_>, what: &'static str) -> Result<bool, Error> {
     match r.u8(what)? {
         0 => Ok(false),
         1 => Ok(true),

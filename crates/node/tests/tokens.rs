@@ -13,11 +13,11 @@ use civbb_protocol::{
 
 const ADMIN: &str = "0123456789abcdef0123456789abcdef";
 
-fn hub() -> SigningKey {
+pub fn hub() -> SigningKey {
     SigningKey::from_bytes(&[7; 32])
 }
 
-fn node(hub: Option<&SigningKey>) -> Node {
+pub fn node(hub: Option<&SigningKey>) -> Node {
     Node::start(Config {
         listen: "127.0.0.1:0".parse().expect("address"),
         instances: vec![InstanceId(1)],
@@ -28,7 +28,7 @@ fn node(hub: Option<&SigningKey>) -> Node {
 }
 
 /// Serves the node's admin API and returns a way to ask it: method, path and JSON to status and answer.
-async fn api(node: &Node) -> impl AsyncFn(&'static str, &str, String) -> (u16, String) {
+pub async fn api(node: &Node) -> impl AsyncFn(&'static str, &str, String) -> (u16, String) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("port");
     let address = listener.local_addr().expect("address");
     tokio::spawn(admin::serve(
@@ -57,19 +57,19 @@ async fn api(node: &Node) -> impl AsyncFn(&'static str, &str, String) -> (u16, S
     }
 }
 
-fn host(node: &Node, hub: &SigningKey) -> String {
+pub fn host(node: &Node, hub: &SigningKey) -> String {
     let id = NodeId::of(&node.certificate);
     let key = hex::encode(hub.verifying_key().as_bytes());
     format!(r#"{{"hub_key":"{key}","node":"{}"}}"#, hex::encode(&id.0))
 }
 
 /// Connects and asks to join with `asked`; the client and the answer.
-async fn ask(node: &Node, asked: ClientControl) -> (Client, ServerControl) {
+pub async fn ask(node: &Node, asked: ClientControl) -> (Client, ServerControl) {
     ask_as(Client::connect(node).await, asked).await
 }
 
 /// [`ask`] by a client that is connected.
-async fn ask_as(mut c: Client, asked: ClientControl) -> (Client, ServerControl) {
+pub async fn ask_as(mut c: Client, asked: ClientControl) -> (Client, ServerControl) {
     let build = "test".into();
     c.send(ClientControl::Hello {
         version: VERSION,

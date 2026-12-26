@@ -1,10 +1,11 @@
 //! What the hub does without being asked: it asks nodes who is where (ADR 0228), closes instances that nobody is in (ADR 0216), and has
 //! nodes close those that are gone here (ADR 0215) and remove accounts that are gone or lost a device (ADR 0223), or whom an instance
-//! keeps out (ADR 0226).
+//! keeps out (ADR 0226), and tells them who is muted (ADR 0233).
 
 use std::convert::Infallible;
 use std::time::Instant;
 
+use crate::db::Untold;
 use crate::error::Error;
 use crate::nodes::number;
 use crate::whereabouts::Said;
@@ -18,6 +19,7 @@ impl Hub {
             let done = [
                 self.close_forgotten().await,
                 self.remove_accounts().await,
+                self.tell_mutes().await,
                 self.close_empty().await,
             ];
             for done in done {
@@ -50,6 +52,34 @@ impl Hub {
                 Err(e) => {
                     tell(&e);
                     away = Some(removal.node);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells nodes who is muted, where that has changed. What a node does not confirm is tried again the next time. By opening the
+    /// instance, or one that a request is just having opened could miss it.
+    async fn tell_mutes(&self) -> Result<(), Error> {
+        let mut away = None;
+        for Untold {
+            id,
+            node: name,
+            max_players,
+            mutes,
+        } in self.db(|db| db.untold_mutes()).await?
+        {
+            // One that is no longer in the settings may come back.
+            let Some(node) = self.node(&name).filter(|_| away.as_ref() != Some(&name)) else {
+                continue;
+            };
+            match node.open(&self.join_key, number(&id)?, max_players, &mutes).await {
+                Ok(_) => self.db(move |db| db.told_mutes(&id, mutes.changes)).await?,
+                // Then it isn't open there, and nobody in it.
+                Err(Error::NodeFull) => {}
+                Err(e) => {
+                    tell(&e);
+                    away = Some(name);
                 }
             }
         }

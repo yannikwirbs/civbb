@@ -114,6 +114,7 @@ fn main() {
         ServerControl::Items { host: true, items: vec![Item { package: [0x5a; 32], name: "Cup".into() }] }.encode(),
         ServerControl::Things { things: vec![lying, held, worn] }.encode(),
         ServerControl::ThingsGone { things: vec![thing] }.encode(),
+        ServerControl::Muted { muted: true }.encode(),
     ];
     for (i, m) in messages.iter().enumerate() {
         write("protocol_decode", &format!("message-{i}.bin"), m);

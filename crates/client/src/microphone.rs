@@ -1,5 +1,6 @@
 //! Whether the microphone is on, shown fixed to the view, low on the left, in the headset and in the window (ADR
-//! 0170): a bright green disc while the player is sent, a dim one with a struck-through microphone while not.
+//! 0170): a bright green disc while the player is sent, a dim one with a struck-through microphone while not, a red one with it while a
+//! moderator has the player muted for everybody (ADR 0233).
 
 use std::f32::consts::TAU;
 
@@ -23,7 +24,7 @@ pub const RADIUS: f32 = 0.032;
 /// The system of `NetworkApply` after the voice's: shows what the voice thread was told this frame.
 pub(crate) fn microphone_system(voice: Res<Voice>, overlay: Option<ResMut<Overlay>>) {
     if let Some(mut overlay) = overlay {
-        overlay.microphone = voice.microphone();
+        (overlay.microphone, overlay.silenced) = (voice.microphone(), voice.silenced());
     }
 }
 
@@ -47,12 +48,12 @@ pub(crate) fn ahead(views: &[View], size: f32) -> Mat4 {
 }
 
 /// Appends the icon to `out`: nothing for `None`.
-pub(crate) fn draw(on: Option<bool>, out: &mut Vec<Vertex>) {
+pub(crate) fn draw(on: Option<bool>, silenced: bool, out: &mut Vec<Vertex>) {
     let Some(on) = on else { return };
-    let (disc, ink) = if on {
-        ([0.02, 0.6, 0.1, 0.95], [1.0; 4])
-    } else {
-        ([0.02, 0.02, 0.02, 0.5], [0.35, 0.35, 0.35, 1.0])
+    let (disc, ink, stroke) = match (silenced, on) {
+        (true, _) => ([0.6, 0.02, 0.02, 0.95], [1.0; 4], [1.0; 4]),
+        (false, true) => ([0.02, 0.6, 0.1, 0.95], [1.0; 4], [0.0; 4]),
+        (false, false) => ([0.02, 0.02, 0.02, 0.5], [0.35, 0.35, 0.35, 1.0], [0.8, 0.03, 0.03, 1.0]),
     };
     let at = |x: f32, y: f32| [PLACE[0] + x * RADIUS, PLACE[1] + y * RADIUS];
     let mut list = DrawList::default();
@@ -66,7 +67,7 @@ pub(crate) fn draw(on: Option<bool>, out: &mut Vec<Vertex>) {
     list.line(at(0.0, 0.4), at(0.0, 0.66), 0.1 * RADIUS, ink);
     list.line(at(-0.24, 0.66), at(0.24, 0.66), 0.1 * RADIUS, ink);
     if !on {
-        list.line(at(-0.6, -0.6), at(0.6, 0.6), 0.16 * RADIUS, [0.8, 0.03, 0.03, 1.0]);
+        list.line(at(-0.6, -0.6), at(0.6, 0.6), 0.16 * RADIUS, stroke);
     }
     out.extend(list.vertices.iter().map(|v| Vertex {
         pos: v.pos,

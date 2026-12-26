@@ -193,6 +193,19 @@ fn only_a_role_that_is_known_gives_a_right_and_moderators_are_accounts() {
     assert!(named.contains("name of an account"), "{named}");
     let id = no_hub(moderators(vec![json!({ "id": "../x", "name": "Anna" })]));
     assert!(id.contains("id of an account"), "{id}");
+    let muted = |accounts: Vec<Value>| says(json!({ "accounts": accounts })).muted(InstanceId(7));
+    assert_eq!(
+        muted(vec![json!({ "id": ID, "name": "Anna" })]).unwrap()[0].name,
+        "Anna"
+    );
+    assert!(no_hub(muted(vec![json!({ "id": ID, "name": "Anna" }); 10_001])).contains("entries"));
+    let named = no_hub(muted(vec![json!({ "id": ID, "name": "A\u{1b}[2J" })]));
+    assert!(named.contains("name of an account"), "{named}");
+    let refusal = hub("403 X", r#"{"error":"protected"}"#.into());
+    let error = refusal
+        .unmute(InstanceId(7), civbb_protocol::AccountId([0; 16]))
+        .unwrap_err();
+    assert!(error.is("protected"), "{error}");
     let refusal = hub("403 X", r#"{"error":"protected"}"#.into());
     let error = refusal
         .kick(InstanceId(7), civbb_protocol::AccountId([0; 16]))

@@ -1,5 +1,5 @@
 //! Hub, node and clients together (#274, ADR 0204): an instance opened over the hub's API, an account let in by a link, joins
-//! with the hub's tokens, and every other way in refused; nodes that are full, away, restarted or set up wrongly.
+//! with the hub's tokens, and every other way in refused; nodes that are full, away, restarted or set up wrongly; who is muted (ADR 0233).
 
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
@@ -7,10 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-use civbb_client::net::{Connect, Event, Link, Place, ticket};
+use civbb_client::net::{Connect, Event, Line, Link, Place, ticket};
 use civbb_hub::NodeConfig;
 use civbb_node::manager::Limits;
 use civbb_node::{Config, Node, admin};
+use civbb_protocol::pose::Pose;
 use civbb_protocol::token::{Claims, SigningKey, VerifyingKey};
 use civbb_protocol::{Token, hex};
 use serde_json::{Value, json};
@@ -411,4 +412,72 @@ fn a_node_that_takes_another_hubs_tokens_gets_no_instance() {
     let (_, anna) = hub.signed_in("Anna");
     assert_eq!(open(&hub, &anna), (500, error("internal")));
     assert_eq!(homes[0].open(), 0);
+}
+
+/// Has `speaker` talk for a second, both standing in the same place: the frames `listener` got.
+fn heard(listener: (&mut Link, &mut Line), speaker: (&mut Link, &mut Line)) -> usize {
+    while listener.1.poll().is_some() {}
+    let mut heard = 0;
+    for seq in 0..50 {
+        for link in [&*listener.0, &*speaker.0] {
+            link.send(Pose::default());
+        }
+        speaker.1.send(seq, speaker.1.server_time(), vec![0x78; 80]);
+        std::thread::sleep(Duration::from_millis(20));
+        while listener.1.poll().is_some() {
+            heard += 1;
+        }
+    }
+    heard
+}
+
+/// The hub's word, by the owner, on whether anybody hears `account`.
+fn mute(hub: &Server, method: &str, token: &str, id: &str, account: &str) {
+    let mut request = Request::new(method, "/v1/instances/{id}/mutes/{account}")
+        .token(token)
+        .id(id);
+    request.account = account;
+    assert_eq!(hub.send(request).0, 204);
+}
+
+#[test]
+fn a_muted_account_is_heard_by_nobody_after_a_rejoin_and_a_restart_too() {
+    let (hub, mut homes) = start("muted", &[2]);
+    let (_, anna) = hub.signed_in("Anna");
+    let (who, ben) = hub.signed_in("Ben");
+    let open = Request::new("POST", "/v1/instances")
+        .token(&anna)
+        .body(json!({ "type": "public" }));
+    let id = text(&hub.send(open).1["id"]);
+    // What this client sends it sends whether or not it is muted.
+    let enter = |token: &str| {
+        let mut link = joined(ticket(&hub, token, &id));
+        let line = link.voice().expect("a line");
+        (link, line)
+    };
+    let told = |link: &mut Link, muted| {
+        wait_for(link, |e| matches!(e, Event::Muted(m) if *m == muted));
+    };
+    let (mut owner, mut ears) = enter(&anna);
+    let (mut guest, mut mouth) = enter(&ben);
+    assert!(heard((&mut owner, &mut ears), (&mut guest, &mut mouth)) > 25);
+    mute(&hub, "PUT", &anna, &id, &who);
+    told(&mut guest, true);
+    assert_eq!(heard((&mut owner, &mut ears), (&mut guest, &mut mouth)), 0);
+
+    drop((guest, mouth));
+    let (mut guest, mut mouth) = enter(&ben);
+    told(&mut guest, true);
+    assert_eq!(heard((&mut owner, &mut ears), (&mut guest, &mut mouth)), 0);
+
+    homes[0].stop();
+    drop((guest, mouth, owner, ears));
+    homes[0].start(2);
+    let (mut guest, mut mouth) = enter(&ben);
+    told(&mut guest, true);
+    let (mut owner, mut ears) = enter(&anna);
+    assert_eq!(heard((&mut owner, &mut ears), (&mut guest, &mut mouth)), 0);
+    mute(&hub, "DELETE", &anna, &id, &who);
+    told(&mut guest, false);
+    assert!(heard((&mut owner, &mut ears), (&mut guest, &mut mouth)) > 25);
 }

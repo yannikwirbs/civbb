@@ -1024,7 +1024,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   than `PLAYERS` 512 others or an impossible time (`Estimator::pong` is `None`) ends the connection; poses of players not
   announced are dropped. `Library::tidy` (each `remote::sync`) takes in finished loads and frees packages nothing else has held
   for `Library::keep` (5 min) through `package::free` on the I/O pool.
-- `protocol::VERSION` 5, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
+- `protocol::VERSION` 7, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
   known tags, bounds, steps); a changed wire needs a new version and a new line, pushed lines are never edited. `Hello` and
   `Refused(Version)` are frozen frames. `Refusal` has a `Display` for players. Node certificate: `Config::identity` /
   `--identity`, default `node.pem` in `%LOCALAPPDATA%\CIVBB` or `~/.local/share/civbb`, made once by `secret::kept` (also the
@@ -1066,8 +1066,13 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Who may join (#191, ADR 0226): `instances.type` (`db::Kind`, `invite_only` by default) and `locked`, table `bans` (`until` NULL: for good; a
   kick: `KICK` 5 min). `db/instances.rs`: `SEEN` (own, guest, type), `Db::instance` adds `kept_out`, `Db::admitted` the lock; tokens go by
   `joining` and once more by `admitted`; what only the owner may goes by `owned`, the rest by `ruled`. `db/bans.rs`, `api/bans.rs`: `PATCH /v1/instances/{id}`,
-  `DELETE …/players/{account}`, `GET|PUT|DELETE …/bans[/{account}]`. The node only removes. Missing: mute by the server, content
-  limits, groups. Tests: `hub/tests/owners.rs`.
+  `DELETE …/players/{account}`, `GET|PUT|DELETE …/bans[/{account}]`. The node only removes. Missing: content limits, groups. Tests: `hub/tests/owners.rs`.
+- Muting for everybody (#313, ADR 0233): tables `mutes` and `instances.mutes_changed`/`mutes_told`, `db/mutes.rs`, `api/mutes.rs`: `GET …/mutes`,
+  `PUT|DELETE …/mutes/{account}`; library: `mute`, `unmute`, `muted`. `Node::open` sends the whole list with its count of changes in
+  `PUT /instances/{id}` (`admin::Muted`), with each token and from `tidy.rs` (`tell_mutes`) until confirmed. Node: `Event::Mute`,
+  `Player::muted`, checked first at `Event::Voice` (`Reason::Muted`). `ServerControl::Muted` after `Joined` and at a change; client:
+  `Network::muted`, `Voice::silence` (an open microphone stays off afterwards), `Overlay::silenced` (red icon), the voice page's name. Tests:
+  `node/tests/muted.rs`, `hub/tests/mutes.rs`, `client/tests/hub.rs`, `client/tests/microphone.rs`.
 - Moderators (#312, ADR 0231): table `moderators` (20 an instance, friends of its owner), `db/moderators.rs`, `api/moderators.rs`:
   `GET …/moderators`, `PUT|DELETE …/moderators/{account}`; library: `moderators`, `name_moderator`, `remove_moderator`, `Instance::role`. In
   `db/instances.rs` `ruled` (owner, or moderator not kicked) is the check for what both may, `ruled_over` the one for what they do to an account

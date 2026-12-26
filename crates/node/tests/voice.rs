@@ -31,10 +31,10 @@ fn at(x: f32) -> Pose {
 }
 
 /// A joined player standing `x` metres along.
-struct Someone {
-    c: Client,
-    id: PlayerId,
-    poses: pose::Sender,
+pub struct Someone {
+    pub c: Client,
+    pub id: PlayerId,
+    pub poses: pose::Sender,
 }
 
 async fn someone(node: &Node, x: f32) -> Someone {
@@ -49,7 +49,7 @@ async fn someone(node: &Node, x: f32) -> Someone {
 }
 
 impl Someone {
-    async fn go(&mut self, x: f32) {
+    pub async fn go(&mut self, x: f32) {
         send_until_acked(&self.c, &mut self.poses, &at(x)).await;
     }
 
@@ -63,7 +63,7 @@ impl Someone {
     }
 
     /// The frames received by speaker, as sequence numbers.
-    async fn heard(&self) -> BTreeMap<PlayerId, Vec<u16>> {
+    pub async fn heard(&self) -> BTreeMap<PlayerId, Vec<u16>> {
         let mut heard = BTreeMap::<_, Vec<_>>::new();
         for m in self.received().await {
             if let ServerDatagram::Voice { player, seq, frame, .. } = m {
@@ -88,7 +88,7 @@ fn pace(start: Instant, period: Duration, i: u32) {
 const FRAME: Duration = Duration::from_millis(20);
 
 /// All of `speakers` say the frames `seqs`, 20 ms apart, the first of the list first.
-fn talk<'a>(speakers: impl Iterator<Item = &'a Someone> + Clone, seqs: std::ops::Range<u16>) {
+pub fn talk<'a>(speakers: impl Iterator<Item = &'a Someone> + Clone, seqs: std::ops::Range<u16>) {
     let start = Instant::now();
     for (i, seq) in seqs.enumerate() {
         for s in speakers.clone() {

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Body, Me};
 use crate::credentials;
-use crate::db::{Instance, Kind, LINK_LIFE, LINK_USES};
+use crate::db::{Instance, Kind, LINK_LIFE, LINK_USES, Mutes};
 use crate::error::Error;
 use crate::nodes::{Node, number};
 use crate::{Hub, now};
@@ -69,7 +69,8 @@ pub async fn open(
         let (owner, key, name) = (me.account.id.clone(), id.clone(), node.name.clone());
         hub.db(move |db| db.add_instance((&owner, &key), &name, kind, max_players, now()))
             .await?;
-        match node.open(&hub.join_key, number(&id)?, max_players).await {
+        let mutes = Mutes::default();
+        match node.open(&hub.join_key, number(&id)?, max_players, &mutes).await {
             Ok(_) => match hub.instance(&me, &id).await {
                 Ok(instance) => return Ok((StatusCode::CREATED, Json(instance))),
                 Err(e) => {
@@ -173,10 +174,14 @@ pub async fn token(
     Path(id): Path<String>,
 ) -> Result<(StatusCode, Json<Ticket>), Error> {
     let (who, which) = (me.account.id.clone(), id.clone());
-    let instance = hub.db(move |db| db.joining(&who, &which, now())).await?;
+    let (instance, mutes) = hub
+        .db(move |db| Ok((db.joining(&who, &which, now())?, db.mutes(&which)?)))
+        .await?;
     let node = hub.node(&instance.node).ok_or(Error::NodeUnreachable)?;
     // A node that started anew has forgotten its instances: this opens it again.
-    let place = node.open(&hub.join_key, number(&id)?, instance.max_players).await?;
+    let place = node
+        .open(&hub.join_key, number(&id)?, instance.max_players, &mutes)
+        .await?;
     // Closed meanwhile? Then nobody else would close what was just opened. And if the device was removed or the account
     // is kept out now, the node may have been told so before it gave the time that the token counts from.
     let (who, device, which) = (me.account.id.clone(), me.device, id.clone());

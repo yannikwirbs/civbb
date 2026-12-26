@@ -271,6 +271,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/api/devices.rs`: The routes of an account's devices, and of its end (ADR 0215).
 - `src/api/instances.rs`: The routes of instances: opening and closing them, links that invite, and tokens to join (ADR 0204).
 - `src/api/moderators.rs`: The routes by which an instance's owner names moderators and removes them (ADR 0231).
+- `src/api/mutes.rs`: The routes by which an instance's owner and moderators mute somebody for everybody in it (ADR 0233). The hub keeps it; the node drops
 - `src/api/packages.rs`: The routes of packages: uploading, listing, downloading and removing them (ADR 0210).
 - `src/api.rs`: The routes under `/v1` and what they do. `openapi.json` describes them for others; the tests hold the two together.
 - `src/check.rs`: Checks an uploaded package in a process of its own (ADRs 0152, 0210). `run` starts it, `answer` is what it does: it limits
@@ -279,6 +280,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/db/devices.rs`: The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215); and whom nodes have
 - `src/db/instances.rs`: Instances, who may join one by its type (ADR 0226), the links that invite to them, and the accounts that came by one (ADR 0204).
 - `src/db/moderators.rs`: Whom the owner of an instance names to rule over the others in it (ADR 0231).
+- `src/db/mutes.rs`: Whom nobody hears in an instance, and what of that its node knows (ADR 0233).
 - `src/db/packages.rs`: Packages and who has them (ADR 0210). The files themselves are `crate::packages`'s.
 - `src/db/presence.rs`: Which friends are online and where, as far as somebody may know it (ADR 0228), and hiding from them.
 - `src/db.rs`: The database: its schema and every query. Plain SQL that PostgreSQL would take too (ADR 0151): ids, hashes and keys are
@@ -300,6 +302,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/fetch.rs`: The hub's own client and the game's loader against a hub (#275, ADR 0210): one account uploads, another one's client finds the
 - `tests/library.rs`: The hub's client library against a hub (#305): from invite codes to a token each for the same instance, and to being friends.
 - `tests/moderators.rs`: What a moderator does to others in an instance, and the owner to a moderator (#312, ADR 0231), over HTTP and with a real node.
+- `tests/mutes.rs`: That a node hears whom the hub has muted (#313, ADR 0233): with each token, when it was away, and when a mute comes while it is being
 - `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/owners.rs`: What an instance's type lets in, and how its owner kicks, bans and locks (#191, ADR 0226): refused by the hub, and out of the node, with
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
@@ -349,6 +352,7 @@ Internal deps: civbb-format, civbb-protocol
 - `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
+- `tests/muted.rs`: Whom the hub has muted for everybody (#313, ADR 0233), nobody hears, whatever its client sends: from when the node knows, after it joins
 - `tests/seats.rs`: A player whose line was lost (#267, ADR 0213) stands still for the others and goes on under the same number when its client
 - `tests/things.rs`: The toy box over the network (ADR 0217): what one player does with a thing every other is told, who joins late or comes back
 - `tests/tokens.rs`: A node of a hub (#274, ADR 0204): only a token that its hub signed for this node, this start of it and now lets anybody in,
@@ -771,6 +775,7 @@ Internal deps: none
 - `docs/adr/0228-a-friend-is-seen-where-one-may-go.md`: 0228: Friends see who is online, and where only if they may join; who hides is offline
 - `docs/adr/0230-what-a-player-sets-is-kept-in-one-file.md`: 0230: What a player sets is kept in one file on the PC
 - `docs/adr/0231-a-moderator-is-a-friend-who-may-kick-ban-and-lock.md`: 0231: A moderator is a friend whom an instance's owner lets kick, ban and lock
+- `docs/adr/0233-who-is-muted-for-everybody-is-dropped-at-the-node.md`: 0233: Who is muted for everybody is remembered by the hub and dropped at the node
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

@@ -145,6 +145,9 @@ pub enum Event {
     Things(Vec<Thing>),
     /// These things are gone.
     ThingsGone(Vec<ThingId>),
+    /// Whether nobody hears this player any more, or everybody again: the instance's owner or a moderator says so (ADR 0233). After
+    /// [`Event::Joined`] everybody does until told otherwise.
+    Muted(bool),
     /// The connection was lost, and why, or could not be made. It is tried again until [`Event::Joined`] or
     /// [`Event::Ended`] follows.
     Lost(String),
@@ -741,6 +744,9 @@ async fn relay(
                 ServerControl::ThingsGone { things: gone } => {
                     gone.iter().for_each(|id| _ = things.remove(id));
                     let _ = events.send(Event::ThingsGone(gone)).await;
+                }
+                ServerControl::Muted { muted } => {
+                    let _ = events.send(Event::Muted(muted)).await;
                 }
                 other => return Err(End::Over(format!("node sent {other:?} after the join"))),
             },

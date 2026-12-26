@@ -269,6 +269,8 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
             },
             "0a 02 0201 0200",
         ),
+        (ServerControl::Muted { muted: true }, "0b 01"),
+        (ServerControl::Muted { muted: false }, "0b 00"),
     ]
 }
 
@@ -437,6 +439,7 @@ const WIRE: &[(u16, u64)] = &[
     (4, 0x2320_5676_9487_66e7),
     (5, 0x8476_cd05_3edd_6ea6),
     (6, 0x77a3_0529_6f3a_2487),
+    (7, 0xb047_331c_d297_4dc3),
 ];
 
 /// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
@@ -626,6 +629,7 @@ fn non_canonical_and_unknown_bytes_fail() {
         Err(Error::Invalid("hand"))
     );
     assert_eq!(ServerControl::decode(&hex("08 02 00")), Err(Error::Invalid("host")));
+    assert_eq!(ServerControl::decode(&hex("0b 02")), Err(Error::Invalid("muted")));
     assert_eq!(
         ServerControl::decode(&hex("09 01 0201 03 0500 04")),
         Err(Error::UnknownTag { what: "spot", tag: 4 })

@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 6
+# CIVBB network protocol, version 7
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -48,6 +48,7 @@ Every encoding is canonical: a message has exactly one byte form.
 | 8 | `Items` | `host: flag`, `items`: varint count (at most 64) of (`package`: 32 bytes, `name: str(64)`), see Things |
 | 9 | `Things` | `things`: varint count (at most 64) of `Thing`, see Things |
 | 10 | `ThingsGone` | `things`: varint count (at most 64) of `thing: u16` |
+| 11 | `Muted` | `muted: flag`, see Muting |
 
 `avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
 bits above bit 1 fail the message.
@@ -92,6 +93,12 @@ leaves then. A client that sends `Leave`, closes the connection or breaks the pr
 has removed, whatever its connection does: it is sent `Refused(Token)`, and the seat is gone.
 
 `who` says who a player is whatever its number: its account on a node of a hub, else the first 16 bytes of the BLAKE3 hash of its key.
+
+## Muting
+
+A hub can have an account's voice passed on to nobody in an instance (ADR 0233). The node then drops every `Voice` of that player on
+arrival, whatever its client does. The client is told with `Muted`: right after `Joined` if it is so, and at every change. A client that
+has just joined is not muted until it is told so. The others are told nothing. A muted client should send no `Voice`.
 
 ## Time
 

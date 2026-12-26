@@ -64,6 +64,7 @@ impl Metrics {
             ("spoofed", d.spoofed),
             ("busy", d.busy),
             ("flight", d.flight),
+            ("muted", d.muted),
         ]
         .map(|(reason, n)| (format!("{{reason=\"{reason}\"}}"), n as f64));
         metric("dropped_total", "counter", "Messages dropped, by reason.", &dropped);

@@ -242,6 +242,15 @@ fn a_friend_moderates_for_an_owner() {
     assert_eq!(ben.banned(id).unwrap(), std::slice::from_ref(&other));
     ben.unban(id, other.id).unwrap();
     cem.ticket(id).unwrap();
+    ben.mute(id, other.id).unwrap();
+    for hub in [&anna, &ben] {
+        assert_eq!(hub.muted(id).unwrap(), std::slice::from_ref(&other));
+    }
+    assert_eq!(refused(cem.muted(id)), "not_found");
+    assert_eq!(refused(cem.unmute(id, other.id)), "not_found");
+    assert_eq!(refused(ben.mute(id, her.id)), "protected");
+    anna.unmute(id, other.id).unwrap();
+    assert_eq!(refused(anna.unmute(id, other.id)), "not_found");
     let error = ben.kick(id, her.id).unwrap_err();
     assert!(error.is("protected") && error.to_string().contains("owner"), "{error}");
     assert_eq!(refused(ben.name_moderator(id, other.id)), "not_found");
