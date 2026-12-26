@@ -37,6 +37,7 @@ impl Home {
     /// Starts a node of the hub with this key that takes `instances`.
     fn new(name: &str, hub: &str, instances: usize) -> Home {
         let dir = std::env::temp_dir().join(format!("civbb-home-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a folder");
         let free = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr());
         let mut home = Home {

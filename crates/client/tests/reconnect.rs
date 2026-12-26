@@ -41,6 +41,7 @@ struct Home {
 impl Home {
     fn new(name: &str, max_players: usize) -> Home {
         let dir = std::env::temp_dir().join(format!("civbb-reconnect-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a directory");
         Home {
             rt: tokio::runtime::Builder::new_multi_thread()
