@@ -929,9 +929,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Things (#297, ADR 0217): `protocol::thing` (`Item`, `Thing`, `Spot`, `Grip`: the wrist frame is in its doc, `Request`),
   `ClientControl::Thing`, `ServerControl::{Items, Things, ThingsGone}`; rules and limits in the spec's section Things. Node:
   `items::read` (heads of the `.civpkg` in `items` / `--items`, at start; by `Package::peek`, items only) fills
-  `Config::items`; `things.rs`: `Table` (pure: `ask` gives `Ok` for all or `Err` for who asked, `leave`, `all`), `Stand` (reach),
-  `is_host` (loopback); `instance::run` calls it and tells the `Change`. Without items nothing new is sent. The snapshot is one message
-  each. The client ignores the messages until #298. Tests: in `things.rs`, `node/tests/things.rs`.
+  `Config::items`; `things.rs`: `Table` (pure: `ask` gives `Err` for who asked, `leave`, `all`, `news`: what changed since the last time), `Stand`
+  (reach), `is_host` (loopback); `instance::run` calls it and tells all the `news` every `TELL` (3) ticks at most, and before a
+  `PlayerLeft` (#304). Without items nothing new is sent. The snapshot is one message each. The client ignores the messages until #298. Tests: in `things.rs`, `node/tests/things.rs`.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the

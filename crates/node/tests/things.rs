@@ -2,7 +2,11 @@
 //! finds things as they are, who leaves takes its own along, and requests that are out of order, too many or hopeless change
 //! nothing. The rules themselves are tested in `src/things.rs`.
 
-use std::time::Duration;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::{SocketAddr, UdpSocket};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::{self, Goal, Point, Pose};
@@ -307,4 +311,112 @@ async fn requests_too_early_too_many_or_from_nowhere_change_nothing() {
     ask(&mut c, spawn).await;
     assert_eq!(thing(&mut other).await.id, ThingId(0));
     assert_eq!(thing(&mut c).await.id, ThingId(0));
+}
+
+/// Forwards one client's packets to `node` and back, but nothing while `stalled`: then the sockets keep what they have room for, and
+/// the rest is lost. Ends when nobody else has `stalled`.
+fn line(node: SocketAddr, stalled: &Arc<AtomicBool>) -> SocketAddr {
+    let stalled = stalled.clone();
+    let line = UdpSocket::bind("127.0.0.1:0").expect("socket");
+    let addr = line.local_addr().expect("address");
+    let up = UdpSocket::bind("127.0.0.1:0").expect("socket");
+    line.set_nonblocking(true).expect("non-blocking");
+    up.set_nonblocking(true).expect("non-blocking");
+    std::thread::spawn(move || {
+        let (mut buf, mut client) = ([0; 2048], None);
+        while Arc::strong_count(&stalled) > 1 {
+            if !stalled.load(Relaxed) {
+                while let Ok((n, from)) = line.recv_from(&mut buf) {
+                    client = Some(from);
+                    let _ = up.send_to(&buf[..n], node);
+                }
+                while let Ok((n, _)) = up.recv_from(&mut buf) {
+                    let _ = client.map(|to| line.send_to(&buf[..n], to));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    addr
+}
+
+/// Players who change things, each as fast as it may.
+const BUSY: usize = 32;
+/// What the one who stalls lets the node have under way to it on the control stream: little, so that the node's queue has to do.
+const ROOM: u32 = 8 * 1024;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn who_stalls_stays_whatever_others_do_with_things() {
+    let node = node(1);
+    let stalled = Arc::new(AtomicBool::new(false));
+    let mut transport = quinn::TransportConfig::default();
+    transport
+        .stream_receive_window(ROOM.into())
+        .keep_alive_interval(Some(Duration::from_secs(1)));
+    let slow = Client::connect_with(&node, line(node.addr, &stalled), transport).await;
+    let (mut slow, _) = slow.enter().await;
+    let mut busy = Vec::new();
+    for i in 0..BUSY {
+        let (mut c, me) = steady(&node).await;
+        stands(&c, 0.0).await;
+        let place = place(i as f32 / 10.0);
+        ask(&mut c, Request::Spawn { item: 0, place }).await;
+        let thing = loop {
+            if let Some(ServerControl::Things { things }) = c.next().await
+                && let Some(own) = things.iter().find(|t| t.owner == me)
+            {
+                break own.id;
+            }
+        };
+        busy.push((c, thing));
+    }
+
+    stalled.store(true, Relaxed);
+    let end = Instant::now() + Duration::from_secs(4);
+    let busy = busy.into_iter().map(|(mut c, thing)| {
+        tokio::spawn(async move {
+            // What it may at once, and from then on whenever the rate allows it again. The last request puts the thing down.
+            let mut n = 0;
+            loop {
+                n += 1;
+                ask(&mut c, Request::Take { thing, grip: GRIP }).await;
+                let place = place(1.0 + n as f32 / 10.0);
+                ask(&mut c, Request::PutDown { thing, place }).await;
+                if Instant::now() > end {
+                    return (c, thing, Spot::Lying(place));
+                }
+                if n >= 4 {
+                    tokio::time::sleep(Duration::from_millis(520)).await;
+                }
+            }
+        })
+    });
+    let busy: Vec<_> = busy.collect();
+    let (mut players, mut last) = (Vec::new(), BTreeMap::new());
+    for b in busy {
+        let (c, thing, spot) = b.await.expect("a player");
+        players.push(c);
+        last.insert(thing, spot);
+    }
+    assert_eq!(node.dropped().rate, 0);
+    stalled.store(false, Relaxed);
+
+    // It is told how things are now, and never of a hand of somebody it doesn't know.
+    let (mut there, mut known) = (BTreeSet::new(), BTreeMap::new());
+    while known != last {
+        match slow.next().await {
+            Some(ServerControl::PlayerJoined { player, .. }) => _ = there.insert(player),
+            Some(ServerControl::Things { things }) => {
+                for t in things {
+                    assert!(
+                        !matches!(t.spot, Spot::Held { by, .. } if !there.contains(&by)),
+                        "{t:?}"
+                    );
+                    known.insert(t.id, t.spot);
+                }
+            }
+            Some(ServerControl::Items { .. }) => {}
+            other => panic!("{other:?}, {:?}", slow.conn.close_reason()),
+        }
+    }
 }

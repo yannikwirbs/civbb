@@ -1,7 +1,7 @@
 //! The things in one instance (ADR 0217): what lies where, who holds what and who waits for it, and the rules by which
-//! requests change that. No network and no clock: the instance tells what changed.
+//! requests change that. No network and no clock: the instance tells what changed, when it is time to.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 use civbb_protocol::pose::{Pose, ROOT_STEP, rotation};
@@ -101,12 +101,17 @@ pub struct Change {
 }
 
 impl Change {
-    /// The messages that say it, none if nothing changed.
+    /// The messages that say it, none if nothing changed. More things than there may be at once can be gone: those made and put away
+    /// since the last time.
     pub fn messages(&self) -> impl Iterator<Item = ServerControl> {
-        let (things, gone) = (self.things.clone(), self.gone.clone());
-        let gone = (!gone.is_empty()).then_some(ServerControl::ThingsGone { things: gone });
-        let things = (!things.is_empty()).then_some(ServerControl::Things { things });
-        gone.into_iter().chain(things)
+        let gone = self
+            .gone
+            .chunks(MAX_THINGS)
+            .map(|gone| ServerControl::ThingsGone { things: gone.to_vec() });
+        let things = self.things.chunks(MAX_THINGS).map(|things| ServerControl::Things {
+            things: things.to_vec(),
+        });
+        gone.chain(things)
     }
 }
 
@@ -117,6 +122,8 @@ pub struct Table {
     things: BTreeMap<ThingId, Entry>,
     /// The number the next thing may get.
     next: u16,
+    /// What changed since [`Table::news`].
+    changed: BTreeSet<ThingId>,
 }
 
 impl Table {
@@ -126,6 +133,7 @@ impl Table {
             items,
             things: BTreeMap::new(),
             next: 0,
+            changed: BTreeSet::new(),
         }
     }
 
@@ -134,31 +142,49 @@ impl Table {
         self.about(self.things.keys().copied())
     }
 
-    /// Does what player `who` asks if it may; `stands` says where a player is, `None` while it has sent no pose. `Ok` is for
-    /// everybody. `Err` means that nothing changed, and is for `who` alone: how it is with the thing it asked about.
+    /// Whether there is anything to tell.
+    pub fn has_news(&self) -> bool {
+        !self.changed.is_empty()
+    }
+
+    /// How it is now with all that changed since the last time, for everybody.
+    pub fn news(&mut self) -> Change {
+        let changed = std::mem::take(&mut self.changed);
+        self.about(changed)
+    }
+
+    /// Does what player `who` asks if it may; `stands` says where a player is, `None` while it has sent no pose. `Err` means that
+    /// nothing changed, and is for `who` alone: how it is with the thing it asked about, and with all that is yet to be told, as it may
+    /// have to do with that.
     pub fn ask(
         &mut self,
         who: PlayerId,
         host: bool,
         request: &Request,
         stands: impl Fn(PlayerId) -> Option<Stand>,
-    ) -> Result<Change, Change> {
-        self.change(who, host, request, stands).ok_or_else(|| match *request {
+    ) -> Result<(), Change> {
+        if let Some(changed) = self.change(who, host, request, stands) {
+            self.changed.extend(changed);
+            return Ok(());
+        }
+        Err(match *request {
             Request::Take { thing, .. } | Request::PutDown { thing, .. } | Request::PutAway { thing } => {
-                self.about([thing])
+                let mut ids = self.changed.clone();
+                ids.insert(thing);
+                self.about(ids)
             }
             Request::Spawn { .. } | Request::Clear => Change::default(),
         })
     }
 
-    /// [`Table::ask`], `None` if refused. Every check comes before the first change.
+    /// [`Table::ask`]: what changed, `None` if refused. Every check comes before the first change.
     fn change(
         &mut self,
         who: PlayerId,
         host: bool,
         request: &Request,
         stands: impl Fn(PlayerId) -> Option<Stand>,
-    ) -> Option<Change> {
+    ) -> Option<Vec<ThingId>> {
         let me = stands(who)?;
         let meets = |a, b| matches!((stands(a), stands(b)), (Some(a), Some(b)) if a.meets(&b));
         match *request {
@@ -180,7 +206,7 @@ impl Table {
                     at: At::Lying(*place),
                 };
                 self.things.insert(id, entry);
-                Some(self.about([id]))
+                Some(vec![id])
             }
             Request::Take { thing, grip } => {
                 let mine = Hold { by: who, grip };
@@ -221,7 +247,7 @@ impl Table {
                         changed.push(id);
                     }
                 }
-                Some(self.about(changed))
+                Some(changed)
             }
             Request::PutDown { thing, ref place } => {
                 let entry = self.things.get_mut(&thing)?;
@@ -237,7 +263,7 @@ impl Table {
                     At::Held { hold, waits: Some(w) } if w.by == who => At::Held { hold, waits: None },
                     _ => return None,
                 };
-                Some(self.about([thing]))
+                Some(vec![thing])
             }
             Request::PutAway { thing } => {
                 let t = self.things.get(&thing)?;
@@ -246,24 +272,21 @@ impl Table {
                     return None;
                 }
                 self.things.remove(&thing);
-                Some(self.about([thing]))
+                Some(vec![thing])
             }
-            Request::Clear if host => {
-                let all: Vec<_> = std::mem::take(&mut self.things).into_keys().collect();
-                Some(self.about(all))
-            }
+            Request::Clear if host => Some(std::mem::take(&mut self.things).into_keys().collect()),
             Request::Clear => None,
         }
     }
 
     /// Player `who` is gone for good; `stands` still knows it. It lets go of what it holds, where it stood; then its things go,
-    /// except those that somebody else holds, which are theirs from now on.
-    pub fn leave(&mut self, who: PlayerId, stands: impl Fn(PlayerId) -> Option<Stand>) -> Change {
+    /// except those that somebody else holds, which are theirs from now on. To be told before anybody is told that `who` left.
+    pub fn leave(&mut self, who: PlayerId, stands: impl Fn(PlayerId) -> Option<Stand>) {
         // Who has sent no pose has touched nothing.
         let Some(me) = stands(who) else {
-            return Change::default();
+            return;
         };
-        let mut changed = Vec::new();
+        let changed = &mut self.changed;
         for (&id, t) in &mut self.things {
             match &mut t.at {
                 At::Held { hold, waits } if hold.by == who => {
@@ -275,11 +298,11 @@ impl Table {
                             rot: rotation::encode([0.0, 0.0, 0.0, 1.0]),
                         }),
                     };
-                    changed.push(id);
+                    changed.insert(id);
                 }
                 At::Held { waits, .. } if waits.is_some_and(|w| w.by == who) => {
                     *waits = None;
-                    changed.push(id);
+                    changed.insert(id);
                 }
                 _ => {}
             }
@@ -287,12 +310,10 @@ impl Table {
                 if let At::Held { hold, .. } = t.at {
                     t.owner = hold.by;
                 }
-                changed.push(id);
+                changed.insert(id);
             }
         }
         self.things.retain(|_, t| t.owner != who);
-        changed.dedup();
-        self.about(changed)
     }
 
     /// How it is with these things now.
@@ -322,6 +343,7 @@ impl Table {
 
 #[cfg(test)]
 mod tests {
+    use civbb_protocol::Message;
     use civbb_protocol::pose::{Goal, Platform, Point};
 
     use super::*;
@@ -388,7 +410,7 @@ mod tests {
             if answer.is_err() {
                 assert_eq!(self.table.all(), before, "refused, but changed something");
             }
-            answer
+            answer.map(|()| self.table.news())
         }
 
         /// A thing of `who`'s at the feet of A.
@@ -415,9 +437,9 @@ mod tests {
 
         fn leave(&mut self, who: PlayerId) -> Change {
             let stands = &self.stands;
-            let change = self.table.leave(who, |p| stands.get(&p).copied());
+            self.table.leave(who, |p| stands.get(&p).copied());
             self.stands.remove(&who);
-            change
+            self.table.news()
         }
 
         fn thing(&self, id: ThingId) -> Option<Thing> {
@@ -565,6 +587,36 @@ mod tests {
     }
 
     #[test]
+    fn things_made_changed_and_gone_between_two_tellings_are_told_as_they_are() {
+        let mut r = Room::new();
+        let kept = r.spawn(A);
+        let stands = &r.stands;
+        let mut ask = |request| r.table.ask(A, true, &request, |p| stands.get(&p).copied());
+        let place = place(0.0, 10.0);
+        // More than fit a message.
+        for i in 1..=100 {
+            ask(Request::Spawn { item: 0, place }).expect("room");
+            ask(Request::PutAway { thing: ThingId(i) }).expect("there");
+        }
+        ask(Request::Take {
+            thing: kept,
+            grip: grip(LEFT, 0.1),
+        })
+        .expect("lies there");
+        ask(Request::Spawn { item: 1, place }).expect("room");
+        let news = r.table.news();
+        let messages: Vec<_> = news.messages().collect();
+        for m in &messages {
+            assert_eq!(ServerControl::decode(&m.encode()).as_ref(), Ok(m));
+        }
+        let mut known = BTreeMap::new();
+        hear(&mut known, &news);
+        assert_eq!(known.into_values().collect::<Vec<_>>(), r.table.all().things);
+        assert_eq!((messages.len(), r.spot(kept)), (3, held(A, LEFT, None)));
+        assert!(!r.table.has_news() && r.table.news() == Change::default());
+    }
+
+    #[test]
     fn reach_is_measured_from_the_newest_pose() {
         let mut r = Room::new();
         let t = r.spawn(A);
@@ -616,8 +668,19 @@ mod tests {
         assert!(!host("192.168.1.2") && !host("::ffff:192.168.1.2") && !host("2001:db8::1"));
     }
 
-    /// Clients that only hear of changes, one from the start and one that joins now and then, know the whole table, and no two
-    /// things are in one hand, whatever is asked in whatever order.
+    /// Brings what a client knows up to date.
+    fn hear(known: &mut BTreeMap<ThingId, Thing>, change: &Change) {
+        for m in change.messages() {
+            match m {
+                ServerControl::Things { things } => known.extend(things.into_iter().map(|t| (t.id, t))),
+                ServerControl::ThingsGone { things } => known.retain(|id, _| !things.contains(id)),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    /// Clients that are told now and then what changed, or join now and then, know the whole table each time, and so does who
+    /// was refused something. No two things are in one hand, whatever is asked in whatever order.
     #[test]
     fn who_hears_the_changes_knows_the_table() {
         let mut state = 0x9e37_79b9_7f4a_7c15u64;
@@ -628,23 +691,26 @@ mod tests {
             state % n
         };
         let mut r = Room::new();
-        let mut known = BTreeMap::new();
+        let mut known: BTreeMap<_, BTreeMap<_, _>> = [A, B, C, NOWHERE].map(|p| (p, BTreeMap::new())).into();
         let (mut done, mut left) = (0, 0);
         for _ in 0..50_000 {
             let who = PlayerId(1 + roll(4) as u16);
             let thing = ThingId((r.table.next).wrapping_sub(roll(12) as u16));
             let hand = if roll(2) == 0 { LEFT } else { RIGHT };
             let place = place(roll(8) as f32, 10.0);
-            let change = match roll(400) {
+            let stands = &mut r.stands;
+            let mut refused = Change::default();
+            let mut tell = roll(5) == 0;
+            match roll(400) {
                 0 => {
                     left += 1;
-                    r.leave(who)
+                    r.table.leave(who, |p| stands.get(&p).copied());
+                    stands.remove(&who);
+                    tell = true;
                 }
-                1 => r.ask(A, Request::Clear).unwrap_or_default(),
-                2..20 => {
-                    r.stands.insert(who, stand(roll(8) as f32, 1500));
-                    Change::default()
-                }
+                1 => _ = r.table.ask(A, true, &Request::Clear, |p| stands.get(&p).copied()),
+                2 => _ = known.insert(who, r.table.all().things.into_iter().map(|t| (t.id, t)).collect()),
+                3..20 => _ = stands.insert(who, stand(roll(8) as f32, 1500)),
                 n => {
                     let request = match n % 8 {
                         0 => Request::Spawn { item: 1, place },
@@ -655,18 +721,26 @@ mod tests {
                             grip: grip(hand, 0.1),
                         },
                     };
-                    r.ask(who, request).inspect(|_| done += 1).unwrap_or_default()
-                }
-            };
-            for m in change.messages() {
-                match m {
-                    ServerControl::Things { things } => known.extend(things.into_iter().map(|t| (t.id, t))),
-                    ServerControl::ThingsGone { things } => known.retain(|id, _| !things.contains(id)),
-                    other => panic!("{other:?}"),
+                    match r.table.ask(who, false, &request, |p| stands.get(&p).copied()) {
+                        Ok(()) => done += 1,
+                        Err(truth) => refused = truth,
+                    }
                 }
             }
             let all = r.table.all().things;
-            assert_eq!(known.values().copied().collect::<Vec<_>>(), all);
+            let knows = |known: &BTreeMap<_, _>| known.values().copied().collect::<Vec<_>>() == all;
+            if refused != Change::default() {
+                let known = known.get_mut(&who).expect("a client");
+                hear(known, &refused);
+                assert!(knows(known), "{who:?} after a refusal");
+            }
+            if tell {
+                let news = r.table.news();
+                for known in known.values_mut() {
+                    hear(known, &news);
+                    assert!(knows(known));
+                }
+            }
             let hands: Vec<_> = (r.table.things.values())
                 .filter_map(|t| match t.at {
                     At::Held { hold, waits } => Some([Some(hold), waits]),

@@ -26,6 +26,10 @@ use crate::voice;
 /// QUIC application close code for a client that doesn't take in its control messages.
 pub const CLOSE_SLOW: u32 = 2;
 
+/// Ticks from one time that players are told what became of things to the next, at least: 20 times a second. However much changes
+/// (#304), a line that stalls for as long as it may, 10 s, then leaves room in its control queue.
+const TELL: u64 = 3;
+
 /// What holds in an instance.
 #[derive(Debug, Clone)]
 pub struct Rules {
@@ -356,6 +360,8 @@ pub async fn run(
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // Whether anything is there to send; an instance where nothing happens does not tick.
     let mut waiting = false;
+    // The first tick that may tell what became of things.
+    let mut tell = 0;
     // When it was last chosen who hears whom.
     let mut chosen = Instant::now();
     loop {
@@ -364,11 +370,16 @@ pub async fn run(
                 Some(event) => event,
                 None => return,
             },
-            _ = ticks.tick(), if waiting => {
+            _ = ticks.tick(), if waiting || table.has_news() => {
                 // Ticks are counted by the clock, so coarse timers and skipped ticks don't stretch the rates.
-                let tick = start.elapsed().as_nanos() / TICK.as_nanos();
+                let tick = (start.elapsed().as_nanos() / TICK.as_nanos()) as u64;
                 let began = Instant::now();
-                waiting = relay(&mut players, tick as u64);
+                waiting = relay(&mut players, tick);
+                if table.has_news() && tick >= tell {
+                    tell = tick + TELL;
+                    let news = table.news();
+                    players.values().for_each(|p| p.tell_change(&news));
+                }
                 metrics.tick(began.elapsed());
                 continue;
             }
@@ -581,9 +592,8 @@ pub async fn run(
                 let Some(host) = sits(&mut players, seat).map(|p| p.hosts()) else {
                     continue;
                 };
-                match table.ask(seat.player, host, &request, |id| stand(&players, id)) {
-                    Ok(change) => players.values().for_each(|p| p.tell_change(&change)),
-                    Err(truth) => players[&seat.player].tell_change(&truth),
+                if let Err(truth) = table.ask(seat.player, host, &request, |id| stand(&players, id)) {
+                    players[&seat.player].tell_change(&truth);
                 }
             }
             Event::Close => return,
@@ -600,13 +610,14 @@ pub async fn run(
             Event::Leave { seat } => {
                 let player = seat.player;
                 if sits(&mut players, seat).is_some() {
-                    let change = table.leave(player, |id| stand(&players, id));
+                    table.leave(player, |id| stand(&players, id));
+                    let news = table.news();
                     players.remove(&player);
                     count.store(players.len(), Relaxed);
                     for p in players.values_mut() {
                         p.relays.remove(&player);
                         // First, so that no thing is ever in the hand of nobody.
-                        p.tell_change(&change);
+                        p.tell_change(&news);
                         p.tell(ServerControl::PlayerLeft { player });
                     }
                 }
