@@ -776,6 +776,7 @@ Internal deps: none
 - `docs/adr/0230-what-a-player-sets-is-kept-in-one-file.md`: 0230: What a player sets is kept in one file on the PC
 - `docs/adr/0231-a-moderator-is-a-friend-who-may-kick-ban-and-lock.md`: 0231: A moderator is a friend whom an instance's owner lets kick, ban and lock
 - `docs/adr/0233-who-is-muted-for-everybody-is-dropped-at-the-node.md`: 0233: Who is muted for everybody is remembered by the hub and dropped at the node
+- `docs/adr/0236-the-coordinator-reads-and-a-stuck-agent-is-replaced.md`: 0236: The coordinator reads and briefs, workers build on a cheaper model, and a stuck agent is replaced
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

@@ -12,20 +12,23 @@ The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-ful
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
 
 **For the owner: #202**, the first meeting over the internet, now with the toy box: people make, take, hand over and wear things (#298, #299).
-`cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 6 and format 39 are new: everybody needs the
+`cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 7 and format 39 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Next: #307**, the client's start screen (sign in, open or enter an instance), the way to a client without a command line. #305 (the library) and
-#311 (friends online) are done, their notes are in #276 and #308. Beside it #306 (kept settings; mostly other files), then #308 (friends page), #300 (the
-toy box's effects on the view; may add to wire 6 and format 39 while no zip with them is out). Smaller: #312, #313, #316, #317, #310.
-Avatar fidelity: #315 (could show on real avatars), #270 (check first what runs without the SDK). #280 stays open for its median
+**First merge what the eleventh sprint left** (the usage limit stopped it on 2026-12-26; nobody has read these diffs): `sprint/slot-a` has #307 finished in two commits
+(its worker was still trying the packed client), `sprint/agent-aaeebd69debd2ba2e` has #315 finished in five (parity before the push). Don't call
+`slot.sh --merged` on these two before that. #300 (ADR 0234) and #317 with #155 (ADR 0235) were only read into, nothing is written. #306, #312 and #313 are on `main`.
+
+**Then: #308** (choosing the avatar, friends page; notes in #276 and #308), #300 (the toy box's effects on the view; may add to wire 7 and format 39 while no zip
+with them is out), #317 with #155. Smaller: #316, #310, #318 (buttons for moderators).
+Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median
 (this sprint 94 to 249 s on main, 150 s in the median, beside two workers or fewer). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all need `--merged`). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(see above before `--merged`). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -124,12 +127,11 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-25 (66): eighth sprint, the first with `sprint-worker`: eight issues closed: #282, #281 (ADR 0212), #275 (ADR 0210), #267 (ADR 0213),
-  #288 (ADR 0214), #277 (ADR 0215), #279 (ADR 0216), #278 (ADR 0211), and #287 filed for a cloud session. Protocol 4. The PC stayed awake. Filed
-  #286 to #295. Next: #285 (the owner's wish), then #202.
 - 2026-12-26 (67): ninth sprint. The toy box is decided and split (ADR 0217, #296 to #300); closed: #296 (ADR 0219), #297 (protocol 5), #289
   (ADR 0221), #283, #301,
   #286 (the stall tests hold on a loaded PC). Next: #298, then #202.
 - 2026-12-26 (68): tenth sprint, eleven issues closed: #298 (ADR 0222) and #299 (ADR 0225, protocol 6, format 39), the toy box in the client; #295 (ADR 0223),
   #304, #292, #191 (ADR 0226), #305, #311 (ADR 0228), the hub and node; #293 (ADR 0224), #294, #309 (ADR 0227). #276 split into #305 to #308. A sprint ends with
   a notification to the owner's phone now. Next: #202 by the owner, #307.
+- 2026-12-26 (69): eleventh sprint, stopped by the usage limit: #306 (ADR 0230), #312 (ADR 0231), #313 (ADR 0233, protocol 7) are on `main`; #307 and #315 are finished
+  on their branches. Then the loop was changed (ADR 0236): the coordinator reads and briefs, workers run on Sonnet, three tries and a fresh agent takes over.

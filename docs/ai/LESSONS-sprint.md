@@ -15,6 +15,8 @@ Read by the coordinator of a sprint.
 - A command that took hours, or a test ended by the time limit: look for sleep first (`Get-WinEvent`, provider Microsoft-Windows-Kernel-Power, id 42; ADR 0209).
 - Read a worker's files with `git -C <worktree>` or absolute paths, never `cd <worktree> && ...`: it moved the coordinator there again (#275).
 - A worker stopped by accident goes on after a SendMessage; tell it to look at `git status` and its last command first (session 66).
+- The owner's 5-hour usage limit stops the coordinator and all workers at once, without a report (2026-12-26). Finished commits then wait on the
+  `sprint/*` branches, and `slot.sh --merged` would throw them away: look at `git log main..sprint/<name>` first.
 - Read the gate's result before `git push`: after a red one the push hook runs a second whole gate, 4 minutes beside three builds. Chain
   them with `&&` under `set -o pipefail` (#283).
 - The first build of `civbb-pipeline`'s tests on a shared PC takes over 4 minutes: under a shorter `timeout` rustc is killed, which looks like

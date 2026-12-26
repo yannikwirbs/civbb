@@ -15,6 +15,12 @@
         "matcher": "Bash|Read|Grep|Glob|Agent|WebFetch|LSP",
         "hooks": [{ "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/tools/context.py\" hook" }]
       }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/tools/context.py\" hook" }]
+      }
     ]
   }
 }

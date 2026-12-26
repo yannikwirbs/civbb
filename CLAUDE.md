@@ -13,11 +13,16 @@ CIVBB is a social VR platform on a custom Rust + Vulkan engine. The product spec
 
 - One session takes one issue or one chain of dependent issues. End it when the chain is done or when the context hook reports more than 250 k tokens, at the next clean point. Every call re-reads the whole context, so a long session costs far more per step than a fresh one.
 - Knowledge for the next session goes into STATUS.md's Next, issue comments (work in progress) or STATE.md, never only into chat.
+- Three tries (ADR 0236): a try is a change meant to fix one problem and the run that shows it didn't. After the third on the same problem
+  stop, don't try a fourth. Put a handoff into a comment on the issue (the problem with its exact error, each try and what it showed, what is
+  ruled out, best guess, how to reproduce), commit the unfinished work to a local `wip/<N>` branch, point STATUS.md's Next at both, do the end-of-session
+  steps on a clean `main` and end: a fresh session goes on (`mcp__claude-vscode__suggestSession` if there, else the owner's `/clear`, `/continue`). If the issue
+  already has a handoff from an earlier session, take another issue and list this one under STATUS.md's blockers.
 - Don't wait idle: run long jobs (parity, Unity, release builds, studies) in the background and do other work meanwhile. Don't watch GitHub CI after pushing; the next session checks it.
 
-## Sprints (ADRs 0160, 0206)
+## Sprints (ADRs 0160, 0206, 0236)
 
-`/sprint` starts a coordinator that gives independent issues to `sprint-worker` agents, whose rules are in
+`/sprint` starts a coordinator that reads the code, decides the design and briefs `sprint-worker` agents on independent issues; their rules are in
 `.claude/agents/sprint-worker.md`. A worker follows them where they differ from this file.
 
 ## Working loop
