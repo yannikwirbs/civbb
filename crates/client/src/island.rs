@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use civbb_anim::action::{PoseSources, coerce, held, part_index};
 use civbb_anim::eyes::{self, Eyes, Gaze};
-use civbb_anim::ik::{Solver, Targets};
+use civbb_anim::ik::{Goal, Solver, Targets};
 use civbb_anim::material;
 use civbb_anim::mouth;
 use civbb_anim::tracking::{Calibration, Role};
@@ -404,6 +404,17 @@ impl Island {
             pos,
             rot: qnormalize(rot),
             scale: 1.0,
+        }
+    }
+
+    /// Moves a hand there for the next steps, `wrist` as [`Island::wrist`] has it but in avatar space, its elbow bent towards `elbow`.
+    pub(crate) fn reach(&mut self, hand: usize, wrist: &Pose, elbow: Vec3) {
+        if let Wrist::Bone(_, turn) = self.model.wrists[hand] {
+            self.targets.hands[hand] = Some(Goal {
+                pos: wrist.pos,
+                rot: qnormalize(mul(wrist.rot, conj(turn))),
+            });
+            self.targets.elbows[hand] = Some(elbow);
         }
     }
 

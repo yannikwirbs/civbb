@@ -139,6 +139,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
 - `src/toys/alone.rs`: The toy box without a node (ADR 0222): one player's things, by the rules that a node has for its own, as far as they matter alone.
+- `src/toys/arm.rs`: The arms of a player at a desktop (ADR 0222): a hand that holds something raises it in front of the face, so that the player
 - `src/toys/marks.rs`: The marks on things (ADR 0222), drawn over the world: a white ring around the one that a hand would take, an orange one around what
 - `src/toys/reach.rs`: What this player's hands do with things (ADR 0222): which one each would take, taking it, letting go of it onto the ground or to who
 - `src/toys/shape.rs`: An item as hands and the ground meet it (ADR 0222): where its middle is and how large it is, how high it stands, and how a hand

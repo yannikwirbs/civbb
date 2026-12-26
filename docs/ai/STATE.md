@@ -791,7 +791,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   shown, places it by `Island::wrist` of the holder or the ground and steps it; `sync` (between frames, own `Library` in `Runtime::toys`) spawns
   and despawns, a plain box (`civbb_corpus::items::unknown`) for what is missing or untrusted; `marks_system`. `toys/reach.rs`:
   `reach_system` (`PosesIn`, after the player's and headset's): a `Grasp` per hand with what it wants, the target, put down (ray down),
-  spawn in front. `toys/shape.rs`: grip for a hand of any size. `toys/marks.rs`: rings, drawn by the overlay in world space.
+  spawn in front. `toys/arm.rs`: `arms_system` after it raises the arm that holds something
+  (`Island::reach`), only without `Trackers`. `toys/shape.rs`: grip for a hand of any size. `toys/marks.rs`: rings, drawn by the overlay in world space.
   `menu/items.rs`: the page, only while there are items. Input: `Input::take` (Q/R, `LeftTrigger`/`RightTrigger`), `Input::grips` (VR,
   closed at a squeeze of 0.5, open below 0.3). Tests: `tests/toys.rs`, `tests/alloc.rs`, `tests/node_lies.rs`. Not yet seen in a headset.
 - Room to move (#248): growing (`=`, Bigger, another avatar) only where `WorldMesh::grown` finds room: pushed off walls, refused under

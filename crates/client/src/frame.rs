@@ -28,6 +28,7 @@ use crate::player::{Input, Player, WorldRules, player_system};
 use crate::sounds::{AvatarSounds, sounds_system};
 use crate::spawn::return_system;
 use crate::touch::touch_system;
+use crate::toys::arm::arms_system;
 use crate::toys::reach::reach_system;
 use crate::toys::{self, Toy, Toys, marks_system, things_system};
 use crate::tracking::{Scripted, Trackers, scripted_system, trackers_system};
@@ -339,7 +340,7 @@ impl Runtime {
         self.world.insert_resource(Toys::new(folder));
         let reach = (reach_system.after(player_system).after(trackers_system)).after(stage_system);
         self.schedule.add_systems((
-            reach.in_set(Step::PosesIn),
+            (reach, arms_system).chain().in_set(Step::PosesIn),
             things_system.after(islands_system).in_set(Step::Avatars),
             marks_system.before(extract_system).in_set(Step::Extract),
         ));
