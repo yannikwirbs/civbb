@@ -39,3 +39,5 @@ Read before working in `civbb-client` or `civbb-xr`.
   the key (#298).
 - `Island::place` panics before the island's first step, `Island::part` doesn't (#299).
 - A new entry in the menu's root or on its Items page shifts the sector numbers that tests press (#299).
+- A new setting: see "Kept settings" in STATE.md. A test that builds a `view::Config` sets `kept: None` or uses a folder of its own, never
+  `data::folder()` (#306).

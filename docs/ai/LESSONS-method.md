@@ -153,3 +153,5 @@ run that takes minutes.
 - Busy threads do not stand for a build: 32 of them left the stall tests alone, two `cargo test --no-run` into empty target directories broke
   them in every run (#286).
 - `tasklist` and every other process start take up to a minute beside two full builds: keep them out of loops that measure (#286).
+- A test for lost updates between writers has each writer change something else every round. With the same key every round the next write
+  repairs the loss, and the test passes without the lock (#306).
