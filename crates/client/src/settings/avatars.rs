@@ -2,14 +2,13 @@
 //! change. An avatar is known by its package's content id; one that was built again, by its name.
 
 use std::collections::BTreeMap;
-use std::time::SystemTime;
 
 use bevy_ecs::prelude::*;
 use civbb_anim::action::{coerce, held};
 use civbb_format::state::{Entry, EntryIndex, EntryKind, Range};
 use serde::{Deserialize, Serialize};
 
-use super::Kept;
+use super::{Kept, seconds};
 use crate::island::Island;
 use crate::net::remote::hex;
 use crate::package::Package;
@@ -129,7 +128,7 @@ impl Kept {
     /// Keeps `parameters` for the avatar `key`, beside its others. Takes no memory for what is there: a dial being turned comes
     /// here every frame.
     fn keep<'a>(&mut self, key: &str, name: &str, parameters: impl Iterator<Item = (&'a str, f32)> + Clone) {
-        let used = (SystemTime::UNIX_EPOCH.elapsed()).map_or(0, |d| d.as_secs());
+        let used = seconds();
         self.set(|s| {
             if !s.avatars.contains_key(key) {
                 let name = name.to_owned();

@@ -1,11 +1,13 @@
 //! Wearing things (ADR 0225): where one is on the part of a body that wears it, and what the menu asks for: putting on what a hand
 //! holds, taking it off, and moving it a little. As with the hands, the node decides, and what it didn't do is asked for again.
 
+use std::collections::HashMap;
+
 use civbb_core::math::{Pose, add, conj, length, mul, qnormalize, rotate, scale, sub};
 use civbb_format::item;
 use civbb_format::math::Vec3;
-use civbb_protocol::PlayerId;
 use civbb_protocol::thing::{Adjust, Hand, Part, Place, Request, Spot, ThingId};
+use civbb_protocol::{AvatarId, PlayerId};
 
 use super::Shown;
 use super::reach::{Grasp, HANDS};
@@ -21,7 +23,7 @@ const SCALES: [f32; 2] = [0.001, 100.0];
 pub(crate) const DIALS: usize = 7;
 
 /// The numbers of `adjust`: shift, turn, size.
-fn numbers(adjust: &mut Adjust) -> [&mut i8; DIALS] {
+pub(crate) fn numbers(adjust: &mut Adjust) -> [&mut i8; DIALS] {
     let Adjust { shift, turn, size } = adjust;
     let ([a, b, c], [d, e, f]) = (shift.each_mut(), turn.each_mut());
     [a, b, c, d, e, f, size]
@@ -79,6 +81,12 @@ impl Dresser {
     }
 }
 
+/// The content id of the item that `thing` is one of.
+pub(super) fn item_of(things: &Things, thing: ThingId) -> Option<AvatarId> {
+    let item = things.items.get(usize::from(things.all.get(&thing)?.item))?;
+    Some(AvatarId(item.package))
+}
+
 /// Puts on what the hands hold, as far as it is made for that. What is there already comes off, to where `off` says.
 pub(super) fn put_on(
     things: &Things,
@@ -86,6 +94,7 @@ pub(super) fn put_on(
     me: PlayerId,
     hands: &mut [Grasp; 2],
     off: impl Fn(ThingId) -> Place,
+    remembered: &HashMap<(AvatarId, u8), Adjust>,
     requests: &mut Vec<Request>,
 ) {
     let mut done = None;
@@ -94,13 +103,14 @@ pub(super) fn put_on(
             continue;
         };
         done = Some(part);
-        if let Some(thing) = things.worn(me, part) {
-            let place = off(thing);
-            requests.push(Request::PutDown { thing, place });
+        if let Some(worn) = things.worn(me, part) {
+            let place = off(worn);
+            requests.push(Request::PutDown { thing: worn, place });
         }
         // If the node refuses, the hand puts it down after a while, like all that it has without wanting it.
         g.lets_go();
-        let adjust = Adjust::default();
+        let kept = item_of(things, thing).and_then(|item| remembered.get(&(item, part as u8)));
+        let adjust = kept.copied().unwrap_or_default();
         requests.push(Request::Wear { thing, part, adjust });
     }
 }

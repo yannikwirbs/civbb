@@ -599,9 +599,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   routes writes at or past n to `Player::floor_pose`/`flying`.
 - Kept settings (#306, ADR 0230): `settings.rs`, resource `Kept` (`Kept::open(folder)`, `Runtime::add_kept`, `view::Config::kept`; `None` in
   tests, `measure` and `view --frames` without `--data`). `give_system` (`PosesIn`, before the menu's) gives kept values to whatever appeared
-  (`Hearing`, `Voice`, `Devices`, `Vr`, the avatar worn); `notice_system` (`Extract`) compares with the last frame and keeps what changed, so
+  (`Hearing`, `Voice`, `Devices`, `Vr`, `Toys`, the avatar worn); `notice_system` (`Extract`) compares with the last frame and keeps what changed, so
   flags and defaults never get into the file. A new setting: a field in `Settings`, one in `Seen`, lines in `give` (or `Flags::over` where
   `view::Config` has it) and `notice`, bounds in `checked`. `settings/avatars.rs`: saved parameters by content id, for a rebuilt avatar by name.
+  `settings/items.rs` (ADR 0235): how worn items sit, by content id and part.
   `settings/file.rs`: the thread that merges changes into the file under a lock, atomically; keys it doesn't know stay. `data::folder()` is
   the client's folder. Headset menu: Locomotion, Sticks (snap turning, steer by hand). Tests: `tests/settings.rs`, `tests/alloc.rs`.
 - Lip sync (ADR 0172): `civbb_anim::mouth` fades the face's viseme shapes, at rest until `Island::speak`, so parity is
@@ -814,7 +815,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`Island::reach`), only without `Trackers`. `toys/shape.rs`: grip for a hand of any size. `toys/marks.rs`: rings, drawn by the overlay in world space.
   Worn things (ADR 0225): `body.rs` measures an avatar's parts once at rest (`Model`; rays against the visible triangles of the head, chest and
   hips, medians so that hair and ears don't count), `Island::part(Part)` has them after a step (width as the scale), `toys/wear.rs`: `worn` (item
-  on part), `put_on`, `Dresser` (dials, a request every 0.3 s until the node has it). `Island::hide_all`: on the player's own
+  on part), `put_on`, `Dresser` (dials, a request every 0.3 s until the node has it). `Toys::remembered` has how each item was dialled per
+  part: it sits so when put on again, and is kept across starts. `Island::hide_all`: on the player's own
   head or face, drawn only in a mirror while `hide_head`. In VR a touch takes it off the head; all else is the menu's page "Wear".
   `civbb_corpus::heads::headed(size, width)`: avatars with any head.
   `menu/items.rs`: the page, only while there are items. Input: `Input::take` (Q/R, `LeftTrigger`/`RightTrigger`), `Input::grips` (VR,

@@ -87,6 +87,7 @@ pub(crate) fn reach_system(
         hands,
         dresser,
         requests,
+        remembered,
         ..
     } = &mut *toys;
     let wishes = std::mem::take(wishes);
@@ -206,7 +207,7 @@ pub(crate) fn reach_system(
             body.before(things, shape, &world)
         };
         if wishes.put_on {
-            wear::put_on(things, shown, me, hands, off, requests);
+            wear::put_on(things, shown, me, hands, off, remembered, requests);
         }
         if let Some(thing) = wishes.take_off.and_then(|part| things.worn(me, part)) {
             let place = off(thing);

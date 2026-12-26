@@ -16,13 +16,15 @@ use civbb_client::gamepad::{SMOOTH, SNAP, Turning};
 use civbb_client::hearing::{Devices, Hearing};
 use civbb_client::net::{Connect, Link};
 use civbb_client::package::{Handle, Package};
-use civbb_client::player::Player;
+use civbb_client::player::{Input, Player};
 use civbb_client::settings::{Flags, Hands, Kept, Pick, Settings, Turn};
 use civbb_client::sounds::AvatarSounds;
+use civbb_client::toys::Toys;
 use civbb_client::voice::{Talk, Voice};
 use civbb_client::vr::{Steer, Vr};
 use civbb_core::math::Pose;
 use civbb_format::state::{Entry, EntryKind, Range};
+use civbb_protocol::thing::{Adjust, Item, Part, Spot};
 use civbb_protocol::{AvatarId, InstanceId};
 use serde_json::{Value, json};
 
@@ -489,12 +491,114 @@ fn a_client_that_can_keep_nothing_runs() {
     std::fs::remove_file(&folder.0).expect("removed");
 }
 
+/// A client without a node that keeps its settings in `folder`, with one item for `part` in the box, one of it made and in
+/// the player's right hand.
+fn holding(folder: &Folder, part: civbb_format::item::Part) -> Runtime {
+    let mut item = civbb_corpus::items::unknown();
+    if let civbb_format::Role::Item(item) = &mut item.role {
+        item.wear = Some(civbb_format::item::Wear {
+            part,
+            position: [0.0; 3],
+            rotation: Pose::IDENTITY.rot,
+            width: 0.1,
+        });
+    }
+    let item = Package::named(item, Vec::new(), Some(AvatarId([1; 32])));
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_toys(None);
+    runtime.items_mut().expect("added").add(&item);
+    runtime.world.insert_resource(Toys::offering(vec![Item {
+        package: [1; 32],
+        name: "Item".into(),
+    }]));
+    runtime.add_kept(folder.open());
+    wear(&mut runtime, &hat_and_hue("Mia", 2));
+    runtime.world.resource_mut::<Toys>().make(0);
+    run(&mut runtime, 3);
+    runtime.world.resource_mut::<Input>().take[1] = true;
+    run(&mut runtime, 30);
+    runtime
+}
+
+fn run(runtime: &mut Runtime, n: usize) {
+    (0..n).for_each(|_| _ = runtime.step(DT));
+}
+
+/// Puts on what the hand holds; how it then sits, and where.
+fn put_on(runtime: &mut Runtime) -> (Part, Adjust) {
+    runtime.world.resource_mut::<Toys>().put_on();
+    run(runtime, 30);
+    let things = runtime.world.resource::<Toys>().things(None).expect("without a node");
+    match things.all.values().next().expect("one").spot {
+        Spot::Worn { part, adjust, .. } => (part, adjust),
+        spot => panic!("not worn: {spot:?}"),
+    }
+}
+
+fn dial(runtime: &mut Runtime, part: Part, k: usize, value: f32) {
+    runtime.world.resource_mut::<Toys>().dial(None, part, k, value);
+    run(runtime, 30);
+}
+
+#[test]
+fn a_worn_thing_sits_as_it_was_dialled() {
+    use civbb_format::item::Part::Head;
+    let folder = Folder::new();
+    let mut runtime = holding(&folder, Head);
+    assert_eq!(put_on(&mut runtime), (Part::Head, Adjust::default()));
+    dial(&mut runtime, Part::Head, 1, 0.8);
+    dial(&mut runtime, Part::Head, 6, 0.2);
+    let mine = Adjust {
+        shift: [0, 76, 0],
+        size: -77,
+        ..Adjust::default()
+    };
+    // Taken off the usual way: the menu's wish.
+    runtime.world.resource_mut::<Toys>().take_off(Part::Head);
+    run(&mut runtime, 30);
+    runtime.world.resource_mut::<Input>().take[1] = true;
+    run(&mut runtime, 30);
+    assert_eq!(put_on(&mut runtime), (Part::Head, mine), "put on again");
+    drop(runtime);
+    let kept = &folder.json()["items"][&"01".repeat(32)]["parts"];
+    assert_eq!(*kept, json!({ "head": [0, 76, 0, 0, 0, 0, -77] }));
+    let mut runtime = holding(&folder, Head);
+    assert_eq!(put_on(&mut runtime), (Part::Head, mine), "after a restart");
+}
+
+#[test]
+fn each_hand_has_its_own_and_a_silly_number_is_none() {
+    use civbb_format::item::Part::Hand;
+    let folder = Folder::new();
+    let right = json!([300, 0, 0, 0, 0, 0, 0]);
+    let key = "01".repeat(32);
+    let parts = json!({ "left_hand": [5, 0, 0, 0, 0, 0, 0], "right_hand": right, "head": [-200, 0, 0, 0, 0, 0, 0] });
+    folder.put(
+        json!({ "version": 1, "volume": 0.5, "items": { key.as_str(): { "used": 1, "parts": parts } } })
+            .to_string()
+            .as_bytes(),
+    );
+    let mut runtime = holding(&folder, Hand);
+    assert_eq!(runtime.world.resource::<Kept>().settings().volume, Some(0.5));
+    // The right hand puts it on the left.
+    let five = Adjust {
+        shift: [5, 0, 0],
+        ..Adjust::default()
+    };
+    assert_eq!(put_on(&mut runtime), (Part::LeftHand, five));
+    drop(runtime);
+    assert_eq!(folder.json()["items"][&key]["parts"]["right_hand"], right);
+}
+
 /// The words in the file, as an owner may read and change them.
 #[test]
 fn the_file_reads_as_it_is_meant() {
     let settings: Settings = serde_json::from_value(json!({
         "talk": "push", "speakers": "default", "microphone": { "device": { "id": "wasapi:x", "name": "Headset" } },
         "headset": { "turning": "snap", "steering": "hand", "hands": "left" },
+        "items": { "ab": { "used": 2, "parts": { "back": [1, 2, 3, 4, 5, 6, 7] } } },
     }))
     .expect("settings");
     assert_eq!(
@@ -511,4 +615,5 @@ fn the_file_reads_as_it_is_meant() {
         (h.turning, h.steering, h.hands),
         (Some(Turn::Snap), Some(Steer::Hand), Some(Hands::Left))
     );
+    assert_eq!(settings.items["ab"].parts["back"], [1, 2, 3, 4, 5, 6, 7]);
 }

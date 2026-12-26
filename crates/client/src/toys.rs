@@ -105,6 +105,10 @@ pub struct Toys {
     hands: [Grasp; 2],
     /// How what is worn is to sit.
     dresser: Dresser,
+    /// How the player dialled each item to sit, by the part it was on: it sits so when it is put on again (ADR 0235).
+    pub(crate) remembered: HashMap<(AvatarId, u8), Adjust>,
+    /// What of it changed since it was last taken.
+    pub(crate) dialled: Vec<(AvatarId, Part)>,
     /// What to ask for this frame, kept for its allocation.
     requests: Vec<civbb_protocol::thing::Request>,
 }
@@ -134,6 +138,11 @@ impl Toys {
     /// Puts on what the hands hold, as far as it is made to be worn, at the next frame.
     pub fn put_on(&mut self) {
         self.wishes.put_on = true;
+    }
+
+    /// Takes off what is worn on `part`, at the next frame.
+    pub fn take_off(&mut self, part: Part) {
+        self.wishes.take_off = Some(part);
     }
 
     /// The things there are: the node's, else, without a node, this client's own.
@@ -179,9 +188,19 @@ impl Toys {
     }
 
     /// Makes what this player wears on `part` sit as a dial of the menu says ([`wear::dials`]).
-    pub(crate) fn dial(&mut self, net: Option<&Network>, part: Part, k: usize, value: f32) {
-        if let Some(things) = table(self.alone.as_ref(), net) {
-            self.dresser.dial(things, part, k, value);
+    pub fn dial(&mut self, net: Option<&Network>, part: Part, k: usize, value: f32) {
+        let Some(things) = table(self.alone.as_ref(), net) else {
+            return;
+        };
+        let was = self.dresser.sits(things, part);
+        self.dresser.dial(things, part, k, value);
+        let now = self.dresser.sits(things, part);
+        let worn = things.you.and_then(|me| things.worn(me, part));
+        if let Some(item) = worn.and_then(|t| wear::item_of(things, t)).filter(|_| was != now) {
+            self.remembered.insert((item, part as u8), now);
+            if !self.dialled.contains(&(item, part)) {
+                self.dialled.push((item, part));
+            }
         }
     }
 

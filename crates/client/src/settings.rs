@@ -4,9 +4,11 @@
 
 mod avatars;
 pub mod file;
+mod items;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -16,6 +18,7 @@ use serde::{Deserialize, Serialize};
 pub use self::avatars::Avatar;
 use self::avatars::Worn;
 use self::file::Writer;
+pub use self::items::Item;
 use crate::comfort::Comfort;
 use crate::frame::Shows;
 use crate::gamepad::{SMOOTH, SNAP, Turning};
@@ -23,6 +26,7 @@ use crate::hearing::{Devices, Hearing};
 use crate::island::Island;
 use crate::player::{EYE_MAX, EYE_MIN, Player};
 use crate::sounds::AvatarSounds;
+use crate::toys::Toys;
 use crate::voice::{Talk, Voice};
 use crate::vr::{Steer, Vr};
 
@@ -55,6 +59,9 @@ pub struct Settings {
     pub eye_height: Option<f32>,
     /// The vignette's strength on the desktop, 0 to 1.
     pub vignette: Option<f32>,
+    /// How worn items sit, by content id in hex.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub items: BTreeMap<String, Item>,
     /// What holds in the headset only.
     #[serde(skip_serializing_if = "Headset::is_empty")]
     pub headset: Headset,
@@ -232,6 +239,8 @@ struct Seen {
     steering: Option<Steer>,
     seated: Option<bool>,
     one_handed: Option<Option<usize>>,
+    /// Whether the world's toys have what is kept for them.
+    toys: bool,
 }
 
 /// The settings that are kept from one start to the next. Dropped, it writes the last changes.
@@ -277,6 +286,10 @@ impl Kept {
 
     /// Gives what appeared since the last frame its values, but for those `view::Config` has ([`Flags::over`]).
     fn give(&mut self, live: &mut Live) {
+        if let (false, Some(toys)) = (self.seen.toys, live.toys.as_mut()) {
+            self.give_items(toys);
+            self.seen.toys = true;
+        }
         let (now, seen) = (&self.now, &self.seen);
         if seen.eye_height.is_none() && now.eye_height.is_some() {
             live.player.eye_height = now.eye_height;
@@ -392,6 +405,11 @@ impl Kept {
     }
 }
 
+/// Now, in seconds since 1970.
+fn seconds() -> u64 {
+    (SystemTime::UNIX_EPOCH.elapsed()).map_or(0, |d| d.as_secs())
+}
+
 /// Whether somebody changed what was `seen` to `now`: it was there before and still is.
 fn changed<T: Copy + PartialEq>(seen: &mut Option<T>, now: Option<T>) -> bool {
     let was = std::mem::replace(seen, now);
@@ -417,6 +435,7 @@ pub(crate) struct Live<'w> {
     voice: Option<ResMut<'w, Voice>>,
     devices: Option<ResMut<'w, Devices>>,
     vr: Option<ResMut<'w, Vr>>,
+    toys: Option<ResMut<'w, Toys>>,
 }
 
 /// The system of `PosesIn` before all that reads settings: what is new, the avatar worn too, gets what is kept for it.
@@ -430,8 +449,11 @@ pub(crate) fn give_system(mut kept: ResMut<Kept>, mut live: Live, mut islands: Q
 }
 
 /// The system of `Extract`, at the frame's end, so that what the last frame changed is kept too.
-pub(crate) fn notice_system(mut kept: ResMut<Kept>, live: Live, islands: Query<&Island>) {
+pub(crate) fn notice_system(mut kept: ResMut<Kept>, mut live: Live, islands: Query<&Island>) {
     kept.notice(&live);
+    if let Some(toys) = &mut live.toys {
+        kept.notice_items(toys);
+    }
     if let Some(island) = live.player.island.and_then(|e| islands.get(e).ok()) {
         kept.notice_avatar(island);
     }

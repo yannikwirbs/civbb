@@ -23,6 +23,8 @@ const MAX_FILE: u64 = 8 << 20;
 pub const MAX_AVATARS: usize = 100;
 /// Of them, those with the same name: who builds an avatar again and again doesn't push out all others.
 pub const SAME_NAME: usize = 4;
+/// The items with a kept adjustment; past them those dialled longest ago go.
+pub const MAX_ITEMS: usize = 100;
 
 /// Changes are written once there were none for this long ...
 const QUIET: Duration = Duration::from_secs(1);
@@ -87,12 +89,34 @@ fn merge(into: &mut Value, from: Value) {
     }
 }
 
-/// Leaves [`MAX_AVATARS`] of `all`'s avatars, at most [`SAME_NAME`] of one name, those worn last.
+/// Drops what is over [`MAX_AVATARS`], [`SAME_NAME`] or [`MAX_ITEMS`].
 fn trim(all: &mut Value) {
+    trim_avatars(all);
+    trim_items(all);
+}
+
+/// When an avatar or an item was last used.
+fn used(of: &Value) -> u64 {
+    of.get("used").and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// Leaves the [`MAX_ITEMS`] of `all`'s items dialled last.
+fn trim_items(all: &mut Value) {
+    let Some(items) = all.get_mut("items").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let mut order: Vec<(u64, String)> = items.iter().map(|(key, i)| (used(i), key.clone())).collect();
+    order.sort_by(|a, b| b.cmp(a));
+    for (_, key) in order.into_iter().skip(MAX_ITEMS) {
+        items.remove(&key);
+    }
+}
+
+/// Leaves [`MAX_AVATARS`] of `all`'s avatars, at most [`SAME_NAME`] of one name, those worn last.
+fn trim_avatars(all: &mut Value) {
     let Some(avatars) = all.get_mut("avatars").and_then(Value::as_object_mut) else {
         return;
     };
-    let used = |a: &Value| a.get("used").and_then(Value::as_u64).unwrap_or(0);
     let name = |a: &Value| a.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
     let mut order: Vec<(u64, String, String)> =
         (avatars.iter().map(|(key, a)| (used(a), name(a), key.clone()))).collect();
