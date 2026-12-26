@@ -103,8 +103,8 @@ impl Importer<'_> {
                 ..s
             });
             let shadow = p.rgb("_ShadowColor", [0.82, 0.76, 0.85, 1.0]);
-            // Lite's shadow texture is the whole colour, without `_Color`.
-            t.shade_color = if lite && shade_tex.is_some() {
+            // The shadow texture is the whole colour, without `_Color`.
+            t.shade_color = if shade_tex.is_some() {
                 shadow
             } else {
                 mul(base_rgb, shadow)

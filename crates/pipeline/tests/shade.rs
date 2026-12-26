@@ -145,3 +145,34 @@ fn uts2_second_shade_is_the_main_textures_or_reported() {
         );
     }
 }
+
+/// `lerp(fd.albedo, shadowColorTex.rgb, shadowColorTex.a) * _ShadowColor.rgb`: an opaque `_ShadowColorTex` is the shadow without
+/// `_Color`; without one (`"black"`, whose alpha is 0) it is the lit colour's.
+#[test]
+fn liltoon_shadow_texture_is_not_tinted_by_the_main_colour() {
+    let images = [plain([200, 100, 50, 255]), plain([90, 80, 70, 255])];
+    let empty = json!({"index": null, "scale_offset": [1, 1, 0, 0]});
+    let half = 0.735_357;
+    for (shader, tint) in [("lilToon", 0.5), ("Hidden/lilToonLite", 1.0)] {
+        let shade = |textures: Value| {
+            let x = json!({"shader": shader, "floats": {"_UseShadow": 1}, "textures": textures,
+                "colors": {"_Color": [half, half, half, 1], "_ShadowColor": [half, half, half, 1]}});
+            let i = imported(&x, &images);
+            assert!(i.warnings.is_empty(), "{:?}", i.warnings);
+            let t = toon(&i);
+            (t.shade_color, t.shade_tex == t.base_color_tex, i.avatar.textures.len())
+        };
+        let (color, follows, textures) = shade(json!({"_MainTex": slot(0), "_ShadowColorTex": slot(1)}));
+        assert!(
+            close(color, [tint; 3]) && !follows && textures == 2,
+            "{shader}: {color:?}"
+        );
+        for textures in [
+            json!({"_MainTex": slot(0)}),
+            json!({"_MainTex": slot(0), "_ShadowColorTex": empty}),
+        ] {
+            let (color, follows, _) = shade(textures);
+            assert!(close(color, [tint * 0.5; 3]) && follows, "{shader}: {color:?}");
+        }
+    }
+}
