@@ -21,3 +21,5 @@ Read by the coordinator of a sprint.
   them with `&&` under `set -o pipefail` (#283).
 - The first build of `civbb-pipeline`'s tests on a shared PC takes over 4 minutes: under a shorter `timeout` rustc is killed, which looks like
   a compile error. In the background, with a log (#296).
+- Read for one issue, brief it, start its worker, and only then read for the next. Reviewing two finished branches and reading for three issues took 250 k tokens
+  before a worker had started (session 70). Review large diffs by their design, state and glue; leave out tests, golden files and what the report covers.
