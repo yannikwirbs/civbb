@@ -327,6 +327,23 @@ fn uts2_maps_shade_step_feather_and_outline() {
     assert!(close(outline_width(t), 0.002) && rim_color(t) == [1.0, 0.0, 0.0] && m.double_sided);
 }
 
+/// UTS2 shades with the main texture's sample where `_Use_BaseAs1st` is on, whatever `_1st_ShadeMap` holds
+/// (`UCTS_DoubleShadeWithFeather.cginc`).
+#[test]
+fn uts2_shades_with_the_main_texture_where_it_says_so() {
+    let shade = |values: Value| {
+        let mut x = json!({"shader": "UnityChanToonShader/Toon_DoubleShadeWithFeather",
+            "textures": {"_MainTex": tex([2.0, 3.0, 0.25, 0.5]), "_1st_ShadeMap": tex([1.0, 1.0, 0.0, 0.0])}});
+        x.as_object_mut().unwrap().extend(values.as_object().unwrap().clone());
+        toon(&material(x)).shade_tex.unwrap().scale_offset
+    };
+    let (own, main) = ([1.0, 1.0, 0.0, 0.0], [2.0, 3.0, 0.25, -2.5]);
+    assert_eq!(shade(json!({})), own);
+    assert_eq!(shade(json!({"floats": {"_Use_BaseAs1st": 0}})), own);
+    assert_eq!(shade(json!({"floats": {"_Use_BaseAs1st": 1}})), main);
+    assert_eq!(shade(json!({"ints": {"_Use_BaseAs1st": 1}})), main);
+}
+
 /// `_OUTLINE_POS` doubles the width (`UCTS_Outline.cginc`); its direction is reported.
 #[test]
 fn uts2_outline_by_position_is_twice_as_wide() {

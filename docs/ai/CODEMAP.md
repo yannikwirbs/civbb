@@ -751,7 +751,7 @@ Internal deps: none
 - `docs/adr/0223-the-hub-has-accounts-removed-from-nodes.md`: 0223: The hub has an account removed from its nodes, and tokens from before that count no more
 - `docs/adr/0224-the-shaded-side-is-tiled-with-the-base-texture-it-takes.md`: 0224: The shaded side is tiled with the base texture it takes
 - `docs/adr/0226-who-may-join-an-instance-and-whom-it-keeps-out.md`: 0226: The hub keeps an instance's type, bans and lock; a kick is a ban of five minutes
-- `docs/adr/0227-liltoon-lite-as-the-full-shader.md`: 0227: lilToon Lite is read as the full shader set to look like it
+- `docs/adr/0227-liltoon-lite-as-the-full-shader.md`: 0227: lilToon Lite is read as the full shader set to look like it; other shade images stay behind a moving tiling
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

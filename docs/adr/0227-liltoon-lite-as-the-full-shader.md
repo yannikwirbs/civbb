@@ -1,4 +1,4 @@
-# 0227: lilToon Lite is read as the full shader set to look like it
+# 0227: lilToon Lite is read as the full shader set to look like it; other shade images stay behind a moving tiling
 
 Status: accepted
 Date: 2026-12-26
@@ -17,6 +17,9 @@ rim shade or tone correction, and its rim ignores the colour's alpha.
 lilToon samples the emission's mask on the first UV set where the code that scrolls it is compiled in (in the Editor, and in the multi
 shader), else over the main texture's tiling too. An upload compiles it out where no material scrolls a mask.
 
+MToon's `_ShadeTexture` and lilToon's `_ShadowColorTex` are sampled at the main texture's coordinates. ADR 0224 moves them with an
+animated `_MainTex_ST` where they are the same image, and reports another image as left behind (#309).
+
 ## Decision
 
 1. **A Lite material is mapped by the full shader's code after `lite_as_full`** has made what Lite does not read neutral. Curves on
@@ -24,6 +27,8 @@ shader), else over the main texture's tiling too. An upload compiles it out wher
 2. **Lite's second shadow is reported** where `_Shadow2ndColorTex` is set: the model's second shade is the lit colour times a tint.
 3. **The emission's mask stays on the first UV set**, as the Editor shows it and our reference renders have it. Where the main texture is
    tiled and the mask does not scroll, the creator is told that an uploaded avatar may differ.
+4. **A shade texture of another image keeps standing still, and stays reported.** `Toon::shade_follows_base` tells by the texture's
+   index, so another image would need a flag in the format, for a case no avatar of our corpus has.
 
 ## Consequences
 
