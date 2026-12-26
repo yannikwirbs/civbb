@@ -107,3 +107,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0222 adds to 0217 and 0219 (how the client takes, shows and names things; their table without a node).
 - 0226: 0204's point 10 (every instance invite-only) and its consequence that a guest can't be removed.
 - 0227 adds to 0214, whose last consequence (lilToon Lite) no longer holds, and to 0224 (shade textures of another image stay).
+- 0228 adds to 0226 (who sees where a friend is) and 0216 (the minute's request also says who is there); 0204's consequence that a guest
+  stays one until the instance closes.
