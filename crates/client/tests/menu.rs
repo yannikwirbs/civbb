@@ -180,7 +180,7 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
     };
     press(&mut runtime, pages, pages - 1);
     for (i, want) in [(1, Some(FloorPose::Sitting)), (2, Some(FloorPose::Lying)), (0, None)] {
-        press(&mut runtime, 5, i);
+        press(&mut runtime, 7, i);
         assert_eq!(runtime.world.resource::<Player>().floor_pose, want);
         assert_eq!(
             runtime.islands()[0].params()[entry],
@@ -188,16 +188,16 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
             "as the keys write it"
         );
     }
-    press(&mut runtime, 5, 3);
+    press(&mut runtime, 7, 3);
     assert!(runtime.world.resource::<Player>().flying);
-    press(&mut runtime, 5, 3);
+    press(&mut runtime, 7, 3);
     assert!(!runtime.world.resource::<Player>().flying);
     // A world without flight drops Fly from the open page: four sectors left.
     runtime.world.insert_resource(WorldRules {
         flight: false,
         ..Default::default()
     });
-    press(&mut runtime, 4, 2);
+    press(&mut runtime, 6, 2);
     assert_eq!(runtime.world.resource::<Player>().floor_pose, Some(FloorPose::Lying));
 }
 
@@ -233,8 +233,8 @@ fn the_locomotion_page_switches_the_mirror() {
     };
     assert!(!press(&mut runtime, pages, pages - 1));
     // The vignette, then the mirror.
-    assert!(press(&mut runtime, 2, 1));
-    assert!(!press(&mut runtime, 2, 1));
+    assert!(press(&mut runtime, 4, 1));
+    assert!(!press(&mut runtime, 4, 1));
 }
 
 /// A play-space pose at `pos` turned by `rot`.
@@ -499,22 +499,22 @@ fn in_vr_one_handed_the_hands_click_opens_the_menu_whose_page_sets_the_comfort_m
     // The locomotion page in VR without floor poses or flight: vignette, seated, left hand only, right hand only,
     // bigger, smaller, my height (ADR 0144), and a page for the sticks (ADR 0230).
     press(&mut runtime, sector(pages, pages - 1));
-    press(&mut runtime, sector(8, 1));
+    press(&mut runtime, sector(9, 1));
     assert!(runtime.world.resource::<Vr>().seated);
     let own = package.avatar.avatar().unwrap().viewpoint[1];
-    press(&mut runtime, sector(8, 4));
+    press(&mut runtime, sector(9, 4));
     let eye_height = runtime.world.resource::<Player>().eye_height.unwrap();
     assert!((eye_height - own * RESIZE).abs() < 1e-5, "{eye_height}");
-    press(&mut runtime, sector(8, 5));
+    press(&mut runtime, sector(9, 5));
     let eye_height = runtime.world.resource::<Player>().eye_height.unwrap();
     assert!((eye_height - own).abs() < 1e-5, "{eye_height}");
     assert_eq!(runtime.world.resource::<Vr>().height, None);
-    press(&mut runtime, sector(8, 6));
+    press(&mut runtime, sector(9, 6));
     assert_eq!(runtime.world.resource::<Vr>().height, Some(1.6));
-    press(&mut runtime, sector(8, 3));
+    press(&mut runtime, sector(9, 3));
     assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
     // Now the right hand points: the left one's presses do nothing.
-    press(&mut runtime, sector(8, 3));
+    press(&mut runtime, sector(9, 3));
     assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
 }
 
@@ -560,7 +560,7 @@ fn in_vr_a_page_sets_how_the_sticks_turn_and_steer() {
     };
     frame(&mut runtime, true, None, 0.0);
     // Locomotion, sticks, then both on it twice.
-    for at in [(pages, pages - 1), (8, 7), (2, 0), (2, 1), (2, 0), (2, 1)] {
+    for at in [(pages, pages - 1), (9, 7), (2, 0), (2, 1), (2, 0), (2, 1)] {
         frame(&mut runtime, false, Some(at), 0.0);
         frame(&mut runtime, false, Some(at), 0.9);
         let vr = runtime.world.resource::<Vr>();

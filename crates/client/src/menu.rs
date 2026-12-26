@@ -17,7 +17,7 @@ use civbb_anim::defaults::POSE;
 use civbb_core::math::{Pose, add, conj, cross, dot, length, mul, rotate, scale, sub, unit};
 use civbb_format::expressions::{Control, ControlKind, Menu};
 use civbb_format::math::{Mat4, Quat, Vec3};
-use civbb_format::state::EntryIndex;
+use civbb_format::state::{EntryIndex, EntryKind};
 use civbb_render::overlay::{NO_TEXTURE, Vertex};
 use civbb_ui::draw::DrawList;
 use civbb_ui::radial::{Hover, Pointer, Radial, Ring, Writes};
@@ -421,6 +421,14 @@ pub(crate) fn menu_system(
                         .for_each(|vr| vr.height = head.map(|p| p.position.y).or(vr.height));
                 }
                 4 => mirror.iter_mut().for_each(|m| m.toggle()),
+                // Back to how the avatar is made: all that the menu could have changed (ADR 0235).
+                6 => {
+                    for (e, i) in shows.0.avatar.state.entries.iter().zip(0..) {
+                        if e.external && e.kind != EntryKind::Trigger {
+                            island.set_param(i, e.default);
+                        }
+                    }
+                }
                 5 => {
                     m.instance = Some(true);
                     (m.radial, m.panel) = (Radial::default(), None);
@@ -433,7 +441,7 @@ pub(crate) fn menu_system(
                 } else {
                     Turning::Smooth(SMOOTH)
                 };
-                vr.iter_mut().for_each(|vr| vr.pad.turning = turning);
+                *vr.as_deref_mut().map_or(&mut player.turning, |vr| &mut vr.pad.turning) = turning;
             }
             Some(7) => {
                 let steer = if v != 0.0 { Steer::Hand } else { Steer::Head };
@@ -460,8 +468,8 @@ pub(crate) fn menu_system(
         .and_then(|(panel, h)| Some(panel.ray(h.0.aims[m.hand].as_ref()?, h.0.head.as_ref()?)));
 }
 
-/// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed, sizes, snap
-/// turning and steering by hand, then
+/// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed, buttons (sizes,
+/// mirror, instance, resetting the avatar), snap turning and steering by hand, then
 /// [`ITEMS`] and what belongs to that.
 pub const LOCOMOTION: usize = 9 + items::SITS;
 /// Of them, the items page's; those after it are its dials.
@@ -479,7 +487,7 @@ fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfo
         flag(vr.is_some_and(|v| v.seated)),
         vr.and_then(|v| v.one_handed).map_or(0.0, |h| h as f32 + 1.0),
         0.0,
-        flag(vr.is_some_and(|v| matches!(v.pad.turning, Turning::Snap(_)))),
+        flag(matches!(vr.map_or(player.turning, |v| v.pad.turning), Turning::Snap(_))),
         flag(vr.is_some_and(|v| v.steer == Steer::Hand)),
         0.0,
     ]);
@@ -503,7 +511,8 @@ fn control(name: &str, kind: ControlKind, parameter: Option<EntryIndex>, value: 
 /// `first + 4` (1 left, 2 right; ADR 0131), and buttons on `first + 5` making the avatar bigger (1) or smaller (2) and
 /// taking the head's height as the user's standing eye height (3; ADR 0144). In a world with a mirror, which it has from
 /// the start or never, a button on the same entry switches that (4; ADR 0174). In VR a page for the sticks has snap turning on
-/// `first + 6` and steering by the hand on `first + 7` (ADR 0230).
+/// `first + 6` and steering by the hand on `first + 7` (ADR 0230); without VR, snap turning is on the page itself. Last
+/// comes a page whose one button on `first + 5` resets the avatar's parameters (6; ADR 0235).
 fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool, vr: bool, mirror: bool) -> Menu {
     let mut page = Vec::new();
     if poses {
@@ -534,7 +543,13 @@ fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: b
         ];
         let sticks = ControlKind::SubMenu(Menu { controls: sticks });
         page.push(control("Sticks", sticks, None, 0.0));
+    } else {
+        page.push(control("Snap turning", ControlKind::Toggle, Some(first + 6), 1.0));
     }
+    // Behind a second button, so that one press does not undo everything.
+    let reset = vec![control("Yes, reset", ControlKind::Button, Some(first + 5), 6.0)];
+    let reset = ControlKind::SubMenu(Menu { controls: reset });
+    page.push(control("Reset avatar", reset, None, 0.0));
     let mut menu = own.cloned().unwrap_or_default();
     let page = ControlKind::SubMenu(Menu { controls: page });
     menu.controls.push(control("Locomotion", page, None, 0.0));

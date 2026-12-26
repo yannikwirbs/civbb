@@ -15,6 +15,7 @@ use civbb_client::comfort::Comfort;
 use civbb_client::frame::Runtime;
 use civbb_client::gamepad::{SMOOTH, SNAP, Turning};
 use civbb_client::hearing::{Devices, Hearing};
+use civbb_client::menu::ExpressionMenu;
 use civbb_client::net::{Connect, Link};
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{Input, Player};
@@ -28,6 +29,7 @@ use civbb_core::math::Pose;
 use civbb_format::state::{Entry, EntryKind, Range};
 use civbb_protocol::thing::{Adjust, Item, Part, Spot};
 use civbb_protocol::{AvatarId, InstanceId};
+use civbb_ui::radial::{Pointer, Ring};
 use civbb_xr::{Poses, xr};
 use serde_json::{Value, json};
 
@@ -298,6 +300,12 @@ fn a_flag_wins_and_is_not_kept_also_when_something_else_is() {
     let mut kept = folder.open();
     let set = Flags::default().over(Some(&mut kept), false);
     assert_eq!((set.vignette, set.turning, set.seated), (Some(0.1), None, None));
+    drop(kept);
+    let mut file = folder.json();
+    file["turning"] = json!("snap");
+    folder.put(file.to_string().as_bytes());
+    let set = Flags::default().over(Some(&mut folder.open()), false);
+    assert_eq!(set.turning, Some(Turning::Snap(SNAP)));
     assert_eq!(Flags::default().over(None, false), Flags::default());
 }
 
@@ -690,11 +698,56 @@ fn scripted_trackers_are_not_kept() {
     assert_eq!(folder.json()["avatars"][&"01".repeat(32)]["trackers"], hips);
 }
 
+#[test]
+fn a_reset_avatar_and_the_gamepads_turning_are_there_at_the_next_start() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let avatar = json!({ "name": "Mia", "used": 1, "parameters": { "Hat": 1.0, "Hue": 0.4 } });
+    folder.put(
+        json!({ "version": 1, "avatars": { "01".repeat(32): avatar } })
+            .to_string()
+            .as_bytes(),
+    );
+    let mut runtime = client(folder.open(), &package);
+    assert_eq!(value(&runtime, 0, &package, "Hat"), 1.0);
+    let menu = &package.avatar.avatar().expect("an avatar").expressions.as_ref();
+    let pages = menu.expect("a menu").menu.controls.len() + 1;
+    let screen = [1280.0, 720.0];
+    runtime.world.resource_mut::<ExpressionMenu>().screen = screen;
+    let press = |runtime: &mut Runtime, n, i| {
+        let ring = Ring::new(screen);
+        runtime.world.resource_mut::<ExpressionMenu>().pointer = Pointer {
+            pos: ring.at((ring.inner + ring.outer) / 2.0, Ring::middle(n, i)),
+            press: true,
+            ..Pointer::default()
+        };
+        runtime.step(DT);
+    };
+    runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
+    runtime.step(DT);
+    // Locomotion: the vignette, snap turning, reset; that one asks again.
+    press(&mut runtime, pages, pages - 1);
+    press(&mut runtime, 3, 1);
+    press(&mut runtime, 3, 2);
+    press(&mut runtime, 1, 0);
+    assert_eq!(value(&runtime, 0, &package, "Hat"), 0.0);
+    drop(runtime);
+    let runtime = client(folder.open(), &package);
+    assert_eq!(
+        ["Hat", "Hue"].map(|name| value(&runtime, 0, &package, name)),
+        [0.0, 0.0]
+    );
+    drop(runtime);
+    let mut kept = folder.open();
+    let desktop = Flags::default().over(Some(&mut kept), false).turning;
+    let headset = Flags::default().over(Some(&mut kept), true).turning;
+    assert_eq!((desktop, headset), (Some(Turning::Snap(SNAP)), None));
+}
+
 /// The words in the file, as an owner may read and change them.
 #[test]
 fn the_file_reads_as_it_is_meant() {
     let settings: Settings = serde_json::from_value(json!({
-        "talk": "push", "speakers": "default", "microphone": { "device": { "id": "wasapi:x", "name": "Headset" } },
+        "talk": "push", "speakers": "default", "turning": "smooth", "microphone": { "device": { "id": "wasapi:x", "name": "Headset" } },
         "headset": { "turning": "snap", "steering": "hand", "hands": "left" },
         "avatars": { "cd": { "trackers": [{ "role": "left_foot", "pos": [1, 2, 3], "rot": [0, 0, 0, 1] }] } },
         "items": { "ab": { "used": 2, "parts": { "back": [1, 2, 3, 4, 5, 6, 7] } } },
@@ -714,6 +767,7 @@ fn the_file_reads_as_it_is_meant() {
         (h.turning, h.steering, h.hands),
         (Some(Turn::Snap), Some(Steer::Hand), Some(Hands::Left))
     );
+    assert_eq!(settings.turning, Some(Turn::Smooth));
     assert_eq!(settings.items["ab"].parts["back"], [1, 2, 3, 4, 5, 6, 7]);
     let foot = Tracker {
         role: "left_foot".into(),

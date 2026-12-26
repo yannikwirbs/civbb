@@ -133,8 +133,9 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
-- `src/settings/avatars.rs`: The `saved` parameters of the avatars the player wore (ADR 0230): given to an avatar when it is put on, and kept when they
+- `src/settings/avatars.rs`: The `saved` parameters of the avatars the player wore (ADR 0230) and the calibration of the body trackers for each (ADR
 - `src/settings/file.rs`: The settings' file (ADR 0230): read once at the start, then written by a thread of its own, which gathers changes and puts
+- `src/settings/items.rs`: How the worn items sit (ADR 0235): what the player dialled is kept by the item's content id and the part, and given to the
 - `src/settings.rs`: What the player set is there again at the next start (ADR 0230): [`Kept`] gives the kept values to what they belong to as
 - `src/sounds/doppler.rs`: How far the Doppler effect shifts a sound (ADR 0195): from how its distance to the listener changes from frame to frame,
 - `src/sounds/sources.rs`: What an avatar's audio sources are doing (design doc §13, ADR 0169): started, changed and stopped by the animator's audio
@@ -787,6 +788,7 @@ Internal deps: none
 - `docs/adr/0231-a-moderator-is-a-friend-who-may-kick-ban-and-lock.md`: 0231: A moderator is a friend whom an instance's owner lets kick, ban and lock
 - `docs/adr/0232-uts2-shades-without-maps-and-liltoons-shadow-alpha.md`: 0232: UTS2's shades without maps, and what lilToon's shadow texture lets through
 - `docs/adr/0233-who-is-muted-for-everybody-is-dropped-at-the-node.md`: 0233: Who is muted for everybody is remembered by the hub and dropped at the node
+- `docs/adr/0235-kept-worn-items-and-calibrations.md`: 0235: Worn items and tracker calibrations are kept, and two more settings
 - `docs/adr/0236-the-coordinator-reads-and-a-stuck-agent-is-replaced.md`: 0236: The coordinator reads and briefs, workers build on a cheaper model, and a stuck agent is replaced
 - `docs/adr/0237-nothing-new-starts-near-the-usage-limit.md`: 0237: Nothing new starts near the usage limit
 - `docs/adr/0238-waiting-tests-share-slots-and-workers-gate-quickly.md`: 0238: Tests that wait share slots, dev builds carry small debug info, and workers have a quick gate

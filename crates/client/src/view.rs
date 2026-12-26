@@ -358,6 +358,7 @@ impl Viewer {
         }
         runtime.add_player();
         runtime.world.resource_mut::<Comfort>().vignette = cfg.vignette;
+        runtime.world.resource_mut::<Player>().turning = cfg.turning;
         runtime.add_eyes();
         runtime.add_menu();
         runtime.world.resource_mut::<ExpressionMenu>().load_fonts();
@@ -660,6 +661,7 @@ impl Viewer {
         };
         let run = self.held.contains(&KeyCode::ShiftLeft) || self.held.contains(&KeyCode::ShiftRight);
         let open = self.runtime.world.resource::<ExpressionMenu>().radial.is_open();
+        self.pad.turning = self.runtime.world.resource::<Player>().turning;
         let mut input = self.runtime.world.resource_mut::<Input>();
         (input.forward, input.right, input.run) = (forward, right, run);
         input.talk = self.held.contains(&KeyCode::KeyT);

@@ -252,7 +252,7 @@ fn the_wearer_adjusts_a_hat_and_does_not_see_it_but_in_the_mirror() {
     assert!((moved - 0.25).abs() < 0.02, "{moved}: {before:?} {after:?}");
     assert!((after.scale / before.scale - 0.5f32.sqrt()).abs() < 0.02);
 
-    // Another hat takes its place, as it is made; the first comes off.
+    // Another of that hat takes its place and sits as that one was dialled (#317); the first comes off.
     toggle(&mut runtime);
     open_items(&mut runtime);
     press(&mut runtime, 6, 4);
@@ -266,7 +266,12 @@ fn the_wearer_adjusts_a_hat_and_does_not_see_it_but_in_the_mirror() {
     runtime.step(DT);
     let now = spots(&runtime);
     assert!(matches!(now[0], Spot::Lying(_)), "{now:?}");
-    assert_eq!(now[2], on(Part::Head, as_made));
+    let dialled = Adjust {
+        shift: [0, 63, 0],
+        size: -64,
+        ..Adjust::default()
+    };
+    assert_eq!(now[2], on(Part::Head, dialled));
 }
 
 #[test]

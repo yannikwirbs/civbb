@@ -14,6 +14,7 @@ use civbb_format::state::Platform;
 use crate::controller::{Body, HEIGHT, RADIUS, WorldMesh};
 use crate::extract::Camera;
 use crate::frame::Shows;
+use crate::gamepad::Turning;
 use crate::island::Island;
 use crate::station::{self, REACH, Station};
 
@@ -241,6 +242,8 @@ pub struct Player {
     pub voice: f32,
     /// `MuteSelf`: there are others and they do not hear the microphone.
     pub muted: bool,
+    /// How a gamepad turns on the desktop; in VR it is the pad in `Vr`.
+    pub turning: Turning,
 }
 
 impl Default for Player {
@@ -264,6 +267,7 @@ impl Default for Player {
             vr: None,
             voice: 0.0,
             muted: false,
+            turning: Turning::default(),
         }
     }
 }

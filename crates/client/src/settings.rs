@@ -60,6 +60,8 @@ pub struct Settings {
     pub eye_height: Option<f32>,
     /// The vignette's strength on the desktop, 0 to 1.
     pub vignette: Option<f32>,
+    /// How a gamepad turns on the desktop.
+    pub turning: Option<Turn>,
     /// How worn items sit, by content id in hex.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, Item>,
@@ -203,7 +205,8 @@ impl Flags {
             kept.now.muted = None;
         }
         let s = &kept.now;
-        // Turning is for a stick in the headset and a gamepad alike, but only set in the headset, where it is for comfort.
+        // A stick in the headset and a gamepad on the desktop turn as each was set: in the headset it is for comfort.
+        let turning = if headset { s.headset.turning } else { s.turning };
         let h = if headset { s.headset.clone() } else { Headset::default() };
         let hands = h.hands.map(|hands| match hands {
             Hands::Both => None,
@@ -211,7 +214,7 @@ impl Flags {
             Hands::Right => Some(1),
         });
         Flags {
-            turning: self.turning.or(h.turning.map(Into::into)),
+            turning: self.turning.or(turning.map(Into::into)),
             steer: self.steer.or(h.steering),
             vignette: self.vignette.or(if headset { h.vignette } else { s.vignette }),
             seated: self.seated.or(h.seated),
@@ -240,6 +243,8 @@ struct Seen {
     steering: Option<Steer>,
     seated: Option<bool>,
     one_handed: Option<Option<usize>>,
+    /// The desktop's.
+    pad_turning: Option<Turn>,
     /// Whether the world's toys have what is kept for them.
     toys: bool,
 }
@@ -385,6 +390,10 @@ impl Kept {
         let turning = vr.map(|v| v.pad.turning.into());
         if changed(&mut self.seen.turning, turning) {
             self.set(|s| s.headset.turning = turning);
+        }
+        let pad = vr.is_none().then(|| live.player.turning.into());
+        if changed(&mut self.seen.pad_turning, pad) {
+            self.set(|s| s.turning = pad);
         }
         let steering = vr.map(|v| v.steer);
         if changed(&mut self.seen.steering, steering) {
