@@ -32,3 +32,7 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - Poses are datagrams, requests come on the control stream: under load the node may handle a pose before a request sent earlier. A test
   that needs an order asks about a thing that isn't there and waits for the answer first (#292).
 - A path with `{account}` in the hub's tests needs `request.account` set, or the test sees `route` instead of `session` (#191).
+- The hub's stand-in node says who is inside only when `State::who` is set; else it counts as a node from before ADR 0228 and friends are
+  `unknown` (#311).
+- Tests that poll the hub with a session: an account has 60 requests, then 5 a second. About 150 ms between polls, and an own `.from(...)`
+  (#311).
