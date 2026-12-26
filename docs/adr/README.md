@@ -102,3 +102,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0217: design doc §12's world objects, for things people hold, until Phase 2; adds to 0085 (a second role) and 0181 (`shared/items`).
 - 0219 adds to 0217 (point 1: one grip, the right hand's, the left its mirror) and 0181 (the compiler is in the zip, for items of one's own).
 - 0221: the end of 0210 (the cache from the hub has a limit and a folder of its own) and, with a hub, 0181's copy of the viewer's own packages.
+- 0223: 0215's consequence that somebody inside an instance stays, and 0213's that #191 has to end the seat.
