@@ -256,6 +256,15 @@ impl Kept {
         }
     }
 
+    /// For the next world: all that is there gets its values anew, the avatar worn too.
+    pub(crate) fn moved(self) -> Kept {
+        Kept {
+            seen: Seen::default(),
+            worn: None,
+            ..self
+        }
+    }
+
     /// What is kept now.
     pub fn settings(&self) -> &Settings {
         &self.now

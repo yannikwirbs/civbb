@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use cosmic_text::{Align, Attrs, Buffer, CacheKey, FontSystem, Metrics, Shaping, SwashCache, SwashContent};
 
@@ -19,8 +20,14 @@ pub struct Atlas {
     pub height: u32,
     /// Row-major texels, four bytes each.
     pub rgba: Vec<u8>,
-    /// Bumped on every change; the renderer replaces its copy when it differs.
+    /// Another one after every change and in every atlas; the renderer replaces its copy when it differs.
     pub version: u64,
+}
+
+/// The version of an atlas that is new or changed: no two in the process are the same.
+fn version() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Relaxed)
 }
 
 /// A glyph's place in the atlas and its offset from the pen position.
@@ -75,7 +82,7 @@ impl Text {
                 width: ATLAS_SIZE,
                 height: ATLAS_SIZE,
                 rgba: vec![0; (ATLAS_SIZE * ATLAS_SIZE * 4) as usize],
-                version: 0,
+                version: version(),
             }),
             glyphs: HashMap::new(),
             shelf: (0, 0, 0),
@@ -98,25 +105,63 @@ impl Text {
         self.shelf = (0, 0, 0);
         let atlas = Arc::make_mut(&mut self.atlas);
         atlas.rgba.fill(0);
-        atlas.version += 1;
+        atlas.version = version();
     }
 
     /// Draws `text` centred on `center`, wrapped to `width` pixels, `size` pixels high, in `color`.
     pub fn label(&mut self, list: &mut DrawList, text: &str, center: [f32; 2], width: f32, size: f32, color: [f32; 4]) {
+        let height = self.height(text, width, size);
+        let at = [center[0] - width / 2.0, (center[1] - height / 2.0).round()];
+        self.place(list, at, [f32::MIN, f32::MAX], color);
+    }
+
+    /// The height of `text` as [`Text::label`] draws it: that of one line at least.
+    pub fn height(&mut self, text: &str, width: f32, size: f32) -> f32 {
+        self.shape(text, Some(width), size, Align::Center);
+        let end = (self.buffer.layout_runs()).last();
+        end.map_or(size * 1.25, |r| r.line_top + r.line_height)
+    }
+
+    /// Draws `text` as one line from `left` (its left end and middle) on, as much of it as fits into `width` pixels and has the byte
+    /// `caret` in view. Returns where that is, in pixels.
+    #[allow(clippy::too_many_arguments, reason = "as a label, with a caret")]
+    pub fn line(
+        &mut self,
+        list: &mut DrawList,
+        text: &str,
+        caret: usize,
+        left: [f32; 2],
+        width: f32,
+        size: f32,
+        color: [f32; 4],
+    ) -> f32 {
+        self.shape(text, None, size, Align::Left);
+        let caret = (self.buffer.layout_runs().next()).map_or(0.0, |run| {
+            (run.glyphs.iter().find(|g| g.start >= caret)).map_or(run.line_w, |g| g.x)
+        });
+        let before = (caret - width).max(0.0);
+        let at = [left[0] - before, (left[1] - size * 0.625).round()];
+        self.place(list, at, [left[0] - 1.0, left[0] + width + 1.0], color);
+        left[0] + caret - before
+    }
+
+    fn shape(&mut self, text: &str, width: Option<f32>, size: f32, align: Align) {
         self.buffer
-            .set_metrics_and_size(Metrics::new(size, size * 1.25), Some(width), None);
+            .set_metrics_and_size(Metrics::new(size, size * 1.25), width, None);
         self.buffer
-            .set_text(text, &Attrs::new(), Shaping::Advanced, Some(Align::Center));
+            .set_text(text, &Attrs::new(), Shaping::Advanced, Some(align));
         self.buffer.shape_until_scroll(&mut self.fonts, false);
-        let height = (self.buffer.layout_runs())
-            .last()
-            .map_or(0.0, |r| r.line_top + r.line_height);
-        let (left, top) = (center[0] - width / 2.0, (center[1] - height / 2.0).round());
+    }
+
+    /// Draws what was shaped last with its top left corner at `at`, without the glyphs that are not wholly between `within`.
+    fn place(&mut self, list: &mut DrawList, at: [f32; 2], within: [f32; 2], color: [f32; 4]) {
         let mut placed = Vec::new();
         for run in self.buffer.layout_runs() {
             for g in run.glyphs {
-                let p = g.physical((left, top + run.line_y), 1.0);
-                placed.push((p.cache_key, p.x, p.y));
+                let p = g.physical((at[0], at[1] + run.line_y), 1.0);
+                if at[0] + g.x >= within[0] && at[0] + g.x + g.w <= within[1] {
+                    placed.push((p.cache_key, p.x, p.y));
+                }
             }
         }
         let size = [self.atlas.width as f32, self.atlas.height as f32];
@@ -166,7 +211,7 @@ impl Text {
                 atlas.rgba[at..at + 4].copy_from_slice(&texel);
             }
         }
-        atlas.version += 1;
+        atlas.version = version();
         self.shelf = (x + width + 1, y, h.max(height + 1));
         let g = Glyph {
             x,

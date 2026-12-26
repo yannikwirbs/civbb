@@ -2,6 +2,8 @@
 //! window with an orbit camera, CPU and GPU frame times in the title (design doc §21 Phase 0 deliverable 4, ADRs 0024,
 //! 0025 and 0104).
 
+pub mod start;
+
 use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -40,6 +42,7 @@ use crate::player::{Input, Player, RESIZE, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::settings::Kept;
 use crate::sounds::AvatarSounds;
+use crate::start::screen::Screen;
 use crate::station::Station;
 use crate::toys;
 use crate::tracking::Scripted;
@@ -129,8 +132,12 @@ pub struct Summary {
 
 /// Opens the window and runs until it closes or the frame limit is reached.
 pub fn run(cfg: Config) -> Result<Summary, String> {
+    show(Viewer::new(cfg))
+}
+
+/// Opens the window for `viewer` and runs until it closes.
+fn show(mut viewer: Viewer) -> Result<Summary, String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut viewer = Viewer::new(cfg);
     event_loop.run_app(&mut viewer).map_err(|e| e.to_string())?;
     if let Err(e) = viewer.shutdown() {
         viewer.error.get_or_insert(e.to_string());
@@ -154,10 +161,19 @@ pub fn run_watched(
     cfg: Config,
     width: u32,
     height: u32,
-    mut watch: impl FnMut(&mut Runtime) -> bool,
+    watch: impl FnMut(&mut Runtime) -> bool,
 ) -> civbb_render::Result<(Summary, String)> {
     let frames = cfg.frames.unwrap_or(0);
-    let mut viewer = Viewer::new(cfg);
+    watched(Viewer::new(cfg), frames, [width, height], watch)
+}
+
+/// [`run_watched`] of `viewer`, for as many `frames`.
+fn watched(
+    mut viewer: Viewer,
+    frames: u32,
+    [width, height]: [u32; 2],
+    mut watch: impl FnMut(&mut Runtime) -> bool,
+) -> civbb_render::Result<(Summary, String)> {
     let result = Renderer::headless(cfg!(debug_assertions), width, height).and_then(|r| {
         viewer.start_on(r, 1, Box::new(Own));
         // An offscreen target never skips a frame; stop if it does rather than loop.
@@ -323,7 +339,13 @@ pub(crate) struct Viewer {
 }
 
 impl Viewer {
-    pub(crate) fn new(cfg: Config) -> Self {
+    pub(crate) fn new(mut cfg: Config) -> Self {
+        let link = cfg.connect.take().map(Link::connect);
+        Self::linked(cfg, link)
+    }
+
+    /// [`Viewer::new`] with the connection `link` in place of [`Config::connect`].
+    fn linked(cfg: Config, link: Option<std::io::Result<Link>>) -> Self {
         let mut runtime = Runtime::default();
         if let Some(world) = &cfg.world {
             (runtime.world).insert_resource(WorldMesh::from_document(&world.avatar, Pose::IDENTITY));
@@ -347,7 +369,7 @@ impl Viewer {
             runtime.add_trackers(Some(scripted));
         }
         let (control, mixer) = mixer();
-        let output = (cfg.sounds.is_some() || cfg.connect.is_some()).then(|| {
+        let output = (cfg.sounds.is_some() || link.is_some()).then(|| {
             Output::start(mixer, |line| eprintln!("civbb-client: audio: {line}"))
                 .inspect_err(|e| eprintln!("civbb-client: audio thread not started: {e}"))
         });
@@ -363,7 +385,7 @@ impl Viewer {
                 Err(e) => eprintln!("civbb-client: no avatar sounds: {e}"),
             }
         }
-        match cfg.connect.map(Link::connect) {
+        match link {
             Some(Ok(mut link)) => {
                 let line = link.voice();
                 runtime.add_network(link);
@@ -674,14 +696,19 @@ impl Viewer {
         m.pointer.press |= pointer.press;
         m.pointer.release |= pointer.release;
         m.pointer.back |= pointer.back;
-        let was_open = m.radial.is_open();
+        let was_open = m.radial.is_open() || m.covered;
         self.runtime.step(dt);
         // The orbit camera goes along to the place the player gets on joining.
         if let Some(by) = (self.runtime.world.get_resource_mut::<Network>()).and_then(|mut n| n.moved.take()) {
             self.camera.target = add(self.camera.target, by);
         }
         // The open menu frees the cursor; closing it gives look mode back outside orbit view (ADR 0117).
-        let open = self.runtime.world.resource::<ExpressionMenu>().radial.is_open();
+        let m = self.runtime.world.resource::<ExpressionMenu>();
+        let (open, covered) = (m.radial.is_open() || m.covered, m.covered);
+        if covered {
+            self.held.clear();
+            self.dragging = false;
+        }
         if open != was_open {
             self.capture(!open && self.runtime.world.resource::<Player>().view != View::Orbit);
         }
@@ -696,6 +723,7 @@ impl Viewer {
         self.render.as_mut().expect("checked above").draw(snapshot, pace);
         let main = start.elapsed().as_secs_f32() * 1000.0 - waited;
         self.timing.pending.push_back((main, systems));
+        self.turn();
         Ok(())
     }
 
@@ -742,7 +770,7 @@ impl Viewer {
                 let on = world.get_resource::<Voice>().is_some_and(Voice::open);
                 format!(", {}, microphone {}", n.summary(), if on { "on" } else { "off" })
             });
-            let title = format!(
+            let mut title = format!(
                 "civbb-client view: {} x {}, simulation {:.2} ms (schedule {:.2} ms), render thread {:.2} ms, GPU {gpu}, {fps:.0} fps, {} draws, {} skinned meshes, {} triangles per copy{net}",
                 self.copies,
                 self.shown
@@ -759,6 +787,9 @@ impl Viewer {
                     .map(|m| m.indices.len() / 3)
                     .sum::<usize>()
             );
+            if world.contains_resource::<Screen>() {
+                title = format!("{}{net}", start::TITLE);
+            }
             if let Some(window) = &self.window {
                 window.set_title(&title);
             }
@@ -778,8 +809,12 @@ impl ApplicationHandler for Viewer {
         if self.window.is_some() {
             return;
         }
+        let title = match self.runtime.world.contains_resource::<Screen>() {
+            true => start::TITLE,
+            false => "civbb-client view",
+        };
         let attrs = winit::window::Window::default_attributes()
-            .with_title("civbb-client view")
+            .with_title(title)
             .with_inner_size(PhysicalSize::new(1280, 720));
         let window = match event_loop.create_window(attrs) {
             Ok(w) => w,
@@ -805,6 +840,9 @@ impl ApplicationHandler for Viewer {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if self.start_takes(&event) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {

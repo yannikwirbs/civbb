@@ -223,6 +223,11 @@ impl Hub {
         })
     }
 
+    /// Where it is, as [`Link::hub`] and [`Hub::new`] have it.
+    pub fn address(&self) -> &str {
+        &self.base
+    }
+
     /// Asks for a code that adds this device, whose key has no account yet, to the account called `name`. Once that was typed on a
     /// device of the account, this one can sign in.
     pub fn ask_to_be_added(&self, name: &str) -> Result<DeviceCode, Error> {

@@ -29,6 +29,7 @@ use crate::player::{Input, Player, WorldRules, player_system};
 use crate::settings::{Kept, give_system, notice_system};
 use crate::sounds::{AvatarSounds, sounds_system};
 use crate::spawn::return_system;
+use crate::start::screen::{Screen, screen_system};
 use crate::touch::touch_system;
 use crate::toys::arm::arms_system;
 use crate::toys::reach::reach_system;
@@ -235,6 +236,13 @@ impl Runtime {
         self.world.init_resource::<Overlay>();
         self.schedule
             .add_systems(menu_system.before(player_system).in_set(Step::PosesIn));
+    }
+
+    /// Puts the start screen in front of the player (ADR 0229, after [`Self::add_menu`]).
+    pub fn add_start(&mut self, screen: Screen) {
+        self.world.insert_resource(screen);
+        let system = screen_system.after(menu_system).before(player_system);
+        self.schedule.add_systems(system.in_set(Step::PosesIn));
     }
 
     /// Adds tracker input for the player (ADR 0113, after [`Self::add_player`]): the [`Trackers`] resource and, after

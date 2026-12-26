@@ -24,6 +24,7 @@ mod remote;
 mod settings;
 mod spawn;
 mod stall;
+mod start;
 mod touch;
 mod toys;
 mod tracking;

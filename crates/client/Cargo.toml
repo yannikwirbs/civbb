@@ -9,6 +9,8 @@ publish.workspace = true
 autotests = false
 
 [dependencies]
+# The clipboard, for invite links on the start screen (#307): text only, without pictures.
+arboard = { version = "3.7.0", default-features = false }
 bevy_ecs.workspace = true
 bevy_tasks.workspace = true
 civbb-anim.workspace = true

@@ -1,18 +1,20 @@
-//! `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
+//! `civbb-client`: the client binary: the client itself with its start screen (without a command), a headless benchmark of N avatar islands (`bench`), a desktop
 //! viewer (`view`), both run on a package for its report (`measure`), and FLIP parity of two packages (`parity`).
 
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use bevy_tasks::Task;
 use civbb_audio::device::Output;
 use civbb_audio::{RATE, mixer};
 use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
 use civbb_client::mirror::{Faced, Mirror};
 use civbb_client::net::{Connect, fetch, ticket};
-use civbb_client::package::{self, Package, load_avatar, read as load_package};
+use civbb_client::package::{self, Handle, Package, load_avatar, read as load_package};
 use civbb_client::settings::{Flags, Kept};
+use civbb_client::start::screen::Screen;
 use civbb_client::station::Station;
 use civbb_client::toys::Folder;
 use civbb_client::tracking::Scripted;
@@ -28,6 +30,7 @@ use civbb_render::Surface;
 const MEASURE_SIZE: (u32, u32) = (1280, 720);
 
 const USAGE: &str = "usage:
+  civbb-client [--xr] [--data <dir>]
   civbb-client bench [--avatars N] [--threads T[,T...]] [--frames F] [--warmup W]
                      [--avatar lean|bloated | --package <package.civpkg> --key <public-key-file>]
   civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
@@ -41,6 +44,11 @@ const USAGE: &str = "usage:
   civbb-client measure <package.civpkg> --key <public-key-file> [--avatars N] [--frames F] [--warmup W]
   civbb-client parity <reference.civpkg | unity-dir> <test.civpkg> --key <public-key-file> [--images <dir>]
   civbb-client rig <package.civpkg> --key <public-key-file>
+
+Without a command it opens the start screen: sign in at a hub, open an instance or follow an invite link to one, and leave it again
+(Escape; ADR 0229). The key of this device, which is the account, is kept in --data (default: %LOCALAPPDATA%\\CIVBB\\client, on
+other systems ~/.local/share/civbb/client), with the hub's address, settings and others' avatars. --xr shows it in the headset, where the
+right trigger presses and fields are filled from the clipboard; in an instance the menu's Instance is the way back.
 
 bench steps N avatars (default 100, bloated, or a verified runtime package) for W + F frames (default 60 + 300) at each worker count (default 1,
 2, 4 ... up to the logical core count) and prints a JSON report to stdout. Build with --release for meaningful
@@ -132,6 +140,8 @@ fn main() -> ExitCode {
     civbb_core::profile::start();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        None => return run_start(&args),
+        Some(flag) if flag.starts_with("--") => return run_start(&args),
         Some("view") => return run_view(&args[1..]),
         Some("measure") => return run_measure(&args[1..]),
         Some("parity") => return run_parity(&args[1..]),
@@ -221,6 +231,78 @@ fn parse(args: &[String]) -> Option<(Config, Option<(String, String)>)> {
         (None, None) => Some((cfg, None)),
         _ => None,
     }
+}
+
+/// The client with its start screen.
+fn run_start(args: &[String]) -> ExitCode {
+    let (mut xr, mut data) = (false, data::folder());
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let parsed = match arg.as_str() {
+            "--xr" => {
+                xr = true;
+                Some(())
+            }
+            "--data" => it.next().map(|v| data = Some(PathBuf::from(v))),
+            _ => None,
+        };
+        if parsed.is_none() {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    }
+    let Some(data) = data else {
+        eprintln!("civbb-client: this system names no folder for the user's data: use --data <dir>");
+        return ExitCode::FAILURE;
+    };
+    let place = move |kept: Option<&mut Kept>| {
+        let set = Flags::default().over(kept, xr);
+        view::Config {
+            packages: vec![generated(civbb_corpus::lean())],
+            copies: 1,
+            frames: None,
+            warmup: 0,
+            world: Some(Package::new(civbb_corpus::world(), Vec::new())),
+            stations: vec![test_station()],
+            mirror: Some(test_mirror(None)),
+            trackers: None,
+            walk: None,
+            turning: set.turning.unwrap_or_default(),
+            steer: set.steer.unwrap_or_default(),
+            vignette: set.vignette.unwrap_or(if xr { 1.0 } else { 0.0 }),
+            seated: set.seated.unwrap_or(false),
+            one_handed: set.one_handed.flatten(),
+            msaa: view::MSAA,
+            connect: None,
+            // Unless the player set it otherwise, the microphone is sent while T is held.
+            talk: set.talk.unwrap_or(Talk::Push),
+            sounds: Some(set.sounds.unwrap_or(1.0)),
+            find: None,
+            items: None,
+            kept: None,
+        }
+    };
+    let ran = Screen::new(&data, place).map_err(|e| e.to_string());
+    let ran = ran.and_then(|screen| match xr {
+        true => view::start::run_xr(screen).map(|_| ()),
+        false => view::start::run(screen).map(|_| ()),
+    });
+    match ran {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("civbb-client: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// A corpus avatar, made on the I/O pool.
+fn generated(avatar: civbb_corpus::Spec) -> Task<Result<Handle, String>> {
+    package::spawn(move || {
+        let avatar = civbb_corpus::generate(&avatar);
+        let id = package::generated_id(&avatar);
+        Ok(Package::named(avatar, Vec::new(), Some(id)))
+    })
 }
 
 fn run_view(args: &[String]) -> ExitCode {
@@ -404,11 +486,7 @@ fn run_view(args: &[String]) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            vec![package::spawn(move || {
-                let avatar = civbb_corpus::generate(&avatar);
-                let id = package::generated_id(&avatar);
-                Ok(Package::named(avatar, Vec::new(), Some(id)))
-            })]
+            vec![generated(avatar)]
         }
         _ => {
             eprintln!("{USAGE}");

@@ -69,6 +69,10 @@ pub struct ExpressionMenu {
     pub screen: [f32; 2],
     /// Open or close at the next frame (Tab, a pad's Start).
     pub toggle: bool,
+    /// The start screen is shown, so the menu neither opens nor hears anything (ADR 0229).
+    pub covered: bool,
+    /// Whether the start screen's page on the instance was asked for; `None` without a start screen.
+    pub instance: Option<bool>,
     /// Where the open menu is in VR; `None` on the desktop or while closed.
     panel: Option<Panel>,
     /// The pointing hand's trigger was down at the last frame.
@@ -319,9 +323,9 @@ pub(crate) fn menu_system(
     if let Some(s) = m.stick {
         pointer.pos = Ring::new(m.screen).stick(s);
     }
-    let mut toggle = std::mem::take(&mut m.toggle);
+    let mut toggle = std::mem::take(&mut m.toggle) && !m.covered;
     let mut screen = m.screen;
-    if let Some(h) = &headset {
+    if let Some(h) = headset.as_ref().filter(|_| !m.covered) {
         (pointer, toggle) = m.headset(&h.0, vr.as_ref().and_then(|v| v.one_handed));
         (m.pointer.pos, screen) = (pointer.pos, [PANEL; 2]);
     }
@@ -359,6 +363,10 @@ pub(crate) fn menu_system(
             .extend(m.voice.build(first + LOCOMOTION as EntryIndex, &controls));
         let items = (m.items).build(first + ITEMS, toys.as_deref(), controls.net.as_deref());
         root.controls.extend(items);
+        if m.instance.is_some() {
+            root.controls
+                .push(control("Instance", ControlKind::Button, Some(first + 5), 5.0));
+        }
         (m.menu, m.built) = (Some(root), built);
     }
     let Some(page) = &m.menu else {
@@ -413,6 +421,10 @@ pub(crate) fn menu_system(
                         .for_each(|vr| vr.height = head.map(|p| p.position.y).or(vr.height));
                 }
                 4 => mirror.iter_mut().for_each(|m| m.toggle()),
+                5 => {
+                    m.instance = Some(true);
+                    (m.radial, m.panel) = (Radial::default(), None);
+                }
                 _ => {}
             },
             Some(6) => {

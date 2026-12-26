@@ -113,7 +113,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/island.rs`: One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
 - `src/look.rs`: Automatic eyes (design doc §7, ADR 0168): the system that lets every avatar blink and look at the nearest head in view,
-- `src/main.rs`: `civbb-client`: the client binary; in Phase 0 a headless benchmark of N avatar islands (`bench`), a desktop
+- `src/main.rs`: `civbb-client`: the client binary: the client itself with its start screen (without a command), a headless benchmark of N avatar islands (`bench`), a desktop
 - `src/menu/items.rs`: The menu's page of the toy box (ADRs 0222, 0225): what the hands hold goes away or onto the body, what is worn comes off or is moved a
 - `src/menu/voice.rs`: The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
@@ -127,7 +127,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
 - `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
 - `src/net/things.rs`: The toy box as the node tells it (ADRs 0217, 0222): the items there are to spawn, and every thing made of them. The network
-- `src/net/ticket.rs`: What a hub answers to who may join an instance (ADR 0204): the node's address and certificate, and a token.
+- `src/net/ticket.rs`: What a hub gives to who may join an instance (ADR 0204): the node's address and certificate, and a token.
 - `src/net.rs`: The client's network side (design doc §12, ADR 0140): the [`Network`] resource, which holds the network thread's
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
@@ -140,6 +140,11 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/sounds/sources.rs`: What an avatar's audio sources are doing (design doc §13, ADR 0169): started, changed and stopped by the animator's audio
 - `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167), and where one who fell off the world comes back (ADR 0182): on
+- `src/start/files.rs`: What the start screen keeps in the client's data folder: the key of this device, by which hubs know the account, and the address of
+- `src/start/page.rs`: What each page of the start screen shows, in the words a player reads.
+- `src/start/screen.rs`: The start screen in front of the player: a resource with the state, the thread that asks the hub and the clipboard, and the
+- `src/start/work.rs`: What the start screen asks the hub, on a thread of its own as every call blocks, one after the other.
+- `src/start.rs`: The start screen (ADR 0229): signing in at a hub, opening an instance or entering an invite link, and leaving again. [`Start`] is
 - `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
 - `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
@@ -151,6 +156,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/toys/wear.rs`: Wearing things (ADR 0225): where one is on the part of a body that wears it, and what the menu asks for: putting on what a hand
 - `src/toys.rs`: The toy box in the world (ADRs 0217, 0222, 0225): an island for every thing, at the place where it lies, in the hand of its holder or
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
+- `src/view/start.rs`: The viewer with the start screen in front (ADR 0229): it changes the world for the one of the instance that the player goes into,
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
 - `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131, 0144): the controllers' sticks move and turn
@@ -182,6 +188,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
+- `tests/start.rs`: The start screen with a real hub and node (#307, ADR 0229): from an invite code and a link into the instance by what a player
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/toys/wear.rs`: Wearing things (ADR 0225): a hat fits every head for everybody, but isn't in its wearer's view; its wearer adjusts it, takes it off
 - `tests/toys.rs`: The toy box (ADRs 0217, 0222, 0225): the menu's Items page, on the desktop and in VR, puts things in front of the player, who takes
@@ -500,6 +507,7 @@ Retained-mode UI drawn by the renderer: the radial expression menu, its draw lis
 Internal deps: civbb-format
 
 - `src/draw.rs`: The draw list widgets emit: a screen-space triangle list the renderer's overlay pass draws (ADR 0117).
+- `src/form.rs`: Pages of a form (ADR 0229): titles, text, lines to type in, buttons and entries of a list, one under the other in the middle of
 - `src/lib.rs`: Retained-mode UI drawn by the renderer as a screen-space overlay (design doc §4, ADR 0117).
 - `src/radial/tests.rs`: Tests of the radial menu: pointer input to parameter writes, and what an open page draws.
 - `src/radial.rs`: The radial expression menu (design doc §7, ADR 0117): pages of controls around a ring, driven by a pointer,
@@ -773,6 +781,7 @@ Internal deps: none
 - `docs/adr/0226-who-may-join-an-instance-and-whom-it-keeps-out.md`: 0226: The hub keeps an instance's type, bans and lock; a kick is a ban of five minutes
 - `docs/adr/0227-liltoon-lite-as-the-full-shader.md`: 0227: lilToon Lite is read as the full shader set to look like it; other shade images stay behind a moving tiling
 - `docs/adr/0228-a-friend-is-seen-where-one-may-go.md`: 0228: Friends see who is online, and where only if they may join; who hides is offline
+- `docs/adr/0229-start-screen.md`: 0229: The client starts with a screen of its own, and an instance is a world it goes into and leaves
 - `docs/adr/0230-what-a-player-sets-is-kept-in-one-file.md`: 0230: What a player sets is kept in one file on the PC
 - `docs/adr/0231-a-moderator-is-a-friend-who-may-kick-ban-and-lock.md`: 0231: A moderator is a friend whom an instance's owner lets kick, ban and lock
 - `docs/adr/0233-who-is-muted-for-everybody-is-dropped-at-the-node.md`: 0233: Who is muted for everybody is remembered by the hub and dropped at the node

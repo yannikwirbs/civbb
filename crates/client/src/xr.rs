@@ -252,6 +252,13 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
     if cfg.trackers.is_some() {
         return Err("scripted trackers and the headset both drive the player: use one".into());
     }
+    let mut vr = Vr::new(cfg.turning, cfg.steer);
+    (vr.seated, vr.one_handed) = (cfg.seated, cfg.one_handed);
+    show(vr, || Viewer::new(cfg))
+}
+
+/// [`run`] of the viewer that `make` returns, once there is a headset.
+pub(crate) fn show(vr: Vr, make: impl FnOnce() -> Viewer) -> Result<(Summary, Pacing), String> {
     let xr = Xr::new().map_err(|e| e.to_string())?;
     println!(
         "OpenXR: {}, {} x {} per eye",
@@ -334,9 +341,7 @@ pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
             }
         }
     }
-    let mut vr = Vr::new(cfg.turning, cfg.steer);
-    (vr.seated, vr.one_handed) = (cfg.seated, cfg.one_handed);
-    let mut viewer = Viewer::new(cfg);
+    let mut viewer = make();
     viewer.add_headset(vr);
     let mut pacing = Pacing::default();
     viewer.start_on(renderer, 2, Box::new(headset));

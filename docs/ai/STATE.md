@@ -491,7 +491,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Scene::put_flat_texture` adds a mip-less linear RGBA8 slot or replaces one (the caller waits idle first; the
   client does when the glyph atlas's version changes, i.e. when new glyphs appear). `civbb-ui`: `draw::DrawList`
   (rect, sector, disc, line), `text::Text` (cosmic-text 0.19; `Text::new` scans system fonts, 1.56 s in a dev test;
-  one 1024² atlas, shelf packing, cleared at `begin` after an overflow; `without_fonts` draws no labels), `radial`
+  one 1024² atlas, shelf packing, cleared at `begin` after an overflow, its `version` unique in the process, so another `Text`'s
+  atlas is uploaded too; `line` with a caret; `without_fonts` draws no labels), `form` (ADR 0229: `Form::show` lays out and draws a list of
+  `Item`s anew each frame and gives what was pressed; `Line`: a text with its caret), `radial`
   (ADR 0117's geometry and controls; `update` pushes `(entry, value)` writes, `draw` the page or puppet). No bundled
   font, no taffy, no SDF yet.
 - VR menu (#170, ADR 0130): `Overlay::new(.., views, max)` and `add(.., matrices, vertices)`: one pixels-to-clip
@@ -823,6 +825,13 @@ What exists, by area. Read the section for the area you touch; update it when th
 - What is drawn (#256, ADR 0198): `Island::drawn` per mesh: its node is active and its renderer on (starts from `Mesh::hidden`, clips switch
   it; hidden meshes don't merge). `BodyRig` ignores the topmost node's scale; IK converts its goals below an uneven root (`unstretched`);
   calibration and eyes use drawn rest positions (`tracking::rest_world`).
+- Start screen (#307, ADR 0229): `civbb-client [--xr] [--data <dir>]` (`main.rs` `run_start`). `start.rs`: `Start`, the state without window,
+  network or renderer: in go `write`/`key`/`act`, `answer` and `connected`, out come `items()` (`start/page.rs`, all words) and `order()`.
+  `start/work.rs`: a thread for the hub's calls, one at a time. `start/files.rs`: the client's data folder (`data::folder()`) with `device.key`, `hub.txt`, `avatars/`. `start/screen.rs`: the resource `Screen` (form, clipboard,
+  worker) and `screen_system`; in VR on the menu's panel. `view/start.rs`: `Viewer::turn` goes in and out between frames with a new
+  `Runtime` that takes the `Screen` along, and `Kept` (`Kept::moved`: all is given anew); `start_takes` gives it keys and clicks first. The menu has its entry "Instance" only then. `Gpu::sync`
+  keeps what it holds under a key only for the same package, as keys start again in a new world. Tests: `tests/start.rs` (real hub and node),
+  `start::screen::tests::pictures_of_the_pages` (ignored; `CIVBB_PICTURES=<dir>`). The player is `lean` in the test world until #308. Not yet seen in a headset.
 
 ## Audio (`civbb-audio`)
 
@@ -1036,15 +1045,17 @@ What exists, by area. Read the section for the area you touch; update it when th
   (trusted proxies). `db.rs`: all SQL, `STEPS` (never edit one that ran), one row per pair in `friendships`; blocks (#204) get their own
   table; `accounts.age_status` unused (D6). `Me` holds account and device. `error.rs`: every refusal's status and code. A new route goes into `routes()` and
   `openapi.json`. Tests: `tests/api.rs`; `tests/client/mod.rs` checks answers against the description. `BODY` (4 KiB), `patience` and
-  `server::AGE` apply to every route but packages'. Clients sign the host they connect to (#276).
+  `server::AGE` apply to every route but packages'. Clients sign the host they connect to.
 - Instances of a hub (#274, ADR 0204): `protocol::token` (`Claims::sign`, `Token::verify`, `LIFE` 60 s), `protocol::hex`;
   `ClientControl::Enter`, `Refusal::Token`. Node: `Config::hub` / `hub_key`; `door.rs` (`Door::admit`: signature, node, run, expiry on
   `Clock`, once), `Manager::admit`; the account goes to `instance::Player` and `PlayerInfo`; `PUT /instances/{id}` (`admin::Host` to
   `Ready { run, clock }`). Hub: `nodes.rs` (admin client, 3 s; `Place::token`), `keys.rs` (`join.key`), `db/instances.rs`,
   `api/instances.rs`; `[[nodes]]` in `hub.toml`; `civbb-hub key`. `POST /v1/instances/{id}/tokens` opens the instance on the node if
   needed and answers token, address, certificate. Client: `net::Place`, `net::ticket`, `view --ticket`; once the token is
-  used (`Far::spent`) the link comes back by its key, and ends with `Refused(Token)` when the seat is gone: a new token is #276's. Tests: `node/tests/tokens.rs`, `client/tests/hub.rs` (uses the hub's test client by
-  `#[path]`). By hand: `crates/hub/examples/visit.rs`.
+  used (`Far::spent`) the link comes back by its key, and ends with `Refused(Token)` when the seat is gone. `Link::renewing(connect, renew)` then asks `renew` (`ticket::renewal`: `Hub::enter`) for a
+  new token on the network thread, with the same key, up to `RENEWALS` (3) in a row, and ends with the hub's refusal if that does not pass
+  (`Denied`; ADR 0229). `view --ticket` does not renew. Tests: `node/tests/tokens.rs`, `client/tests/hub.rs` (uses the hub's test client by
+  `#[path]`). By hand: the client's start screen, or `crates/hub/examples/visit.rs` for ticket files.
 - The client's end of accounts, friends and instances (#305): `civbb-hub-client` `friends.rs` (`register`, `account`, `friends`, `ask_friend`,
   `accept_friend`, `remove_friend`) and `instances.rs` (`open_instance`, `instances`, `link`, `enter`, `ticket`, `close_instance`; `Link` is the
   text people pass on), for owners `lock`, `kick`, `ban`, `unban`, `banned`; `leave`, `invite`, `sign_out`. Ids are the protocol's types,
@@ -1094,8 +1105,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `rates::Seats` counts what an account does at once. To see why a package fails: `civbb-hub check 1610612736 60 <size> < file`.
   `civbb-format`: `Package::decode_unsigned`, `Package::sign_head`, `CostProfile::count`; manifests have one encoding
   (`PackageError::NotCanonical`). `civbb-hub-client`: `Hub` (sign-in when needed, `packages`, `upload`, `remove`, `download`,
-  `package_key`; blocking `ureq`, plain HTTP only to loopback), `device_key` (hex file, as `visit` writes it), `Error::again`; #276 can
-  use it. `civbb upload|uploads|remove --hub <url> --account <key file>`; `view --cache <dir> --hub <url> --account <key file>` finds
+  `package_key`; blocking `ureq`, plain HTTP only to loopback), `device_key` (hex file, as `visit` writes it), `Error::again`,
+  `Hub::address`. `civbb upload|uploads|remove --hub <url> --account <key file>`; `view --cache <dir> --hub <url> --account <key file>` finds
   others' avatars through `net::fetch::loader` (cache, else the hub, on 4 threads of its own; checked, shown, then kept). What is kept
   (ADR 0221): `net/fetch/cache.rs`, `<cache>/from-hub/<id>.<FORMAT_VERSION>.fetched`, up to `--cache-limit <GiB>` (default 10); older
   formats go first, then the least recently seen (the file's modification time, which `InUse` sets), never one that a client holds

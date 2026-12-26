@@ -41,6 +41,8 @@ const PLAYERS: usize = 512;
 const THINGS: usize = 2 * MAX_THINGS;
 /// Requests about things queued for the network thread; one that finds it full is lost, as one past the node's rate is.
 const REQUESTS: usize = 16;
+/// New tokens fetched in a row that a node refuses before the link gives up.
+const RENEWALS: u32 = 3;
 /// The error of a node whose pong cannot be.
 const CLOCK: &str = "the node sent an impossible time";
 /// How long connecting, the hello and the join may take together.
@@ -84,9 +86,21 @@ pub enum Place {
     /// This instance, on a node without a hub.
     Instance(InstanceId),
     /// The instance that a hub's token is for (ADR 0204). It counts once: after a lost connection the link gets its player back
-    /// without it, or ends when the node has given that up.
+    /// without it. When the node has given that up, the link ends, unless it can get a new one ([`Link::renewing`]).
     Token(Token),
 }
+
+/// Why there is no new token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Denied {
+    /// For the player.
+    pub why: String,
+    /// Asking again in a while may help.
+    pub passes: bool,
+}
+
+/// Gets what it takes to join the same instance once more. Called on a thread of its own, so it may block.
+pub type Renew = Arc<dyn Fn() -> Result<Connect, Denied> + Send + Sync>;
 
 impl From<InstanceId> for Place {
     fn from(instance: InstanceId) -> Place {
@@ -226,6 +240,15 @@ pub struct Link {
 impl Link {
     /// Starts the network thread, which connects to `to.addr` and joins `to.place`.
     pub fn connect(to: Connect) -> std::io::Result<Link> {
+        Link::start(to, None)
+    }
+
+    /// [`Link::connect`] with a token, and `renew` for a new one whenever the node wants one (ADR 0229).
+    pub fn renewing(to: Connect, renew: Renew) -> std::io::Result<Link> {
+        Link::start(to, Some(renew))
+    }
+
+    fn start(to: Connect, renew: Option<Renew>) -> std::io::Result<Link> {
         let (poses, poses_rx) = mpsc::channel(POSES);
         let (requests, requests_rx) = mpsc::channel(REQUESTS);
         let (events_tx, events) = mpsc::channel(EVENTS);
@@ -249,6 +272,8 @@ impl Link {
             was: None,
             restarted: false,
             spent: false,
+            renew,
+            renewed: 0,
         };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new().name("civbb-net".into()).spawn(move || {
@@ -382,6 +407,19 @@ enum End {
     Lost(String),
     /// The next one would end the same way: the node refused, broke the protocol or is not the one expected.
     Over(String),
+    /// So would the next one with the same token.
+    Token(String),
+}
+
+impl End {
+    /// The node refused `step`.
+    fn refused(step: &str, reason: Refusal) -> End {
+        let why = format!("{step}refused: {reason}");
+        match reason {
+            Refusal::Token => End::Token(why),
+            _ => End::Over(why),
+        }
+    }
 }
 
 impl From<ConnectionError> for End {
@@ -458,12 +496,10 @@ async fn ask(
     send.write_all(&frame::encode(m)).await?;
     match control.next().await? {
         ServerControl::Refused { reason } => {
-            let why = format!("{step} refused: {reason}");
             let passes = matches!(reason, Refusal::Full | Refusal::Protocol);
-            Err(if returning && passes {
-                End::Lost(why)
-            } else {
-                End::Over(why)
+            Err(match End::refused(&format!("{step} "), reason) {
+                End::Over(why) if returning && passes => End::Lost(why),
+                end => end,
             })
         }
         answer => Ok(answer),
@@ -488,6 +524,35 @@ struct Far {
     restarted: bool,
     /// The token has been sent, so it counts no more.
     spent: bool,
+    renew: Option<Renew>,
+    /// How often it was asked since the last join.
+    renewed: u32,
+}
+
+impl Far {
+    /// Gets a new token, as the node refused the last one with `refused`; the reason it is over for good if there is none. Left
+    /// alone if the hub may give one later: the next session asks the node again, and then the hub.
+    async fn renew(&mut self, refused: String) -> Result<(), String> {
+        let Some(renew) = self.renew.clone().filter(|_| self.renewed < RENEWALS) else {
+            return Err(refused);
+        };
+        let answer = tokio::select! {
+            answer = tokio::task::spawn_blocking(move || renew()) => answer,
+            () = dropped(&mut self.poses) => return Err("left".into()),
+        };
+        match answer {
+            Ok(Ok(to)) => {
+                // Another node counts players and time in its own way.
+                self.restarted |= to.addr != self.to.addr;
+                (self.to, self.spent) = (to, false);
+                self.renewed += 1;
+                Ok(())
+            }
+            Ok(Err(denied)) if denied.passes => Ok(()),
+            Ok(Err(denied)) => Err(denied.why),
+            Err(_) => Err(refused),
+        }
+    }
 }
 
 /// Returns once the simulation dropped the link. The poses it sent before are for nobody.
@@ -508,15 +573,20 @@ async fn run(mut far: Far) {
     let mut failed = 0;
     let why = loop {
         let began = Instant::now();
-        let why = match session(&mut far).await {
+        let (why, token) = match session(&mut far).await {
             Ok(()) => break "left".to_owned(),
             Err(End::Over(why)) => break why,
-            Err(End::Lost(why)) => why,
+            Err(End::Token(why)) if far.renew.is_none() => break why,
+            Err(End::Token(why)) => (why, true),
+            Err(End::Lost(why)) => (why, false),
         };
         if began.elapsed() > STEADY {
             failed = 0;
         }
-        let _ = far.events.send(Event::Lost(why)).await;
+        let _ = far.events.send(Event::Lost(why.clone())).await;
+        if token && let Err(why) = far.renew(why).await {
+            break why;
+        }
         // The standard library seeds each hasher differently.
         let random = RandomState::new().hash_one(failed);
         tokio::select! {
@@ -579,7 +649,7 @@ async fn session(far: &mut Far) -> Result<(), End> {
                 if far.was.is_some_and(|was| far.restarted || you < was) {
                     clock.renumber();
                 }
-                (far.was, far.restarted) = (Some(you), false);
+                (far.was, far.restarted, far.renewed) = (Some(you), false, 0);
                 let _ = far.events.send(Event::Joined { you }).await;
             }
             other => return Err(End::Over(format!("node answered the join with {other:?}"))),
@@ -605,7 +675,7 @@ async fn session(far: &mut Far) -> Result<(), End> {
             // The node says why it closes the connection first, which may be here and not read yet.
             loop {
                 match control.next().await {
-                    Ok(ServerControl::Refused { reason }) => return Err(End::Over(format!("refused: {reason}"))),
+                    Ok(ServerControl::Refused { reason }) => return Err(End::refused("", reason)),
                     Ok(_) => {}
                     Err(_) => return Err(End::Lost(why)),
                 }
@@ -730,7 +800,7 @@ async fn relay(
                         let _ = events.send(Event::Present).await;
                     }
                 }
-                ServerControl::Refused { reason } => return Err(End::Over(format!("refused: {reason}"))),
+                ServerControl::Refused { reason } => return Err(End::refused("", reason)),
                 ServerControl::Items { host, items } => {
                     let _ = events.send(Event::Items { host, items }).await;
                 }

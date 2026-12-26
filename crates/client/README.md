@@ -3,6 +3,10 @@
 The client (design doc §5). Glue crate: wires `anim`, `dynamics`, `core` and `render` together; nothing depends on
 it.
 
+- `start` and `main.rs`: `civbb-client [--xr] [--data <dir>]` opens the start screen (ADR 0229): sign in at a hub, open an instance or enter
+  an invite link, copy a link, leave. Escape or the menu's entry "Instance" shows the page in an instance. The account's key, `device.key`,
+  is in the data folder (`%LOCALAPPDATA%\CIVBB\client`, elsewhere `~/.local/share/civbb/client`); whoever has it has the account.
+  `crates/hub/README.md` says how to try it on one PC.
 - `island`: `Model`, an avatar's systems compiled once and shared, and `Island`, one avatar's running state.
   `Island::step` runs design doc §5 step 5 in order: last frame's contact values into their animator parameters,
   the animator (pose written to node transforms and activity), constraints, full-body IK, bone dynamics, then world
@@ -39,4 +43,4 @@ it.
 - `settings`: what the player sets and the avatars' `saved` parameters, kept in `settings.json` in `data::folder()` or `--data <dir>`
   (ADR 0230).
 
-Decisions are in ADRs 0020, 0024, 0032, 0140, 0161, 0169, 0170, 0172, 0210 and 0230.
+Decisions are in ADRs 0020, 0024, 0032, 0140, 0161, 0169, 0170, 0172, 0210, 0229 and 0230.

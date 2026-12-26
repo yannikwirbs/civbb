@@ -29,6 +29,7 @@ mod render_thread;
 pub mod settings;
 pub mod sounds;
 pub mod spawn;
+pub mod start;
 pub mod station;
 pub mod talking;
 pub mod touch;

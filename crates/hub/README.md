@@ -54,8 +54,16 @@ A node hosts the hub's instances once each knows the other:
    `[admin]` section, `cert = "node.der"` and no `instances` (`crates/node/node.example.toml`), and start the node.
 2. Name the node in `hub.toml` under `[[nodes]]` (`hub.example.toml`) and start the hub.
 
-From then on the node lets in only who has a token of this hub. To try it with two players on one PC, `examples/visit.rs`
-stands in for the client's front end (#276):
+From then on the node lets in only who has a token of this hub. To try it with two players on one PC, make a code for each with
+`civbb-hub invite` and start two clients. Both take `http://127.0.0.1:7780` as the hub's address and a name with a code; one opens an instance,
+presses Escape and copies a link, which the other enters:
+
+```sh
+civbb-client
+civbb-client --data out/ben      # a second PC, as far as the hub knows
+```
+
+`examples/visit.rs` does the same without the start screen, for `civbb-client view` with its flags:
 
 ```sh
 cargo run -p civbb-hub --example visit -- anna --invite <code of civbb-hub invite>  # an account, an instance and a link to it

@@ -4,5 +4,6 @@
 //! parameter values from the caller and emit a [`draw::DrawList`]; they never touch the GPU or the animator.
 
 pub mod draw;
+pub mod form;
 pub mod radial;
 pub mod text;

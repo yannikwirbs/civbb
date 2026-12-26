@@ -19,13 +19,13 @@ use server::{Request, Server, text};
 
 #[path = "../../hub/tests/client/mod.rs"]
 #[allow(dead_code, reason = "the hub's own tests use the rest")]
-mod server;
+pub(crate) mod server;
 
 const WAIT: Duration = Duration::from_secs(20);
 const ADMIN: &str = "0123456789abcdef0123456789abcdef";
 
 /// A PC with a node for a hub: the addresses, the certificate and the files stay when the node starts anew.
-struct Home {
+pub(crate) struct Home {
     dir: PathBuf,
     listen: SocketAddr,
     admin: SocketAddr,
@@ -55,7 +55,7 @@ impl Home {
         home
     }
 
-    fn start(&mut self, instances: usize) {
+    pub(crate) fn start(&mut self, instances: usize) {
         let runtime = tokio::runtime::Runtime::new().expect("tokio");
         let node = runtime.block_on(async {
             let key = hex::array(&self.hub).and_then(|k| VerifyingKey::from_bytes(&k).ok());
@@ -91,7 +91,7 @@ impl Home {
         self.running = Some((runtime, node));
     }
 
-    fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         if let Some((_runtime, node)) = self.running.take() {
             node.close();
         }
@@ -125,7 +125,11 @@ fn start(test: &str, instances: &[usize]) -> (Server, Vec<Home>) {
     start_with(test, instances, |_| ())
 }
 
-fn start_with(test: &str, instances: &[usize], change: impl FnOnce(&mut civbb_hub::Config)) -> (Server, Vec<Home>) {
+pub(crate) fn start_with(
+    test: &str,
+    instances: &[usize],
+    change: impl FnOnce(&mut civbb_hub::Config),
+) -> (Server, Vec<Home>) {
     let mut homes = Vec::new();
     let hub = Server::start(|config| {
         change(config);

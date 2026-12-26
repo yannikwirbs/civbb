@@ -130,6 +130,11 @@ fn texts(d: &Dependency, mit: &str) -> Result<Vec<String>, String> {
             "MIT License\n\nCopyright (c) {holder}\n\nPermission is{}",
             body.trim_end()
         )])
+    } else if d.licence == "BSL-1.0" {
+        // It asks for its text beside sources only (ADR 0229).
+        Ok(vec![
+            "Boost Software License 1.0: https://www.boost.org/LICENSE_1_0.txt".into(),
+        ])
     } else {
         Err(format!(
             "{} {} ({:?}) carries no licence text",
@@ -192,6 +197,7 @@ mod tests {
         let text = &texts(&bare("MIT", "Ann"), mit).expect("standard text")[0];
         assert_eq!(text, "MIT License\n\nCopyright (c) Ann\n\nPermission is hereby granted");
         assert!(texts(&bare("MIT OR Apache-2.0", ""), mit).expect("standard text")[0].contains("LICENSE-APACHE.txt"));
+        assert!(texts(&bare("BSL-1.0", ""), mit).expect("where it is")[0].contains("LICENSE_1_0"));
         assert!(texts(&bare("BSD-3-Clause", "Ann"), mit).is_err());
     }
 

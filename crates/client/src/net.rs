@@ -22,7 +22,7 @@ use civbb_protocol::thing::Request;
 use civbb_protocol::{AvatarId, Identity, PlayerId};
 
 pub use buffer::Buffer;
-pub use link::{Connect, Event, Line, Link, Place};
+pub use link::{Connect, Denied, Event, Line, Link, Place, Renew};
 
 use crate::controller::WorldMesh;
 use crate::face::FaceTracking;
