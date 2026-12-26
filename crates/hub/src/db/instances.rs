@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::bans::kept_out;
+use super::moderators::moderates;
 use super::{Account, DAY, Db, exists};
 use crate::credentials;
 use crate::error::Error;
@@ -48,6 +49,18 @@ impl Kind {
     }
 }
 
+/// What the asking account may do in an instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Everything: it opened it.
+    Owner,
+    /// Kick, ban, lock, and take those back; not against the owner or other moderators.
+    Moderator,
+    /// Join.
+    Visitor,
+}
+
 /// An instance, as those see it who may join it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Instance {
@@ -60,19 +73,23 @@ pub struct Instance {
     /// Its [`Kind`].
     #[serde(rename = "type")]
     pub kind: String,
-    /// Whether it lets in nobody but its owner.
+    /// Whether it lets in nobody but its owner and moderators.
     pub locked: bool,
+    /// What the account that sees it may do.
+    pub role: Role,
     /// Players it holds at most, if its owner said so.
     #[serde(skip)]
     pub max_players: Option<u32>,
 }
 
-/// Every instance that the account ?1 sees: its own, those it is a guest of, and those whose type lets it in.
+/// Every instance that the account ?1 sees: its own, those it moderates or is a guest of, and those whose type lets it in.
 const SEEN: &str = "WITH mine (id) AS (
         SELECT high FROM friendships WHERE low = ?1 AND accepted IS NOT NULL
         UNION ALL SELECT low FROM friendships WHERE high = ?1 AND accepted IS NOT NULL)
-    SELECT i.id, i.node, i.max_players, a.id, a.name, i.type, i.locked FROM instances i JOIN accounts a ON a.id = i.owner
+    SELECT i.id, i.node, i.max_players, a.id, a.name, i.type, i.locked, i.owner = ?1,
+        EXISTS (SELECT 1 FROM moderators m WHERE m.instance = i.id AND m.account = ?1) FROM instances i JOIN accounts a ON a.id = i.owner
     WHERE (i.owner = ?1 OR i.type = 'public'
+        OR EXISTS (SELECT 1 FROM moderators m WHERE m.instance = i.id AND m.account = ?1)
         OR EXISTS (SELECT 1 FROM guests g WHERE g.instance = i.id AND g.account = ?1)
         OR (i.type IN ('friends_only', 'friends_plus') AND i.owner IN (SELECT id FROM mine))
         OR (i.type = 'friends_plus' AND (
@@ -92,6 +109,11 @@ fn instance(row: &rusqlite::Row) -> rusqlite::Result<Instance> {
         },
         kind: row.get(5)?,
         locked: row.get(6)?,
+        role: match (row.get(7)?, row.get(8)?) {
+            (true, _) => Role::Owner,
+            (false, true) => Role::Moderator,
+            (false, false) => Role::Visitor,
+        },
     })
 }
 
@@ -103,10 +125,33 @@ fn seen(db: &Connection, me: &str, id: &str) -> Result<Option<Instance>, Error> 
 
 /// The instance `id`, if `me` opened it. To others it does not exist.
 pub fn owned(db: &Connection, me: &str, id: &str) -> Result<Instance, Error> {
-    seen(db, me, id)?.filter(|i| i.owner.id == me).ok_or(Error::NotFound)
+    seen(db, me, id)?
+        .filter(|i| i.role == Role::Owner)
+        .ok_or(Error::NotFound)
 }
 
-/// Forgets an instance, its links, guests and bans, and leaves it to be closed on its node.
+/// The instance `id`, if `me` rules there: as its owner, or as a moderator who isn't kicked out just now. To others it does not exist.
+pub fn ruled(db: &Connection, me: &str, id: &str, now: i64) -> Result<Instance, Error> {
+    let instance = seen(db, me, id)?
+        .filter(|i| i.role != Role::Visitor)
+        .ok_or(Error::NotFound)?;
+    kept_out(db, me, id, now)?;
+    Ok(instance)
+}
+
+/// [`ruled`], and `other` is somebody whom `me` rules over there: nobody rules over the owner, and only the owner over moderators.
+pub fn ruled_over(db: &Connection, me: &str, id: &str, other: &str, now: i64) -> Result<Instance, Error> {
+    let instance = ruled(db, me, id, now)?;
+    if other == me {
+        return Err(Error::Yourself);
+    }
+    if other == instance.owner.id || (instance.role != Role::Owner && moderates(db, other, id)?) {
+        return Err(Error::Protected);
+    }
+    Ok(instance)
+}
+
+/// Forgets an instance, its links, guests, moderators and bans, and leaves it to be closed on its node.
 fn forget(db: &Connection, id: &str) -> Result<(), Error> {
     db.execute(
         "INSERT INTO closing (id, node) SELECT id, node FROM instances WHERE id = ?1",
@@ -185,7 +230,7 @@ impl Db {
     /// The instance `id`, if it lets `me` in now: a token for it may be given.
     pub fn admitted(&self, me: &str, id: &str, now: i64) -> Result<Instance, Error> {
         let instance = self.instance(me, id, now)?;
-        if instance.locked && instance.owner.id != me {
+        if instance.locked && instance.role == Role::Visitor {
             return Err(Error::Locked);
         }
         Ok(instance)

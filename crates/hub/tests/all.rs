@@ -5,6 +5,7 @@ mod client;
 mod devices;
 mod fetch;
 mod library;
+mod moderators;
 mod node;
 mod owners;
 mod packages;

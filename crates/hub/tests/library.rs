@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use civbb_hub_client::{Account, Friend, Kind, Link, Presence, State};
+use civbb_hub_client::{Account, Friend, Instance, Kind, Link, Presence, Role, State};
 use civbb_protocol::token::{Claims, VerifyingKey};
 use civbb_protocol::{Token, hex};
 
@@ -16,6 +16,14 @@ const HOUR: Duration = Duration::from_secs(60 * 60);
 fn claims(hub: &Server, token: &Token) -> Claims {
     let key = hex::array(&civbb_hub::key(&hub.data).unwrap()).unwrap();
     token.verify(&VerifyingKey::from_bytes(&key).unwrap()).unwrap()
+}
+
+/// The owner's instance, as those see it who may only join.
+fn to_visitor(instance: &Instance) -> Instance {
+    Instance {
+        role: Role::Visitor,
+        ..instance.clone()
+    }
 }
 
 #[test]
@@ -38,8 +46,10 @@ fn two_accounts_get_from_invite_codes_into_one_instance() {
     // Passed on as text.
     let link = anna.link(instance.id, 1, HOUR).unwrap().to_string();
     let link: Link = link.parse().unwrap();
-    assert_eq!(ben.enter(&link).unwrap(), instance);
-    assert_eq!(ben.instances().unwrap(), std::slice::from_ref(&instance));
+    assert_eq!(instance.role, Role::Owner);
+    let to_ben = to_visitor(&instance);
+    assert_eq!(ben.enter(&link).unwrap(), to_ben);
+    assert_eq!(ben.instances().unwrap(), [to_ben]);
     assert_eq!(refused(ben.link(instance.id, 1, HOUR)), "not_found", "a guest's");
 
     for (hub, who) in [(&anna, &her), (&ben, &his)] {
@@ -125,12 +135,13 @@ fn an_owner_rules_and_a_friend_hides_leaves_and_signs_out() {
     let instance = anna.open_instance(Kind::FriendsOnly).unwrap();
     let id = instance.id;
     assert_eq!(instance.kind, Some(Kind::FriendsOnly));
-    assert_eq!(ben.instances().unwrap(), std::slice::from_ref(&instance));
+    let to_ben = to_visitor(&instance);
+    assert_eq!(ben.instances().unwrap(), std::slice::from_ref(&to_ben));
 
     // Online by the ticket, there for whom the instance is, and offline to everybody once hidden.
     let presence = |hub: &civbb_hub_client::Hub| hub.friends().unwrap().remove(0).presence;
     anna.ticket(id).unwrap();
-    assert_eq!(presence(&ben), Presence::Online(Some(instance.clone())));
+    assert_eq!(presence(&ben), Presence::Online(Some(to_ben.clone())));
     anna.hide(true).unwrap();
     assert!(anna.hidden().unwrap() && !ben.hidden().unwrap());
     assert_eq!(presence(&ben), Presence::Offline);
@@ -183,13 +194,62 @@ fn an_owner_rules_and_a_friend_hides_leaves_and_signs_out() {
     ben.enter(&link).unwrap();
     assert_eq!(ben.instances().unwrap().len(), 2);
     ben.leave(private).unwrap();
-    assert_eq!(ben.instances().unwrap(), [instance]);
+    assert_eq!(ben.instances().unwrap(), [to_ben]);
     assert_eq!(refused(ben.leave(private)), "not_found");
     assert_eq!(refused(ben.ticket(private)), "not_found");
 
     ben.sign_out().unwrap();
     ben.sign_out().unwrap();
     assert_eq!(ben.account().unwrap(), his, "signed in anew");
+}
+
+#[test]
+fn a_friend_moderates_for_an_owner() {
+    let node = Node::start();
+    let server = Server::start(|c| {
+        c.host.clear();
+        c.nodes.push(node.config.clone());
+    });
+    let (anna, ben, cem) = (device(&server, "Anna"), device(&server, "Ben"), device(&server, "Cem"));
+    let her = anna.register("Anna", &server.invite()).unwrap();
+    let his = ben.register("Ben", &server.invite()).unwrap();
+    let other = cem.register("Cem", &server.invite()).unwrap();
+    let id = anna.open_instance(Kind::Public).unwrap().id;
+    assert_eq!(refused(anna.name_moderator(id, his.id)), "not_found", "no friend");
+    ben.ask_friend("Anna").unwrap();
+    anna.accept_friend(his.id).unwrap();
+    let role = |hub: &civbb_hub_client::Hub| hub.instances().unwrap()[0].role;
+    assert_eq!(role(&ben), Role::Visitor);
+    anna.name_moderator(id, his.id).unwrap();
+    assert_eq!(
+        (role(&anna), role(&ben), role(&cem)),
+        (Role::Owner, Role::Moderator, Role::Visitor)
+    );
+    for hub in [&anna, &ben] {
+        assert_eq!(hub.moderators(id).unwrap(), std::slice::from_ref(&his));
+    }
+    assert_eq!(refused(cem.moderators(id)), "not_found");
+
+    let locked = ben.lock(id, true).unwrap();
+    assert_eq!((locked.locked, locked.role), (true, Role::Moderator));
+    ben.ticket(id).unwrap();
+    assert_eq!(refused(cem.ticket(id)), "locked");
+    ben.lock(id, false).unwrap();
+    ben.kick(id, other.id).unwrap();
+    assert_eq!(refused(cem.ticket(id)), "kicked");
+    ben.ban(id, other.id).unwrap();
+    assert_eq!(refused(cem.ticket(id)), "banned");
+    assert_eq!(ben.banned(id).unwrap(), std::slice::from_ref(&other));
+    ben.unban(id, other.id).unwrap();
+    cem.ticket(id).unwrap();
+    let error = ben.kick(id, her.id).unwrap_err();
+    assert!(error.is("protected") && error.to_string().contains("owner"), "{error}");
+    assert_eq!(refused(ben.name_moderator(id, other.id)), "not_found");
+
+    anna.remove_moderator(id, his.id).unwrap();
+    assert_eq!(refused(anna.remove_moderator(id, his.id)), "not_found");
+    assert_eq!(refused(ben.kick(id, other.id)), "not_found");
+    assert_eq!(role(&ben), Role::Visitor);
 }
 
 #[test]

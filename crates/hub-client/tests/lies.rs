@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
-use civbb_hub_client::{Error, Hub, Kind, Presence};
+use civbb_hub_client::{Error, Hub, Kind, Presence, Role};
 use civbb_protocol::InstanceId;
 use ed25519_dalek::SigningKey;
 use serde_json::{Value, json};
@@ -156,6 +156,51 @@ fn what_a_newer_hub_says_leaves_the_rest_readable_and_damage_is_refused() {
         .ticket(InstanceId(7))
         .unwrap_err();
     assert!(kicked.to_string().ends_with("in 60 min"), "{kicked}");
+}
+
+#[test]
+fn only_a_role_that_is_known_gives_a_right_and_moderators_are_accounts() {
+    let role = |role: Option<Value>| {
+        let owner = json!({ "id": ID, "name": "Anna" });
+        let mut one =
+            json!({ "id": "000000000000000a", "owner": owner, "node": "home", "type": "public", "locked": false });
+        if let Some(role) = role {
+            one["role"] = role;
+        }
+        let all = says(json!({ "instances": [one] })).instances();
+        all.map(|all| all[0].role)
+    };
+    for (said, meant) in [
+        (Some("owner"), Role::Owner),
+        (Some("moderator"), Role::Moderator),
+        (Some("visitor"), Role::Visitor),
+        // A newer hub's, an older one's.
+        (Some("Owner"), Role::Visitor),
+        (Some("curator\u{1b}[2J"), Role::Visitor),
+        (None, Role::Visitor),
+    ] {
+        assert_eq!(role(said.map(Value::from)).unwrap(), meant, "{said:?}");
+    }
+    for odd in [json!(true), json!(null), json!(["owner"]), json!({ "owner": null })] {
+        no_hub(role(Some(odd)));
+    }
+
+    let moderators = |accounts: Vec<Value>| says(json!({ "accounts": accounts })).moderators(InstanceId(7));
+    let anna = json!({ "id": ID, "name": "Anna" });
+    assert_eq!(moderators(vec![anna.clone()]).unwrap()[0].name, "Anna");
+    assert!(no_hub(moderators(vec![anna; 10_001])).contains("entries"));
+    let named = no_hub(moderators(vec![json!({ "id": ID, "name": "A\u{1b}[2J" })]));
+    assert!(named.contains("name of an account"), "{named}");
+    let id = no_hub(moderators(vec![json!({ "id": "../x", "name": "Anna" })]));
+    assert!(id.contains("id of an account"), "{id}");
+    let refusal = hub("403 X", r#"{"error":"protected"}"#.into());
+    let error = refusal
+        .kick(InstanceId(7), civbb_protocol::AccountId([0; 16]))
+        .unwrap_err();
+    assert!(
+        error.is("protected") && error.to_string().contains("only the owner"),
+        "{error}"
+    );
 }
 
 #[test]

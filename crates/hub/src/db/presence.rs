@@ -110,7 +110,7 @@ mod tests {
         db.keep_out(&cem.id, "open", &anna.id, false, 1).unwrap();
         assert_eq!(seen(&db, &["open"]), with((Some("online"), None)));
         db.let_back(&cem.id, "open", &anna.id, 1).unwrap();
-        db.lock(&cem.id, "open", true).unwrap();
+        db.lock(&cem.id, "open", true, 1).unwrap();
         assert_eq!(seen(&db, &["open"]), open, "a locked one is told as one");
 
         db.hide(&ben.id, true).unwrap();

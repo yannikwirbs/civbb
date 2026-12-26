@@ -1058,9 +1058,14 @@ What exists, by area. Read the section for the area you touch; update it when th
   one only. #204 can use the same call. Tests: `node/tests/tokens.rs`, `hub/tests/removal.rs` (a real node, by the dev-dependency `civbb-node`).
 - Who may join (#191, ADR 0226): `instances.type` (`db::Kind`, `invite_only` by default) and `locked`, table `bans` (`until` NULL: for good; a
   kick: `KICK` 5 min). `db/instances.rs`: `SEEN` (own, guest, type), `Db::instance` adds `kept_out`, `Db::admitted` the lock; tokens go by
-  `joining` and once more by `admitted`; what only the owner may goes by `owned`. `db/bans.rs`, `api/bans.rs`: `PATCH /v1/instances/{id}`,
-  `DELETE …/players/{account}`, `GET|PUT|DELETE …/bans[/{account}]`. The node only removes. Missing: moderators, mute by the server, content
+  `joining` and once more by `admitted`; what only the owner may goes by `owned`, the rest by `ruled`. `db/bans.rs`, `api/bans.rs`: `PATCH /v1/instances/{id}`,
+  `DELETE …/players/{account}`, `GET|PUT|DELETE …/bans[/{account}]`. The node only removes. Missing: mute by the server, content
   limits, groups. Tests: `hub/tests/owners.rs`.
+- Moderators (#312, ADR 0231): table `moderators` (20 an instance, friends of its owner), `db/moderators.rs`, `api/moderators.rs`:
+  `GET …/moderators`, `PUT|DELETE …/moderators/{account}`; library: `moderators`, `name_moderator`, `remove_moderator`, `Instance::role`. In
+  `db/instances.rs` `ruled` (owner, or moderator not kicked) is the check for what both may, `ruled_over` the one for what they do to an account
+  (`Error::Protected`: the owner, other moderators). They come in whatever the type or lock. `Db::remove` (friendship) and a ban by the owner
+  delete the row; blocks (#204) must too (`moderators::part`). Tests: `db/moderators.rs`, `hub/tests/moderators.rs`.
 - Who is online (#311, ADR 0228): `GET /v1/friends` has `presence` and, if the viewer may join it, `instance` (`db/presence.rs`,
   `Db::friends`; library: `Presence`). `whereabouts.rs`, in memory: `heard` what `tidy.rs` got from `Node::inside` (`accounts` in the node's
   `GET /instances`), `coming` for each token given, `removed`. `accounts.hidden` (`PATCH /v1/account`; `Hub::hide`): looked up as nobody, so

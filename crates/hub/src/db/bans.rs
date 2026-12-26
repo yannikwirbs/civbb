@@ -1,8 +1,9 @@
-//! What the owner of an instance does with those in it: kicks and bans, and the lock (ADR 0226).
+//! What the owner and the moderators of an instance do with those in it: kicks and bans, and the lock (ADRs 0226, 0231).
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::instances::{Instance, owned};
+use super::instances::{Instance, ruled, ruled_over};
+use super::moderators::dismiss;
 use super::{Account, Db, account, exists};
 use crate::error::Error;
 
@@ -23,13 +24,11 @@ pub fn kept_out(db: &Connection, who: &str, id: &str, now: i64) -> Result<(), Er
 }
 
 impl Db {
-    /// `me` has `other` leave the own instance `id` and not come back: for good, or for [`KICK`] seconds. A kick doesn't end a ban.
+    /// `me` has `other` leave the instance `id` and not come back: for good, or for [`KICK`] seconds. A kick doesn't end a ban, and a
+    /// moderator who is banned is none any more.
     pub fn keep_out(&mut self, me: &str, id: &str, other: &str, for_good: bool, now: i64) -> Result<(), Error> {
         let tx = self.write()?;
-        owned(&tx, me, id)?;
-        if other == me {
-            return Err(Error::Yourself);
-        }
+        ruled_over(&tx, me, id, other, now)?;
         if !exists(&tx, "SELECT 1 FROM accounts WHERE id = ?1", [other])? {
             return Err(Error::NotFound);
         }
@@ -37,6 +36,9 @@ impl Db {
         let sql = "SELECT COUNT(*) FROM bans WHERE instance = ?1 AND account <> ?2";
         if tx.query_row(sql, [id, other], |r| r.get::<_, u32>(0))? >= BANS {
             return Err(Error::TooMany);
+        }
+        if for_good {
+            dismiss(&tx, other, id)?;
         }
         let until = (!for_good).then_some(now + KICK);
         let sql = "INSERT INTO bans (instance, account, created, until) VALUES (?1, ?2, ?3, ?4)
@@ -48,10 +50,10 @@ impl Db {
         Ok(tx.commit()?)
     }
 
-    /// `me`'s own instance `id` keeps `other` out no more.
+    /// The instance `id`, where `me` rules, keeps `other` out no more, whoever banned or kicked.
     pub fn let_back(&mut self, me: &str, id: &str, other: &str, now: i64) -> Result<(), Error> {
         let tx = self.write()?;
-        owned(&tx, me, id)?;
+        ruled(&tx, me, id, now)?;
         let sql = "DELETE FROM bans WHERE instance = ?1 AND account = ?2 AND (until IS NULL OR until > ?3)";
         if tx.execute(sql, params![id, other, now])? == 0 {
             return Err(Error::NotFound);
@@ -59,9 +61,9 @@ impl Db {
         Ok(tx.commit()?)
     }
 
-    /// Whom `me`'s own instance `id` keeps out for good, by name.
-    pub fn banned(&self, me: &str, id: &str) -> Result<Vec<Account>, Error> {
-        owned(&self.0, me, id)?;
+    /// Whom the instance `id` keeps out for good, by name, for those who rule there.
+    pub fn banned(&self, me: &str, id: &str, now: i64) -> Result<Vec<Account>, Error> {
+        ruled(&self.0, me, id, now)?;
         let sql = "SELECT a.id, a.name FROM bans b JOIN accounts a ON a.id = b.account
             WHERE b.instance = ?1 AND b.until IS NULL ORDER BY a.name_key";
         let mut query = self.0.prepare(sql)?;
@@ -69,10 +71,10 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Whether `me`'s own instance `id` lets in others than its owner.
-    pub fn lock(&mut self, me: &str, id: &str, locked: bool) -> Result<Instance, Error> {
+    /// Whether the instance `id`, where `me` rules, lets in nobody else.
+    pub fn lock(&mut self, me: &str, id: &str, locked: bool, now: i64) -> Result<Instance, Error> {
         let tx = self.write()?;
-        let instance = owned(&tx, me, id)?;
+        let instance = ruled(&tx, me, id, now)?;
         tx.execute("UPDATE instances SET locked = ?1 WHERE id = ?2", params![locked, id])?;
         tx.commit()?;
         Ok(Instance { locked, ..instance })
@@ -99,7 +101,7 @@ mod tests {
         assert!(!sees(&db, 11));
         db.joining(&ben.id, "j", 11).unwrap();
         db.joining(&cem.id, "i", 11).unwrap();
-        assert_eq!(db.banned(&anna.id, "i").unwrap(), []);
+        assert_eq!(db.banned(&anna.id, "i", 20).unwrap(), []);
         db.joining(&ben.id, "i", 10 + KICK).unwrap();
         assert!(sees(&db, 10 + KICK));
         let over = db.let_back(&anna.id, "i", &ben.id, 10 + KICK);
@@ -110,7 +112,7 @@ mod tests {
             db.keep_out(&anna.id, "i", &ben.id, for_good, 20).unwrap();
         }
         assert!(matches!(db.joining(&ben.id, "i", i64::MAX), Err(Error::Banned)));
-        assert_eq!(db.banned(&anna.id, "i").unwrap(), std::slice::from_ref(&ben));
+        assert_eq!(db.banned(&anna.id, "i", 20).unwrap(), std::slice::from_ref(&ben));
         // A link is none past it, and stays good for others.
         let code = db.link(&anna.id, "i", 1, 100, 20).unwrap();
         assert!(matches!(db.enter(&ben.id, &code, 20), Err(Error::Banned)));
@@ -138,8 +140,8 @@ mod tests {
         not_found(db.keep_out(&ben.id, "i", &anna.id, true, 0));
         not_found(db.keep_out(&anna.id, "none", &ben.id, true, 0));
         not_found(db.keep_out(&anna.id, "i", "nobody", true, 0));
-        not_found(db.lock(&ben.id, "i", true).map(|_| ()));
-        not_found(db.banned(&ben.id, "i").map(|_| ()));
+        not_found(db.lock(&ben.id, "i", true, 0).map(|_| ()));
+        not_found(db.banned(&ben.id, "i", 20).map(|_| ()));
         let own = db.keep_out(&anna.id, "i", &anna.id, true, 0);
         assert!(matches!(own, Err(Error::Yourself)), "{own:?}");
         db.keep_out(&anna.id, "i", &ben.id, true, 0).unwrap();
@@ -158,7 +160,7 @@ mod tests {
         db.keep_out(&anna.id, "i", &cem.id, true, KICK).unwrap();
         // A list has no more of an account than there is.
         db.delete_account(&ben.id, 0).unwrap();
-        assert!(!db.banned(&anna.id, "i").unwrap().contains(&ben));
+        assert!(!db.banned(&anna.id, "i", 20).unwrap().contains(&ben));
     }
 
     #[test]
@@ -166,11 +168,11 @@ mod tests {
         let mut db = empty();
         let [anna, ben] = accounts(&mut db, 2).try_into().unwrap();
         db.add_instance((&anna.id, "i"), "home", Kind::Public, None, 0).unwrap();
-        assert!(db.lock(&anna.id, "i", true).unwrap().locked);
+        assert!(db.lock(&anna.id, "i", true, 0).unwrap().locked);
         assert!(matches!(db.joining(&ben.id, "i", 0), Err(Error::Locked)));
         assert!(db.instances(&ben.id, 0).unwrap()[0].locked, "who may see it does");
         db.joining(&anna.id, "i", 0).unwrap();
-        assert!(!db.lock(&anna.id, "i", false).unwrap().locked);
+        assert!(!db.lock(&anna.id, "i", false, 0).unwrap().locked);
         db.joining(&ben.id, "i", 0).unwrap();
     }
 }

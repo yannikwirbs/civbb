@@ -13,6 +13,7 @@ use crate::error::Error;
 mod bans;
 mod devices;
 mod instances;
+mod moderators;
 mod packages;
 mod presence;
 
@@ -209,6 +210,16 @@ ALTER TABLE removals_new RENAME TO removals;
     "
 -- 1: its friends don't learn when it is online, nor where.
 ALTER TABLE accounts ADD COLUMN hidden BIGINT NOT NULL DEFAULT 0;
+",
+    "
+-- Friends of an instance's owner who may kick, ban and lock there.
+CREATE TABLE moderators (
+    instance TEXT NOT NULL REFERENCES instances (id) ON DELETE CASCADE,
+    account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    created BIGINT NOT NULL,
+    PRIMARY KEY (instance, account)
+);
+CREATE INDEX moderators_account ON moderators (account);
 ",
 ];
 
@@ -408,13 +419,15 @@ impl Db {
         Ok(Friend::new(friend.account, State::Friends))
     }
 
-    /// Ends whatever is between the two: a friendship, or a question of either.
-    pub fn remove(&self, me: &str, other: &str) -> Result<(), Error> {
+    /// Ends whatever is between the two: a friendship, and what one moderates of the other by it, or a question of either.
+    pub fn remove(&mut self, me: &str, other: &str) -> Result<(), Error> {
         let (low, high) = pair(me, other);
-        match (self.0).execute("DELETE FROM friendships WHERE low = ?1 AND high = ?2", [low, high])? {
-            0 => Err(Error::NotFound),
-            _ => Ok(()),
+        let tx = self.write()?;
+        if tx.execute("DELETE FROM friendships WHERE low = ?1 AND high = ?2", [low, high])? == 0 {
+            return Err(Error::NotFound);
         }
+        moderators::part(&tx, me, other)?;
+        Ok(tx.commit()?)
     }
 }
 
@@ -489,6 +502,7 @@ fn accept(tx: &Transaction, me: &str, other: &str, now: i64) -> Result<(), Error
 
 #[cfg(test)]
 mod tests {
+    use super::instances::Role;
     use super::*;
 
     pub fn empty() -> Db {
@@ -606,6 +620,26 @@ mod tests {
         assert_eq!((removal.account.as_str(), &removal.instance), ("b", &None));
         db.removed(removal).unwrap();
         assert_eq!(db.removals().unwrap(), []);
+    }
+
+    #[test]
+    fn a_database_from_before_moderators_goes_on_and_gets_them() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db, &STEPS[..8]).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts (id, name, name_key, created) VALUES ('a', 'Anna', 'anna', 0), ('b', 'Ben', 'ben', 0), ('c', 'Cem', 'cem', 0);
+            INSERT INTO friendships VALUES ('a', 'b', 'a', 0, 0);
+            INSERT INTO instances (id, owner, node, created, type, locked) VALUES ('i', 'a', 'home', 0, 'public', 1);
+            INSERT INTO bans VALUES ('i', 'c', 0, NULL)",
+        )
+        .unwrap();
+        migrate(&mut db, STEPS).unwrap();
+        let mut db = Db(db);
+        assert_eq!(db.instance("b", "i", 0).unwrap().role, Role::Visitor);
+        assert!(matches!(db.joining("b", "i", 0), Err(Error::Locked)));
+        db.name_moderator("a", "i", "b", 0).unwrap();
+        assert_eq!(db.joining("b", "i", 0).unwrap().role, Role::Moderator);
+        assert_eq!(db.banned("b", "i", 0).unwrap()[0].id, "c");
     }
 
     #[test]
