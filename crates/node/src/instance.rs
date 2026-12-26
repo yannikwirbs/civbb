@@ -199,12 +199,14 @@ struct Player {
     spoke: Option<Instant>,
     /// Whose voices it hears ([`voice::choose`]).
     hears: Vec<PlayerId>,
+    /// When its last pose came, applied or not.
+    heard: Instant,
     /// Jumps past the speed limit it may still make.
     teleports: Bucket,
     /// How far it climbed, for worlds without flight.
     climb: Climb,
-    /// It came back and no pose was accepted since: it may have walked any way meanwhile.
-    back: bool,
+    /// It came back or was silent for [`validate::SILENCE`], and no pose was accepted since: it may have walked any way meanwhile.
+    unseen: bool,
 }
 
 impl Player {
@@ -436,7 +438,7 @@ pub async fn run(
                             poses: pose::Receiver::default(),
                             relays: HashMap::new(),
                             applied: None,
-                            back,
+                            unseen: true,
                             ..p
                         };
                         (id, player)
@@ -476,11 +478,12 @@ pub async fn run(
                             newest: None,
                             moved: Instant::now(),
                             applied: None,
+                            heard: Instant::now(),
                             spoke: None,
                             hears: Vec::new(),
                             teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
                             climb: Climb::default(),
-                            back,
+                            unseen: false,
                         };
                         (id, player)
                     }
@@ -531,18 +534,20 @@ pub async fn run(
                 };
                 // Stale updates, those whose base the node no longer has, jumps past the speed limit without a
                 // teleport left (ADR 0146) and climbs past walking and jumping where flight is forbidden (ADR 0147)
-                // are dropped unacknowledged. The first pose and a teleport start a new climb. A client that comes back may have
-                // climbed a stair unseen: that takes a teleport.
+                // are dropped unacknowledged. The first pose and a teleport start a new climb. Who comes back or was silent
+                // may have climbed a stair unseen: that takes a teleport, so silences allow no more than jumps do.
                 let Some(pose) = sender.poses.peek(&update) else {
                     counters.count(Reason::Stale);
                     continue;
                 };
+                sender.unseen |= sender.heard.elapsed() >= validate::SILENCE;
+                sender.heard = Instant::now();
                 let climb = match sender.newest.as_ref().map(|n| &*n.pose) {
                     None => Climb::at(&pose),
                     Some(old) => {
                         let climb = sender.climb.step(old, &pose);
-                        let unseen = sender.back && climb.is_none() && !rules.flight;
-                        if unseen || validate::too_fast(old, &pose, sender.moved.elapsed()) {
+                        let climbed = sender.unseen && climb.is_none() && !rules.flight;
+                        if climbed || validate::too_fast(old, &pose, sender.moved.elapsed()) {
                             if !sender.teleports.take(1.0) {
                                 counters.count(Reason::Speed);
                                 continue;
@@ -558,7 +563,7 @@ pub async fn run(
                         }
                     }
                 };
-                (sender.climb, sender.back) = (climb, false);
+                (sender.climb, sender.unseen) = (climb, false);
                 sender.newest = Some(Newest {
                     pose: Arc::new(sender.poses.keep(update.seq, pose).clone()),
                     time,

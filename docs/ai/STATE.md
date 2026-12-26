@@ -915,7 +915,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Refusal::Protocol`). `Node::dropped()` gives counts per reason. Flight (ADR 0147): `Config::flight` (`serve
   --flight`, off by default; the client's test world flies, so manual tests need it); without it `validate::Climb`
   drops poses whose height minus horizontal path rises more than `(0.46 + 0.3) × scale + 0.5 m` above its lowest
-  (scale = eye height / 1 m, at least 1); the first pose and teleports restart the climb. Catches rising steeper than
+  (scale = eye height / 1 m, at least 1); the first pose and teleports restart the climb. A rise past it after
+  `validate::SILENCE` (0.5 s without any pose, #292) or a lost line costs a teleport instead. Catches rising steeper than
   45° only (no world geometry on the node). Tests: `tests/validation.rs`.
   Limits (ADR 0149): `connection::transport()` (one bidirectional stream, 64 KiB windows and datagram queues), `JOIN`
   (5 s outside an instance closes the connection), connections capped at capacity + 64; relays share one `Arc<Pose>`
