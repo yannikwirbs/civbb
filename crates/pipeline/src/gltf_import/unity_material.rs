@@ -453,8 +453,8 @@ impl Importer<'_> {
                 let alpha = queue_alpha.unwrap_or_else(|| mode_alpha(p.f("_Mode", 0.0)));
                 (MaterialModel::Toon(t), alpha, p.f("_Cull", 2.0))
             }
-            Family::Uts2 { .. } => (
-                MaterialModel::Toon(self.uts2(x, main)),
+            Family::Uts2 { own_shade } => (
+                MaterialModel::Toon(self.uts2(x, main, own_shade)),
                 queue_alpha.unwrap_or(Alpha::Opaque),
                 p.f("_CullMode", 2.0),
             ),
@@ -649,13 +649,15 @@ impl Importer<'_> {
 
     /// UTS2: base and first shade colour and maps, the base step and feather, normal map, rim, matcap, emission and
     /// outline (width in millimetres).
-    fn uts2(&mut self, x: &XToonMaterial, main: Option<TextureSlot>) -> Toon {
+    fn uts2(&mut self, x: &XToonMaterial, main: Option<TextureSlot>, own_shade: bool) -> Toon {
         let p = Props(x);
         let srgb = ColorSpace::Srgb;
         let base = p.color("_BaseColor", WHITE);
         let mut t = plain_toon(base, main);
         t.shade_color = p.rgb("_1st_ShadeColor", WHITE);
-        t.shade_tex = self.unity_slot(x, "_1st_ShadeMap", srgb).or(main);
+        if own_shade {
+            t.shade_tex = self.unity_slot(x, "_1st_ShadeMap", srgb).or(main);
+        }
         // Fully shaded below `step - feather` in half-Lambert terms, fully lit above `step`
         // (`UCTS_DoubleShadeWithFeather.cginc`); MToon's shift and toony for that ramp, as lilToon's.
         let (step, feather) = (p.f("_BaseColor_Step", 0.5), p.f("_BaseShade_Feather", 0.0001));

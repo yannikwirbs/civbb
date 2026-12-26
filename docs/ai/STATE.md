@@ -241,8 +241,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   saved (`bound_hdr` holds what a curve makes of them). The outline width is R: `width_from_red` adds a grey copy where R and G differ.
   `mtoon0_losses` reports UV animation, rim and shading grade textures; `moved_alone` what an animated `_MainTex_ST` leaves behind (MToon's
   and lilToon's other textures). It moves the shaded side where that takes the base texture (`Toon::shade_follows_base`: same texture index
-  and UV set, `material::set`); one with its own tiling (UTS2's `_1st_ShadeMap`) gets a second entry of the image (`own_shades`, ADR 0224,
-  `tests/main_tiling.rs`). Shift and toony
+  and UV set, `material::set`); one with its own tiling (UTS2's `_1st_ShadeMap` without `_Use_BaseAs1st`) gets a second entry of the image (`own_shades`, ADR 0224,
+  `tests/main_tiling.rs`); another image stays behind on MToon and lilToon (ADR 0227). Shift and toony
   curves get each other's keys (`aligned`). Tangents are also made for normal maps that slot curves swap in. Light on the rim and outline, rim lift, light
   colour attenuation, ambient light by direction and 1.0's rim and shading shift textures are reported (`mtoon0_losses`, `mtoon1_losses`,
   ADR 0202). lilToon's width mask and UTS2's go through `width_from_red` too. lilToon's width mask and `_ShadowColorTex`

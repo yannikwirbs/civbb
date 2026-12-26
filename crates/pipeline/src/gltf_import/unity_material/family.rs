@@ -3,7 +3,7 @@
 
 use civbb_format::material::MaterialField;
 
-use super::XToonMaterial;
+use super::{Props, XToonMaterial};
 
 /// Shader families with a mapping table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,7 +11,7 @@ pub(in crate::gltf_import) enum Family {
     /// lilToon; the variant decides transparency and outline when the GUID or name gives it.
     LilToon(Option<LilVariant>),
     Poiyomi,
-    /// UTS2, whose shaded side may have a texture of its own (`_1st_ShadeMap`), tiled by itself.
+    /// UTS2, whose shaded side may have a texture of its own (`_1st_ShadeMap` without `_Use_BaseAs1st`), tiled by itself.
     Uts2 {
         own_shade: bool,
     },
@@ -188,7 +188,7 @@ pub(in crate::gltf_import) fn family(x: &XToonMaterial) -> Family {
     // `UCTS_DoubleShadeWithFeather.cginc`.
     let shade_map = x.textures.get("_1st_ShadeMap").is_some_and(|t| t.index.is_some());
     let uts2 = Family::Uts2 {
-        own_shade: shade_map && x.floats.get("_Use_BaseAs1st").is_none_or(|f| *f == 0.0),
+        own_shade: shade_map && !Props(x).on("_Use_BaseAs1st"),
     };
     let name = x.shader.to_ascii_lowercase();
     let missing = name.is_empty() || name == "hidden/internalerrorshader";
