@@ -14,6 +14,7 @@ use civbb_core::schedule::Dt;
 use civbb_format::math::Quat;
 use civbb_xr::{Fingers, Pulse};
 use gilrs::{Axis, Button};
+use serde::{Deserialize, Serialize};
 
 use crate::extract::Camera;
 use crate::frame::Shows;
@@ -51,7 +52,8 @@ impl Haptics {
 }
 
 /// What the left stick's forward is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Steer {
     /// Where the head looks.
     #[default]

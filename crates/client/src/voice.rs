@@ -23,6 +23,7 @@ use civbb_format::face::Viseme;
 use civbb_format::math::Vec3;
 use civbb_protocol::PlayerId;
 use civbb_protocol::message::MAX_VOICE;
+use serde::{Deserialize, Serialize};
 
 use crate::extract::Camera;
 use crate::frame::Shows;
@@ -48,7 +49,8 @@ const QUIET: Duration = Duration::from_millis(100);
 const TALKING: Duration = Duration::from_millis(400);
 
 /// When the microphone is sent.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Talk {
     /// Never; the microphone is not opened.
     #[default]

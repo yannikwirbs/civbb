@@ -26,6 +26,7 @@ use civbb_xr::Pulse;
 
 use crate::comfort::Comfort;
 use crate::frame::Shows;
+use crate::gamepad::{SMOOTH, SNAP, Turning};
 use crate::island::Island;
 use crate::mirror::Mirror;
 use crate::net::remote::RemotePlayer;
@@ -33,7 +34,7 @@ use crate::player::{FloorPose, Player, RESIZE, WorldRules};
 use crate::talking::Talker;
 use crate::toys::Toys;
 use crate::toys::marks::Mark;
-use crate::vr::{CURLED, Haptics, HeadsetPoses, Vr};
+use crate::vr::{CURLED, Haptics, HeadsetPoses, Steer, Vr};
 
 /// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
 pub const PANEL: f32 = 1024.0;
@@ -412,6 +413,18 @@ pub(crate) fn menu_system(
                 4 => mirror.iter_mut().for_each(|m| m.toggle()),
                 _ => {}
             },
+            Some(6) => {
+                let turning = if v != 0.0 {
+                    Turning::Snap(SNAP)
+                } else {
+                    Turning::Smooth(SMOOTH)
+                };
+                vr.iter_mut().for_each(|vr| vr.pad.turning = turning);
+            }
+            Some(7) => {
+                let steer = if v != 0.0 { Steer::Hand } else { Steer::Head };
+                vr.iter_mut().for_each(|vr| vr.steer = steer);
+            }
             Some(ITEMS) => toys.iter_mut().for_each(|toys| items::apply(v, toys)),
             Some(p) if (p as usize) < LOCOMOTION => {
                 let (i, net) = ((p - ITEMS - 1) as usize, controls.net.as_deref());
@@ -433,11 +446,12 @@ pub(crate) fn menu_system(
         .and_then(|(panel, h)| Some(panel.ray(h.0.aims[m.hand].as_ref()?, h.0.head.as_ref()?)));
 }
 
-/// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed and sizes, then
+/// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed, sizes, snap
+/// turning and steering by hand, then
 /// [`ITEMS`] and what belongs to that.
-pub const LOCOMOTION: usize = 7 + items::SITS;
+pub const LOCOMOTION: usize = 9 + items::SITS;
 /// Of them, the items page's; those after it are its dials.
-const ITEMS: EntryIndex = 6;
+const ITEMS: EntryIndex = 8;
 
 /// The parameters the menu reads: the island's, then [`LOCOMOTION`] entries.
 fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfort, vr: Option<&Vr>) {
@@ -451,6 +465,8 @@ fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfo
         flag(vr.is_some_and(|v| v.seated)),
         vr.and_then(|v| v.one_handed).map_or(0.0, |h| h as f32 + 1.0),
         0.0,
+        flag(vr.is_some_and(|v| matches!(v.pad.turning, Turning::Snap(_)))),
+        flag(vr.is_some_and(|v| v.steer == Steer::Hand)),
         0.0,
     ]);
 }
@@ -472,7 +488,8 @@ fn control(name: &str, kind: ControlKind, parameter: Option<EntryIndex>, value: 
 /// the vignette's strength as a dial on `first + 2`, and in VR seated mode on `first + 3` and one-handed mode on
 /// `first + 4` (1 left, 2 right; ADR 0131), and buttons on `first + 5` making the avatar bigger (1) or smaller (2) and
 /// taking the head's height as the user's standing eye height (3; ADR 0144). In a world with a mirror, which it has from
-/// the start or never, a button on the same entry switches that (4; ADR 0174).
+/// the start or never, a button on the same entry switches that (4; ADR 0174). In VR a page for the sticks has snap turning on
+/// `first + 6` and steering by the hand on `first + 7` (ADR 0230).
 fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: bool, vr: bool, mirror: bool) -> Menu {
     let mut page = Vec::new();
     if poses {
@@ -497,6 +514,12 @@ fn with_locomotion(own: Option<&Menu>, first: EntryIndex, poses: bool, flight: b
         page.push(control("Bigger", ControlKind::Button, Some(first + 5), 1.0));
         page.push(control("Smaller", ControlKind::Button, Some(first + 5), 2.0));
         page.push(control("My height", ControlKind::Button, Some(first + 5), 3.0));
+        let sticks = vec![
+            control("Snap turning", ControlKind::Toggle, Some(first + 6), 1.0),
+            control("Steer by hand", ControlKind::Toggle, Some(first + 7), 1.0),
+        ];
+        let sticks = ControlKind::SubMenu(Menu { controls: sticks });
+        page.push(control("Sticks", sticks, None, 0.0));
     }
     let mut menu = own.cloned().unwrap_or_default();
     let page = ControlKind::SubMenu(Menu { controls: page });

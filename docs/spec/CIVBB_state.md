@@ -16,7 +16,8 @@ plugins, tools). Schema: [`schema/CIVBB_state.schema.json`](schema/CIVBB_state.s
   have an `int` range: it holds whole numbers, which others see change in one step (ADR 0193).
 - `rest` (optional): the value a state with `unwritten: rest` restores where a curve writes this entry, when it
   differs from `default`.
-- `sync`: who sends it over the network (`none` or `owner`); `saved`: persisted per user across sessions;
+- `sync`: who sends it over the network (`none` or `owner`); `saved`: persisted per user across sessions, for as
+  long as the entry can hold the value (never a trigger's; ADR 0230);
   `external`: inputs from outside the content (menu, OSC, plugins) may write it.
 
 ## Rules

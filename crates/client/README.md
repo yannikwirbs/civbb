@@ -36,5 +36,7 @@ it.
   output device. `menu/voice.rs` is the menu's page for that, `talking` the mark above whoever talks.
 - `sounds`: the avatars' audio sources (ADR 0169): `sounds/sources.rs` tracks in each island step what plays, a system picks
   what is heard within the limits, a thread decodes it into the mixer. `view --avatar-sounds 0` turns them off.
+- `settings`: what the player sets and the avatars' `saved` parameters, kept in `settings.json` in `data::folder()` or `--data <dir>`
+  (ADR 0230).
 
-Decisions are in ADRs 0020, 0024, 0032, 0140, 0161, 0169, 0170, 0172 and 0210.
+Decisions are in ADRs 0020, 0024, 0032, 0140, 0161, 0169, 0170, 0172, 0210 and 0230.

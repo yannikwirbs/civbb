@@ -1,0 +1,514 @@
+//! Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
+//! flags say; a file that is damaged, newer or full of nonsense gives defaults; two clients with one folder keep each other's
+//! changes. No test reads or writes the settings of whoever runs it: each has a folder of its own.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::time::{Duration, Instant};
+
+use civbb_audio::capture::frames;
+use civbb_audio::device::Device;
+use civbb_audio::mixer::mixer;
+use civbb_audio::process::Parts;
+use civbb_client::comfort::Comfort;
+use civbb_client::frame::Runtime;
+use civbb_client::gamepad::{SMOOTH, SNAP, Turning};
+use civbb_client::hearing::{Devices, Hearing};
+use civbb_client::net::{Connect, Link};
+use civbb_client::package::{Handle, Package};
+use civbb_client::player::Player;
+use civbb_client::settings::{Flags, Hands, Kept, Pick, Settings, Turn};
+use civbb_client::sounds::AvatarSounds;
+use civbb_client::voice::{Talk, Voice};
+use civbb_client::vr::{Steer, Vr};
+use civbb_core::math::Pose;
+use civbb_format::state::{Entry, EntryKind, Range};
+use civbb_protocol::{AvatarId, InstanceId};
+use serde_json::{Value, json};
+
+const DT: f32 = 1.0 / 60.0;
+
+/// A folder of its own, gone with it.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Folder {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!("civbb-settings-{}-{}", std::process::id(), NEXT.fetch_add(1, Relaxed));
+        let folder = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&folder);
+        Folder(folder)
+    }
+
+    fn open(&self) -> Kept {
+        Kept::open(self.0.clone())
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("settings.json")
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(self.file()).expect("a file")).expect("whole")
+    }
+
+    fn put(&self, bytes: &[u8]) {
+        std::fs::create_dir_all(&self.0).expect("a folder");
+        std::fs::write(self.file(), bytes).expect("written");
+    }
+
+    /// The files there are.
+    fn names(&self) -> Vec<String> {
+        let files = std::fs::read_dir(&self.0).into_iter().flatten().flatten();
+        let mut names: Vec<String> = files.map(|f| f.file_name().into_string().expect("a name")).collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn param(name: &str, kind: EntryKind, range: Option<Range>, saved: bool) -> Entry {
+    Entry {
+        range,
+        saved,
+        external: true,
+        ..Entry::new(name, kind, 0.0)
+    }
+}
+
+const FLOAT: Range = Range::Float {
+    min: 0.0,
+    max: 1.0,
+    bits: 8,
+};
+
+/// The build `id` of an avatar called `name` with `params` after its own.
+fn avatar(name: &str, id: u8, params: Vec<Entry>) -> Handle {
+    let mut doc = civbb_corpus::generate(&civbb_corpus::lean());
+    doc.name = name.into();
+    doc.state.entries.extend(params);
+    Package::named(doc, Vec::new(), Some(AvatarId([id; 32])))
+}
+
+fn hat_and_hue(name: &str, id: u8) -> Handle {
+    let params = vec![
+        param("Hat", EntryKind::Bool, None, true),
+        param("Hue", EntryKind::Float, Some(FLOAT), true),
+        param("Wave", EntryKind::Bool, None, false),
+    ];
+    avatar(name, id, params)
+}
+
+/// A client without a window that keeps its settings in `kept`, the player wearing `package`.
+fn client(kept: Kept, package: &Handle) -> Runtime {
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_kept(kept);
+    wear(&mut runtime, package);
+    runtime.step(DT);
+    runtime
+}
+
+fn wear(runtime: &mut Runtime, package: &Handle) {
+    let e = runtime.spawn_package(package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+}
+
+fn entry(package: &Handle, name: &str) -> u32 {
+    package.avatar.state.find(name).expect("an entry")
+}
+
+/// The value of `name` on the `k`th avatar, showing `package`.
+fn value(runtime: &Runtime, k: usize, package: &Handle, name: &str) -> f32 {
+    runtime.islands()[k].params()[entry(package, name) as usize]
+}
+
+fn device(name: &str) -> Device {
+    let host = if cfg!(windows) { "wasapi" } else { "alsa" };
+    Device {
+        id: format!("{host}:{name}").parse().expect("an id"),
+        name: name.into(),
+    }
+}
+
+/// Everything there is to set, as `view` puts it together from `flags` and what `folder` keeps.
+fn everything(folder: &Folder, flags: Flags, package: &Handle) -> Runtime {
+    let mut kept = folder.open();
+    let set = flags.over(Some(&mut kept), true);
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.world.resource_mut::<Comfort>().vignette = set.vignette.unwrap_or(1.0);
+    let (control, _) = mixer();
+    runtime.world.insert_resource(Hearing::new(control.clone()));
+    runtime.world.insert_resource(Devices::listed(None, Default::default));
+    runtime.add_sounds(AvatarSounds::new(control.clone(), set.sounds.unwrap_or(1.0)).0);
+    // Nobody answers there; the microphone is the test's.
+    let mut link = Link::connect(Connect {
+        addr: "127.0.0.1:9".parse().expect("an address"),
+        certificate: Vec::new(),
+        place: InstanceId(1).into(),
+    })
+    .expect("a thread");
+    let (_, frames) = frames();
+    let voice = Voice::start(
+        link.voice().expect("a line"),
+        control,
+        Some(frames),
+        set.talk.unwrap_or_default(),
+    );
+    let mut voice = voice.expect("a thread");
+    voice.process(Parts::default());
+    runtime.add_network(link);
+    runtime.add_voice(voice);
+    runtime.add_kept(kept);
+    // A muted microphone is so before the first frame.
+    assert_eq!(
+        runtime.world.resource::<Voice>().open(),
+        set.talk == Some(Talk::Open) && !runtime.world.resource::<Voice>().muted()
+    );
+    let mut vr = Vr::new(set.turning.unwrap_or_default(), set.steer.unwrap_or_default());
+    vr.seated = set.seated.unwrap_or(false);
+    vr.one_handed = set.one_handed.flatten();
+    runtime.add_headset(vr);
+    wear(&mut runtime, package);
+    runtime.step(DT);
+    runtime
+}
+
+#[test]
+fn what_the_player_set_is_there_at_the_next_start() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let mut runtime = everything(&folder, Flags::default(), &package);
+    let world = &mut runtime.world;
+    assert_eq!(world.resource::<Hearing>().volume(), 1.0);
+    world.resource_mut::<Hearing>().set_volume(0.3);
+    world.resource_mut::<AvatarSounds>().volume = 0.6;
+    world.resource_mut::<Devices>().choose(Some(device("speakers")));
+    world.resource_mut::<Comfort>().vignette = 0.25;
+    world.resource_mut::<Player>().eye_height = Some(1.9);
+    {
+        let mut voice = world.resource_mut::<Voice>();
+        voice.set_talk(Talk::Open);
+        voice.choose(Some(device("microphone")));
+        voice.process(Parts {
+            noise: false,
+            ..Parts::default()
+        });
+        voice.mute(true);
+    }
+    {
+        let mut vr = world.resource_mut::<Vr>();
+        (vr.height, vr.seated, vr.one_handed) = (Some(1.72), true, Some(1));
+        (vr.steer, vr.pad.turning) = (Steer::Hand, Turning::Snap(SNAP));
+    }
+    let (hat, hue, wave) = (entry(&package, "Hat"), entry(&package, "Hue"), entry(&package, "Wave"));
+    let mut island = runtime.island_mut(0);
+    island.set_param(hat, 1.0);
+    island.set_param(hue, 0.3);
+    island.set_param(wave, 1.0);
+    // The last frame before the window closes.
+    runtime.step(DT);
+    drop(runtime);
+    assert_eq!(folder.names(), ["settings.json", "settings.lock"]);
+
+    let runtime = everything(&folder, Flags::default(), &package);
+    let world = &runtime.world;
+    assert_eq!(world.resource::<Hearing>().volume(), 0.3);
+    assert_eq!(world.resource::<AvatarSounds>().volume, 0.6);
+    assert_eq!(world.resource::<Devices>().chosen(), Some(&device("speakers")));
+    assert_eq!(world.resource::<Comfort>().vignette, 0.25);
+    assert_eq!(world.resource::<Player>().eye_height, Some(1.9));
+    let voice = world.resource::<Voice>();
+    assert_eq!((voice.talk(), voice.muted(), voice.open()), (Talk::Open, true, false));
+    assert_eq!(voice.device(), Some(&device("microphone")));
+    assert_eq!(
+        voice.parts(),
+        Parts {
+            noise: false,
+            ..Parts::default()
+        }
+    );
+    let vr = world.resource::<Vr>();
+    assert_eq!((vr.height, vr.seated, vr.one_handed), (Some(1.72), true, Some(1)));
+    assert_eq!((vr.steer, vr.pad.turning), (Steer::Hand, Turning::Snap(SNAP)));
+    let values = ["Hat", "Hue", "Wave"].map(|name| value(&runtime, 0, &package, name));
+    assert_eq!(values, [1.0, 0.3, 0.0], "only what is marked saved");
+    let shared = package.avatar.state.entries.iter().filter(|e| e.saved).count();
+    let kept = runtime.world.resource::<Kept>().settings();
+    let own = kept.avatars.values().next().expect("the avatar");
+    assert!(own.parameters.len() < shared.max(3), "only what was changed: {own:?}");
+}
+
+#[test]
+fn a_flag_wins_and_is_not_kept_also_when_something_else_is() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    folder.put(
+        json!({
+            "version": 1, "avatar_sounds": 0.5, "talk": "open", "muted": true, "vignette": 0.1,
+            "headset": { "vignette": 0.4, "turning": "smooth", "steering": "head", "hands": "right" },
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let before = folder.json();
+    let flags = Flags {
+        turning: Some(Turning::Snap(SNAP)),
+        steer: Some(Steer::Hand),
+        vignette: Some(0.9),
+        seated: Some(true),
+        one_handed: Some(Some(0)),
+        talk: Some(Talk::Push),
+        sounds: Some(0.0),
+    };
+    let mut runtime = everything(&folder, flags, &package);
+    let world = &runtime.world;
+    let vr = *world.resource::<Vr>();
+    assert_eq!(
+        (vr.pad.turning, vr.steer, vr.seated, vr.one_handed),
+        (Turning::Snap(SNAP), Steer::Hand, true, Some(0))
+    );
+    assert_eq!(world.resource::<Comfort>().vignette, 0.9);
+    assert_eq!(world.resource::<AvatarSounds>().volume, 0.0);
+    let voice = world.resource::<Voice>();
+    assert_eq!((voice.talk(), voice.muted()), (Talk::Push, false));
+    runtime.step(DT);
+    runtime.world.resource_mut::<Hearing>().set_volume(0.7);
+    // What the player changes is kept, though a flag said something about it.
+    runtime.world.resource_mut::<Vr>().pad.turning = Turning::Smooth(SMOOTH);
+    runtime.world.resource_mut::<Vr>().one_handed = None;
+    runtime.step(DT);
+    drop(runtime);
+    let mut wanted = before;
+    wanted["volume"] = json!(f64::from(0.7f32));
+    wanted["headset"]["hands"] = json!("both");
+    assert_eq!(folder.json(), wanted);
+
+    // The desktop has a vignette of its own, and the gamepad does not turn as the headset does.
+    let mut kept = folder.open();
+    let set = Flags::default().over(Some(&mut kept), false);
+    assert_eq!((set.vignette, set.turning, set.seated), (Some(0.1), None, None));
+    assert_eq!(Flags::default().over(None, false), Flags::default());
+}
+
+/// Neither starting nor walking around writes anything.
+#[test]
+fn nothing_is_written_unless_something_is_set() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let mut runtime = everything(&folder, Flags::default(), &package);
+    for _ in 0..30 {
+        runtime.world.resource_mut::<civbb_client::player::Input>().forward = 1.0;
+        runtime.step(DT);
+    }
+    drop(runtime);
+    assert_eq!(folder.names(), [""; 0]);
+}
+
+#[test]
+fn a_damaged_or_newer_file_is_put_aside_and_the_defaults_hold() {
+    let whole = json!({ "version": 1, "volume": 0.5 }).to_string();
+    for (bytes, aside) in [
+        (&b""[..], "settings.damaged.json"),
+        (&whole.as_bytes()[..whole.len() - 3], "settings.damaged.json"),
+        (&[0xff; 100], "settings.damaged.json"),
+        (b"[]", "settings.damaged.json"),
+        (b"{}", "settings.damaged.json"),
+        (br#"{"version":1,"volume":"loud"}"#, "settings.damaged.json"),
+        (&"[".repeat(100_000).into_bytes(), "settings.damaged.json"),
+        (br#"{"version":2,"volume":{"left":1}}"#, "settings.newer.json"),
+    ] {
+        let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+        folder.put(bytes);
+        let mut runtime = client(folder.open(), &package);
+        assert_eq!(runtime.world.resource::<Kept>().settings(), &Settings::default());
+        assert_eq!(std::fs::read(folder.0.join(aside)).expect("put aside"), bytes);
+        // And from here on it is as if there had been none.
+        runtime.world.resource_mut::<Player>().eye_height = Some(1.5);
+        runtime.step(DT);
+        drop(runtime);
+        assert_eq!(folder.json(), json!({ "version": 1, "eye_height": 1.5 }));
+        assert_eq!(folder.open().settings().eye_height, Some(1.5));
+    }
+}
+
+/// While a client runs, a newer one starts with the same folder: its file stays as it is.
+#[test]
+fn a_newer_clients_file_is_not_written_to() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let mut runtime = client(folder.open(), &package);
+    let newer = br#"{"version":2}"#;
+    folder.put(newer);
+    runtime.world.resource_mut::<Player>().eye_height = Some(1.5);
+    runtime.step(DT);
+    drop(runtime);
+    assert_eq!(std::fs::read(folder.file()).expect("there"), newer);
+}
+
+#[test]
+fn values_nobody_could_have_set_are_not_taken() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let id = "01".repeat(32);
+    folder.put(
+        json!({
+            "version": 1, "volume": 1e39, "avatar_sounds": -1, "vignette": 1.5, "eye_height": 1000, "unknown": [1],
+            "speakers": { "device": { "id": "nonsense", "name": "" } },
+            "headset": { "height": 0, "vignette": 0.5 },
+            "avatars": { &id: { "name": "Mia", "parameters": { "Hat": 0.5, "Hue": 7, "Wave": 1, "Gone": 1, "platform/Grounded": 0 } } },
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let runtime = everything(&folder, Flags::default(), &package);
+    let world = &runtime.world;
+    assert_eq!(world.resource::<Hearing>().volume(), 1.0);
+    assert_eq!(world.resource::<AvatarSounds>().volume, 1.0);
+    assert_eq!(world.resource::<Devices>().chosen(), None);
+    assert_eq!(world.resource::<Player>().eye_height, None);
+    assert_eq!(world.resource::<Vr>().height, None);
+    assert_eq!(world.resource::<Comfort>().vignette, 0.5, "what is right holds");
+    let values = ["Hat", "Hue", "Wave"].map(|name| value(&runtime, 0, &package, name));
+    assert_eq!(values, [0.0; 3]);
+    drop(runtime);
+    // What a later version of this file has stays there.
+    assert_eq!(folder.json()["unknown"], json!([1]));
+}
+
+#[test]
+fn an_avatar_built_again_keeps_what_it_still_has() {
+    let folder = Folder::new();
+    let first = hat_and_hue("Mia", 1);
+    let mut runtime = client(folder.open(), &first);
+    for (name, v) in [("Hat", 1.0), ("Hue", 0.75)] {
+        let e = entry(&first, name);
+        runtime.island_mut(0).set_param(e, v);
+    }
+    runtime.step(DT);
+
+    // Without a restart: the next build with one parameter gone, one of another range and a new one, and others.
+    let changed = vec![
+        param("Tail", EntryKind::Bool, None, true),
+        param("Hue", EntryKind::Float, Some(FLOAT), true),
+        param("Hat", EntryKind::Bool, None, false),
+    ];
+    let second = avatar("Mia", 2, changed);
+    let other = hat_and_hue("Ben", 3);
+    for package in [&second, &other, &first] {
+        wear(&mut runtime, package);
+        runtime.step(DT);
+    }
+    let all = |runtime: &Runtime| {
+        assert_eq!(value(runtime, 1, &second, "Hue"), 0.75);
+        assert_eq!(value(runtime, 1, &second, "Hat"), 0.0, "no longer saved");
+        assert_eq!(value(runtime, 1, &second, "Tail"), 0.0);
+        assert_eq!(value(runtime, 2, &other, "Hue"), 0.0, "another avatar");
+        assert_eq!(value(runtime, 3, &first, "Hat"), 1.0);
+        assert_eq!(value(runtime, 3, &first, "Hue"), 0.75);
+    };
+    all(&runtime);
+    drop(runtime);
+
+    let mut runtime = client(folder.open(), &first);
+    for package in [&second, &other, &first] {
+        wear(&mut runtime, package);
+        runtime.step(DT);
+    }
+    all(&runtime);
+    // The builds go their own ways from here.
+    wear(&mut runtime, &second);
+    runtime.step(DT);
+    runtime.island_mut(4).set_param(entry(&second, "Hue"), 0.5);
+    runtime.step(DT);
+    drop(runtime);
+    let hue = |package: &Handle| value(&client(folder.open(), package), 0, package, "Hue");
+    assert_eq!((hue(&first), hue(&second)), (0.75, 0.5));
+    assert_eq!(folder.json()["avatars"].as_object().expect("avatars").len(), 2);
+}
+
+/// Clients with one folder, started again and again, each changing something else every time: every write is whole, and none
+/// undoes another's.
+#[test]
+fn clients_with_one_folder_keep_each_others_changes() {
+    const CLIENTS: usize = 4;
+    const STARTS: usize = 8;
+    let folder = Folder::new();
+    let names: Vec<String> = (0..CLIENTS * STARTS).map(|i| format!("Part {i}")).collect();
+    let params = names.iter().map(|name| param(name, EntryKind::Bool, None, true));
+    let package = avatar("Mia", 1, params.collect());
+    std::thread::scope(|s| {
+        for mine in names.chunks(STARTS) {
+            let (folder, package) = (&folder, &package);
+            s.spawn(move || {
+                for name in mine {
+                    let mut runtime = client(folder.open(), package);
+                    runtime.island_mut(0).set_param(entry(package, name), 1.0);
+                    runtime.step(DT);
+                }
+            });
+        }
+    });
+    let runtime = client(folder.open(), &package);
+    let lost: Vec<&String> = (names.iter().filter(|n| value(&runtime, 0, &package, n) != 1.0)).collect();
+    assert!(lost.is_empty(), "{lost:?}");
+    drop(runtime);
+    assert_eq!(folder.names(), ["settings.json", "settings.lock"], "nothing left over");
+}
+
+/// A dial being turned is written once it rests, not at every step; without closing the client.
+#[test]
+fn changes_are_gathered_and_then_written_while_the_client_runs() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let mut runtime = client(folder.open(), &package);
+    let start = Instant::now();
+    for i in 1..=100 {
+        runtime.world.resource_mut::<Comfort>().vignette = i as f32 / 100.0;
+        runtime.step(DT);
+        assert!(!folder.file().exists() || start.elapsed() > Duration::from_millis(900));
+    }
+    while !folder.file().exists() {
+        assert!(start.elapsed() < Duration::from_secs(20), "never written");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(folder.json()["vignette"], 1.0);
+}
+
+/// The folder can't be made, as a file has its name: the client runs all the same, and ends.
+#[test]
+fn a_client_that_can_keep_nothing_runs() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    std::fs::write(&folder.0, b"in the way").expect("a file");
+    let mut runtime = client(folder.open(), &package);
+    runtime.world.resource_mut::<Player>().eye_height = Some(1.5);
+    runtime.step(DT);
+    drop(runtime);
+    assert!(Path::new(&folder.0).is_file());
+    std::fs::remove_file(&folder.0).expect("removed");
+}
+
+/// The words in the file, as an owner may read and change them.
+#[test]
+fn the_file_reads_as_it_is_meant() {
+    let settings: Settings = serde_json::from_value(json!({
+        "talk": "push", "speakers": "default", "microphone": { "device": { "id": "wasapi:x", "name": "Headset" } },
+        "headset": { "turning": "snap", "steering": "hand", "hands": "left" },
+    }))
+    .expect("settings");
+    assert_eq!(
+        (settings.talk, settings.speakers),
+        (Some(Talk::Push), Some(Pick::Default))
+    );
+    let microphone = Pick::Device {
+        id: "wasapi:x".into(),
+        name: "Headset".into(),
+    };
+    assert_eq!(settings.microphone, Some(microphone));
+    let h = &settings.headset;
+    assert_eq!(
+        (h.turning, h.steering, h.hands),
+        (Some(Turn::Snap), Some(Steer::Hand), Some(Hands::Left))
+    );
+}

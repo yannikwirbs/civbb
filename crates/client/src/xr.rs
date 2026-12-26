@@ -945,6 +945,7 @@ mod tests {
                 talk: crate::voice::Talk::Off,
                 find: None,
                 items: None,
+                kept: None,
             };
             let mut viewer = Viewer::new(cfg);
             viewer.add_headset(Vr::new(crate::gamepad::Turning::default(), crate::vr::Steer::Head));
