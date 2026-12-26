@@ -11,16 +11,15 @@ recheck (#174) only.
 The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-full-review.md` has the table. All its high findings
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
 
-**First: #298, the toy box in the client**, before #202: the owner wants something to show at the first meeting. The packages (#296), the node and
-protocol 5 (#297) are done (ADRs 0217, 0219); the issue's last comment says what the client gets from them and what is left to switch on in
-the zip. Until it is in, hand out no zip: its guide describes the toy box already. Then #299 (wearing) and #300 (effects).
+**For the owner: #202**, the first meeting over the internet, now with the toy box: people make, take, hand over and wear things (#298, #299).
+`cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 6 and format 39 are new: everybody needs the
+same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
-is the guide (ADR 0181). Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
-
-Code after that, the hub: #276 (the client's front end; split it first; ADRs 0210, 0213 and 0221 say what it has to do), #295. Avatar
-fidelity beside it: #270 (VRChat's default FX mask: check first what runs without the SDK), #293. #280 stays open for its median (gates on
-main took 245 to 432 s beside two or three workers in the ninth sprint, 60 s wanted; alone 55 s). #205 needs `corpus/local`: not for a sprint worker.
+**Next: #307**, the client's start screen (sign in, open or enter an instance), the way to a client without a command line. #305 (the library) and
+#311 (friends online) are done, their notes are in #276 and #308. Beside it #306 (kept settings; mostly other files), then #308 (friends page), #300 (the
+toy box's effects on the view; may add to wire 6 and format 39 while no zip with them is out). Smaller: #312, #313, #316, #317, #310.
+Avatar fidelity: #315 (could show on real avatars), #270 (check first what runs without the SDK). #280 stays open for its median
+(this sprint 94 to 249 s on main, 150 s in the median, beside two workers or fewer). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -39,6 +38,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 ## Now
 
+- The hub has instance types, kick, ban, lock (ADR 0226), friends' presence (ADR 0228) and removes accounts from nodes (ADR 0223). None of it has
+  an interface yet (#307, #308). Update nodes together with the hub.
 - M1.1 to M1.3 code done (#195 open in M1.3). M1.4 code done, waiting for the owner. M1.5 done.
 - The December review (`docs/ai/reviews/2026-12-review.md`) reordered Phase 1: ADRs 0149 to 0151, issues #201 to #212.
 - Direction (ADRs 0152, 0153): creators compile, the hub checks and signs; spikes #213 (UdonSharp) and #214 (Quest) come
@@ -46,7 +47,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s67-283` (equal to s66-278 in all 928 views).
+  Last full run: `corpus/local/unity-ref/scores/s68-299` (equal to s67-283 in all 928 views).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -99,6 +100,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - In the headset (#247, #248): lying on your back and bending far down before the mirror the avatar doesn't spin; Seated, then My
     height keeps the view; hands close to the face stay visible with a small and a large avatar; with the headset off for a
     minute while someone joins, voices go on.
+  - Toy box (#298, #299), with the new zip: eight steps in #298's last comment, then wearing in #299's: Items, Party hat, take it (Q or R),
+    Items, Wear, "Put on what I hold"; look in the mirror, turn the dials, let somebody with an avatar of another size look.
   - Hub (#274): two accounts meet by an invite link; the steps are in `crates/hub/README.md` and `examples/visit.rs`. Then (#275) `civbb upload`
     with one account, and join with two viewers, the second with `--cache <dir> --hub <url> --account <key file>`: it shows the first one's avatar by
     itself. The second keeps it in `<dir>/from-hub`; with `--cache-limit 0.05` and several avatars that folder stays at about 50 MB and
@@ -121,12 +124,12 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-25 (65): #280, the gate: one integration test program per crate and no empty doctest run (ADR 0208), build work after an edit
-  500 s to 80 s; open until the next sprint's median. #284 fixed: the PC slept despite ADR 0207, a process holds it awake now (ADR 0209).
-  Next: #202, #275.
 - 2026-12-25 (66): eighth sprint, the first with `sprint-worker`: eight issues closed: #282, #281 (ADR 0212), #275 (ADR 0210), #267 (ADR 0213),
   #288 (ADR 0214), #277 (ADR 0215), #279 (ADR 0216), #278 (ADR 0211), and #287 filed for a cloud session. Protocol 4. The PC stayed awake. Filed
   #286 to #295. Next: #285 (the owner's wish), then #202.
 - 2026-12-26 (67): ninth sprint. The toy box is decided and split (ADR 0217, #296 to #300); closed: #296 (ADR 0219), #297 (protocol 5), #289
   (ADR 0221), #283, #301,
   #286 (the stall tests hold on a loaded PC). Next: #298, then #202.
+- 2026-12-26 (68): tenth sprint, eleven issues closed: #298 (ADR 0222) and #299 (ADR 0225, protocol 6, format 39), the toy box in the client; #295 (ADR 0223),
+  #304, #292, #191 (ADR 0226), #305, #311 (ADR 0228), the hub and node; #293 (ADR 0224), #294, #309 (ADR 0227). #276 split into #305 to #308. A sprint ends with
+  a notification to the owner's phone now. Next: #202 by the owner, #307.
