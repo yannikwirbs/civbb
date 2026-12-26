@@ -98,3 +98,5 @@ Add a line to the matching file whenever something costs more than one attempt.
   write, then lock, and ask `symlink_metadata` (from Windows' documentation, #289).
 - `gate > log; tail log` in a background call ends with `tail`'s status, so the notification says "exit code 0" for a red gate: keep the
   status (`rc=$?`) and end with `exit $rc` (#292).
+- No `timeout` just above the gate's usual length around `cargo xtask ci`: the killed test is printed as a failure (exit code 143) and
+  looks like a real one (#294).
