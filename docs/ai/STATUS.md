@@ -18,8 +18,8 @@ same new zip, and packages built before have to be built again. Nothing else sho
 **Then #308, second half: choosing the avatar** (ADR 0240). Design, places, tests and traps are its last two comments; one worker. After it #318 (buttons
 for moderators). **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may add to wire 7 and format 39 while no zip with them is out.
 In the pipeline: **#321** (clips on `_Color` leave the shaded side behind; the way is in the issue, needs parity). Smaller: #316, #310.
-Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69 and 115 s
-(before: 150 s; the later ones are in session 71's line). #205 needs `corpus/local`: not for a sprint worker.
+Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
+98 and 87 s (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
