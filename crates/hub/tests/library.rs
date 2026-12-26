@@ -1,0 +1,116 @@
+//! The hub's client library against a hub (#305): from invite codes to a token each for the same instance, and to being friends.
+
+use std::time::Duration;
+
+use civbb_hub_client::{Account, Friend, Link, State};
+use civbb_protocol::token::{Claims, VerifyingKey};
+use civbb_protocol::{Token, hex};
+
+use crate::client::Server;
+use crate::fetch::{device, refused, start};
+use crate::node::Node;
+
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// What a node reads in a token of this hub.
+fn claims(hub: &Server, token: &Token) -> Claims {
+    let key = hex::array(&civbb_hub::key(&hub.data).unwrap()).unwrap();
+    token.verify(&VerifyingKey::from_bytes(&key).unwrap()).unwrap()
+}
+
+#[test]
+fn two_accounts_get_from_invite_codes_into_one_instance() {
+    let node = Node::start();
+    let server = Server::start(|c| {
+        c.host.clear();
+        c.nodes.push(node.config.clone());
+    });
+    let (anna, ben) = (device(&server, "Anna"), device(&server, "Ben"));
+    let her = anna.register("Anna", &server.invite()).unwrap();
+    let his = ben.register("Ben", &server.invite()).unwrap();
+    assert_eq!((anna.account().unwrap(), her.name.as_str()), (her.clone(), "Anna"));
+
+    let instance = anna.open_instance().unwrap();
+    assert_eq!((&instance.owner, instance.node.as_str()), (&her, "home"));
+    assert_eq!(node.state().open.keys().collect::<Vec<_>>(), [&instance.id.0]);
+    assert_eq!(refused(ben.ticket(instance.id)), "not_found");
+    // Passed on as text.
+    let link = anna.link(instance.id, 1, HOUR).unwrap().to_string();
+    let link: Link = link.parse().unwrap();
+    assert_eq!(ben.enter(&link).unwrap(), instance);
+    assert_eq!(ben.instances().unwrap(), std::slice::from_ref(&instance));
+    assert_eq!(refused(ben.link(instance.id, 1, HOUR)), "not_found", "a guest's");
+
+    for (hub, who) in [(&anna, &her), (&ben, &his)] {
+        let ticket = hub.ticket(instance.id).unwrap();
+        assert_eq!(
+            (ticket.address.as_str(), ticket.certificate),
+            ("127.0.0.1:1", b"x".to_vec())
+        );
+        let first = claims(&server, &ticket.token);
+        assert_eq!((first.instance, first.account), (instance.id, who.id));
+        // After a lost connection.
+        let second = claims(&server, &hub.ticket(instance.id).unwrap().token);
+        assert_eq!((second.instance, second.account), (instance.id, who.id));
+        assert_ne!(first.id, second.id);
+    }
+    // The node starts anew: away for a moment, and then without its instances.
+    node.state().away = true;
+    let away = ben.ticket(instance.id).unwrap_err();
+    assert!(away.is("node_unreachable") && away.again().is_some(), "{away}");
+    *node.state() = Default::default();
+    ben.ticket(instance.id).unwrap();
+    assert_eq!(node.state().open.len(), 1);
+
+    assert_eq!(refused(ben.close_instance(instance.id)), "not_found");
+    anna.close_instance(instance.id).unwrap();
+    assert_eq!(ben.instances().unwrap(), []);
+    assert_eq!(refused(ben.ticket(instance.id)), "not_found");
+    assert_eq!(refused(ben.enter(&link)), "link");
+    // Its code is not sent to a hub that it is not of.
+    let others: Link = "https://hub.example.org/join#ABCD-EFGH".parse().unwrap();
+    let error = ben.enter(&others).unwrap_err();
+    assert!(
+        error.is("link") && error.to_string().contains("hub.example.org"),
+        "{error}"
+    );
+}
+
+#[test]
+fn friends_are_asked_and_answered() {
+    let server = start();
+    let (anna, ben) = (device(&server, "Anna"), device(&server, "Ben"));
+    let her = anna.register("Anna", &server.invite()).unwrap();
+    let his = ben.register("Ben", &server.invite()).unwrap();
+    let friend = |account: &Account, state| Friend {
+        account: account.clone(),
+        state,
+    };
+    assert_eq!(anna.friends().unwrap(), []);
+    assert_eq!(anna.ask_friend("ben").unwrap(), friend(&his, State::Asked));
+    assert_eq!(anna.friends().unwrap(), [friend(&his, State::Asked)]);
+    assert_eq!(ben.friends().unwrap(), [friend(&her, State::Asking)]);
+    assert_eq!(refused(anna.accept_friend(his.id)), "not_found", "her own question");
+    assert_eq!(ben.accept_friend(her.id).unwrap(), friend(&her, State::Friends));
+    assert_eq!(anna.friends().unwrap(), [friend(&his, State::Friends)]);
+    anna.remove_friend(his.id).unwrap();
+    assert_eq!(refused(anna.remove_friend(his.id)), "not_found");
+    assert_eq!(ben.friends().unwrap(), []);
+    assert_eq!(refused(ben.ask_friend("Ben")), "yourself");
+    assert_eq!(refused(ben.ask_friend("Nobody")), "not_found");
+}
+
+#[test]
+fn who_makes_an_account_hears_what_is_wrong() {
+    let server = start();
+    let (anna, ben) = (device(&server, "Anna"), device(&server, "Ben"));
+    let invite = server.invite();
+    assert_eq!(refused(anna.account()), "unknown_device");
+    assert_eq!(refused(anna.register("Anna", "0000-0000-0000-0000")), "invite");
+    assert_eq!(refused(anna.register("An na", &invite)), "name");
+    // As somebody types it.
+    let her = anna.register("Anna", &invite.to_lowercase().replace('-', " ")).unwrap();
+    assert_eq!(anna.account().unwrap(), her);
+    assert_eq!(refused(ben.register("anna", &server.invite())), "name_taken");
+    assert_eq!(refused(anna.register("Anna2", &server.invite())), "device_taken");
+}

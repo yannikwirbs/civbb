@@ -284,6 +284,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/client/mod.rs`: A client for the hub's tests: raw HTTP over loopback, a device key, and a check of every answer against `openapi.json`.
 - `tests/devices.rs`: Devices of an account and its end (#277, ADR 0215): a code adds a device, removing one ends its sessions, the operator helps who
 - `tests/fetch.rs`: The hub's own client and the game's loader against a hub (#275, ADR 0210): one account uploads, another one's client finds the
+- `tests/library.rs`: The hub's client library against a hub (#305): from invite codes to a token each for the same instance, and to being friends.
 - `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
 - `tests/removal.rs`: Who loses a device or deletes the account is out of others' instances too (#295, ADR 0223): at once, with whatever tokens there still
@@ -291,11 +292,15 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 
 ## `crates/hub-client` (civbb-hub-client)
 
-The other end of the hub's API, for the creator's tool and the client: signs in with a device key, uploads, lists and downloads packages over HTTPS (ADR 0210).
+The other end of the hub's API, for the creator's tool and the client: accounts and their devices, friends, instances with links and join tokens, and packages, over HTTPS (ADR 0210).
 
 Internal deps: civbb-protocol
 
-- `src/lib.rs`: The other end of the hub's API: signing in with a device key, an account's devices, and packages (ADRs 0201, 0210, 0215). Blocking: callers have threads
+- `src/friends.rs`: Accounts and who is friends with whom (ADR 0201).
+- `src/instances.rs`: Instances: opening and closing them, the links that invite to them, and what it takes to join one (ADR 0204).
+- `src/lib.rs`: The other end of the hub's API: signing in with a device key, an account's devices and packages (ADRs 0201, 0210, 0215), its friends
+- `tests/all.rs`: Every integration test of this crate as one program (ADR 0208). Those against a real hub are in `crates/hub/tests`.
+- `tests/lies.rs`: What a hub answers that is damaged or wants to do harm: the client gives none of it to its caller (#305).
 
 ## `crates/node` (civbb-node)
 

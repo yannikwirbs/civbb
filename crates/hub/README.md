@@ -57,8 +57,8 @@ From then on the node lets in only who has a token of this hub. To try it with t
 stands in for the client's front end (#276):
 
 ```sh
-cargo run -p civbb-hub --example visit -- anna --invite <code of civbb-hub invite>  # an account, an instance and its link's code
-cargo run -p civbb-hub --example visit -- ben --invite <another code> --link <code of the link>
+cargo run -p civbb-hub --example visit -- anna --invite <code of civbb-hub invite>  # an account, an instance and a link to it
+cargo run -p civbb-hub --example visit -- ben --invite <another code> --link '<the link>'
 civbb-client view --avatar lean --world --ticket out/anna.ticket                    # within a minute of the first line
 ```
 

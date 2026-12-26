@@ -1,10 +1,12 @@
 [package]
 name = "civbb-hub-client"
-description = "The other end of the hub's API, for the creator's tool and the client: signs in with a device key, uploads, lists and downloads packages over HTTPS (ADR 0210)."
+description = "The other end of the hub's API, for the creator's tool and the client: accounts and their devices, friends, instances with links and join tokens, and packages, over HTTPS (ADR 0210)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
 
 [dependencies]
 civbb-protocol.workspace = true
@@ -15,6 +17,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
 # HTTPS (ADR 0210): blocking, small, on the rustls that is in the tree; certificates are checked by the system.
 ureq = { version = "3.4", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [lints]
 workspace = true

@@ -1026,6 +1026,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   needed and answers token, address, certificate. Client: `net::Place`, `net::ticket`, `view --ticket`; once the token is
   used (`Far::spent`) the link comes back by its key, and ends with `Refused(Token)` when the seat is gone: a new token is #276's. Tests: `node/tests/tokens.rs`, `client/tests/hub.rs` (uses the hub's test client by
   `#[path]`). By hand: `crates/hub/examples/visit.rs`.
+- The client's end of accounts, friends and instances (#305): `civbb-hub-client` `friends.rs` (`register`, `account`, `friends`, `ask_friend`,
+  `accept_friend`, `remove_friend`) and `instances.rs` (`open_instance`, `instances`, `link`, `enter`, `ticket`, `close_instance`; `Link` is the
+  text people pass on). Ids are the protocol's types, checked while reading; `lib.rs` bounds texts (`plain`), lists (`few`) and waits. The hub
+  has no route for who is online or where a friend is, and none for a guest to leave. Tests: `hub/tests/library.rs`,
+  `hub-client/tests/lies.rs` (a lying hub).
 - Devices and the end of an account (#277, ADR 0215): `db/devices.rs`, `api/devices.rs`. A device without an account posts name, key and
   signature to `/v1/device-codes` and shows the code (row in `device_requests`); a signed-in one of that account posts it to `/v1/devices`;
   the new one polls sign-in. `civbb-hub recover` does the same for the operator and removes the other devices. `Db::delete_account` moves

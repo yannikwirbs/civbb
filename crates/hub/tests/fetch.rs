@@ -17,17 +17,20 @@ use crate::client::{Device, Server};
 use crate::packages::{built, png};
 
 /// A hub that believes in its address, as real clients sign it.
-fn start() -> Server {
+pub fn start() -> Server {
     Server::start(|c| c.host.clear())
+}
+
+/// The client of a device whose key follows from `name`.
+pub fn device(hub: &Server, name: &str) -> Hub {
+    Hub::new(&format!("http://{}", hub.address), Device::new(name).key()).unwrap()
 }
 
 /// The client of a new account called `name`.
 fn account(hub: &Server, name: &str) -> Hub {
-    let device = Device::new(name);
-    let host = hub.address.to_string();
-    let (status, body) = hub.send(device.register_at(&host, &hub.invite(), &hub.challenge()));
-    assert_eq!(status, 201, "{body}");
-    Hub::new(&format!("http://{host}"), device.key()).unwrap()
+    let client = device(hub, name);
+    client.register(name, &hub.invite()).unwrap();
+    client
 }
 
 /// An empty folder for the packages of a client.
@@ -68,7 +71,7 @@ impl Drop for Cache {
     }
 }
 
-fn refused<T: std::fmt::Debug>(answer: Result<T, Error>) -> String {
+pub fn refused<T: std::fmt::Debug>(answer: Result<T, Error>) -> String {
     match answer {
         Err(Error::Refused { code, .. }) => code,
         other => panic!("{other:?}"),

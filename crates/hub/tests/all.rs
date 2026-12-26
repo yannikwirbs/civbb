@@ -4,6 +4,7 @@ mod api;
 mod client;
 mod devices;
 mod fetch;
+mod library;
 mod node;
 mod packages;
 mod removal;

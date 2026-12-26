@@ -1,5 +1,6 @@
-//! The other end of the hub's API: signing in with a device key, an account's devices, and packages (ADRs 0201, 0210, 0215). Blocking: callers have threads
-//! for it. An answer is a stranger's until checked: sizes are bounded, and packages verified by whoever asked.
+//! The other end of the hub's API: signing in with a device key, an account's devices and packages (ADRs 0201, 0210, 0215), its friends
+//! and instances. Blocking: callers have threads for it. An answer is a stranger's until checked: sizes are bounded, and packages verified
+//! by whoever asked.
 
 use std::net::IpAddr;
 use std::path::Path;
@@ -15,10 +16,22 @@ use ureq::http::{Request, Response};
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::{Agent, Body};
 
+mod friends;
+mod instances;
+
+pub use friends::{Account, Friend, State};
+pub use instances::{Instance, Link, Ticket};
+
 /// Bytes of a package at most.
 pub const PACKAGE: u64 = 256 << 20;
 /// Bytes of any other answer at most.
 const ANSWER: u64 = 4 << 20;
+/// Entries of a list at most: more than any hub has for one account.
+const ENTRIES: usize = 10_000;
+/// Letters of a hub's text that are shown.
+const LINE: usize = 300;
+/// The longest a hub can tell anybody to wait.
+const LONGEST: Duration = Duration::from_secs(60 * 60);
 /// How long a small request may take.
 const PATIENCE: Duration = Duration::from_secs(30);
 /// How long a download may take, the slowest that is worth waiting for.
@@ -53,7 +66,8 @@ impl Error {
         match self {
             Error::Refused { code, after, .. } => match code.as_str() {
                 "rate" => Some(after.unwrap_or(a_little)),
-                "slow" | "internal" => Some(a_little),
+                // A node that starts anew is back in a moment.
+                "slow" | "internal" | "node_unreachable" => Some(a_little),
                 _ => None,
             },
             Error::Unreachable(_) => Some(a_little),
@@ -61,7 +75,8 @@ impl Error {
         }
     }
 
-    fn is(&self, what: &str) -> bool {
+    /// Whether the hub refused with this code.
+    pub fn is(&self, what: &str) -> bool {
         matches!(self, Error::Refused { code, .. } if code == what)
     }
 }
@@ -71,6 +86,15 @@ impl std::fmt::Display for Error {
         match self {
             Error::Refused { code, reason, .. } => {
                 let why = match code.as_str() {
+                    "invite" => "the invite code is wrong, used, or too old",
+                    "name" => "a name has 3 to 20 letters, digits and underscores, without accents or spaces",
+                    "name_taken" => "somebody else has this name, or had it until lately",
+                    "signature" => "the hub goes by another address than this one",
+                    "link" => "the link leads to no open instance, has let in as many as it may, or is too old",
+                    "node_full" => "there is no room for another instance now",
+                    "node_unreachable" => "the server for instances does not answer",
+                    "yourself" => "this is your own name",
+                    "too_many" => "there are as many already as the hub allows",
                     "too_large" => "the package is larger than the hub takes",
                     "full" => "the account has as many packages, or as large ones, as it may: remove one first",
                     "package" => "the package did not pass the hub's checks",
@@ -88,17 +112,27 @@ impl std::fmt::Display for Error {
                 }
                 reason.iter().try_for_each(|r| write!(f, ": {}", plain(r)))
             }
-            Error::Unreachable(why) => write!(f, "the hub does not answer: {why}"),
-            Error::NoHub(why) => write!(f, "this is no hub, or a newer one: {why}"),
+            Error::Unreachable(why) => write!(f, "the hub does not answer: {}", plain(why)),
+            Error::NoHub(why) => write!(f, "this is no hub, or a newer one: {}", plain(why)),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-/// A hub's text without what could turn the terminal it is printed on.
+/// The start of a hub's text, without what could turn the terminal it is printed on.
 fn plain(text: &str) -> String {
-    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+    let start = text.chars().take(LINE);
+    start.map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// The refusal with this code.
+fn refused(code: &str, reason: Option<String>) -> Error {
+    Error::Refused {
+        code: code.into(),
+        reason,
+        after: None,
+    }
 }
 
 /// A package of the account.
@@ -366,7 +400,7 @@ impl Hub {
             Ok(Refusal { error, reason }) => Err(Error::Refused {
                 code: error,
                 reason,
-                after: after.map(Duration::from_secs),
+                after: after.map(|s| Duration::from_secs(s).min(LONGEST)),
             }),
             // A proxy whose hub is away.
             Err(_) if status.is_server_error() => Err(Error::Unreachable(status.to_string())),
@@ -388,14 +422,17 @@ fn read<T: DeserializeOwned>(answer: Response<Body>) -> Result<T, Error> {
     serde_json::from_slice(&body(answer, ANSWER)?).map_err(|e| Error::NoHub(e.to_string()))
 }
 
+/// A hub's list, if it is one that people can have.
+fn few<T>(list: Vec<T>) -> Result<Vec<T>, Error> {
+    match list.len() <= ENTRIES {
+        true => Ok(list),
+        false => Err(Error::NoHub(format!("more than {ENTRIES} entries"))),
+    }
+}
+
 /// The path of the one of `all` with this `id`, if that is an id of `N` bytes.
 fn path<const N: usize>(all: &str, id: &str) -> Result<String, Error> {
-    let not_found = || Error::Refused {
-        code: "not_found".into(),
-        reason: None,
-        after: None,
-    };
-    let id = hex::encode(&hex::array::<N>(id).ok_or_else(not_found)?);
+    let id = hex::encode(&hex::array::<N>(id).ok_or_else(|| refused("not_found", None))?);
     Ok(format!("/v1/{all}/{id}"))
 }
 
