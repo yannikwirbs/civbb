@@ -928,7 +928,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   16.6 MB/s, #219).
 - Things (#297, ADR 0217): `protocol::thing` (`Item`, `Thing`, `Spot`, `Grip`: the wrist frame is in its doc, `Request`),
   `ClientControl::Thing`, `ServerControl::{Items, Things, ThingsGone}`; rules and limits in the spec's section Things. Node:
-  `items::read` (heads of the `.civpkg` in `items` / `--items`, at start; `package` there is the one place that says what an item is) fills
+  `items::read` (heads of the `.civpkg` in `items` / `--items`, at start; by `Package::peek`, items only) fills
   `Config::items`; `things.rs`: `Table` (pure: `ask` gives `Ok` for all or `Err` for who asked, `leave`, `all`), `Stand` (reach),
   `is_host` (loopback); `instance::run` calls it and tells the `Change`. Without items nothing new is sent. The snapshot is one message
   each. The client ignores the messages until #298. Tests: in `things.rs`, `node/tests/things.rs`.

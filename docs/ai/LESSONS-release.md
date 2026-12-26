@@ -13,3 +13,5 @@ Read before adding or updating a dependency, or touching `cargo xtask pack`.
   licence text (`sonora-aec3`, #224).
 - `ureq` stays at 3.4.2 and `rustls` at 0.23.46 in both lock files: 0.23.49 deprecates `ring::default_provider`, which fails under
   `-D warnings` (#275).
+- `cargo xtask pack` builds `civbb` apart from client and node: in one cargo call its crates' features (the texture encoder) would be the
+  client's too (#296).
