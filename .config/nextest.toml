@@ -1,9 +1,23 @@
-# A test that hangs is ended after 3 minutes and fails; the slowest honest one takes about 10 s, more under load (ADR 0206).
+# A test that hangs is ended after 3 minutes and fails; the slowest honest one takes about 30 s, more under load (ADR 0206).
 # Plain `cargo test` has no such limit.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 3 }
 
-# Up to 15 s long, waiting most of it: started last, they would run on alone at the end.
+# Up to 30 s long, waiting most of it: started last, they would run on alone at the end.
 [[profile.default.overrides]]
-filter = 'package(civbb-client) and test(/^stall::/)'
+filter = 'package(civbb-client) and test(/^(reconnect|stall|hub|voice|voice_controls)::/) or package(civbb-node) and test(/^seats::/)'
 priority = 100
+
+# `cargo xtask ci` outside GitHub, with three slots per CPU thread (ADR 0238): tests that wait in real time take one, all others three.
+# A new file of such tests in the client: add it to both lists.
+[[profile.pc.overrides]]
+filter = 'not (package(civbb-client) and test(/^(reconnect|stall|hub|voice|voice_controls|viewer)::/) or package(civbb-node) or package(civbb-hub))'
+threads-required = 3
+
+# `cargo xtask ci --quick`: without the tests that wait in real time.
+[profile.quick]
+default-filter = '''
+not (package(civbb-client) and test(/^(reconnect|stall|hub|voice|voice_controls|viewer)::/)
+  or package(civbb-node) and kind(test)
+  or package(civbb-hub) and test(/^(tidy|check)::/))
+'''

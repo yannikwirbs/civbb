@@ -51,6 +51,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let check = args.iter().any(|a| a == "--check");
     let result = match args.first().map(String::as_str) {
+        Some("ci") if args.iter().any(|a| a == "--quick") => quick(),
         Some("ci") => ci(),
         Some("pre-push") => passed::pre_push(),
         Some("test") => test(),
@@ -61,7 +62,7 @@ fn main() -> ExitCode {
         Some("schema") => schema(),
         Some("pack") => pack::pack(),
         _ => Err(
-            "usage: cargo xtask <ci|pre-push|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack>".into(),
+            "usage: cargo xtask <ci [--quick]|pre-push|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack>".into(),
         ),
     };
     match result {
@@ -190,7 +191,8 @@ fn test_totals(text: &str) -> (u32, u32) {
 /// Runs the tests of `packages` (the workspace when empty): with cargo-nextest when it is installed, which runs
 /// test binaries in parallel (full suite 18.7 s -> 9.5 s), plus doctests, which nextest does not run, if there are any:
 /// without one, cargo still compiles the libraries once more for them, up to 18 s after an edit (ADR 0208).
-fn run_tests(packages: &[&str]) -> Result<String, String> {
+/// nextest builds the whole workspace even for some packages: with `-p`, dependencies would be built again with other features.
+fn run_tests(packages: &[&str], profile: &str) -> Result<String, String> {
     let mut scope = Vec::new();
     if packages.is_empty() {
         scope.push("--workspace");
@@ -205,9 +207,25 @@ fn run_tests(packages: &[&str]) -> Result<String, String> {
     if !nextest {
         return quiet("cargo", &[&["test", "--quiet"], &scope[..]].concat());
     }
+    // Most tests of the `pc` profile wait in real time, and its overrides give all others three slots.
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let slots = if profile == "pc" { 3 * cores } else { cores }.to_string();
+    let only: Vec<String> = packages.iter().map(|p| format!("package(={p})")).collect();
+    let only = if only.is_empty() {
+        "all()".into()
+    } else {
+        only.join(" or ")
+    };
     let run = [
         "nextest",
         "run",
+        "--workspace",
+        "--profile",
+        profile,
+        "--test-threads",
+        &slots,
+        "-E",
+        &only,
         "--cargo-quiet",
         "--no-fail-fast",
         "--no-tests=pass",
@@ -216,7 +234,7 @@ fn run_tests(packages: &[&str]) -> Result<String, String> {
         "--final-status-level",
         "fail",
     ];
-    let out = quiet("cargo", &[&run[..], &scope[..]].concat())?;
+    let out = quiet("cargo", &run)?;
     if !doctests()? {
         return Ok(out);
     }
@@ -255,20 +273,24 @@ fn has_doctest(source: &str) -> bool {
     false
 }
 
-/// Tests the crates changed since `HEAD` (tracked or untracked files) and every crate whose tests depend on them.
-fn test() -> Result<(), String> {
-    let start = std::time::Instant::now();
+/// The files changed or untracked since `HEAD`.
+fn uncommitted() -> Result<Vec<String>, String> {
     let status = quiet("git", &["status", "--porcelain", "--untracked-files=all"])?;
     // Porcelain lines are `XY path` or `XY old -> new`; the path that exists now is last.
-    let changed: Vec<&str> = status
+    Ok(status
         .lines()
         .filter_map(|l| l.get(3..))
-        .map(|p| p.rsplit(" -> ").next().unwrap_or(p).trim_matches('"'))
-        .collect();
-    let pkgs = packages()?;
-    let everything = changed
-        .iter()
-        .any(|p| matches!(*p, "Cargo.toml" | "Cargo.lock") || p.starts_with(".cargo/"));
+        .map(|p| p.rsplit(" -> ").next().unwrap_or(p).trim_matches('"').to_owned())
+        .collect())
+}
+
+/// The packages with a file among `changed`, and every one whose tests depend on them.
+fn affected(pkgs: &[Package], changed: &[String]) -> Vec<String> {
+    let everything = changed.iter().any(|p| {
+        matches!(p.as_str(), "Cargo.toml" | "Cargo.lock" | "rust-toolchain.toml")
+            || p.starts_with(".cargo/")
+            || p.starts_with(".config/")
+    });
     let mut hit: Vec<&str> = pkgs
         .iter()
         .filter(|p| {
@@ -289,15 +311,57 @@ fn test() -> Result<(), String> {
         }
         hit.extend(more);
     }
+    hit.sort_unstable();
+    hit.into_iter().map(str::to_owned).collect()
+}
+
+/// Tests the crates changed since `HEAD` (tracked or untracked files) and every crate whose tests depend on them.
+fn test() -> Result<(), String> {
+    let start = std::time::Instant::now();
+    let hit = affected(&packages()?, &uncommitted()?);
+    let hit: Vec<&str> = hit.iter().map(String::as_str).collect();
     if hit.is_empty() {
         eprintln!("xtask: test: no crate changed since HEAD");
         return Ok(());
     }
-    hit.sort_unstable();
-    let (passed, ignored) = test_totals(&run_tests(&hit)?);
+    let (passed, ignored) = test_totals(&run_tests(&hit, "default")?);
     eprintln!(
         "xtask: test passed ({}: {passed} passed, {ignored} ignored) in {:.0} s",
         hit.join(" "),
+        start.elapsed().as_secs_f32()
+    );
+    Ok(())
+}
+
+/// The gate of a sprint worker (ADR 0238): the tests of crates that differ from `main` and of those that depend on them, without the ones
+/// that wait in real time. `main` runs everything before a push, so this one is not noted as passed.
+fn quick() -> Result<(), String> {
+    let start = std::time::Instant::now();
+    let base = quiet("git", &["merge-base", "main", "HEAD"])?;
+    let mut changed = uncommitted()?;
+    changed.extend(
+        quiet("git", &["diff", "--name-only", base.trim(), "HEAD"])?
+            .lines()
+            .map(str::to_owned),
+    );
+    quiet("cargo", &["fmt", "--all", "--", "--check"])?;
+    quiet(
+        "cargo",
+        &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+    )?;
+    let hit = affected(&packages()?, &changed);
+    let hit: Vec<&str> = hit.iter().map(String::as_str).collect();
+    let mut tests = "no crate changed".to_owned();
+    if !hit.is_empty() {
+        let (passed, _) = test_totals(&run_tests(&hit, "quick")?);
+        tests = format!("{}: {passed} passed", hit.join(" "));
+    }
+    arch()?;
+    rules()?;
+    codemap(true)?;
+    shaders(true)?;
+    eprintln!(
+        "xtask: quick ci passed ({tests}) in {:.0} s; not run: the tests that wait in real time (.config/nextest.toml)",
         start.elapsed().as_secs_f32()
     );
     Ok(())
@@ -321,7 +385,13 @@ fn ci() -> Result<(), String> {
     // Apart from the run, so that compiling and testing have times of their own.
     quiet("cargo", &["test", "--workspace", "--no-run", "--quiet"])?;
     let at = step("build", at);
-    let (passed, ignored) = test_totals(&run_tests(&[])?);
+    // GitHub's small machines run one test per thread, as before.
+    let profile = if std::env::var_os("CI").is_some() {
+        "default"
+    } else {
+        "pc"
+    };
+    let (passed, ignored) = test_totals(&run_tests(&[], profile)?);
     if passed == 0 {
         return Err("no test ran, or their summary was not understood".into());
     }
