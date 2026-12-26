@@ -21,8 +21,8 @@ same new zip, and packages built before have to be built again. Nothing else sho
 
 **Then: #308** (choosing the avatar, friends page; notes in #276 and #308), #300 (the toy box's effects on the view; may add to wire 7 and format 39 while no zip
 with them is out), #317 with #155. Smaller: #316, #310, #318 (buttons for moderators).
-Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median
-(this sprint 94 to 249 s on main, 150 s in the median, beside two workers or fewer). #205 needs `corpus/local`: not for a sprint worker.
+Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: measure the next
+sprint with ADR 0238 (before: 150 s on main, 113 s in worktrees). Each worktree first builds everything once more, about 4 min. #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -134,4 +134,5 @@ The newest three; `SESSIONS.md` has them all.
   #304, #292, #191 (ADR 0226), #305, #311 (ADR 0228), the hub and node; #293 (ADR 0224), #294, #309 (ADR 0227). #276 split into #305 to #308. A sprint ends with
   a notification to the owner's phone now. Next: #202 by the owner, #307.
 - 2026-12-26 (69): eleventh sprint, stopped by the usage limit: #306 (ADR 0230), #312 (ADR 0231), #313 (ADR 0233, protocol 7) are on `main`; #307 and #315 are finished
-  on their branches. Then the loop was changed (ADR 0236): the coordinator reads and briefs, workers run on Sonnet, three tries and a fresh agent takes over.
+  on their branches. Then the loop was changed (ADR 0236): the coordinator reads and briefs, workers run on Sonnet, three tries and a fresh agent takes over,
+  nothing new starts from 80 % of the usage limit (ADR 0237), workers gate quickly and tests share slots (ADR 0238).

@@ -112,6 +112,7 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0225 adds to 0217, 0219 and 0222 (things are worn too; wire 6, format 39).
 - 0231: 0226's points 7 and 9 (a lock lets in moderators too, and not only the owner kicks, bans and locks).
 - 0230: 0161's "without `--voice` the microphone is closed" (it is as the player left it).
+- 0238: 0208's 16 test slots and 0236's full gate for workers (a quick one); adds to 0093 and 0206.
 - 0237 adds to 0092 and 0160: nothing new starts from 80 % of the 5-hour limit.
 - 0236: 0160's "stays silent in subagents" and who reads the code; 0206's worker model, effort and gate per commit; adds to 0092 (three tries).
 - 0233 closes 0226's missing muting, and narrows 0231's point 2 for mutes (lifting one takes the right to mute that person; wire 7).
