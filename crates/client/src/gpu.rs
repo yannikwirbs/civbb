@@ -303,7 +303,8 @@ impl Gpu {
                 }
             }
             joined |= !b.refuses(i) && !b.instances.contains_key(&i.key);
-            if let Some(instance) = b.instances.get_mut(&i.key) {
+            // In another world the key may be of another package (ADR 0229): its instance goes, and is made anew below.
+            if let Some(instance) = (b.instances.get_mut(&i.key)).filter(|own| own.package == i.package.id) {
                 instance.seen = seen;
             }
             if let Some(upload) = b.uploads.get_mut(&i.package.id) {
@@ -835,7 +836,33 @@ mod tests {
         end(&renderer, gpu);
     }
 
-    /// The same for the first avatar of all, and for one with more textures than there are slots: the last is kept for the
+    /// The next world's avatar may have the key that the last one's had (ADR 0229), with no frame in between: it is drawn as by a
+    /// fresh scene. Skips without a device.
+    #[test]
+    fn another_world_takes_over_the_keys() {
+        let Some(mut renderer) = renderer() else { return };
+        let mut scratch = Scratch::default();
+        let mut gpu = Gpu::new(&renderer, 1, 1);
+        let worlds = [Package::new(generate(&bloated()), Vec::new()), package(1)].map(|p| {
+            let mut runtime = runtime();
+            runtime.spawn_package(&p, 0, true, at(0.0));
+            runtime.step(0.0);
+            runtime
+        });
+        let [_, last] = worlds.each_ref().map(|runtime| {
+            let snapshot = runtime.world.resource::<Snapshot>();
+            draw(&mut renderer, &mut gpu, snapshot, &mut scratch).unwrap();
+            renderer.read_last().unwrap()
+        });
+        let mut fresh = Gpu::new(&renderer, 1, 1);
+        let snapshot = worlds[1].world.resource::<Snapshot>();
+        draw(&mut renderer, &mut fresh, snapshot, &mut scratch).unwrap();
+        assert!(last == renderer.read_last().unwrap(), "differs from a fresh scene's");
+        end(&renderer, fresh);
+        end(&renderer, gpu);
+    }
+
+    /// Also the first avatar of all, and one with more textures than there are slots, is left out: the last slot is kept for the
     /// UI. Skips without a device.
     #[test]
     fn an_avatar_with_too_many_textures_is_left_out() {
