@@ -20,14 +20,14 @@ const ADMIN: &str = "0123456789abcdef0123456789abcdef";
 const WAIT: Duration = Duration::from_secs(20);
 
 /// A node for the hub that is started with the settings which `start` returns.
-struct Home {
+pub struct Home {
     files: PathBuf,
     node: civbb_node::Node,
     _runtime: tokio::runtime::Runtime,
 }
 
 impl Home {
-    fn start(hub_key: &str) -> (Home, NodeConfig) {
+    pub fn start(hub_key: &str) -> (Home, NodeConfig) {
         let files = std::env::temp_dir().join(format!("civbb-removal-{}-{}", std::process::id(), &hub_key[..8]));
         std::fs::create_dir_all(&files).unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -73,7 +73,7 @@ impl Drop for Home {
     }
 }
 
-fn error(code: &str) -> Value {
+pub fn error(code: &str) -> Value {
     json!({ "error": code })
 }
 
@@ -85,11 +85,11 @@ fn opened(hub: &Server, token: &str) -> String {
     text(&instance["id"])
 }
 
-fn ask(hub: &Server, token: &str, id: &str) -> (u16, Value) {
+pub fn ask(hub: &Server, token: &str, id: &str) -> (u16, Value) {
     hub.send(Request::new("POST", "/v1/instances/{id}/tokens").token(token).id(id))
 }
 
-fn ticket(hub: &Server, token: &str, id: &str) -> Connect {
+pub fn ticket(hub: &Server, token: &str, id: &str) -> Connect {
     let (status, answer) = ask(hub, token, id);
     assert_eq!(status, 201, "{answer}");
     ticket::parse(&answer.to_string()).unwrap()
@@ -112,7 +112,7 @@ fn other_device(hub: &Server, token: &str) -> String {
     text(&all.iter().find(|d| d["current"] == false).unwrap()["id"])
 }
 
-fn wait_for(link: &mut Link, until: impl Fn(&Event) -> bool) -> Event {
+pub fn wait_for(link: &mut Link, until: impl Fn(&Event) -> bool) -> Event {
     let start = Instant::now();
     loop {
         match link.poll() {
@@ -124,21 +124,21 @@ fn wait_for(link: &mut Link, until: impl Fn(&Event) -> bool) -> Event {
     }
 }
 
-fn joined(to: Connect) -> Link {
+pub fn joined(to: Connect) -> Link {
     let mut link = Link::connect(to).unwrap();
     wait_for(&mut link, |e| matches!(e, Event::Joined { .. }));
     link
 }
 
 /// Why it is over. The hub's tokens and none else would let it in again.
-fn refused(link: &mut Link) {
+pub fn refused(link: &mut Link) {
     let Event::Ended(why) = wait_for(link, |e| matches!(e, Event::Ended(_))) else {
         unreachable!()
     };
     assert!(why.contains("new join token"), "{why}");
 }
 
-fn until(what: &str, done: impl Fn() -> bool) {
+pub fn until(what: &str, done: impl Fn() -> bool) {
     let start = Instant::now();
     while !done() {
         assert!(start.elapsed() < WAIT, "{what}: not in time");

@@ -1,7 +1,7 @@
 # civbb-hub
 
-The hub (design doc §12b; ADRs 0151, 0201, 0204, 0210, 0215, 0216): one process with an HTTP API on SQLite that knows accounts, their devices and
-their friends, opens instances on nodes and signs the tokens to join them, and checks, signs and serves avatar packages. Glue crate:
+The hub (design doc §12b; ADRs 0151, 0201, 0204, 0210, 0215, 0216, 0226): one process with an HTTP API on SQLite that knows accounts, their devices and
+their friends, opens instances on nodes, signs the tokens to join them for whom their type and owner let in, and checks, signs and serves avatar packages. Glue crate:
 depends on `civbb-protocol`, `civbb-format` and `civbb-texture`. Licence: MIT OR Apache-2.0; no code from `civbb-node`, which is AGPL.
 
 - `server`: accepts connections, within limits on their number, age and slowness.
@@ -10,7 +10,7 @@ depends on `civbb-protocol`, `civbb-format` and `civbb-texture`. Licence: MIT OR
 - `nodes`: the configured nodes and what the hub asks of their admin APIs; `keys`: the keys that sign join tokens and packages.
 - `packages`: the files of packages; `check`: the process that checks an upload, within limits it gives itself.
 - `tidy`: what the hub does by itself every minute: closes instances that nobody has been in for 15 minutes, and has nodes close those
-  that are gone here, and remove accounts that are gone or lost a device (ADR 0223).
+  that are gone here, and remove accounts that are gone or lost a device (ADR 0223), or whom an instance keeps out.
 - `rates`: token buckets per address and per account, and whose address a request counts for.
 - `db`: the schema, its versions and every query.
 - `error`: every refusal, with its status and code.

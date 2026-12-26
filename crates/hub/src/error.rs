@@ -33,6 +33,12 @@ pub enum Error {
     Invite,
     /// The code leads to no instance, has let in as many as it may, or has expired.
     Link,
+    /// The instance's owner keeps the caller out for good.
+    Banned,
+    /// Its owner had the caller leave; there is a way back after this many seconds.
+    Kicked(u64),
+    /// It lets in only its owner now.
+    Locked,
     /// No device that shows this code asks for the account, or its time is over.
     DeviceCode,
     /// The account's only device: without it nobody could sign in.
@@ -45,7 +51,7 @@ pub enum Error {
     DeviceTaken,
     /// No such account, or nothing between it and the caller.
     NotFound,
-    /// Nobody is their own friend.
+    /// Nobody is their own friend, or has themselves removed.
     Yourself,
     /// One of the two accounts has as many friends or open questions, or the caller as many codes, devices, instances or links,
     /// as allowed.
@@ -77,6 +83,9 @@ impl Error {
             Error::UnknownDevice => (StatusCode::FORBIDDEN, "unknown_device"),
             Error::Invite => (StatusCode::FORBIDDEN, "invite"),
             Error::Link => (StatusCode::FORBIDDEN, "link"),
+            Error::Banned => (StatusCode::FORBIDDEN, "banned"),
+            Error::Kicked(_) => (StatusCode::FORBIDDEN, "kicked"),
+            Error::Locked => (StatusCode::FORBIDDEN, "locked"),
             Error::DeviceCode => (StatusCode::FORBIDDEN, "device_code"),
             Error::LastDevice => (StatusCode::CONFLICT, "last_device"),
             Error::Name => (StatusCode::BAD_REQUEST, "name"),
@@ -116,7 +125,7 @@ impl IntoResponse for Error {
             body["reason"] = why.as_str().into();
         }
         let mut response = (status, Json(body)).into_response();
-        if let Error::Rate(seconds) = self {
+        if let Error::Rate(seconds) | Error::Kicked(seconds) = self {
             response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(seconds));
         }
         response

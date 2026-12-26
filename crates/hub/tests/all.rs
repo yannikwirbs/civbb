@@ -6,6 +6,7 @@ mod devices;
 mod fetch;
 mod library;
 mod node;
+mod owners;
 mod packages;
 mod removal;
 mod tidy;

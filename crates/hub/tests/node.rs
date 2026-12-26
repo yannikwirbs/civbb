@@ -16,7 +16,7 @@ use serde_json::json;
 pub struct State {
     /// The players of each open instance, by its number.
     pub open: BTreeMap<u64, u32>,
-    /// The accounts it was asked to remove.
+    /// The accounts it was asked to remove, after `<number>/` from one instance.
     pub removed: Vec<String>,
     /// It takes requests and closes the connection without an answer.
     pub away: bool,
@@ -106,7 +106,8 @@ fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
         }
         ("DELETE", Some(n)) => (if state.open.remove(&n).is_some() { 204 } else { 404 }, String::new()),
         ("DELETE", None) => {
-            state.removed.push(path.strip_prefix("/players/").unwrap().into());
+            let who = path.replacen("/instances/", "", 1).replacen("/players/", "/", 1);
+            state.removed.push(who.trim_start_matches('/').into());
             (204, String::new())
         }
         ("GET", None) => {

@@ -151,9 +151,10 @@ impl Node {
         }
     }
 
-    /// Has the account leave all instances. Tokens for it from before count no more.
-    pub async fn remove(&self, account: &str) -> Result<(), Error> {
-        match self.ask(Method::DELETE, &format!("/players/{account}"), None).await?.0 {
+    /// Has the account leave the instance, or all. Tokens for it from before count no more.
+    pub async fn remove(&self, account: &str, from: Option<InstanceId>) -> Result<(), Error> {
+        let path = format!("{}/players/{account}", from.map(one).unwrap_or_default());
+        match self.ask(Method::DELETE, &path, None).await?.0 {
             StatusCode::NO_CONTENT => Ok(()),
             other => Err(Error::Internal(format!(
                 "node {:?}: removing an account: it answered {other}",
