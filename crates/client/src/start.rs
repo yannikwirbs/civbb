@@ -3,6 +3,7 @@
 //! to do. [`screen`] puts it in front of the player, [`work`] asks the hub.
 
 pub mod files;
+mod friends;
 mod page;
 pub mod screen;
 pub mod work;
@@ -11,7 +12,7 @@ use std::collections::VecDeque;
 use std::fmt;
 
 use civbb_hub_client::{Account, DeviceCode, Instance, Kind, Link};
-use civbb_protocol::InstanceId;
+use civbb_protocol::{AccountId, InstanceId};
 use civbb_ui::form::{Key, Line};
 
 use crate::net::Status;
@@ -42,6 +43,10 @@ pub enum Page {
     Add,
     /// In an instance; the page is shown over it when asked for.
     Inside,
+    /// The list of friends, in an instance or not.
+    Friends,
+    /// One of them.
+    Friend,
 }
 
 /// What can be typed.
@@ -57,9 +62,11 @@ pub enum Field {
     Link,
     /// The code that a new device shows.
     Code,
+    /// The name of somebody to be friends with.
+    Friend,
 }
 
-const FIELDS: usize = 5;
+const FIELDS: usize = 6;
 
 /// What can be pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +107,20 @@ pub enum Act {
     Copy,
     /// Leave the instance.
     Leave,
+    /// To the page [`Page::Friends`].
+    Friends,
+    /// To the page of this one.
+    Friend(AccountId),
+    /// The next friends of the list.
+    MoreFriends,
+    /// Ask the one whose name is typed to be friends.
+    AskFriend,
+    /// Accept what this one asked.
+    Accept(AccountId),
+    /// End the friendship, refuse what was asked, or take the question back.
+    Unfriend(AccountId),
+    /// Hide from the friends, or no more.
+    Hide(bool),
 }
 
 /// What the start screen wants done.
@@ -165,6 +186,9 @@ pub struct Start {
     looked: f32,
     /// The instance the player is in.
     inside: Option<Instance>,
+    /// The player is on the way into one: what it takes to join it is asked for.
+    going: bool,
+    friends: friends::Friends,
     connection: Connection,
     /// A link to it that was made.
     invite: Option<Link>,
@@ -209,6 +233,8 @@ impl Start {
             code: None,
             looked: 0.0,
             inside: None,
+            going: false,
+            friends: Default::default(),
             connection: Connection::Joining,
             invite: None,
             open: false,
@@ -233,12 +259,15 @@ impl Start {
 
     /// Whether it is to be seen: always but in an instance.
     pub fn shows(&self) -> bool {
-        self.page != Page::Inside || self.open
+        self.inside.is_none() || self.open
     }
 
     /// Shows the page of the instance, or no more.
     pub fn open(&mut self, open: bool) {
         (self.open, self.unasked) = (open, false);
+        if !open && self.inside.is_some() {
+            self.turn(Page::Inside);
+        }
     }
 
     /// Whether the hub is asked something, so that nothing else can be.
@@ -294,7 +323,8 @@ impl Start {
             Page::New => &[Field::Name, Field::Invite],
             Page::Home => &[Field::Link],
             Page::Add => &[Field::Code],
-            Page::Waiting | Page::Inside => &[],
+            Page::Friends => &[Field::Friend],
+            Page::Waiting | Page::Inside | Page::Friend => &[],
         }
     }
 
@@ -307,7 +337,8 @@ impl Start {
             Page::New => Act::Register,
             Page::Home => Act::Enter,
             Page::Add => Act::Add,
-            Page::Waiting | Page::Inside => return,
+            Page::Friends => Act::AskFriend,
+            Page::Waiting | Page::Inside | Page::Friend => return,
         };
         self.act(act);
     }
@@ -316,7 +347,7 @@ impl Start {
     pub fn escape(&mut self) {
         match self.page {
             Page::Inside => self.open(false),
-            Page::Waiting | Page::Add => self.act(Act::Back),
+            Page::Waiting | Page::Add | Page::Friends | Page::Friend => self.act(Act::Back),
             Page::Hub | Page::New | Page::Home => {}
         }
     }
@@ -343,8 +374,12 @@ impl Start {
                 }
                 return;
             }
-            Act::Leave => return self.leave(""),
+            Act::Leave => {
+                self.going = false;
+                return self.leave("");
+            }
             Act::Back if self.page == Page::Inside => return self.open(false),
+            Act::Back if self.among_friends() => return self.back_from_friends(),
             // One thing after the other: what is asked for may change the page.
             _ if self.busy() => return,
             _ => self.note.clear(),
@@ -353,6 +388,7 @@ impl Start {
             Act::SignIn => self.sign_in(),
             Act::AnotherHub => {
                 (self.account, self.instances) = (None, Vec::new());
+                self.friends = Default::default();
                 self.turn(Page::Hub);
             }
             Act::Register => {
@@ -379,9 +415,18 @@ impl Start {
                     Kind::Public => Kind::InviteOnly,
                 }
             }
-            Act::Open => self.ask(Job::Open(self.kind)),
+            Act::Open => {
+                self.going = true;
+                self.ask(Job::Open(self.kind));
+            }
             Act::Join(id) => {
-                if let Some(instance) = self.instances.iter().find(|i| i.id == id).cloned() {
+                let known = self
+                    .instances
+                    .iter()
+                    .chain(self.friends.instances())
+                    .find(|i| i.id == id);
+                if let Some(instance) = known.cloned() {
+                    self.going = true;
                     self.ask(Job::Join(instance));
                 }
             }
@@ -405,6 +450,13 @@ impl Start {
                     self.ask(Job::Invite(instance.id));
                 }
             }
+            Act::Friends
+            | Act::Friend(_)
+            | Act::MoreFriends
+            | Act::AskFriend
+            | Act::Accept(_)
+            | Act::Unfriend(_)
+            | Act::Hide(_) => self.friends_act(act),
             Act::Focus(_) | Act::Paste(_) | Act::Copy | Act::Leave => {}
         }
     }
@@ -422,6 +474,7 @@ impl Start {
 
     fn follow(&mut self, link: Link) {
         if link.hub() == self.hub {
+            self.going = true;
             self.ask(Job::Enter(link));
         } else {
             self.note = format!(
@@ -447,7 +500,7 @@ impl Start {
     /// Takes the answer to a question.
     pub fn answer(&mut self, answer: Answer) {
         // The device that waits looks without keeping anybody from anything.
-        if !matches!(answer, Answer::Looked(_)) {
+        if !matches!(answer, Answer::Looked(_) | Answer::SeenFriends(_)) {
             self.waiting = self.waiting.saturating_sub(1);
         }
         match answer {
@@ -474,7 +527,8 @@ impl Start {
                 self.turn(Page::Home);
             }
             Answer::Instances(instances) => (self.instances, self.first) = (instances, 0),
-            Answer::Ready(ready) if self.page == Page::Home => {
+            Answer::Ready(ready) if self.going => {
+                self.going = false;
                 self.lines[Field::Link as usize].set("");
                 self.inside = Some(ready.instance.clone());
                 (self.connection, self.invite) = (Connection::Joining, None);
@@ -488,9 +542,12 @@ impl Start {
                     self.invite = Some(link);
                 }
             }
+            answer @ (Answer::Friends { .. } | Answer::SeenFriends(_)) => self.friends_answer(answer),
             Answer::Failed { why, no_account } => {
+                self.going = false;
+                self.friends.failed();
                 self.note = sentence(&why);
-                if no_account && self.page != Page::Inside {
+                if no_account && self.inside.is_none() {
                     self.account = None;
                     self.turn(Page::New);
                 } else if self.page == Page::Home {
@@ -504,7 +561,7 @@ impl Start {
 
     /// Notes how it is with the connection to the instance.
     pub fn connected(&mut self, status: &Status) {
-        if self.page != Page::Inside {
+        if self.inside.is_none() {
             return;
         }
         match status {
@@ -530,7 +587,7 @@ impl Start {
 
     /// Out of the instance, back to the hub.
     fn leave(&mut self, note: &str) {
-        if self.page != Page::Inside {
+        if self.inside.is_none() {
             return;
         }
         (self.inside, self.invite, self.open) = (None, None, false);
@@ -542,13 +599,15 @@ impl Start {
 
     /// `seconds` went by.
     pub fn wait(&mut self, seconds: f32) {
+        self.friends_wait(seconds);
         if let Connection::Lost(since) = &mut self.connection
-            && self.page == Page::Inside
+            && self.inside.is_some()
         {
             let before = *since;
             *since += seconds;
             if before <= PATIENCE && *since > PATIENCE && !self.open {
                 (self.open, self.unasked) = (true, true);
+                self.turn(Page::Inside);
             }
         }
         let Some((code, since)) = self.code.as_mut().filter(|_| self.page == Page::Waiting) else {

@@ -142,6 +142,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167), and where one who fell off the world comes back (ADR 0182): on
 - `src/start/files.rs`: What the start screen keeps in the client's data folder: the key of this device, by which hubs know the account, and the address of
+- `src/start/friends.rs`: The pages of the friends: who is one, who asks to be, where they are; what is pressed there and what the hub answers.
 - `src/start/page.rs`: What each page of the start screen shows, in the words a player reads.
 - `src/start/screen.rs`: The start screen in front of the player: a resource with the state, the thread that asks the hub and the clipboard, and the
 - `src/start/work.rs`: What the start screen asks the hub, on a thread of its own as every call blocks, one after the other.
@@ -792,6 +793,7 @@ Internal deps: none
 - `docs/adr/0236-the-coordinator-reads-and-a-stuck-agent-is-replaced.md`: 0236: The coordinator reads and briefs, workers build on a cheaper model, and a stuck agent is replaced
 - `docs/adr/0237-nothing-new-starts-near-the-usage-limit.md`: 0237: Nothing new starts near the usage limit
 - `docs/adr/0238-waiting-tests-share-slots-and-workers-gate-quickly.md`: 0238: Tests that wait share slots, dev builds carry small debug info, and workers have a quick gate
+- `docs/adr/0239-friends-on-the-start-screen.md`: 0239: Friends on the start screen
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

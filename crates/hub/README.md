@@ -63,6 +63,9 @@ civbb-client
 civbb-client --data out/ben      # a second PC, as far as the hub knows
 ```
 
+Friends: on one, choose "Friends", type the other's name and "Ask to be friends"; on the other, choose "Friends", the name, "Accept". Once
+the first has opened an instance that lets friends in, its page has "Go there" for the second, also from an instance of their own.
+
 `examples/visit.rs` does the same without the start screen, for `civbb-client view` with its flags:
 
 ```sh

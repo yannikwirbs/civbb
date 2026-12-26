@@ -17,7 +17,7 @@ fn who(kind: Option<Kind>) -> &'static str {
 }
 
 impl Start {
-    fn field(&self, label: &'static str, field: Field) -> Item<'_, Act> {
+    pub(super) fn field(&self, label: &'static str, field: Field) -> Item<'_, Act> {
         Item::Line {
             label,
             line: &self.lines[field as usize],
@@ -108,6 +108,7 @@ impl Start {
                 page.extend([
                     Item::Buttons(list),
                     Item::Buttons(vec![
+                        button("Friends", Act::Friends),
                         button("Add a device", Act::AddDevice),
                         button("Another hub", Act::AnotherHub),
                     ]),
@@ -151,12 +152,15 @@ impl Start {
                 } else {
                     page.push(Item::Text("Who opened the instance can invite others.".into()));
                 }
+                page.push(Item::Buttons(vec![button("Friends", Act::Friends)]));
                 // These never wait for the hub.
                 page.push(Item::Buttons(vec![
                     ("Close this page".into(), Some(Act::Back)),
                     ("Leave the instance".into(), Some(Act::Leave)),
                 ]));
             }
+            Page::Friends => self.friends_items(&mut page),
+            Page::Friend => self.friend_items(&mut page),
         }
         if busy {
             page.push(Item::Text("Asking the hub ...".into()));

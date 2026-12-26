@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use civbb_hub_client::{Account, DeviceCode, Error, Hub, Instance, Kind, Link, device_key};
-use civbb_protocol::InstanceId;
+use civbb_hub_client::{Account, DeviceCode, Error, Friend, Hub, Instance, Kind, Link, device_key};
+use civbb_protocol::{AccountId, InstanceId};
 
 use super::{LIFE, USES, files};
 use crate::net::{Connect, ticket};
@@ -49,6 +49,18 @@ pub enum Job {
     Join(Instance),
     /// Make a link to this one.
     Invite(InstanceId),
+    /// Who are the friends, and does the account hide from them?
+    Friends,
+    /// The list again, saying nothing if there is no answer.
+    LookAtFriends,
+    /// Ask the one of this name to be friends.
+    AskFriend(String),
+    /// Accept what this one asked.
+    Accept(AccountId),
+    /// End the friendship, refuse it, or take the question back.
+    Unfriend(AccountId),
+    /// Hide from the friends, or no more.
+    Hide(bool),
 }
 
 /// What it takes to go into an instance.
@@ -84,6 +96,15 @@ pub enum Answer {
         /// The hub knows no account of this device, or no more.
         no_account: bool,
     },
+    /// The friends, after a question or a change.
+    Friends {
+        /// All of them, and the open questions.
+        all: Vec<Friend>,
+        /// Whether the account hides, if that was asked or set.
+        hidden: Option<bool>,
+    },
+    /// The friends, if the hub said, for [`Job::LookAtFriends`].
+    SeenFriends(Option<Vec<Friend>>),
     /// Nothing, and nothing to say about it.
     Nothing,
 }
@@ -189,6 +210,24 @@ impl Desk {
             }
             Job::Join(instance) => ready(hub, instance),
             Job::Invite(id) => Ok(Answer::Link(id, hub.link(id, USES, LIFE)?)),
+            Job::Friends => friends(&hub, Some(hub.hidden()?)),
+            Job::LookAtFriends => Ok(Answer::SeenFriends(hub.friends().ok())),
+            Job::AskFriend(name) => {
+                hub.ask_friend(&name)?;
+                friends(&hub, None)
+            }
+            Job::Accept(id) => {
+                hub.accept_friend(id)?;
+                friends(&hub, None)
+            }
+            Job::Unfriend(id) => {
+                hub.remove_friend(id)?;
+                friends(&hub, None)
+            }
+            Job::Hide(hidden) => {
+                hub.hide(hidden)?;
+                friends(&hub, Some(hidden))
+            }
         }
     }
 
@@ -211,6 +250,11 @@ impl Desk {
         self.hub = Some(hub.into());
         Ok(Answer::SignedIn(address, account))
     }
+}
+
+fn friends(hub: &Hub, hidden: Option<bool>) -> Result<Answer, Answer> {
+    let all = hub.friends()?;
+    Ok(Answer::Friends { all, hidden })
 }
 
 fn ready(hub: Arc<Hub>, instance: Instance) -> Result<Answer, Answer> {

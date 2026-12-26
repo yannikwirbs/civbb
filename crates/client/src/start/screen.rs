@@ -435,6 +435,7 @@ mod tests {
             let hub = Arc::new(Hub::new(hub, key).unwrap());
             picture("8-going-in", &|s| {
                 s.act(Act::Back);
+                s.act(Act::Open);
                 s.answer(Answer::Ready(Box::new(Ready {
                     instance: instance(1, 1, "Anna", "friends_only"),
                     connect: Connect {
@@ -450,6 +451,56 @@ mod tests {
                 s.open(true);
                 s.answer(Answer::Link(InstanceId(1), link.parse().unwrap()));
                 s.act(Act::Copy);
+            });
+            // A full list, with every state and the longest name a hub lets in.
+            let friends = || {
+                let names = ["Clara_with_a_long_nm", "Ben", "Dan", "Eve", "Fay", "Gus", "Hal"];
+                let states = ["friends", "asking", "friends", "friends", "asked", "friends", "friends"];
+                let presences = ["online", "unknown", "online", "offline", "unknown", "online", "unknown"];
+                let all = (0..7).map(|i| {
+                    let instance = (i != 5).then(|| instance(i as u64 + 2, 2, names[i], "friends_only"));
+                    let instance = instance.map(|x| {
+                        serde_json::json!({
+                            "id": hex::encode(&x.id.0.to_be_bytes()),
+                            "owner": { "id": hex::encode(&x.owner.id.0), "name": x.owner.name },
+                            "node": x.node,
+                            "type": "friends_only",
+                            "locked": x.locked,
+                        })
+                    });
+                    let json = serde_json::json!({
+                        "account": { "id": hex::encode(&[i as u8 + 2; 16]), "name": names[i] },
+                        "state": states[i],
+                        "presence": presences[i],
+                        "instance": instance,
+                    });
+                    serde_json::from_value(json).unwrap()
+                });
+                Answer::Friends {
+                    all: all.collect(),
+                    hidden: Some(false),
+                }
+            };
+            picture("10-friends-inside", &|s| {
+                s.act(Act::Friends);
+                s.answer(friends());
+            });
+            picture("11-friend-inside", &|s| {
+                s.act(Act::Friend(AccountId([2; 16])));
+            });
+            picture("12-friends-outside", &|s| {
+                s.act(Act::Leave);
+                s.answer(Answer::Nothing);
+                s.act(Act::Friends);
+                s.answer(friends());
+                s.paste(Field::Friend, "Clara_with_a_long_nm");
+            });
+            picture("13-friend-outside", &|s| {
+                s.act(Act::Friend(AccountId([2; 16])));
+            });
+            picture("14-friend-asking", &|s| {
+                s.act(Act::Back);
+                s.act(Act::Friend(AccountId([3; 16])));
             });
             std::fs::remove_dir_all(&kept).unwrap();
         }

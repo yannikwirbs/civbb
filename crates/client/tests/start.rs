@@ -106,12 +106,13 @@ impl Player {
 
     /// Does what the viewer does between frames.
     fn step(&mut self) {
-        while let Some(answer) = self.worker.answer() {
-            self.start.answer(answer);
-        }
+        // In the order of the viewer: a new instance is never told of the old one's connection.
         if let Some(network) = &mut self.network {
             network.receive();
             self.start.connected(&network.status);
+        }
+        while let Some(answer) = self.worker.answer() {
+            self.start.answer(answer);
         }
         while let Some(order) = self.start.order() {
             match order {
@@ -301,6 +302,96 @@ fn a_new_token_leads_back_in_and_who_is_kept_out_hears_why() {
 fn second_account(folder: &Path, address: &str) -> civbb_protocol::AccountId {
     let hub = device_key(&folder.join(files::KEY)).and_then(|key| Hub::new(address, key));
     hub.expect("a key").account().expect("an account").id
+}
+
+impl Player {
+    /// Lets the list of friends be asked for again until the page is as `until` wants it.
+    fn look(&mut self, what: &str, until: impl Fn(&str) -> bool) {
+        let start = Instant::now();
+        while !until(&read(&self.start)) {
+            assert!(start.elapsed() < WAIT, "not {what} in time:\n{}", read(&self.start));
+            self.start.wait(11.0);
+            self.step();
+            std::thread::sleep(Duration::from_millis(200));
+            self.step();
+        }
+    }
+}
+
+#[test]
+fn friends_on_the_pages_and_from_there_to_where_they_are() {
+    let (hub, _homes) = hub("start-friends");
+    let address = format!("http://{}", hub.address);
+    let folders = ["friend-anna", "friend-ben"].map(Folder::new);
+    let [mut anna, mut ben] = folders.each_ref().map(|f| Player::new(&f.0));
+    anna.register(&address, "Anna", &hub.invite());
+    ben.register(&address, "Ben", &hub.invite());
+
+    anna.press("Friends");
+    anna.says("You have no friends at this hub yet");
+    anna.write(Field::Friend, "Ben");
+    anna.press("Ask to be friends");
+    anna.says("You asked Ben.");
+    ben.press("Friends");
+    ben.says("Anna: wants to be your friend");
+    ben.press("Anna");
+    ben.press("Accept");
+    ben.says("Anna is offline.");
+
+    anna.press("Back");
+    anna.press("Let in who is invited");
+    anna.press("Open an instance");
+    anna.wait_inside(0);
+    ben.look("online", |page| page.contains("Anna is online."));
+    ben.press("Go there");
+    ben.wait_inside(1);
+    anna.wait_inside(1);
+
+    // From an instance of his own into hers.
+    ben.start.act(Act::Leave);
+    ben.settle();
+    anna.wait_inside(0);
+    ben.press("Open an instance");
+    ben.wait_inside(0);
+    ben.start.open(true);
+    ben.press("Friends");
+    ben.press("Anna");
+    ben.press("Go there");
+    ben.wait_inside(1);
+    anna.wait_inside(1);
+    ben.start.open(true);
+    ben.says("Anna's instance");
+    ben.press("Friends");
+    ben.press("Anna");
+    ben.says("Here, in this instance");
+
+    // Who leaves while a join is asked stays out.
+    ben.start.act(Act::Leave);
+    ben.settle();
+    anna.wait_inside(0);
+    ben.press("Friends");
+    ben.press("Anna");
+    let go = find(&ben.start, "Go there");
+    ben.start.act(go);
+    ben.start.act(Act::Leave);
+    ben.settle();
+    assert!(
+        ben.start.page() == Page::Friend && ben.network.is_none(),
+        "{}",
+        read(&ben.start)
+    );
+
+    // A locked instance has no way in.
+    let owner = device_key(&folders[0].0.join(files::KEY)).and_then(|key| Hub::new(&address, key));
+    let owner = owner.expect("Anna's account");
+    let me = second_account(&folders[0].0, &address);
+    let id = owner.instances().expect("a list");
+    let id = id.iter().find(|i| i.owner.id == me).expect("Anna's").id;
+    owner.lock(id, true).expect("locked");
+    ben.look("locked", |page| !page.contains("Go there"));
+    ben.says("Anna is online, in a locked instance.");
+    owner.lock(id, false).expect("unlocked");
+    ben.look("unlocked", |page| page.contains("Go there"));
 }
 
 /// The parameter that the test's avatar has besides its own, kept from one wearing to the next.
