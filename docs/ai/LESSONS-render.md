@@ -132,3 +132,7 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   bone, not its bones (#253). Render a normal and `VFACE` to an ARGBFloat target to see such rules; a scratch project with only a
   few modules starts in about 30 s.
 - A matrix's longest column does not bound how far it stretches once it shears; for a box use the length of each row (#253).
+- A material keeps the properties of shaders it used before. When mapping a reduced variant (lilToon Lite), check its own branches
+  (`LIL_LITE`) and property block for every property read, curves included (#294).
+- lilToon in the Editor and after an upload are different shaders: the upload compiles out features that no material uses (`LIL_FEATURE_*`),
+  which can change texture coordinates (#294).
