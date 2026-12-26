@@ -279,6 +279,14 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
     let walked = runtime.world.resource::<Player>().pos;
     assert!(walked[2] > 1.0, "{walked:?}");
 
+    // The arm holds it up in front of the face, upright and facing where the player does, wherever the animation has the hands.
+    let at = shown(&mut runtime, thing.id);
+    let ahead = sub(at.pos, walked);
+    assert!(ahead[2] > 0.2 && ahead[1] > 1.0, "{ahead:?}");
+    for axis in [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+        assert!(close(rotate(at.rot, axis), axis, 0.02), "{at:?}");
+    }
+
     // The other hand can take the other one only.
     let targets = runtime.world.resource::<Toys>().targets();
     assert_ne!(targets[0], Some(thing.id));
@@ -302,6 +310,8 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
         before = now;
     }
     assert!(close(shown(&mut runtime, thing.id).pos, down.pos, 1e-3));
+    let hands = runtime.islands()[0].targets.hands;
+    assert!(hands.iter().all(Option::is_none), "the arm is the animation's again");
 
     // Taken with the left hand and put away from the menu, then all is cleared.
     runtime.world.resource_mut::<Player>().view = View::Orbit;
@@ -580,7 +590,9 @@ fn a_thing_goes_from_one_player_to_the_other_and_a_third_who_joins_sees_it() {
     });
     // B thinks better of it, then asks again.
     take(&mut b, 1);
-    until(&mut [&mut a, &mut b], "B waits no more", |r| says(r[0]).is_empty());
+    until(&mut [&mut a, &mut b], "B waits no more", |r| {
+        says(r[0]).is_empty() && says(r[1]) == [Says::Take]
+    });
     assert!(in_hand_of(&mut a, thing, pa));
     b.step(DT);
     take(&mut b, 1);

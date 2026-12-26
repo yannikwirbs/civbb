@@ -28,7 +28,10 @@ dropped by the node's rate limit, and only some of them are answered.
    at most 32 letters, without characters that turn text around.
 7. **A node can announce 128 things at once** (twice what an instance holds, as messages may cross) before the connection ends, and items by
    the protocol's own cap. Packages come only from the folder given with `--items`, by content id, through the loader's checks.
-8. **Without a node** the same page, hands and marks work on a table in the client, filled from the folder.
+8. **On the desktop and with a pad, the arm that holds something is raised** by its IK target, so that the thing is upright in front of the
+   face, in the player's own view as well; the others get that with the pose, as from a tracked hand. Not while lying. An avatar that takes over
+   its arms for an emote keeps them.
+9. **Without a node** the same page, hands and marks work on a table in the client, filled from the folder.
 
 ## Consequences
 
