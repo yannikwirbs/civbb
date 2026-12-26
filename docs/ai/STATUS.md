@@ -11,16 +11,16 @@ recheck (#174) only.
 The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-full-review.md` has the table. All its high findings
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
 
-**First: #285, the toy box**, before #202: the owner wants something to show at the first meeting (2026-12-25). Read the issue's last comment: part 1 is
-a menu page of the host's items, spawning, holding, handing over and putting down; it has to work without a hub, with everything in the zip of
-`cargo xtask pack`. ADR first, then split it. A new wire is protocol version 5.
+**First: #298, the toy box in the client**, before #202: the owner wants something to show at the first meeting. The packages (#296), the node and
+protocol 5 (#297) are done (ADRs 0217, 0219); the issue's last comment says what the client gets from them and what is left to switch on in
+the zip. Until it is in, hand out no zip: its guide describes the toy box already. Then #299 (wearing) and #300 (effects).
 
 **Then for the owner: #202**, the first meeting over the internet. `cargo xtask pack` after a push writes the zip, its `README.txt`
 is the guide (ADR 0181). Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-Code after that, the hub: #276 (the client's front end; split it first; ADRs 0210 and 0213 say what it has to do), #289 (cache limit). Avatar
-fidelity beside it: #270 (VRChat's default FX mask: check first what runs without the SDK), #283, #293. #286 (stall tests on a loaded PC) saves
-sprints a gate; #280 stays open for its median (gates on main took 78 to 288 s beside three workers, 60 s wanted). #205 needs `corpus/local`: not for a sprint worker.
+Code after that, the hub: #276 (the client's front end; split it first; ADRs 0210, 0213 and 0221 say what it has to do), #295. Avatar
+fidelity beside it: #270 (VRChat's default FX mask: check first what runs without the SDK), #293. #280 stays open for its median (gates on
+main took 245 to 432 s beside two or three workers in the ninth sprint, 60 s wanted; alone 55 s). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -46,7 +46,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s66-278` (equal to s64-272 but for 7 views of Tessakuchan, all better).
+  Last full run: `corpus/local/unity-ref/scores/s67-283` (equal to s66-278 in all 928 views).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -101,7 +101,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     minute while someone joins, voices go on.
   - Hub (#274): two accounts meet by an invite link; the steps are in `crates/hub/README.md` and `examples/visit.rs`. Then (#275) `civbb upload`
     with one account, and join with two viewers, the second with `--cache <dir> --hub <url> --account <key file>`: it shows the first one's avatar by
-    itself. Keep a copy of the hub's `package.key`: without it every package has to be uploaded again.
+    itself. The second keeps it in `<dir>/from-hub`; with `--cache-limit 0.05` and several avatars that folder stays at about 50 MB and
+    other files in `<dir>` stay (#289). Keep a copy of the hub's `package.key`: without it every package has to be uploaded again.
   - Sub-state machines (#278): export an avatar with toggles or gestures built from nested machines again and go through its menu. On any
     avatar change gestures quickly and watch the hands: a gesture within the 0.1 s fade of the last one now waits for its end.
   - An avatar resized by its root, and one with an outfit switched by the Mesh Renderer's checkbox (#256): export both again; size, eye
@@ -120,12 +121,12 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-25 (64): seventh sprint, eight issues closed: #256 (ADR 0198), #269 (ADR 0199), #268 (ADR 0200), #273 (ADR 0201), #271 (ADR 0202),
-  #239 (ADR 0203), #274 (ADR 0204), #272 (ADR 0205); #212 split into #273 to #276. The loop audit's changes (ADRs 0206, 0207). Filed #273 to
-  #283. Next: #202, #280.
 - 2026-12-25 (65): #280, the gate: one integration test program per crate and no empty doctest run (ADR 0208), build work after an edit
   500 s to 80 s; open until the next sprint's median. #284 fixed: the PC slept despite ADR 0207, a process holds it awake now (ADR 0209).
   Next: #202, #275.
 - 2026-12-25 (66): eighth sprint, the first with `sprint-worker`: eight issues closed: #282, #281 (ADR 0212), #275 (ADR 0210), #267 (ADR 0213),
   #288 (ADR 0214), #277 (ADR 0215), #279 (ADR 0216), #278 (ADR 0211), and #287 filed for a cloud session. Protocol 4. The PC stayed awake. Filed
   #286 to #295. Next: #285 (the owner's wish), then #202.
+- 2026-12-26 (67): ninth sprint. The toy box is decided and split (ADR 0217, #296 to #300); closed: #296 (ADR 0219), #297 (protocol 5), #289
+  (ADR 0221), #283, #301,
+  #286 (the stall tests hold on a loaded PC). Next: #298, then #202.

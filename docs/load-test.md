@@ -80,3 +80,8 @@ As on 2026-12-22, with no player lost.
 
 `--seconds 10` (8 with speakers); the node without a hub: 80 players 10.50 MB/s out, 0.33 cores, latency 12.6 / 31.5 / 33.9 ms; with all 80 speaking
 17.26 MB/s, 1.60 cores, voice 0.19 / 1.73 / 6.41 ms. As before, with no player lost.
+
+### 2026-12-26, things (#297, ADR 0217)
+
+`--seconds 10`; protocol 5, the node without items: 80 players 10.47 MB/s out, 0.29 cores, latency 12.9 / 31.3 / 33.9 ms; one crowd 16.51 MB/s,
+0.49 cores, 9.7 / 17.3 / 18.5 ms. As before, every pose applied.

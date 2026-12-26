@@ -94,9 +94,10 @@ run that takes minutes.
   failures in seconds, run 8 copies of the test binary beside a small program with 32 to 64 busy threads that ends by itself.
 - During a sprint the gate shares the PC with the workers' builds: when real-time tests fail in bulk, look at the CPU load
   before blaming the change, and announce load tests.
-- Real-time tests on a loaded PC (#233): threads that stand in for devices, lines or other PCs need priority
-  (`civbb_audio::device::prioritise`, or a high-priority process as in the node's tests); the code under test keeps the
-  priority it ships with, or its own defects are hidden. Start them 1 s ahead: a new thread took up to 0.4 s to run first.
+- Real-time tests on a loaded PC (#233): threads that stand in for devices, lines or other PCs run time-critical
+  (`client/tests/overload.rs`, `stand_in`; the node's tests use a high-priority process), not in the audio class: on a PC without idle time
+  Windows holds a process's audio-class threads back for seconds if they use more than a little time (#286). The code under test
+  keeps the priority it ships with, or its own defects are hidden. Start them 1 s ahead: a new thread took up to 0.4 s to run first.
 - Windows admits 32 threads per process to the "Pro Audio" class and about 128 on the whole PC. It refuses the rest, and
   `prioritise()` does not report that; give test runtimes two workers.
 - A test that stamps voice or poses with its schedule instead of the clock goes unheard once it lags 1 s: the node drops them
@@ -118,8 +119,8 @@ run that takes minutes.
   packet from before a stall counts as a round trip of seconds and delays the next probe by seconds (#240).
 - A quinn `Controller`'s `on_sent` comes once per batch, after the window was checked for each packet in it: an "unlimited"
   window for one packet lets a whole batch through (#240).
-- Real-time tests with many audio-class threads: limit how many run at once (a test group in `.config/nextest.toml`,
-  `--test-threads` for eight copies) instead of loosening what they assert, or they judge the overload (#240).
+- A real-time test that fails on a loaded PC: `unless_overloaded` (`client/tests/overload.rs`) repeats it, twice at most, only if the PC had no
+  idle time left, and never passes it for that. Don't loosen what it asserts (#286).
 - `grep pattern $F` with an empty `$F` waits for stdin until the Bash timeout: quote it and check it first.
 - On a pure tone Opus never recovers from a loss: the error can hide for over 4 s and break out again. Look at the 5 s after a
   loss, not the next frames. A fresh decoder that joins a tone midway does the same without any loss, so a lossless decode is
@@ -149,3 +150,6 @@ run that takes minutes.
 - `cargo test --workspace --no-run --timings` shows why a build is slow: compare the sum of its units with the longest chain (#280).
 - `import` removes duplicate warnings: a test with two equal materials sees each line once (#288).
 - A gate started with `&` inside a Bash call dies with that call: use `run_in_background` (#297).
+- Busy threads do not stand for a build: 32 of them left the stall tests alone, two `cargo test --no-run` into empty target directories broke
+  them in every run (#286).
+- `tasklist` and every other process start take up to a minute beside two full builds: keep them out of loops that measure (#286).
