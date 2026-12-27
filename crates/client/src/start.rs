@@ -2,6 +2,7 @@
 //! its state without window, network or renderer: it is told what was typed, pressed and answered, and says what to show and what
 //! to do. [`screen`] puts it in front of the player, [`work`] asks the hub.
 
+mod avatars;
 pub mod files;
 mod friends;
 mod page;
@@ -12,6 +13,7 @@ use std::collections::VecDeque;
 use std::fmt;
 
 use civbb_hub_client::{Account, DeviceCode, Instance, Kind, Link};
+use civbb_protocol::message::AvatarId;
 use civbb_protocol::{AccountId, InstanceId};
 use civbb_ui::form::{Key, Line};
 
@@ -47,6 +49,8 @@ pub enum Page {
     Friends,
     /// One of them.
     Friend,
+    /// The avatars, in an instance or not.
+    Avatars,
 }
 
 /// What can be typed.
@@ -121,6 +125,12 @@ pub enum Act {
     Unfriend(AccountId),
     /// Hide from the friends, or no more.
     Hide(bool),
+    /// To the page [`Page::Avatars`].
+    Avatars,
+    /// Wear this avatar from now on; `None`: the plain one.
+    Wear(Option<AvatarId>),
+    /// The next avatars of the list.
+    MoreAvatars,
 }
 
 /// What the start screen wants done.
@@ -135,6 +145,8 @@ pub enum Order {
     Copy(String),
     /// Give what is in the clipboard to [`Start::paste`].
     Paste(Field),
+    /// Wear this avatar, and keep the choice; `None`: the plain one.
+    Wear(Option<AvatarId>),
 }
 
 /// Without what is in it: links and codes are secrets.
@@ -146,6 +158,7 @@ impl fmt::Debug for Order {
             Order::Leave => "Leave",
             Order::Copy(_) => "Copy",
             Order::Paste(_) => "Paste",
+            Order::Wear(_) => "Wear",
         })
     }
 }
@@ -189,6 +202,7 @@ pub struct Start {
     /// The player is on the way into one: what it takes to join it is asked for.
     going: bool,
     friends: friends::Friends,
+    avatars: avatars::Avatars,
     connection: Connection,
     /// A link to it that was made.
     invite: Option<Link>,
@@ -235,6 +249,7 @@ impl Start {
             inside: None,
             going: false,
             friends: Default::default(),
+            avatars: Default::default(),
             connection: Connection::Joining,
             invite: None,
             open: false,
@@ -324,7 +339,7 @@ impl Start {
             Page::Home => &[Field::Link],
             Page::Add => &[Field::Code],
             Page::Friends => &[Field::Friend],
-            Page::Waiting | Page::Inside | Page::Friend => &[],
+            Page::Waiting | Page::Inside | Page::Friend | Page::Avatars => &[],
         }
     }
 
@@ -338,7 +353,7 @@ impl Start {
             Page::Home => Act::Enter,
             Page::Add => Act::Add,
             Page::Friends => Act::AskFriend,
-            Page::Waiting | Page::Inside | Page::Friend => return,
+            Page::Waiting | Page::Inside | Page::Friend | Page::Avatars => return,
         };
         self.act(act);
     }
@@ -347,7 +362,7 @@ impl Start {
     pub fn escape(&mut self) {
         match self.page {
             Page::Inside => self.open(false),
-            Page::Waiting | Page::Add | Page::Friends | Page::Friend => self.act(Act::Back),
+            Page::Waiting | Page::Add | Page::Friends | Page::Friend | Page::Avatars => self.act(Act::Back),
             Page::Hub | Page::New | Page::Home => {}
         }
     }
@@ -380,6 +395,7 @@ impl Start {
             }
             Act::Back if self.page == Page::Inside => return self.open(false),
             Act::Back if self.among_friends() => return self.back_from_friends(),
+            Act::Back if self.page == Page::Avatars => return self.back_from_avatars(),
             // One thing after the other: what is asked for may change the page.
             _ if self.busy() => return,
             _ => self.note.clear(),
@@ -389,6 +405,9 @@ impl Start {
             Act::AnotherHub => {
                 (self.account, self.instances) = (None, Vec::new());
                 self.friends = Default::default();
+                let chosen = self.chosen();
+                self.avatars = Default::default();
+                self.wears(chosen);
                 self.turn(Page::Hub);
             }
             Act::Register => {
@@ -457,6 +476,7 @@ impl Start {
             | Act::Accept(_)
             | Act::Unfriend(_)
             | Act::Hide(_) => self.friends_act(act),
+            Act::Avatars | Act::Wear(_) | Act::MoreAvatars => self.avatars_act(act),
             Act::Focus(_) | Act::Paste(_) | Act::Copy | Act::Leave => {}
         }
     }
@@ -543,6 +563,7 @@ impl Start {
                 }
             }
             answer @ (Answer::Friends { .. } | Answer::SeenFriends(_)) => self.friends_answer(answer),
+            Answer::Avatars(packages) => self.avatars_answer(packages),
             Answer::Failed { why, no_account } => {
                 self.going = false;
                 self.friends.failed();

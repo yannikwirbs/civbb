@@ -13,6 +13,7 @@ use std::time::SystemTime;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use civbb_audio::device::Device;
+use civbb_protocol::message::AvatarId;
 use serde::{Deserialize, Serialize};
 
 use self::avatars::Worn;
@@ -24,12 +25,16 @@ use crate::frame::Shows;
 use crate::gamepad::{SMOOTH, SNAP, Turning};
 use crate::hearing::{Devices, Hearing};
 use crate::island::Island;
+use crate::net::remote::hex;
 use crate::player::{EYE_MAX, EYE_MIN, Player};
 use crate::sounds::AvatarSounds;
 use crate::toys::Toys;
 use crate::tracking::{Scripted, Trackers};
 use crate::voice::{Talk, Voice};
 use crate::vr::{Steer, Vr};
+
+/// What [`Settings::avatar`] says for the plain avatar.
+const PLAIN: &str = "plain";
 
 /// Standing eye heights of people, in metres, with room to spare.
 const HEIGHTS: std::ops::RangeInclusive<f32> = 0.3..=3.0;
@@ -56,6 +61,8 @@ pub struct Settings {
     pub noise_suppression: Option<bool>,
     #[allow(missing_docs)]
     pub automatic_gain: Option<bool>,
+    /// The avatar chosen on the start screen, by content id in hex, or `plain`.
+    pub avatar: Option<String>,
     /// The avatar's eye height in metres, whichever is worn.
     pub eye_height: Option<f32>,
     /// The vignette's strength on the desktop, 0 to 1.
@@ -285,6 +292,19 @@ impl Kept {
         &self.now
     }
 
+    /// Keeps which avatar the player chose to wear; `None`: the plain one.
+    pub(crate) fn choose(&mut self, what: Option<AvatarId>) {
+        // A word of its own, as nothing at all says "unchanged" to the file.
+        let word = what.map_or_else(|| PLAIN.to_owned(), hex);
+        self.set(move |s| s.avatar = Some(word.clone()));
+    }
+
+    /// The avatar that the player chose; `None`: the plain one.
+    pub(crate) fn chosen(&self) -> Option<AvatarId> {
+        let kept = self.now.avatar.as_deref()?;
+        civbb_protocol::hex::array(kept).map(AvatarId)
+    }
+
     fn set(&mut self, change: impl Fn(&mut Settings)) {
         change(&mut self.now);
         self.writer.change(change);
@@ -473,5 +493,29 @@ pub(crate) fn notice_system(mut kept: ResMut<Kept>, mut live: Live, islands: Que
     if let Some(island) = live.player.island.and_then(|e| islands.get(e).ok()) {
         let trackers = live.trackers.as_deref().filter(|_| live.scripted.is_none());
         kept.notice_avatar(island, trackers);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_avatar_chosen_is_kept_also_going_back_to_the_plain_one() {
+        let folder = std::env::temp_dir().join(format!("civbb-chosen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut kept = Kept::open(folder.clone());
+        assert_eq!(kept.chosen(), None);
+        for what in [Some(AvatarId([0xab; 32])), None] {
+            kept.choose(what);
+            assert_eq!(kept.chosen(), what);
+            // Dropped, it writes.
+            drop(kept);
+            kept = Kept::open(folder.clone());
+            assert_eq!(kept.chosen(), what);
+        }
+        assert_eq!(kept.settings().avatar.as_deref(), Some(PLAIN));
+        drop(kept);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

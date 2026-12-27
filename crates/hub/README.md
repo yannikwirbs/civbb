@@ -66,6 +66,9 @@ civbb-client --data out/ben      # a second PC, as far as the hub knows
 Friends: on one, choose "Friends", type the other's name and "Ask to be friends"; on the other, choose "Friends", the name, "Accept". Once
 the first has opened an instance that lets friends in, its page has "Go there" for the second, also from an instance of their own.
 
+Avatars: `civbb upload` puts yours at the hub. On the start page or an instance's, choose "Avatars" and the name; you wear it at once and
+at every later start, and others in the instance see it. "The plain avatar" goes back.
+
 `examples/visit.rs` does the same without the start screen, for `civbb-client view` with its flags:
 
 ```sh

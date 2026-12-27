@@ -1,6 +1,10 @@
 //! The viewer with the start screen in front (ADR 0229): it changes the world for the one of the instance that the player goes into,
 //! keeping window and renderer, and gives keyboard and mouse to the screen while that shows.
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use civbb_core::math::Pose;
 use civbb_render::Result;
 use civbb_ui::form::Key as Edit;
 use winit::event::{ElementState, KeyEvent, Modifiers, MouseButton, WindowEvent};
@@ -9,12 +13,16 @@ use winit::keyboard::{Key, NamedKey};
 use super::{Config, Summary, Viewer};
 use crate::frame::Runtime;
 use crate::menu::ExpressionMenu;
-use crate::net::Status;
-use crate::player::WorldRules;
+use crate::net::{Network, Status};
+use crate::package::{self, Handle};
+use crate::player::{Player, WorldRules};
 use crate::settings::Kept;
-use crate::start::screen::{Screen, Way};
+use crate::start::screen::{Screen, Way, Wear};
 use crate::vr::Vr;
 use crate::xr::{self, Pacing};
+
+/// For so long a player waits without a body for the avatar chosen, then in the plain one.
+const BARE: Duration = Duration::from_secs(10);
 
 /// The window's title, before what the network has to say.
 pub(super) const TITLE: &str = "CIVBB";
@@ -77,6 +85,8 @@ impl Viewer {
         cfg.kept = screen.kept.take();
         let vr = (self.runtime.world.contains_resource::<Vr>()).then(|| headset(&cfg));
         let mut next = Viewer::linked(cfg, link);
+        // The grid of an instance is the player alone, whose avatar [`Viewer::dress`] puts there.
+        next.slots = next.copies;
         // Nodes take flying for cheating unless their host allows it, and nothing says whether.
         next.runtime.world.resource_mut::<WorldRules>().flight = false;
         next.runtime.add_start(screen);
@@ -87,6 +97,90 @@ impl Viewer {
         (next.free, next.cursor) = (self.free.take(), self.cursor);
         next.device = std::mem::take(&mut self.device);
         *self = next;
+    }
+
+    /// Puts on what the player wishes to wear, once it is here; the library that shows the others' avatars loads it.
+    pub(super) fn dress(&mut self) {
+        let world = &mut self.runtime.world;
+        let Some(wear) = world.get_resource::<Screen>().and_then(|s| s.wear) else {
+            return;
+        };
+        let bare = world.resource::<Player>().island.is_none();
+        // Behind the start screen there is none.
+        let Some(library) = self.runtime.library_mut() else {
+            return;
+        };
+        let (mut found, mut lost) = (None, None);
+        if let Some(id) = wear.what {
+            library.wished = Some(id);
+            found = library.get(id);
+            if found.is_none() {
+                lost = library.lost(id).map(|why| (id, why));
+            }
+        }
+        let mut screen = self.runtime.world.resource_mut::<Screen>();
+        let package = match found {
+            Some(package) => {
+                screen.wear = None;
+                package
+            }
+            None => {
+                if let Some((id, why)) = lost {
+                    screen.start.undressed(id, &why);
+                    screen.wear = bare.then(|| Wear::new(None));
+                    return;
+                }
+                let plain = wear.what.is_none();
+                // Nobody stays without a body for long.
+                if !plain && !(bare && wear.since.elapsed() > BARE) {
+                    return;
+                }
+                let Some(loaded) = screen.plain() else {
+                    return;
+                };
+                if plain {
+                    screen.wear = None;
+                }
+                match loaded {
+                    Ok(package) => package,
+                    Err(e) => {
+                        screen.wear = None;
+                        self.error.get_or_insert(e);
+                        return;
+                    }
+                }
+            }
+        };
+        self.put_on(package);
+    }
+
+    /// Makes `package` the player's avatar, where the player stands.
+    fn put_on(&mut self, package: Handle) {
+        let player = self.runtime.world.resource::<Player>();
+        let Some(old) = player.island else {
+            return self.show(package);
+        };
+        if self.shown.first().is_some_and(|worn| Arc::ptr_eq(worn, &package)) {
+            return;
+        }
+        let origin = Pose {
+            pos: player.pos,
+            rot: player.rotation(),
+            scale: player.scale,
+        };
+        let island = self.runtime.spawn_package(&package, 0, true, origin);
+        self.runtime.world.resource_mut::<Player>().island = Some(island);
+        if let (Some(net), Some(id)) = (self.runtime.world.get_resource::<Network>(), package.content) {
+            net.set_avatar(id);
+        }
+        self.runtime.despawn(old);
+        if let Some(library) = self.runtime.library_mut() {
+            library.add(&package);
+        }
+        // Freeing a large one takes too long for a frame.
+        if let Some(worn) = self.shown.first_mut() {
+            package::free(std::mem::replace(worn, package));
+        }
     }
 
     /// Gives `event` to the start screen; whether it was for that alone.

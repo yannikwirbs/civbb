@@ -109,6 +109,7 @@ impl Start {
                     Item::Buttons(list),
                     Item::Buttons(vec![
                         button("Friends", Act::Friends),
+                        button("Avatars", Act::Avatars),
                         button("Add a device", Act::AddDevice),
                         button("Another hub", Act::AnotherHub),
                     ]),
@@ -152,7 +153,10 @@ impl Start {
                 } else {
                     page.push(Item::Text("Who opened the instance can invite others.".into()));
                 }
-                page.push(Item::Buttons(vec![button("Friends", Act::Friends)]));
+                page.push(Item::Buttons(vec![
+                    button("Friends", Act::Friends),
+                    button("Avatars", Act::Avatars),
+                ]));
                 // These never wait for the hub.
                 page.push(Item::Buttons(vec![
                     ("Close this page".into(), Some(Act::Back)),
@@ -161,6 +165,7 @@ impl Start {
             }
             Page::Friends => self.friends_items(&mut page),
             Page::Friend => self.friend_items(&mut page),
+            Page::Avatars => self.avatars_items(&mut page),
         }
         if busy {
             page.push(Item::Text("Asking the hub ...".into()));

@@ -7,6 +7,8 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
+use bevy_tasks::Task;
+use civbb_protocol::AvatarId;
 use civbb_ui::form::Form;
 use civbb_ui::radial::Pointer;
 use civbb_ui::text::Text;
@@ -15,6 +17,7 @@ use super::work::{Ready, Worker};
 use super::{Order, Start, files};
 use crate::menu::{ExpressionMenu, HOVER_PULSE, Overlay, PANEL, PRESS_PULSE, Panel};
 use crate::net::{Link, Network, fetch, ticket};
+use crate::package::{self, Handle};
 use crate::settings::Kept;
 use crate::view::Config;
 use crate::vr::{CURLED, Haptics, HeadsetPoses, Vr};
@@ -29,6 +32,30 @@ pub(crate) enum Way {
 
 /// Makes a world of the settings.
 type Place = dyn Fn(Option<&mut Kept>) -> Config + Send + Sync;
+
+/// An avatar wished and not worn yet.
+#[derive(Clone, Copy)]
+pub(crate) struct Wear {
+    /// Which one; `None`: the plain one.
+    pub what: Option<AvatarId>,
+    /// Since when.
+    pub since: Instant,
+}
+
+impl Wear {
+    pub(crate) fn new(what: Option<AvatarId>) -> Wear {
+        Wear {
+            what,
+            since: Instant::now(),
+        }
+    }
+}
+
+/// The plain avatar of the instance there is.
+enum Plain {
+    Loading(Task<Result<Handle, String>>),
+    There(Handle),
+}
 
 /// The start screen. It outlives the worlds that the player goes into.
 #[derive(Resource)]
@@ -51,6 +78,8 @@ pub struct Screen {
     /// Kept open: on Linux what was copied is gone with it. In a lock only as it cannot be shared, which a resource has to be.
     clipboard: Mutex<Option<arboard::Clipboard>>,
     pub(crate) way: Option<Way>,
+    pub(crate) wear: Option<Wear>,
+    plain: Option<Plain>,
     panel: Option<Panel>,
     /// The pointing hand's trigger was down at the last frame.
     trigger: bool,
@@ -64,12 +93,15 @@ impl Screen {
         folder: &Path,
         place: impl Fn(Option<&mut Kept>) -> Config + Send + Sync + 'static,
     ) -> std::io::Result<Screen> {
+        let kept = Kept::open(folder.into());
+        let mut start = Start::new(files::hub(folder).as_deref());
+        start.wears(kept.chosen());
         Ok(Screen {
-            start: Start::new(files::hub(folder).as_deref()),
+            start,
             worker: Worker::new(folder.into())?,
             folder: folder.into(),
             place: Box::new(place),
-            kept: Some(Kept::open(folder.into())),
+            kept: Some(kept),
             form: Form::default(),
             text: None,
             // Over a second (ADR 0116).
@@ -78,6 +110,8 @@ impl Screen {
             control: false,
             clipboard: Mutex::new(None),
             way: None,
+            wear: None,
+            plain: None,
             panel: None,
             trigger: true,
             last: Instant::now(),
@@ -104,15 +138,37 @@ impl Screen {
         let Ready { instance, connect, hub } = ready;
         let link = Link::renewing(connect, ticket::renewal(Arc::clone(&hub), instance.id));
         let find = fetch::loader(files::avatars(&self.folder), fetch::LIMIT, Vec::new(), hub);
-        let config = Config {
+        let mut config = Config {
             find: Some(find),
             ..(self.place)(self.kept.as_mut())
         };
+        // Worn only if nothing else was chosen, so the viewer puts it on.
+        if let Some(Plain::There(old)) = self.plain.take() {
+            package::free(old);
+        }
+        self.plain = config.packages.pop().map(Plain::Loading);
+        config.packages.clear();
+        self.wear = Some(Wear::new(self.start.chosen()));
         (config, link)
     }
 
+    /// The plain avatar of the instance, once it is loaded.
+    pub(crate) fn plain(&mut self) -> Option<Result<Handle, String>> {
+        if matches!(&self.plain, Some(Plain::Loading(task)) if !task.is_finished()) {
+            return None;
+        }
+        let done = match self.plain.take()? {
+            Plain::Loading(task) => bevy_tasks::block_on(task),
+            Plain::There(handle) => Ok(handle),
+        };
+        if let Ok(handle) = &done {
+            self.plain = Some(Plain::There(Handle::clone(handle)));
+        }
+        Some(done)
+    }
+
     /// Does everything the start screen wants done that needs no frame.
-    fn work(&mut self) {
+    fn work(&mut self, mut kept: Option<&mut Kept>) {
         while let Some(answer) = self.worker.answer() {
             self.start.answer(answer);
         }
@@ -125,6 +181,12 @@ impl Screen {
                 Order::Paste(field) => {
                     if let Some(text) = self.clip(arboard::Clipboard::get_text) {
                         self.start.paste(field, &text);
+                    }
+                }
+                Order::Wear(what) => {
+                    self.wear = Some(Wear::new(what));
+                    if let Some(kept) = kept.as_deref_mut() {
+                        kept.choose(what);
                     }
                 }
             }
@@ -181,6 +243,7 @@ pub(crate) fn screen_system(
     net: Option<Res<Network>>,
     (headset, vr): (Option<Res<HeadsetPoses>>, Option<Res<Vr>>),
     haptics: Option<ResMut<Haptics>>,
+    mut kept: Option<ResMut<Kept>>,
 ) {
     let s = &mut *screen;
     let now = Instant::now();
@@ -189,7 +252,7 @@ pub(crate) fn screen_system(
     if let Some(net) = &net {
         s.start.connected(&net.status);
     }
-    s.work();
+    s.work(kept.as_deref_mut());
     if menu.instance == Some(true) {
         s.start.open(true);
     }
@@ -236,7 +299,7 @@ pub(crate) fn screen_system(
     if let Some(act) = pressed {
         s.start.act(act);
         // At once, so that nothing is pressed twice.
-        s.work();
+        s.work(kept.as_deref_mut());
     }
 }
 
@@ -501,6 +564,60 @@ mod tests {
             picture("14-friend-asking", &|s| {
                 s.act(Act::Back);
                 s.act(Act::Friend(AccountId([3; 16])));
+            });
+            let avatars = || {
+                let names = [
+                    "Fox",
+                    "Owl",
+                    "An avatar with a rather long name of 40",
+                    "",
+                    "Cat",
+                    "Dog",
+                ];
+                let all = (0..6).map(|i| {
+                    let json = serde_json::json!({
+                        "id": hex::encode(&[i as u8 + 1; 32]),
+                        "name": names[i],
+                        "platform": "desktop",
+                        "bytes": 4_000_000 * (i as u64 + 1),
+                        "cost": null,
+                        "created": 0,
+                    });
+                    serde_json::from_value(json).unwrap()
+                });
+                Answer::Avatars(all.collect())
+            };
+            picture("15-avatars-outside", &|s| {
+                s.act(Act::Back);
+                s.act(Act::Back);
+                s.act(Act::Avatars);
+                s.answer(avatars());
+                s.act(Act::Wear(Some(civbb_protocol::AvatarId([1; 32]))));
+            });
+            let hub = Arc::new(
+                Hub::new(
+                    "https://hub.example.org",
+                    device_key(&files::key(&kept).unwrap()).unwrap(),
+                )
+                .unwrap(),
+            );
+            picture("16-avatars-inside", &|s| {
+                s.act(Act::Back);
+                s.act(Act::Open);
+                s.answer(Answer::Ready(Box::new(Ready {
+                    instance: instance(1, 1, "Anna", "friends_only"),
+                    connect: Connect {
+                        addr: ([127, 0, 0, 1], 1).into(),
+                        certificate: Vec::new(),
+                        place: InstanceId(1).into(),
+                    },
+                    hub: hub.clone(),
+                })));
+                s.connected(&Status::Joined(PlayerId(1)));
+                s.open(true);
+                s.act(Act::Avatars);
+                s.answer(avatars());
+                s.undressed(civbb_protocol::AvatarId([1; 32]), "the hub does not have it");
             });
             std::fs::remove_dir_all(&kept).unwrap();
         }

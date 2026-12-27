@@ -141,6 +141,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/sounds/sources.rs`: What an avatar's audio sources are doing (design doc §13, ADR 0169): started, changed and stopped by the animator's audio
 - `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167), and where one who fell off the world comes back (ADR 0182): on
+- `src/start/avatars.rs`: The page of the avatars: the plain one and the account's packages at the hub, and which of them the player chose to wear.
 - `src/start/files.rs`: What the start screen keeps in the client's data folder: the key of this device, by which hubs know the account, and the address of
 - `src/start/friends.rs`: The pages of the friends: who is one, who asks to be, where they are; what is pressed there and what the hub answers.
 - `src/start/page.rs`: What each page of the start screen shows, in the words a player reads.
@@ -190,6 +191,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
+- `tests/start/avatars.rs`: Choosing the avatar (#308, ADR 0240): uploaded ones are listed, chosen, worn without leaving and again after a restart. Skips
 - `tests/start.rs`: The start screen with a real hub and node (#307, ADR 0229): from an invite code and a link into the instance by what a player
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/toys/wear.rs`: Wearing things (ADR 0225): a hat fits every head for everybody, but isn't in its wearer's view; its wearer adjusts it, takes it off
@@ -796,6 +798,7 @@ Internal deps: none
 - `docs/adr/0237-nothing-new-starts-near-the-usage-limit.md`: 0237: Nothing new starts near the usage limit
 - `docs/adr/0238-waiting-tests-share-slots-and-workers-gate-quickly.md`: 0238: Tests that wait share slots, dev builds carry small debug info, and workers have a quick gate
 - `docs/adr/0239-friends-on-the-start-screen.md`: 0239: Friends on the start screen
+- `docs/adr/0240-choosing-the-avatar.md`: 0240: Choosing the avatar
 - `docs/adr/0241-shade-curves-follow-the-lit-colour.md`: 0241: The importer makes the shade's curves for animated colours
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

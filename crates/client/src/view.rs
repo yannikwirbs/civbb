@@ -634,6 +634,7 @@ impl Viewer {
             return Ok(());
         }
         self.arrive();
+        self.dress();
         let start = Instant::now();
         let dt = self
             .last

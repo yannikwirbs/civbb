@@ -24,6 +24,8 @@ use civbb_ui::form::Item;
 use crate::hub::server::Server;
 use crate::hub::{Home, start_with};
 
+mod avatars;
+
 const WAIT: Duration = Duration::from_secs(40);
 
 /// A hub that goes by the address it has, so that clients take it for what it is, and its node.
@@ -125,6 +127,8 @@ impl Player {
                 Order::Leave => self.network = None,
                 Order::Copy(text) => self.copied = text,
                 Order::Paste(_) => panic!("nobody pressed it"),
+                // Nothing is worn here.
+                Order::Wear(_) => {}
             }
         }
     }

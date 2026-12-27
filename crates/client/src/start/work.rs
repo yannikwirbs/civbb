@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use civbb_hub_client::{Account, DeviceCode, Error, Friend, Hub, Instance, Kind, Link, device_key};
+use civbb_hub_client::{Account, DeviceCode, Error, Friend, Hub, Instance, Kind, Link, Package, device_key};
 use civbb_protocol::{AccountId, InstanceId};
 
 use super::{LIFE, USES, files};
@@ -61,6 +61,8 @@ pub enum Job {
     Unfriend(AccountId),
     /// Hide from the friends, or no more.
     Hide(bool),
+    /// Which packages has the account?
+    Avatars,
 }
 
 /// What it takes to go into an instance.
@@ -105,6 +107,8 @@ pub enum Answer {
     },
     /// The friends, if the hub said, for [`Job::LookAtFriends`].
     SeenFriends(Option<Vec<Friend>>),
+    /// The account's packages.
+    Avatars(Vec<Package>),
     /// Nothing, and nothing to say about it.
     Nothing,
 }
@@ -210,6 +214,7 @@ impl Desk {
             }
             Job::Join(instance) => ready(hub, instance),
             Job::Invite(id) => Ok(Answer::Link(id, hub.link(id, USES, LIFE)?)),
+            Job::Avatars => Ok(Answer::Avatars(hub.packages()?)),
             Job::Friends => friends(&hub, Some(hub.hidden()?)),
             Job::LookAtFriends => Ok(Answer::SeenFriends(hub.friends().ok())),
             Job::AskFriend(name) => {

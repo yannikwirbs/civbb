@@ -847,9 +847,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   worker) and `screen_system`; in VR on the menu's panel. `view/start.rs`: `Viewer::turn` goes in and out between frames with a new
   `Runtime` that takes the `Screen` along, and `Kept` (`Kept::moved`: all is given anew); `start_takes` gives it keys and clicks first. The menu has its entry "Instance" only then. `Gpu::sync`
   keeps what it holds under a key only for the same package, as keys start again in a new world. Tests: `tests/start.rs` (real hub and node),
-  `start::screen::tests::pictures_of_the_pages` (ignored; `CIVBB_PICTURES=<dir>`). The player is `lean` in the test world until #308. Not yet seen in a headset.
+  `start::screen::tests::pictures_of_the_pages` (ignored; `CIVBB_PICTURES=<dir>`). Not yet seen in a headset.
   Friends (#308, ADR 0239; `start/friends.rs`): pages `Friends` and `Friend`, from the start page and an instance's. Whether one is in an instance
   is `Start::inside`, not the page; a join's `Ready` counts only while `going`.
+  Avatars (ADR 0240; `start/avatars.rs`): page `Avatars`; the choice is `Settings::avatar`. `Screen::wear` holds what is wished and not
+  worn yet, `Screen::plain` the plain avatar (`Screen::instance` takes it out of the `Config`); `Viewer::dress` (`view/start.rs`) puts it
+  on, loaded by the `Library` that shows the others.
 
 ## Audio (`civbb-audio`)
 
