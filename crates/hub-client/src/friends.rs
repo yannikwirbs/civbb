@@ -127,6 +127,10 @@ fn code<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
     }
 }
 
+fn block_path(id: AccountId) -> String {
+    format!("/v1/blocks/{}", hex::encode(&id.0))
+}
+
 fn path(id: AccountId) -> String {
     format!("/v1/friends/{}", hex::encode(&id.0))
 }
@@ -188,5 +192,26 @@ impl Hub {
     /// Ends the friendship with the account `id`, refuses what it asked, or takes the own question back.
     pub fn remove_friend(&self, id: AccountId) -> Result<(), Error> {
         self.signed_in(|token| self.ask("DELETE", &path(id), token).map(|_| ()))
+    }
+
+    /// Blocks the account `id` (ADR 0245): nothing is between the two any more, neither sees nor hears the other, and neither joins an
+    /// instance of the other. It is not told.
+    pub fn block(&self, id: AccountId) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("PUT", &block_path(id), token).map(|_| ()))
+    }
+
+    /// Lifts the block of the account `id`. What it ended does not come back.
+    pub fn unblock(&self, id: AccountId) -> Result<(), Error> {
+        self.signed_in(|token| self.ask("DELETE", &block_path(id), token).map(|_| ()))
+    }
+
+    /// Whom this account has blocked, by name.
+    pub fn blocked(&self) -> Result<Vec<Account>, Error> {
+        #[derive(Deserialize)]
+        struct Blocked {
+            accounts: Vec<Account>,
+        }
+        let all: Blocked = self.signed_in(|token| read(self.ask("GET", "/v1/blocks", token)?))?;
+        few(all.accounts)
     }
 }

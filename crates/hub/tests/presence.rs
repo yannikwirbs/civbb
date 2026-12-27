@@ -35,7 +35,7 @@ fn is(presence: &str) -> Value {
 }
 
 /// Makes the session a friend of the one called `name`, who has the session `other`.
-fn befriend(hub: &Server, (token, own): (&str, &str), (other, name): (&str, &str)) {
+pub fn befriend(hub: &Server, (token, own): (&str, &str), (other, name): (&str, &str)) {
     for (token, name) in [(token, name), (other, own)] {
         let ask = Request::new("POST", "/v1/friends").token(token);
         assert_eq!(hub.send(ask.body(json!({ "name": name }))).0, 200);

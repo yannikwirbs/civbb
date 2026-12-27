@@ -22,6 +22,7 @@ use crate::server::Peer;
 use crate::{Hub, now};
 
 mod bans;
+mod blocks;
 mod devices;
 mod instances;
 mod moderators;
@@ -60,6 +61,9 @@ fn routes() -> Vec<Route> {
         ("post", "/v1/friends", post(ask)),
         ("put", "/v1/friends/{id}", put(accept)),
         ("delete", "/v1/friends/{id}", delete(remove)),
+        ("get", "/v1/blocks", get(blocks::list)),
+        ("put", "/v1/blocks/{id}", put(blocks::block)),
+        ("delete", "/v1/blocks/{id}", delete(blocks::unblock)),
         ("get", "/v1/instances", get(instances::list)),
         ("post", "/v1/instances", post(instances::open)),
         ("delete", "/v1/instances/{id}", delete(instances::close)),

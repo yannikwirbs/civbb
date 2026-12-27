@@ -152,7 +152,7 @@
       },
       "post": {
         "summary": "Ask an account to be friends",
-        "description": "If that account has asked the caller, they are friends at once. Asking again changes nothing. Errors: `not_found`, `yourself`, `too_many`.",
+        "description": "If that account has asked the caller, they are friends at once. Asking again changes nothing. Errors: `not_found` (no such account; also one that has blocked the caller, who is not told), `yourself`, `blocked` (the caller has blocked it), `too_many`.",
         "security": [{ "session": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ask" } } } },
         "responses": {
@@ -178,6 +178,37 @@
         "security": [{ "session": [] }],
         "responses": {
           "204": { "description": "Nothing is between the two" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/blocks": {
+      "get": {
+        "summary": "Accounts the caller has blocked, by name",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "All of them", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Blocks" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/blocks/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The other account's id", "schema": { "$ref": "#/components/schemas/Id" } }],
+      "put": {
+        "summary": "Block an account",
+        "description": "It ends a friendship or an open question between the two, and with it what one moderates of the other; neither stays a guest in an instance of the other, or sees or joins one, links included; the blocked one leaves the caller's instances. In instances of others the node keeps the two apart: neither sees or hears the other. The blocked one is not told. Blocking again changes nothing. Errors: `not_found` (no such account), `yourself`, `too_many` (1000 blocked).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Blocked; nodes are told at once or as soon as they answer" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "summary": "Lift a block",
+        "description": "Nothing that the block ended comes back: the two are strangers. Error: `not_found` (the caller has not blocked it).",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Lifted; nodes are told at once or as soon as they answer" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -638,6 +669,12 @@
         "required": ["accounts"],
         "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
       },
+      "Blocks": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accounts"],
+        "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
+      },
       "Moderators": {
         "type": "object",
         "additionalProperties": false,
@@ -751,7 +788,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "device_code", "last_device", "not_found", "yourself", "too_many", "link", "banned", "kicked", "locked", "protected", "node_full", "node_unreachable", "full", "package", "internal"]
+            "enum": ["body", "too_large", "slow", "rate", "route", "method", "session", "challenge", "signature", "unknown_device", "invite", "name", "name_taken", "device_taken", "device_code", "blocked", "last_device", "not_found", "yourself", "too_many", "link", "banned", "kicked", "locked", "protected", "node_full", "node_unreachable", "full", "package", "internal"]
           },
           "reason": { "type": "string", "description": "With `package`: what is wrong with it" }
         }

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Body, Me};
 use crate::credentials;
-use crate::db::{Instance, Kind, LINK_LIFE, LINK_USES, Mutes};
+use crate::db::{Instance, Kind, LINK_LIFE, LINK_USES, Listed};
 use crate::error::Error;
 use crate::nodes::{Node, number};
 use crate::{Hub, now};
@@ -69,7 +69,7 @@ pub async fn open(
         let (owner, key, name) = (me.account.id.clone(), id.clone(), node.name.clone());
         hub.db(move |db| db.add_instance((&owner, &key), &name, kind, max_players, now()))
             .await?;
-        let mutes = Mutes::default();
+        let mutes = Listed::default();
         match node.open(&hub.join_key, number(&id)?, max_players, &mutes).await {
             Ok(_) => match hub.instance(&me, &id).await {
                 Ok(instance) => return Ok((StatusCode::CREATED, Json(instance))),
@@ -174,10 +174,15 @@ pub async fn token(
     Path(id): Path<String>,
 ) -> Result<(StatusCode, Json<Ticket>), Error> {
     let (who, which) = (me.account.id.clone(), id.clone());
-    let (instance, mutes) = hub
-        .db(move |db| Ok((db.joining(&who, &which, now())?, db.mutes(&which)?)))
+    let (instance, mutes, blocks) = hub
+        .db(move |db| Ok((db.joining(&who, &which, now())?, db.mutes(&which)?, db.blocks(&who)?)))
         .await?;
     let node = hub.node(&instance.node).ok_or(Error::NodeUnreachable)?;
+    // A node forgets a list two minutes after it was told, and a token counts from the time that `open` returns: so before
+    // that. An older list that arrives after a newer one is ignored by its count.
+    if blocks.changes > 0 {
+        node.block(&me.account.id, &blocks).await?;
+    }
     // A node that started anew has forgotten its instances: this opens it again.
     let place = node
         .open(&hub.join_key, number(&id)?, instance.max_players, &mutes)

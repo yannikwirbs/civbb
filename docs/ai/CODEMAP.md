@@ -285,6 +285,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 
 - `examples/visit.rs`: Stands in for the client's front end (#276) when trying a hub by hand: makes an account or signs in, opens an instance or
 - `src/api/bans.rs`: The routes by which an instance's owner and moderators kick, ban and lock (ADRs 0226, 0231). The hub keeps it and gives no tokens; a
+- `src/api/blocks.rs`: The routes by which an account blocks others (ADR 0245). The hub keeps the list; nodes keep the two apart.
 - `src/api/devices.rs`: The routes of an account's devices, and of its end (ADR 0215).
 - `src/api/instances.rs`: The routes of instances: opening and closing them, links that invite, and tokens to join (ADR 0204).
 - `src/api/moderators.rs`: The routes by which an instance's owner names moderators and removes them (ADR 0231).
@@ -295,6 +296,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/check.rs`: Checks an uploaded package in a process of its own (ADRs 0152, 0210). `run` starts it, `answer` is what it does: it limits
 - `src/credentials.rs`: What proves who somebody is (ADR 0201): challenges, signatures of device keys, session tokens, invite codes.
 - `src/db/bans.rs`: What the owner and the moderators of an instance do with those in it: kicks and bans, and the lock (ADRs 0226, 0231).
+- `src/db/blocks.rs`: Whom an account has blocked, and which nodes don't know it yet (ADR 0245).
 - `src/db/devices.rs`: The devices of accounts: adding one by the code it shows, removing them, and the end of an account (ADR 0215); and whom nodes have
 - `src/db/instances.rs`: Instances, who may join one by its type (ADR 0226), the links that invite to them, and the accounts that came by one (ADR 0204).
 - `src/db/moderators.rs`: Whom the owner of an instance names to rule over the others in it (ADR 0231).
@@ -315,6 +317,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/whereabouts.rs`: Who is where on the nodes, for their friends (ADR 0228): from what nodes answer to `tidy` and the tokens that were given since. In
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/api.rs`: The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
+- `tests/blocks.rs`: That a node hears whom an account has blocked (#325, ADR 0245), and the client library's part of it. What the hub does with a
 - `tests/client/mod.rs`: A client for the hub's tests: raw HTTP over loopback, a device key, and a check of every answer against `openapi.json`.
 - `tests/devices.rs`: Devices of an account and its end (#277, ADR 0215): a code adds a device, removing one ends its sessions, the operator helps who
 - `tests/fetch.rs`: The hub's own client and the game's loader against a hub (#275, ADR 0210): one account uploads, another one's client finds the

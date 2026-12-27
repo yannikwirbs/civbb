@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::bans::kept_out;
+use super::blocks::between;
 use super::moderators::moderates;
 use super::{Account, DAY, Db, exists};
 use crate::credentials;
@@ -96,7 +97,9 @@ const SEEN: &str = "WITH mine (id) AS (
             EXISTS (SELECT 1 FROM friendships f WHERE f.low = i.owner AND f.accepted IS NOT NULL
                 AND f.high IN (SELECT id FROM mine))
             OR EXISTS (SELECT 1 FROM friendships f WHERE f.high = i.owner AND f.accepted IS NOT NULL
-                AND f.low IN (SELECT id FROM mine)))))";
+                AND f.low IN (SELECT id FROM mine)))))
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.account = i.owner AND b.blocked = ?1)
+            OR (b.account = ?1 AND b.blocked = i.owner))";
 
 fn instance(row: &rusqlite::Row) -> rusqlite::Result<Instance> {
     Ok(Instance {
@@ -327,9 +330,14 @@ impl Db {
     pub fn enter(&mut self, me: &str, code: &str, now: i64) -> Result<Instance, Error> {
         let hash = credentials::invite_hash(code);
         let tx = self.write()?;
-        let sql = "SELECT instance FROM instance_links WHERE code_hash = ?1 AND expires > ?2";
-        let id: Option<String> = tx.query_row(sql, params![hash, now], |r| r.get(0)).optional()?;
-        let id = id.ok_or(Error::Link)?;
+        let sql = "SELECT i.id, i.owner FROM instance_links l JOIN instances i ON i.id = l.instance
+            WHERE l.code_hash = ?1 AND l.expires > ?2";
+        let row = tx.query_row(sql, params![hash, now], |r| Ok((r.get(0)?, r.get(1)?)));
+        let (id, owner): (String, String) = row.optional()?.ok_or(Error::Link)?;
+        // Before a use is taken, and before a ban: to who is blocked the instance does not exist.
+        if between(&tx, me, &owner)? {
+            return Err(Error::Link);
+        }
         kept_out(&tx, me, &id, now)?;
         if seen(&tx, me, &id)?.is_none() {
             let sql = "UPDATE instance_links SET uses = uses - 1 WHERE code_hash = ?1 AND uses > 0";

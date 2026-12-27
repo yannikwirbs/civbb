@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpStream;
 
 use crate::credentials;
-use crate::db::Mutes;
+use crate::db::Listed;
 use crate::error::Error;
 use crate::whereabouts::There;
 
@@ -124,7 +124,7 @@ impl Node {
         key: &SigningKey,
         instance: InstanceId,
         max_players: Option<u32>,
-        mutes: &Mutes,
+        mutes: &Listed,
     ) -> Result<Place, Error> {
         let node = NodeId::of(&self.certificate);
         let mut host = json!({
@@ -180,6 +180,19 @@ impl Node {
             StatusCode::NO_CONTENT => Ok(()),
             other => Err(Error::Internal(format!(
                 "node {:?}: removing an account: it answered {other}",
+                self.name
+            ))),
+        }
+    }
+
+    /// Tells the node whom the account has blocked (ADR 0245). It ignores a list whose count of changes is not newer.
+    pub async fn block(&self, account: &str, blocks: &Listed) -> Result<(), Error> {
+        let path = format!("/accounts/{account}/blocks");
+        let list = json!({ "changes": blocks.changes, "accounts": blocks.accounts });
+        match self.ask(Method::PUT, &path, Some(list)).await?.0 {
+            StatusCode::NO_CONTENT => Ok(()),
+            other => Err(Error::Internal(format!(
+                "node {:?}: blocks: it answered {other}",
                 self.name
             ))),
         }

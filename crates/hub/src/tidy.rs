@@ -1,6 +1,6 @@
 //! What the hub does without being asked: it asks nodes who is where (ADR 0228), closes instances that nobody is in (ADR 0216), and has
 //! nodes close those that are gone here (ADR 0215) and remove accounts that are gone or lost a device (ADR 0223), or whom an instance
-//! keeps out (ADR 0226), and tells them who is muted (ADR 0233).
+//! keeps out (ADR 0226), and tells them who is muted (ADR 0233) and whom accounts have blocked (ADR 0245).
 
 use std::convert::Infallible;
 use std::time::Instant;
@@ -20,6 +20,7 @@ impl Hub {
                 self.close_forgotten().await,
                 self.remove_accounts().await,
                 self.tell_mutes().await,
+                self.tell_blocks().await,
                 self.close_empty().await,
             ];
             for done in done {
@@ -77,6 +78,28 @@ impl Hub {
                 Ok(_) => self.db(move |db| db.told_mutes(&id, mutes.changes)).await?,
                 // Then it isn't open there, and nobody in it.
                 Err(Error::NodeFull) => {}
+                Err(e) => {
+                    tell(&e);
+                    away = Some(name);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells nodes whom accounts have blocked, where that has changed. What a node does not confirm is tried again the next time.
+    async fn tell_blocks(&self) -> Result<(), Error> {
+        let mut away = None;
+        for (account, name, blocks) in self.db(|db| db.untold_blocks()).await? {
+            // One that is no longer in the settings may come back.
+            let Some(node) = self.node(&name).filter(|_| away.as_ref() != Some(&name)) else {
+                continue;
+            };
+            match node.block(&account, &blocks).await {
+                Ok(()) => {
+                    self.db(move |db| db.told_blocks(&account, &name, blocks.changes))
+                        .await?
+                }
                 Err(e) => {
                     tell(&e);
                     away = Some(name);

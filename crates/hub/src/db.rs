@@ -11,6 +11,7 @@ use crate::credentials;
 use crate::error::Error;
 
 mod bans;
+mod blocks;
 mod devices;
 mod instances;
 mod moderators;
@@ -20,7 +21,7 @@ mod presence;
 
 pub use devices::{DEVICE_CODE_LIFE, Device};
 pub use instances::{Instance, Kind, LINK_LIFE, LINK_USES};
-pub use mutes::{Mutes, Untold};
+pub use mutes::{Listed, Untold};
 pub use packages::{Package, Quota};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -236,6 +237,23 @@ CREATE INDEX mutes_account ON mutes (account);
 ALTER TABLE instances ADD COLUMN mutes_changed BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE instances ADD COLUMN mutes_told BIGINT NOT NULL DEFAULT 0;
 ",
+    "
+CREATE TABLE blocks (
+    account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    blocked TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    created BIGINT NOT NULL,
+    PRIMARY KEY (account, blocked)
+);
+CREATE INDEX blocks_blocked ON blocks (blocked);
+-- How often whom it has blocked has changed.
+ALTER TABLE accounts ADD COLUMN blocks_changed BIGINT NOT NULL DEFAULT 0;
+-- Nodes that may not know the newest list of an account.
+CREATE TABLE untold_blocks (
+    account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    node TEXT NOT NULL,
+    PRIMARY KEY (account, node)
+);
+",
 ];
 
 /// An account as others see it.
@@ -401,6 +419,13 @@ impl Db {
         let other = (tx.query_row(sql, [name.to_ascii_lowercase()], account).optional()?).ok_or(Error::NotFound)?;
         if other.id == me {
             return Err(Error::Yourself);
+        }
+        // Mine first: who both have blocked each other hears of their own, which they can lift.
+        if blocks::has(&tx, me, &other.id)? {
+            return Err(Error::Blocked);
+        }
+        if blocks::has(&tx, &other.id, me)? {
+            return Err(Error::NotFound);
         }
         let mine = friends(&tx, me)?;
         let state = match mine.iter().find(|f| f.account == other).map(|f| f.state) {

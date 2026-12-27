@@ -94,6 +94,7 @@ impl std::fmt::Display for Error {
                     "node_full" => "there is no room for another instance now",
                     "node_unreachable" => "the server for instances does not answer",
                     "yourself" => "this is your own account",
+                    "blocked" => "you have blocked this account: lift that first",
                     "banned" => "the owner or a moderator of the instance keeps you out",
                     "kicked" => "the owner or a moderator of the instance had you leave",
                     "locked" => "the instance is locked: only its owner and moderators get in now",

@@ -41,6 +41,8 @@ pub enum Error {
     Locked,
     /// The other one owns the instance, or moderates it as the caller does.
     Protected,
+    /// The caller has blocked the other one.
+    Blocked,
     /// No device that shows this code asks for the account, or its time is over.
     DeviceCode,
     /// The account's only device: without it nobody could sign in.
@@ -89,6 +91,7 @@ impl Error {
             Error::Kicked(_) => (StatusCode::FORBIDDEN, "kicked"),
             Error::Locked => (StatusCode::FORBIDDEN, "locked"),
             Error::Protected => (StatusCode::FORBIDDEN, "protected"),
+            Error::Blocked => (StatusCode::CONFLICT, "blocked"),
             Error::DeviceCode => (StatusCode::FORBIDDEN, "device_code"),
             Error::LastDevice => (StatusCode::CONFLICT, "last_device"),
             Error::Name => (StatusCode::BAD_REQUEST, "name"),

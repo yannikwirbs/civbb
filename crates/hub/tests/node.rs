@@ -22,6 +22,8 @@ pub struct State {
     pub who: Option<Vec<(u64, String)>>,
     /// The `muted` of each request to open an instance, by its number.
     pub muted: Vec<(u64, Value)>,
+    /// Each list of blocked accounts it was told, with the account's id.
+    pub blocks: Vec<(String, Value)>,
     /// It takes requests and closes the connection without an answer.
     pub away: bool,
     /// What happens before it opens the next instance.
@@ -67,6 +69,11 @@ impl Node {
         Node { config, state, files }
     }
 
+    /// The same, for [`State::before`].
+    pub fn shared(&self) -> Arc<Mutex<State>> {
+        self.state.clone()
+    }
+
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
     }
@@ -93,7 +100,11 @@ fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
     }
     let mut asked = vec![0; length];
     reader.read_exact(&mut asked).unwrap();
-    let before = state.lock().unwrap().before.take_if(|_| first.starts_with("PUT"));
+    let before = state
+        .lock()
+        .unwrap()
+        .before
+        .take_if(|_| first.starts_with("PUT /instances/"));
     if let Some(before) = before {
         before();
     }
@@ -127,6 +138,11 @@ fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
                 one
             });
             (200, all.collect::<serde_json::Value>().to_string())
+        }
+        ("PUT", None) if path.starts_with("/accounts/") && path.ends_with("/blocks") => {
+            let account = path.replacen("/accounts/", "", 1).replacen("/blocks", "", 1);
+            state.blocks.push((account, serde_json::from_slice(&asked).unwrap()));
+            (204, String::new())
         }
         _ => panic!("{first}"),
     };

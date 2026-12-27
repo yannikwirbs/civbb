@@ -1072,8 +1072,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `civbb_hub::invite` (the operator's codes, beside a running hub). `server.rs`: own hyper accept loop (1,024 connections, 5 min each,
   slow heads). `api.rs`: the `routes()` table, `guard` around everything (address rate, `patience` 10 s), extractors `Body<T>` and `Me`
   (session). `credentials.rs`: `Challenges` (stateless until used), signed texts, hashes. `rates.rs`: `Limit` buckets in memory, `client`
-  (trusted proxies). `db.rs`: all SQL, `STEPS` (never edit one that ran), one row per pair in `friendships`; blocks (#204) get their own
-  table; `accounts.age_status` unused (D6). `Me` holds account and device. `error.rs`: every refusal's status and code. A new route goes into `routes()` and
+  (trusted proxies). `db.rs`: all SQL, `STEPS` (never edit one that ran), one row per pair in `friendships`;
+  `accounts.age_status` unused (D6). `Me` holds account and device. `error.rs`: every refusal's status and code. A new route goes into `routes()` and
   `openapi.json`. Tests: `tests/api.rs`; `tests/client/mod.rs` checks answers against the description. `BODY` (4 KiB), `patience` and
   `server::AGE` apply to every route but packages'. Clients sign the host they connect to.
 - Instances of a hub (#274, ADR 0204): `protocol::token` (`Claims::sign`, `Token::verify`, `LIFE` 60 s), `protocol::hex`;
@@ -1103,7 +1103,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Event::Join`), `Event::Remove` ends player, seat and connection with `Refused(Token)`. A node knows no devices, so the account's others are out
   too, until they have a new token. Hub: table `removals`, written with a removed device, `recover` and a deleted account
   (`remove_from_nodes`), worked off by `tidy.rs`; `api::instances::token` checks the device again after the node's clock. A row of `removals` with an instance is for that
-  one only. #204 can use the same call. Tests: `node/tests/tokens.rs`, `hub/tests/removal.rs` (a real node, by the dev-dependency `civbb-node`).
+  one only. A block by an instance's owner writes such rows too. Tests: `node/tests/tokens.rs`, `hub/tests/removal.rs` (a real node, by the dev-dependency `civbb-node`).
 - Who may join (#191, ADR 0226): `instances.type` (`db::Kind`, `invite_only` by default) and `locked`, table `bans` (`until` NULL: for good; a
   kick: `KICK` 5 min). `db/instances.rs`: `SEEN` (own, guest, type), `Db::instance` adds `kept_out`, `Db::admitted` the lock; tokens go by
   `joining` and once more by `admitted`; what only the owner may goes by `owned`, the rest by `ruled`. `db/bans.rs`, `api/bans.rs`: `PATCH /v1/instances/{id}`,
@@ -1114,6 +1114,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Player::muted`, checked first at `Event::Voice` (`Reason::Muted`). `ServerControl::Muted` after `Joined` and at a change; client:
   `Network::muted`, `Voice::silence` (an open microphone stays off afterwards), `Overlay::silenced` (red icon), the voice page's name. Tests:
   `node/tests/muted.rs`, `hub/tests/mutes.rs`, `client/tests/hub.rs`, `client/tests/microphone.rs`.
+- Blocks on the hub (#325, ADR 0245): tables `blocks`, `untold_blocks`, `accounts.blocks_changed`; `db/blocks.rs`, `api/blocks.rs`: `GET
+  /v1/blocks`, `PUT|DELETE /v1/blocks/{id}`; library: `block`, `unblock`, `blocked`. `Db::block` ends friendship, moderator's right and guest
+  rows; `SEEN` hides each one's instances from the other (links: `Db::enter`); `Db::ask` answers `not_found` to the blocked one, `blocked` to
+  the blocker. `Node::block` (`PUT /accounts/{account}/blocks`, whole list with its count) is sent before `Node::open` with each token of
+  an account that ever blocked, and from `tidy.rs` (`tell_blocks`) to every node with instances until confirmed. Tests: `db/blocks.rs`,
+  `hub/tests/blocks.rs` (the stub node).
 - Names of the players in an instance (#322, ADR 0242): `api/names.rs`, `POST /v1/instances/{id}/names` (1 to 100 ids, whoever may join, inside
   or not), `Db::names`; library: `names`. Client `net/names.rs`: the `Names` resource (`view::Config::names`, `Runtime::add_names`) asks on a thread
   for the ids `Network::players` brings, once each, and rests 30 s after a failure; the voice page shows the name in place of "Player <number>".
@@ -1122,11 +1128,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   `GET …/moderators`, `PUT|DELETE …/moderators/{account}`; library: `moderators`, `name_moderator`, `remove_moderator`, `Instance::role`. In
   `db/instances.rs` `ruled` (owner, or moderator not kicked) is the check for what both may, `ruled_over` the one for what they do to an account
   (`Error::Protected`: the owner, other moderators). They come in whatever the type or lock. `Db::remove` (friendship) and a ban by the owner
-  delete the row; blocks (#204) must too (`moderators::part`). Tests: `db/moderators.rs`, `hub/tests/moderators.rs`.
+  delete the row, and so does a block. Tests: `db/moderators.rs`, `hub/tests/moderators.rs`.
 - Who is online (#311, ADR 0228): `GET /v1/friends` has `presence` and, if the viewer may join it, `instance` (`db/presence.rs`,
   `Db::friends`; library: `Presence`). `whereabouts.rs`, in memory: `heard` what `tidy.rs` got from `Node::inside` (`accounts` in the node's
   `GET /instances`), `coming` for each token given, `removed`. `accounts.hidden` (`PATCH /v1/account`; `Hub::hide`): looked up as nobody, so
-  like an offline friend in everything. Blocks (#204) must count in `Db::friends`. Tests: `hub/tests/presence.rs` (a real node; the stub's
+  like an offline friend in everything. A block ends the friendship, and with it presence. Tests: `hub/tests/presence.rs` (a real node; the stub's
   `who`).
 - Empty instances (#279, ADR 0216): each round of `tidy.rs` asks every node for `GET /instances` (`Node::inside`); `Db::close_empty` keeps
   `instances.empty_since` and forgets what was empty for `Config::empty` (15 min); no answer clears it (`Db::unwatched`), and so does a join

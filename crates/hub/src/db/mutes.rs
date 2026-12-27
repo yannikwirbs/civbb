@@ -9,9 +9,9 @@ use crate::error::Error;
 /// Accounts that are muted in one instance.
 const MUTES: u32 = 500;
 
-/// The accounts muted in an instance, as its node is told.
+/// A list of accounts as a node is told it: those muted in an instance, or those one account has blocked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Mutes {
+pub struct Listed {
     /// How often they have changed: a node keeps the newest it was told.
     pub changes: i64,
     /// Their ids.
@@ -28,7 +28,7 @@ pub struct Untold {
     /// Players it holds at most, if its owner said so.
     pub max_players: Option<u32>,
     /// Who is muted.
-    pub mutes: Mutes,
+    pub mutes: Listed,
 }
 
 fn changed(db: &Connection, id: &str) -> Result<(), Error> {
@@ -80,13 +80,13 @@ impl Db {
     }
 
     /// The same for its node.
-    pub fn mutes(&self, id: &str) -> Result<Mutes, Error> {
+    pub fn mutes(&self, id: &str) -> Result<Listed, Error> {
         let changes = (self.0).query_row("SELECT mutes_changed FROM instances WHERE id = ?1", [id], |r| r.get(0))?;
         let mut query = self
             .0
             .prepare("SELECT account FROM mutes WHERE instance = ?1 ORDER BY account")?;
         let accounts = query.query_map([id], |r| r.get(0))?.collect::<Result<_, _>>()?;
-        Ok(Mutes { changes, accounts })
+        Ok(Listed { changes, accounts })
     }
 
     /// Where that has changed since the node was told.
@@ -107,7 +107,7 @@ impl Db {
         .collect()
     }
 
-    /// The node of the instance `id` knows its mutes up to this count of [`Mutes::changes`].
+    /// The node of the instance `id` knows its mutes up to this count of [`Listed::changes`].
     pub fn told_mutes(&self, id: &str, changes: i64) -> Result<(), Error> {
         let sql = "UPDATE instances SET mutes_told = ?1 WHERE id = ?2 AND mutes_told < ?1";
         self.0.execute(sql, params![changes, id])?;
@@ -129,7 +129,7 @@ mod tests {
             db.add_instance((&anna.id, id), "home", Kind::Public, Some(5), 0)
                 .unwrap();
         }
-        assert!(db.untold_mutes().unwrap().is_empty() && db.mutes("i").unwrap() == Mutes::default());
+        assert!(db.untold_mutes().unwrap().is_empty() && db.mutes("i").unwrap() == Listed::default());
         db.mute(&anna.id, "i", &ben.id, 0).unwrap();
         db.mute(&anna.id, "i", &ben.id, 0).unwrap();
         let untold = db.untold_mutes().unwrap();
@@ -140,7 +140,7 @@ mod tests {
         );
         assert_eq!(
             untold[0].mutes,
-            Mutes {
+            Listed {
                 changes: 1,
                 accounts: vec![ben.id.clone()]
             }
@@ -162,7 +162,7 @@ mod tests {
         db.unmute(&anna.id, "i", &ben.id, 0).unwrap();
         assert_eq!(
             db.untold_mutes().unwrap()[0].mutes,
-            Mutes {
+            Listed {
                 changes: 3,
                 accounts: vec![cem.id.clone()]
             }
