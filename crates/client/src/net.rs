@@ -32,7 +32,7 @@ use crate::hearing::Hearing;
 use crate::island::Island;
 use crate::player::{Input, Player};
 use crate::spawn;
-use things::Things;
+use things::{Dressing, Things};
 
 /// Seconds between the player's poses: 30 Hz (design doc §12 State sync).
 pub const INTERVAL: f32 = 1.0 / 30.0;
@@ -202,6 +202,7 @@ impl Network {
             }
             Event::PlayerLeft(p) => {
                 self.players.remove(&p);
+                self.things.dressing.remove(&p);
             }
             Event::Pose {
                 player,
@@ -216,6 +217,15 @@ impl Network {
             Event::Items { host, items } => self.things.offer(host, items),
             Event::Things(things) => self.things.put(things),
             Event::ThingsGone(gone) => gone.iter().for_each(|id| _ = self.things.all.remove(id)),
+            Event::Dressing { who, asks, lets, may } => {
+                // Only about players who are here, so a node can't grow the map past them.
+                let now = Dressing { asks, lets, may };
+                if now == Dressing::default() || !self.players.contains_key(&who) {
+                    self.things.dressing.remove(&who);
+                } else {
+                    self.things.dressing.insert(who, now);
+                }
+            }
             Event::Muted(muted) => {
                 let now = if muted {
                     "nobody hears you"

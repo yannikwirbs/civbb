@@ -9,6 +9,17 @@ use civbb_protocol::thing::{Hand, Item, MAX_THINGS, Part, Spot, Thing, ThingId};
 /// Most things one player may make, as the node counts.
 pub const PER_PLAYER: usize = 8;
 
+/// What this player and another let each other do (ADR 0244).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Dressing {
+    /// The other asks to dress this player, which has not answered.
+    pub asks: bool,
+    /// The other lets this player dress it.
+    pub lets: bool,
+    /// This player lets the other dress it.
+    pub may: bool,
+}
+
 /// The items and the things.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Things {
@@ -22,6 +33,8 @@ pub struct Things {
     pub lists: u32,
     /// The things.
     pub all: BTreeMap<ThingId, Thing>,
+    /// Those of the players here with whom something of [`Dressing`] holds.
+    pub dressing: BTreeMap<PlayerId, Dressing>,
     /// `all` is complete: not between a join and the end of its snapshot, when what was there before still shows.
     pub settled: bool,
 }

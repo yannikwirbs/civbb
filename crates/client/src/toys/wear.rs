@@ -1,17 +1,18 @@
 //! Wearing things (ADR 0225): where one is on the part of a body that wears it, and what the menu asks for: putting on what a hand
 //! holds, taking it off, and moving it a little. As with the hands, the node decides, and what it didn't do is asked for again.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use civbb_core::math::{Pose, add, conj, length, mul, qnormalize, rotate, scale, sub};
 use civbb_format::item;
 use civbb_format::math::Vec3;
 use civbb_protocol::thing::{Adjust, Hand, Part, Place, Request, Spot, ThingId};
-use civbb_protocol::{AvatarId, PlayerId};
+use civbb_protocol::{AvatarId, Identity, PlayerId};
 
 use super::Shown;
 use super::reach::{Grasp, HANDS};
 use super::shape::Shape;
+use crate::net::Remote;
 use crate::net::things::Things;
 
 /// Seconds from one message about how a thing sits to the next: the node takes four requests a second.
@@ -37,6 +38,8 @@ pub(crate) fn dials(mut adjust: Adjust) -> [f32; DIALS] {
 /// What the wearer does with what is worn.
 #[derive(Debug, Default)]
 pub(super) struct Dresser {
+    /// What the player decided about each other player who is here, and who that is: told to the node until it says the same.
+    lets: BTreeMap<PlayerId, (Identity, bool)>,
     /// How each part's thing is to sit, until the node says that it does.
     wants: [Option<Adjust>; 6],
     /// Seconds since that was last asked for.
@@ -44,6 +47,17 @@ pub(super) struct Dresser {
 }
 
 impl Dresser {
+    /// Notes that the player lets `who`, known as `identity`, dress it, or not.
+    pub fn decide(&mut self, who: PlayerId, identity: Identity, may: bool) {
+        self.lets.insert(who, (identity, may));
+    }
+
+    /// What the player decided about `who`.
+    pub fn decided(&self, who: PlayerId, identity: Identity) -> Option<bool> {
+        let &(known, may) = self.lets.get(&who)?;
+        (known == identity).then_some(may)
+    }
+
     /// How the thing on `part` sits, or will.
     pub fn sits(&self, things: &Things, part: Part) -> Adjust {
         let now = || match things.all[&things.worn(things.you?, part)?].spot {
@@ -63,8 +77,28 @@ impl Dresser {
     }
 
     /// Asks for what is not yet as wanted, once in a while.
-    pub fn ask(&mut self, things: &Things, me: PlayerId, dt: f32, requests: &mut Vec<Request>) {
+    pub fn ask(
+        &mut self,
+        things: &Things,
+        players: Option<&BTreeMap<PlayerId, Remote>>,
+        me: PlayerId,
+        dt: f32,
+        requests: &mut Vec<Request>,
+    ) {
         self.since += dt;
+        if let Some(players) = players {
+            self.lets
+                .retain(|who, (identity, _)| players.get(who).is_some_and(|r| r.who == *identity));
+            // Compared for as long as that player is here: the node drops what comes too fast, and a "no" behind a "yes" that is
+            // still on its way would look done.
+            for (&who, &(_, may)) in &self.lets {
+                let told = things.dressing.get(&who).copied().unwrap_or_default();
+                if (told.may != may || told.asks) && self.since >= PAUSE {
+                    self.since = 0.0;
+                    requests.push(Request::MayDress { who, may });
+                }
+            }
+        }
         for (part, wants) in Part::ALL.into_iter().zip(&mut self.wants) {
             let Some(adjust) = *wants else { continue };
             let worn = things.worn(me, part);
@@ -112,6 +146,41 @@ pub(super) fn put_on(
         let kept = item_of(things, thing).and_then(|item| remembered.get(&(item, part as u8)));
         let adjust = kept.copied().unwrap_or_default();
         requests.push(Request::Wear { thing, part, adjust });
+    }
+}
+
+/// Puts what a hand holds onto `who`, who has to let this player: the first that is made to be worn, on a part that is free there.
+pub(super) fn dress(
+    things: &Things,
+    shown: &std::collections::BTreeMap<ThingId, Shown>,
+    me: PlayerId,
+    who: PlayerId,
+    hands: &mut [Grasp; 2],
+    requests: &mut Vec<Request>,
+) {
+    if !things.dressing.get(&who).is_some_and(|d| d.lets) {
+        return;
+    }
+    let held = (hands.iter_mut().zip(HANDS)).find_map(|(g, hand)| Some((g, wearable(things, shown, me, hand)?)));
+    let Some((g, (thing, part))) = held else {
+        return;
+    };
+    if matches!(things.all[&thing].spot, Spot::Held { waits: Some(_), .. }) {
+        return;
+    }
+    // What is made for a hand may go on either.
+    let other = match part {
+        Part::LeftHand => Some(Part::RightHand),
+        Part::RightHand => Some(Part::LeftHand),
+        _ => None,
+    };
+    let free = [Some(part), other]
+        .into_iter()
+        .flatten()
+        .find(|&p| things.worn(who, p).is_none());
+    if let Some(part) = free {
+        g.lets_go();
+        requests.push(Request::Dress { thing, who, part });
     }
 }
 

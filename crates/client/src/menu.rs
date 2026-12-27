@@ -5,6 +5,7 @@
 //! controller ticks when the pointer moves onto another sector and pulses on a press (ADR 0133); its ray and the hit
 //! are drawn (ADR 0145). Pages after that one hold what concerns voices ([`voice`], ADR 0172) and things ([`items`], ADR 0222).
 
+mod dressing;
 mod items;
 mod voice;
 
@@ -340,8 +341,11 @@ pub(crate) fn menu_system(
             .and_then(|e| q.get(e).ok()?.1.head())
             .unwrap_or(player.pos);
         let away = |i: &Island| length(sub(i.head().unwrap_or(i.origin.pos), own));
-        let others = q.iter().filter_map(|(_, i, remote)| Some((remote?.player, away(i))));
-        m.voice.open(&controls, others);
+        let others: Vec<_> = (q.iter())
+            .filter_map(|(_, i, remote)| Some((remote?.player, away(i))))
+            .collect();
+        m.voice.open(&controls, others.iter().copied());
+        m.items.open(controls.net.as_deref(), &others);
     }
     let Some((e, (shows, mut island, _))) = player.island.and_then(|e| Some((e, q.get_mut(e).ok()?))) else {
         return;
@@ -353,7 +357,8 @@ pub(crate) fn menu_system(
     if m.built != built {
         m.voice.release();
     }
-    let changed = m.items.refresh(toys.as_deref(), controls.net.as_deref());
+    let names = controls.names.as_deref();
+    let changed = m.items.refresh(toys.as_deref(), controls.net.as_deref(), names);
     if m.voice.refresh(&mut controls) || changed || m.built != built {
         let own = (shows.0.avatar.avatar()).and_then(|r| r.expressions.as_ref());
         let mut root = with_locomotion(
@@ -366,7 +371,8 @@ pub(crate) fn menu_system(
         );
         root.controls
             .extend(m.voice.build(first + LOCOMOTION as EntryIndex, &controls));
-        let items = (m.items).build(first + ITEMS, toys.as_deref(), controls.net.as_deref());
+        let (net, names) = (controls.net.as_deref(), controls.names.as_deref());
+        let items = (m.items).build(first + ITEMS, toys.as_deref(), net, names);
         root.controls.extend(items);
         if m.instance.is_some() {
             root.controls
@@ -400,6 +406,7 @@ pub(crate) fn menu_system(
     if !m.radial.is_open() {
         m.panel = None;
         m.voice.close();
+        m.items.close();
     }
     for &(p, v) in &m.writes {
         match p.checked_sub(first) {
@@ -452,7 +459,10 @@ pub(crate) fn menu_system(
                 let steer = if v != 0.0 { Steer::Hand } else { Steer::Head };
                 vr.iter_mut().for_each(|vr| vr.steer = steer);
             }
-            Some(ITEMS) => toys.iter_mut().for_each(|toys| items::apply(v, toys)),
+            Some(ITEMS) => {
+                let net = controls.net.as_deref();
+                toys.iter_mut().for_each(|toys| m.items.apply(v, toys, net));
+            }
             Some(p) if (p as usize) < LOCOMOTION => {
                 let (i, net) = ((p - ITEMS - 1) as usize, controls.net.as_deref());
                 toys.iter_mut().for_each(|toys| items::dial(i, v, toys, net));

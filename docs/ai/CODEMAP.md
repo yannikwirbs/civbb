@@ -114,6 +114,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
 - `src/look.rs`: Automatic eyes (design doc §7, ADR 0168): the system that lets every avatar blink and look at the nearest head in view,
 - `src/main.rs`: `civbb-client`: the client binary: the client itself with its start screen (without a command), a headless benchmark of N avatar islands (`bench`), a desktop
+- `src/menu/dressing.rs`: The menu's pages of dressing others (ADR 0244): one per player, to put on it what a hand holds, to ask it, and to let it or not.
 - `src/menu/items.rs`: The menu's page of the toy box (ADRs 0222, 0225): what the hands hold goes away or onto the body, what is worn comes off or is moved a
 - `src/menu/voice.rs`: The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
@@ -198,6 +199,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/start/rule.rs`: That the owner and a moderator of an instance do from its pages what the hub lets them (#318, ADR 0243).
 - `tests/start.rs`: The start screen with a real hub and node (#307, ADR 0229): from an invite code and a link into the instance by what a player
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
+- `tests/toys/dress.rs`: Dressing another (ADR 0244), by the menu: one asks, the other allows and withdraws, and only meanwhile does a hat go onto it.
 - `tests/toys/wear.rs`: Wearing things (ADR 0225): a hat fits every head for everybody, but isn't in its wearer's view; its wearer adjusts it, takes it off
 - `tests/toys.rs`: The toy box (ADRs 0217, 0222, 0225): the menu's Items page, on the desktop and in VR, puts things in front of the player, who takes
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
@@ -351,6 +353,7 @@ Internal deps: civbb-format, civbb-protocol
 - `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 - `src/dev.rs`: Development TLS: the node's self-signed certificate, kept in a file or fresh, and the client config that trusts one.
 - `src/door.rs`: Who comes in on a node of a hub (ADR 0204): checks each join token alone, without asking the hub, and takes it once.
+- `src/dressing.rs`: Who may put things on whom in one instance (ADR 0244): one asks, the other allows or refuses and can withdraw at any time. No
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 - `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 - `src/items.rs`: The items a node offers (ADR 0217): the packages in a folder, known by their heads; nothing of their content is read.
@@ -366,6 +369,7 @@ Internal deps: civbb-format, civbb-protocol
 - `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.
+- `tests/dressing.rs`: Putting things on another player over the network (ADR 0244): nothing lands without its leave, what was let is known again after
 - `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
@@ -808,6 +812,7 @@ Internal deps: none
 - `docs/adr/0241-shade-curves-follow-the-lit-colour.md`: 0241: The importer makes the shade's curves for animated colours
 - `docs/adr/0242-names-for-the-players-in-an-instance.md`: 0242: Names for the players in an instance
 - `docs/adr/0243-owner-and-moderator-pages.md`: 0243: The pages of an instance's owner and moderators
+- `docs/adr/0244-leave-to-dress-another.md`: 0244: Dressing another player takes that player's leave
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

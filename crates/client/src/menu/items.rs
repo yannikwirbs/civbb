@@ -3,11 +3,13 @@
 
 use civbb_format::expressions::{Control, ControlKind, Menu};
 use civbb_format::state::EntryIndex;
-use civbb_protocol::AvatarId;
 use civbb_protocol::thing::{Item, Part};
+use civbb_protocol::{AvatarId, PlayerId};
 
 use super::control;
+use super::dressing::Others;
 use crate::net::Network;
+use crate::net::names::Names;
 use crate::toys::Toys;
 use crate::toys::wear::{self, DIALS};
 
@@ -17,11 +19,13 @@ const CONTROLS: usize = 7;
 const LETTERS: usize = 32;
 
 // The values of the page's one entry; those up to the number of items make one.
-const PUT_AWAY: u8 = 101;
-const CLEAR: u8 = 102;
-const PUT_ON: u8 = 103;
+const PUT_AWAY: u16 = 101;
+const CLEAR: u16 = 102;
+const PUT_ON: u16 = 103;
 /// From here on, taking off what the parts wear.
-const TAKE_OFF: u8 = 104;
+const TAKE_OFF: u16 = 104;
+/// From here on, the buttons of the other players' pages.
+const OTHERS: u16 = 200;
 
 /// Entries after that one: how what each part wears sits.
 pub(super) const SITS: usize = Part::ALL.len() * DIALS;
@@ -37,8 +41,9 @@ const NAMES: [&str; DIALS] = [
 ];
 
 /// What the page was built for: the list of items by its count, how many of them the folder names, whether there is room for more,
-/// whether this player is a host, whether a hand holds something to put on, and which item each part wears.
-type Built = (u32, usize, bool, bool, bool, [Option<u8>; 6]);
+/// whether this player is a host, whether a hand holds something to put on, which item each part wears, and whether somebody asks
+/// to dress this player.
+type Built = (u32, usize, bool, bool, bool, [Option<u8>; 6], bool);
 
 fn part_name(part: Part) -> &'static str {
     match part {
@@ -55,28 +60,62 @@ fn part_name(part: Part) -> &'static str {
 #[derive(Default)]
 pub(super) struct Page {
     built: Option<Built>,
+    others: Others,
 }
 
 impl Page {
+    /// Lists `others`, with how far away each is, for a menu that opens now.
+    pub fn open(&mut self, net: Option<&Network>, others: &[(PlayerId, f32)]) {
+        self.others.open(net, others);
+        self.built = None;
+    }
+
+    /// The menu is closed.
+    pub fn close(&mut self) {
+        self.others.close();
+    }
+
     /// Whether the page has to be built again.
-    pub fn refresh(&mut self, toys: Option<&Toys>, net: Option<&Network>) -> bool {
+    pub fn refresh(&mut self, toys: Option<&Toys>, net: Option<&Network>, names: Option<&Names>) -> bool {
+        let listed = toys.is_some_and(|toys| self.others.refresh(toys, net, names));
         let built = toys.and_then(|toys| {
             let things = toys.things(net)?;
             let worn = Part::ALL.map(|part| Some(things.all[&things.worn(things.you?, part)?].item));
             let ready = toys.wearable(net);
-            Some((things.lists, toys.known(), things.full(), things.host, ready, worn))
+            // Whom the player has not answered.
+            let asks = net.is_some_and(|n| {
+                things
+                    .dressing
+                    .iter()
+                    .any(|(who, d)| d.asks && n.players.get(who).is_some_and(|r| toys.decided(*who, r.who).is_none()))
+            });
+            Some((
+                things.lists,
+                toys.known(),
+                things.full(),
+                things.host,
+                ready,
+                worn,
+                asks,
+            ))
         });
-        std::mem::replace(&mut self.built, built) != built
+        std::mem::replace(&mut self.built, built) != built || listed
     }
 
     /// The page's control for the root, its entry `entry`; `None` where there are no items.
-    pub fn build(&self, entry: EntryIndex, toys: Option<&Toys>, net: Option<&Network>) -> Option<Control> {
+    pub fn build(
+        &self,
+        entry: EntryIndex,
+        toys: Option<&Toys>,
+        net: Option<&Network>,
+        names: Option<&Names>,
+    ) -> Option<Control> {
         let toys = toys?;
         let things = toys.things(net).filter(|t| !t.items.is_empty())?;
-        let button = |name: &str, value: u8| control(name, ControlKind::Button, Some(entry), f32::from(value));
+        let button = |name: &str, value: u16| control(name, ControlKind::Button, Some(entry), f32::from(value));
         let sub = |name: &str, controls| control(name, ControlKind::SubMenu(Menu { controls }), None, 0.0);
         // The same controls whatever is worn, so that none moves away under the pointer.
-        let (_, _, _, _, ready, worn) = self.built?;
+        let (_, _, _, _, ready, worn, asks) = self.built?;
         let parts = Part::ALL.iter().zip(worn).enumerate().map(|(p, (part, worn))| {
             let item = worn.and_then(|i| Some((things.items.get(usize::from(i))?, i + 1)));
             let what = worn.map(|_| item.map_or("?".into(), |(item, i)| label(toys, item, i)));
@@ -85,7 +124,7 @@ impl Page {
                 sub_parameters: vec![Some(entry + (1 + p * DIALS + k) as EntryIndex)],
                 ..control(name, ControlKind::RadialPuppet, None, 0.0)
             });
-            let off = button("Take off", TAKE_OFF + p as u8);
+            let off = button("Take off", TAKE_OFF + p as u16);
             sub(&name, std::iter::once(off).chain(dials).collect())
         });
         let put_on = if ready {
@@ -93,37 +132,42 @@ impl Page {
         } else {
             "Put on what I hold (nothing to wear)"
         };
-        let wear = sub("Wear", std::iter::once(button(put_on, PUT_ON)).chain(parts).collect());
+        let others = self.others.build(names, ready, |name, b| button(name, OTHERS + b));
+        let wear = std::iter::once(button(put_on, PUT_ON)).chain(parts).chain([others]);
+        let wear = sub("Wear", wear.collect());
         let clear = things.host.then(|| button("Clear all", CLEAR));
-        let items = things.items.iter().zip(1..PUT_AWAY);
+        let items = things.items.iter().zip(1u8..);
         let controls: Vec<Control> = std::iter::once(button("Put away what I hold", PUT_AWAY))
             .chain([wear])
             .chain(clear)
-            .chain(items.map(|(item, i)| button(&label(toys, item, i), i)))
+            .chain(items.map(|(item, i)| button(&label(toys, item, i), u16::from(i))))
             .collect();
         // The last page first, as each holds the next.
         let page = controls.chunks(CONTROLS).rev().fold(Vec::new(), |further, page| {
             let more = (!further.is_empty()).then(|| sub("More", further));
             page.iter().cloned().chain(more).collect()
         });
-        let name = if things.full() {
+        let name = if asks {
+            "Items (somebody asks to dress you)"
+        } else if things.full() {
             "Items (no room for more)"
         } else {
             "Items"
         };
         Some(sub(name, page))
     }
-}
 
-/// Notes in `toys` what value `v` of the page's entry asks for.
-pub(super) fn apply(v: f32, toys: &mut Toys) {
-    match v as u8 {
-        0 => {}
-        PUT_AWAY => toys.wishes.put_away = true,
-        CLEAR => toys.wishes.clear = true,
-        PUT_ON => toys.put_on(),
-        i if i >= TAKE_OFF => toys.wishes.take_off = Part::ALL.get(usize::from(i - TAKE_OFF)).copied(),
-        i => toys.make(i - 1),
+    /// Notes in `toys` what value `v` of the page's entry asks for.
+    pub fn apply(&self, v: f32, toys: &mut Toys, net: Option<&Network>) {
+        match v as u16 {
+            0 => {}
+            PUT_AWAY => toys.wishes.put_away = true,
+            CLEAR => toys.wishes.clear = true,
+            PUT_ON => toys.put_on(),
+            b if b >= OTHERS => self.others.apply(b - OTHERS, toys, net),
+            i if i >= TAKE_OFF => toys.wishes.take_off = Part::ALL.get(usize::from(i - TAKE_OFF)).copied(),
+            i => toys.make(i as u8 - 1),
+        }
     }
 }
 

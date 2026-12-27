@@ -52,7 +52,7 @@ pub(crate) struct Controls<'w> {
     sounds: Option<ResMut<'w, AvatarSounds>>,
     devices: Option<ResMut<'w, Devices>>,
     pub net: Option<Res<'w, Network>>,
-    names: Option<Res<'w, Names>>,
+    pub names: Option<Res<'w, Names>>,
 }
 
 impl Controls<'_> {

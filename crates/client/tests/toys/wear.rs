@@ -79,7 +79,7 @@ fn one_hat_sits_on_a_small_and_on_a_large_head_for_others() {
         let holds = |r: &Runtime| matches!(things(r)[0].spot, Spot::Held { by, .. } if by == who);
         until(r, "it is in the hand", |r| holds(r[k]));
         open_wear(r[k], 4);
-        press(r[k], 7, 0);
+        press(r[k], 8, 0);
         toggle(r[k]);
         until(r, "it is worn", |r| {
             r.iter()
@@ -96,7 +96,7 @@ fn one_hat_sits_on_a_small_and_on_a_large_head_for_others() {
 
     // A takes it off: it lies in front of A as large as it was made, and B puts it on.
     open_wear(&mut a, 4);
-    press(&mut a, 7, 1);
+    press(&mut a, 8, 1);
     press(&mut a, 8, 0);
     toggle(&mut a);
     until(&mut [&mut a, &mut b], "B could take it", |r| {
@@ -176,7 +176,7 @@ fn the_wearer_adjusts_a_hat_and_does_not_see_it_but_in_the_mirror() {
         pass(&mut runtime, 0.5);
     }
     open_wear(&mut runtime, 6);
-    press(&mut runtime, 7, 0);
+    press(&mut runtime, 8, 0);
     runtime.step(DT);
     let spots = |r: &Runtime| things(r).iter().map(|t| t.spot).collect::<Vec<_>>();
     let as_made = Adjust::default();
@@ -216,7 +216,7 @@ fn the_wearer_adjusts_a_hat_and_does_not_see_it_but_in_the_mirror() {
 
     // The page of the head: off, sideways, up, forward, tilt, turn, lean, size. A dial follows the pointer until the next press.
     let before = shown(&mut runtime, hat);
-    press(&mut runtime, 7, 1);
+    press(&mut runtime, 8, 1);
     let ring = Ring::new(SCREEN);
     let dial = |runtime: &mut Runtime, i: usize, value: f32| {
         press(runtime, 8, i);
@@ -262,7 +262,7 @@ fn the_wearer_adjusts_a_hat_and_does_not_see_it_but_in_the_mirror() {
     take(&mut runtime, 0);
     pass(&mut runtime, 0.5);
     open_wear(&mut runtime, 6);
-    press(&mut runtime, 7, 0);
+    press(&mut runtime, 8, 0);
     runtime.step(DT);
     let now = spots(&runtime);
     assert!(matches!(now[0], Spot::Lying(_)), "{now:?}");
@@ -287,7 +287,7 @@ fn what_is_not_made_to_be_worn_stays_in_the_hand() {
     runtime.step(DT);
     take(&mut runtime, 1);
     open_wear(&mut runtime, 4);
-    press(&mut runtime, 7, 0);
+    press(&mut runtime, 8, 0);
     pass(&mut runtime, 1.5);
     assert!(matches!(things(&runtime)[0].spot, Spot::Held { .. }));
 }

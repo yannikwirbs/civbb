@@ -821,6 +821,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   `reach_system` (`PosesIn`, after the player's and headset's): a `Grasp` per hand with what it wants, the target, put down (ray down),
   spawn in front. `toys/arm.rs`: `arms_system` after it raises the arm that holds something
   (`Island::reach`), only without `Trackers`. `toys/shape.rs`: grip for a hand of any size. `toys/marks.rs`: rings, drawn by the overlay in world space.
+  Dressing another (ADR 0244): `net::things::Dressing` per player in `Things::dressing` is what the node says; `toys/wear.rs` `Dresser`
+  keeps what the player decided about each and sends `MayDress` until the node agrees, while that player is there. `wear::dress` puts
+  on; the menu is Items > Wear > Others (`menu/dressing.rs`, one page of four buttons per player), and the root's Items entry says who
+  asks. Test `tests/toys/dress.rs`.
   Worn things (ADR 0225): `body.rs` measures an avatar's parts once at rest (`Model`; rays against the visible triangles of the head, chest and
   hips, medians so that hair and ears don't count), `Island::part(Part)` has them after a step (width as the scale), `toys/wear.rs`: `worn` (item
   on part), `put_on`, `Dresser` (dials, a request every 0.3 s until the node has it). `Toys::remembered` has how each item was dialled per

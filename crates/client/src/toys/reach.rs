@@ -213,7 +213,16 @@ pub(crate) fn reach_system(
             let place = off(thing);
             requests.push(Request::PutDown { thing, place });
         }
-        dresser.ask(things, me, dt.0, requests);
+        if let Some(who) = wishes.dress {
+            wear::dress(things, shown, me, who, hands, requests);
+        }
+        if let Some(who) = wishes.ask {
+            requests.push(Request::AskToDress { who });
+        }
+        if let Some((who, identity, may)) = wishes.lets {
+            dresser.decide(who, identity, may);
+        }
+        dresser.ask(things, net.map(|n| &n.players), me, dt.0, requests);
         if wishes.put_away {
             for (g, hand) in hands.iter_mut().zip(HANDS) {
                 if let Some(thing) = things.held(me, hand) {

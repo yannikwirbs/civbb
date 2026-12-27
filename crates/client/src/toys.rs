@@ -17,7 +17,7 @@ use civbb_core::math::{Pose, add, nlerp, scale, sub};
 use civbb_core::schedule::Dt;
 use civbb_core::{Counters, jobs};
 use civbb_protocol::thing::{Adjust, Hand, Item, MAX_ITEMS, Part, Spot, ThingId};
-use civbb_protocol::{AvatarId, PlayerId};
+use civbb_protocol::{AvatarId, Identity, PlayerId};
 
 use crate::controller::GRAVITY;
 use crate::extract::Camera;
@@ -70,6 +70,12 @@ pub(crate) struct Wishes {
     pub put_on: bool,
     /// Off with what this part wears.
     pub take_off: Option<Part>,
+    /// Onto this player with what a hand holds.
+    pub dress: Option<PlayerId>,
+    /// Ask this player to let it be dressed.
+    pub ask: Option<PlayerId>,
+    /// Let this player, who is that one, dress this one or not.
+    pub lets: Option<(PlayerId, Identity, bool)>,
 }
 
 /// A thing as it is shown.
@@ -143,6 +149,26 @@ impl Toys {
     /// Takes off what is worn on `part`, at the next frame.
     pub fn take_off(&mut self, part: Part) {
         self.wishes.take_off = Some(part);
+    }
+
+    /// Puts what a hand holds onto `who`, if it lets this player, at the next frame.
+    pub fn dress(&mut self, who: PlayerId) {
+        self.wishes.dress = Some(who);
+    }
+
+    /// Asks `who` for leave to dress it, at the next frame.
+    pub fn ask_to_dress(&mut self, who: PlayerId) {
+        self.wishes.ask = Some(who);
+    }
+
+    /// Lets `who`, known as `identity`, put things on this player, or no more, from the next frame on.
+    pub fn let_dress(&mut self, who: PlayerId, identity: Identity, may: bool) {
+        self.wishes.lets = Some((who, identity, may));
+    }
+
+    /// What the player decided about `who`, if anything.
+    pub(crate) fn decided(&self, who: PlayerId, identity: Identity) -> Option<bool> {
+        self.dresser.decided(who, identity)
     }
 
     /// The things there are: the node's, else, without a node, this client's own.

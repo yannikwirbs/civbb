@@ -162,6 +162,17 @@ pub enum Event {
     /// Whether nobody hears this player any more, or everybody again: the instance's owner or a moderator says so (ADR 0233). After
     /// [`Event::Joined`] everybody does until told otherwise.
     Muted(bool),
+    /// All there is about dressing between this player and `who` (ADR 0244), from this player's side.
+    Dressing {
+        /// The other player.
+        who: PlayerId,
+        /// It asks to dress this one, which has not answered.
+        asks: bool,
+        /// It lets this one dress it.
+        lets: bool,
+        /// This one lets it.
+        may: bool,
+    },
     /// The connection was lost, and why, or could not be made. It is tried again until [`Event::Joined`] or
     /// [`Event::Ended`] follows.
     Lost(String),
@@ -817,6 +828,9 @@ async fn relay(
                 }
                 ServerControl::Muted { muted } => {
                     let _ = events.send(Event::Muted(muted)).await;
+                }
+                ServerControl::Dressing { who, asks, lets, may } => {
+                    let _ = events.send(Event::Dressing { who, asks, lets, may }).await;
                 }
                 other => return Err(End::Over(format!("node sent {other:?} after the join"))),
             },

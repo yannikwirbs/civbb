@@ -2,6 +2,7 @@
 //! them into either hand, where they stay while it walks, and puts them down; through a node one player hands a thing to another,
 //! and who joins later sees it there; what is not in the folder is a plain box. Wearing is in `wear`.
 
+mod dress;
 mod wear;
 
 use std::path::{Path, PathBuf};
