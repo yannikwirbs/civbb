@@ -46,3 +46,5 @@ Read by the coordinator of a sprint.
   crates, `hub` too, and for loops over sector numbers, not only `press(`) (#300).
 - An issue with new classes, a file rewriter, a test case and a comparison over 13 avatars is two briefs: its worker passed its context limit after
   reading and the first part (#217). Count what the brief asks for, not only whether the design is clear.
+- Data questions first, in the coordinator's hands: a table of guids and a fit of sizes over the local avatars, both checked before the brief, turned the half of #217
+  that had cost a handoff into eight minutes of a worker (session 81).
