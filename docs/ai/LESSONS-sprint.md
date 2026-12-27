@@ -25,3 +25,5 @@ Read by the coordinator of a sprint.
   before a worker had started (session 70). Review large diffs by their design, state and glue; leave out tests, golden files and what the report covers.
 - Briefs with places, signatures, a test to copy and the traps (about 110 lines) took two workers on Sonnet through three issues and a half without a failed try
   (session 71). Reading for them and for the next issues filled the coordinator's context to 250 k: read for a third issue only if a worker is to start on it.
+- Git Bash's `tail -2` refuses two files ("option used in invalid context"), and in an `&&` chain nothing after it runs: `tail -n 2`, one file each (session 72).
+- Whoever waits for a cherry-pick looks for its files, not for `#N` in the subject: a worker's subject may lack the number (session 72).

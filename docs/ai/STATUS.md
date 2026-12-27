@@ -15,11 +15,11 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 7 and format 39 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #308, second half: choosing the avatar** (ADR 0240). Design, places, tests and traps are its last two comments; one worker. After it #318 (buttons
-for moderators). **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may add to wire 7 and format 39 while no zip with them is out.
-In the pipeline: **#321** (clips on `_Color` leave the shaded side behind; the way is in the issue, needs parity). Smaller: #316, #310.
+**Then #322** (names for the players in an instance: hub, library, voice menu; ADR 0242), **then #318** (buttons for moderators, needs #322). The
+design of #318 is in its comments. Both in one sprint, one after the other; #204 needs #322 too. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may add to wire 7 and format 39 while no zip with them is out.
+Smaller: #316, #310.
 Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
-98 and 87 s (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
+98, 87, 126 (beside a parity run) and 91 s (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -39,7 +39,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 ## Now
 
 - The hub has instance types, kick, ban, lock (ADR 0226), friends' presence (ADR 0228) and removes accounts from nodes (ADR 0223). The client's
-  start screen signs in, opens, enters and leaves instances (ADR 0229); friends have their pages there (ADR 0239); avatars and moderation have no interface yet (#308, #318). Update nodes together with the hub.
+  start screen signs in, opens, enters and leaves instances (ADR 0229); friends have their pages there (ADR 0239), and so has the choice of
+  the avatar (ADR 0240); moderation has no interface yet (#318). Update nodes together with the hub.
 - M1.1 to M1.3 code done (#195 open in M1.3). M1.4 code done, waiting for the owner. M1.5 done.
 - The December review (`docs/ai/reviews/2026-12-review.md`) reordered Phase 1: ADRs 0149 to 0151, issues #201 to #212.
 - Direction (ADRs 0152, 0153): creators compile, the hub checks and signs; spikes #213 (UdonSharp) and #214 (Quest) come
@@ -47,7 +48,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s71-320` (equal to s70-315 in every view).
+  Last full run: `corpus/local/unity-ref/scores/s72-321` (equal to s71-320 in every view).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -106,6 +107,10 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     an invite code, open an instance, Escape, copy the link, follow it with the other, leave. Are the words clear? With `--xr`: the panel, the trigger, "Paste".
     Not tried yet in a window, in a headset or from the packed zip.
   - Friends (#308): the paragraph "Friends" in `crates/hub/README.md` with two clients: ask, accept, go there, hide. With `--xr` the same pages on the panel.
+  - Choosing the avatar (#308): `civbb upload` two avatars, then the paragraph "Avatars" in `crates/hub/README.md`: choose one, go in, change it inside while
+    a second client watches, restart: still worn. How long does the first load take? With `--xr` on the panel.
+  - Colour toggles (#321): export a lilToon or Poiyomi avatar with a colour toggle or dial again: the shaded side changes with the lit one. No avatar in
+    `corpus/local` shows it, so only tests have seen it.
   - Kept things (#317, #155, #319): wear a hat, turn its dials, take it off, restart, put it on: as before. With a gamepad: menu, Locomotion, "Snap
     turning", restart. "Reset avatar" there undoes toggles. In the headset with body trackers: calibrate, restart, the body fits without calibrating.
   - Hub (#274): two accounts meet by an invite link; the steps are in `crates/hub/README.md` and `examples/visit.rs`. Then (#275) `civbb upload`
@@ -130,10 +135,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-26 (69): eleventh sprint, stopped by the usage limit: #306 (ADR 0230), #312 (ADR 0231), #313 (ADR 0233, protocol 7) are on `main`; #307 and #315 are finished
-  on their branches. Then the loop was changed (ADR 0236): the coordinator reads and briefs, workers run on Sonnet, three tries and a fresh agent takes over,
-  nothing new starts from 80 % of the usage limit (ADR 0237), workers gate quickly and tests share slots (ADR 0238).
 - 2026-12-26 (70): twelfth sprint, without workers: reviewed and merged what the eleventh left, #307 (start screen, ADR 0229) and #315 (UTS2's and lilToon's shades,
   ADR 0232; parity equal). Reading for the next issues filled the context, so their designs are comments on #308 and #317. Next: #202 by the owner, those two.
 - 2026-12-26 (71): thirteenth sprint, four issues closed by two workers and the coordinator: #317, #155, #319 (ADR 0235), #320 (parity equal); of #308 the
   friends' half (ADR 0239). Filed #321. No try was lost, no brief lacked anything. Next: #202 by the owner, #308's second half.
+- 2026-12-27 (72): fourteenth sprint, two issues closed by two workers: #308 with the choice of the avatar (ADR 0240), #321 (ADR 0241, parity equal in all 928 views,
+  so no recorded state shows it). Filed #322, which #318 needs first. No failed try. Next: #202 by the owner, #322, #318.
