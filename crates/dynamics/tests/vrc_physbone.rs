@@ -185,6 +185,7 @@ impl Case {
             max_squish: g("maxSquish"),
             allow_grab: false,
             allow_posing: false,
+            touch: Default::default(),
             outputs: Default::default(),
         };
         Document {
@@ -192,6 +193,7 @@ impl Case {
             dynamics: Dynamics {
                 chains: vec![chain],
                 colliders,
+                global: Vec::new(),
             },
             ..Document::default()
         }

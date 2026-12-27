@@ -15,6 +15,27 @@ pub struct Dynamics {
     pub chains: Vec<Chain>,
     /// Colliders chains can reference.
     pub colliders: Vec<Collider>,
+    /// The avatar's hands and fingers, which push the chains that let them ([`Chain::touch`], ADR 0256): spheres and
+    /// capsules.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub global: Vec<Collider>,
+}
+
+/// Whose global colliders push a chain, besides the colliders it names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Touch {
+    /// The avatar's own.
+    pub own: bool,
+    /// Other avatars'.
+    pub others: bool,
+}
+
+impl Touch {
+    /// Neither: only the chain's own colliders push it.
+    pub fn is_none(&self) -> bool {
+        !self.own && !self.others
+    }
 }
 
 /// A value scaled along the chain by an optional curve over normalised depth (0 at root, 1 at tip).
@@ -73,6 +94,9 @@ pub struct Chain {
     pub radius: Graded,
     /// Indices into [`Dynamics::colliders`].
     pub colliders: Vec<u32>,
+    /// Whose hands push it too.
+    #[serde(default, skip_serializing_if = "Touch::is_none")]
+    pub touch: Touch,
     /// Allowed stretch as a fraction of bone length.
     pub max_stretch: Graded,
     /// Allowed squish as a fraction of bone length.

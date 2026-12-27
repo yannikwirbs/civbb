@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::animator::{BlendTree, BlendTreeKind, ChildMotion, Condition, ConditionMode, Mask, Motion};
-use crate::dynamics::{ContactShape, Graded, Limit, Shape};
+use crate::dynamics::{Collider, ContactShape, Dynamics, Graded, Limit, Shape, Touch};
 use crate::face::ShapeBind;
 use crate::testutil::sample_avatar;
 
@@ -188,4 +188,38 @@ fn many_bones_and_muscle_frames_are_refused_at_once() {
         h.bones = vec![h.bones[0]; 50_000];
         h.muscle_frames = vec![h.muscle_frames[0].clone(); 50_000];
     });
+}
+
+#[test]
+fn hands_are_capped_spheres_and_capsules_and_add_no_bytes_when_absent() {
+    let a = sample_avatar();
+    let json = serde_json::to_string(&a.dynamics).expect("serialises");
+    assert!(!json.contains("global") && !json.contains("touch"), "{json}");
+
+    let mut a = sample_avatar();
+    let hand = Collider {
+        shape: Shape::Sphere { radius: 0.05 },
+        inside: false,
+        ..a.dynamics.colliders[0].clone()
+    };
+    a.dynamics.global = vec![hand.clone(); Caps::default().global_colliders];
+    a.dynamics.chains[0].touch = Touch {
+        own: true,
+        others: false,
+    };
+    validate(&a, &Caps::default(), |_| true).expect("sixteen hands");
+    let back: Dynamics = serde_json::from_str(&serde_json::to_string(&a.dynamics).expect("serialises")).expect("reads");
+    assert_eq!(back, a.dynamics);
+
+    let many = vec![hand.clone(); Caps::default().global_colliders + 1];
+    refused("dynamics.global", "exceeds cap", |a| a.dynamics.global = many);
+    let one = |change: fn(&mut Collider)| {
+        let mut c = hand.clone();
+        change(&mut c);
+        move |a: &mut Document| a.dynamics.global = vec![c]
+    };
+    refused("global[0]", "out of range", one(|c| c.node = 40));
+    refused("global[0]", "", one(|c| c.position[0] = f32::NAN));
+    refused("global[0]", "not a sphere or capsule", one(|c| c.shape = Shape::Plane));
+    refused("global[0]", "not a sphere or capsule", one(|c| c.inside = true));
 }

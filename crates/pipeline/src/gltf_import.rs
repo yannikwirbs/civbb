@@ -247,7 +247,8 @@ fn unit_rotations(a: &mut Document) {
     let volumes = (contacts.senders.iter_mut().map(|s| &mut s.volume))
         .chain(contacts.receivers.iter_mut().map(|r| &mut r.volume))
         .map(|v| &mut v.rotation);
-    let colliders = a.dynamics.colliders.iter_mut().map(|c| &mut c.rotation);
+    let colliders = a.dynamics.colliders.iter_mut().chain(&mut a.dynamics.global);
+    let colliders = colliders.map(|c| &mut c.rotation);
     let constraints = (a.constraints.iter_mut())
         .flat_map(|c| std::iter::once(&mut c.rest).chain(c.sources.iter_mut().map(|s| &mut s.offset)))
         .map(|t| &mut t.rotation);

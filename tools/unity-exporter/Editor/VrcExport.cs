@@ -331,18 +331,19 @@ namespace Civbb.Exporter
                     var ignore = P(so, "ignoreTransforms");
                     var ignored = Enumerable.Range(0, ignore.arraySize)
                         .Select(i => node(ignore.GetArrayElementAtIndex(i).objectReferenceValue as Transform)).Where(i => i >= 0);
+                    // The listed colliders count whatever `allowCollision` says; it rules the hands alone (ADR 0256).
                     var used = new List<int>();
-                    if (EnumName(P(so, "allowCollision")) != "False")
+                    var list = P(so, "colliders");
+                    for (int i = 0; i < list.arraySize; i++)
                     {
-                        var list = P(so, "colliders");
-                        for (int i = 0; i < list.arraySize; i++)
+                        if (list.GetArrayElementAtIndex(i).objectReferenceValue is Component col && colliderIndex.TryGetValue(col, out int k))
                         {
-                            if (list.GetArrayElementAtIndex(i).objectReferenceValue is Component col && colliderIndex.TryGetValue(col, out int k))
-                            {
-                                used.Add(k);
-                            }
+                            used.Add(k);
                         }
                     }
+                    var allow = EnumName(P(so, "allowCollision"));
+                    bool own = allow == "True" || (allow == "Other" && P(so, "collisionFilter.allowSelf").boolValue);
+                    bool others = allow == "True" || (allow == "Other" && P(so, "collisionFilter.allowOthers").boolValue);
                     string G(string field) => Graded(so, field);
                     var rotation = Euler(P(so, "limitRotation").vector3Value);
                     string limit;
@@ -361,7 +362,7 @@ namespace Civbb.Exporter
                         $"\"pull\":{G("pull")},\"spring\":{G("spring")},\"stiffness\":{G("stiffness")},\"gravity\":{G("gravity")}," +
                         $"\"gravity_falloff\":{G("gravityFalloff")},\"immobile\":{G("immobile")}," +
                         $"\"immobile_type\":\"{EnumName(P(so, "immobileType"))}\",\"limit\":{limit},\"radius\":{G("radius")}," +
-                        $"\"colliders\":[{string.Join(",", used)}],\"max_stretch\":{G("maxStretch")},\"max_squish\":{G("maxSquish")}," +
+                        $"\"colliders\":[{string.Join(",", used)}],\"touch\":{{\"own\":{Bool(own)},\"others\":{Bool(others)}}},\"max_stretch\":{G("maxStretch")},\"max_squish\":{G("maxSquish")}," +
                         $"\"allow_grab\":{Bool(EnumName(P(so, "allowGrabbing")) != "False")}," +
                         $"\"allow_posing\":{Bool(EnumName(P(so, "allowPosing")) != "False")}," +
                         $"\"parameter\":{(string.IsNullOrEmpty(parameter) ? "null" : Str(parameter))}}}");
@@ -371,10 +372,21 @@ namespace Civbb.Exporter
                     Skip("PhysBone (unknown fields)");
                 }
             }
-            notes.Add($"{chains.Count} PhysBones ({v11} version 1.1), {colliders.Count} colliders");
-            return chains.Count + colliders.Count > 0
-                ? $"{{\"chains\":[{string.Join(",", chains)}],\"colliders\":[{string.Join(",", colliders)}]}}" : null;
+            // The hands and fingers, which push every PhysBone that lets them (ADR 0256).
+            var global = StandardColliders()
+                .Where(c => (c.field.StartsWith("hand") || c.field.StartsWith("finger")) && c.node >= 0 && c.radius > 0)
+                .Select(c => $"{{\"node\":{c.node},\"shape\":{Round(c.radius, c.height)},\"position\":{Vec(c.position)}," +
+                    $"\"rotation\":{Quat(c.rotation)},\"inside\":false}}")
+                .ToList();
+            notes.Add($"{chains.Count} PhysBones ({v11} version 1.1), {colliders.Count} colliders, {global.Count} hand colliders");
+            return chains.Count + colliders.Count + global.Count > 0
+                ? $"{{\"chains\":[{string.Join(",", chains)}],\"colliders\":[{string.Join(",", colliders)}]," +
+                    $"\"global\":[{string.Join(",", global)}]}}" : null;
         }
+
+        /// A sphere, or with a height a capsule.
+        static string Round(float r, float h) =>
+            h > 0 ? $"{{\"Capsule\":{{\"radius\":{Num(r)},\"height\":{Num(h)}}}}}" : $"{{\"Sphere\":{{\"radius\":{Num(r)}}}}}";
 
         /// A PhysBone value and its curve over depth, sampled at nine points (VRChat multiplies the value by it).
         static string Graded(SerializedObject so, string field)
@@ -440,52 +452,71 @@ namespace Civbb.Exporter
                 ? $"{{\"senders\":[{string.Join(",", senders)}],\"receivers\":[{string.Join(",", receivers)}]}}" : null;
         }
 
-        /// The descriptor's standard colliders as senders with VRChat's body-part tags (ADR 0061). Automatic ones are
-        /// computed by the SDK's own `UpdateAutoColliders` (by reflection) first; disabled ones and those whose most
+        /// The descriptor's standard colliders as senders with VRChat's body-part tags (ADR 0061); those whose most
         /// specific tag an author's sender already carries are left out.
         IEnumerable<string> StandardSenders(List<string> authored)
         {
+            foreach (var c in StandardColliders())
+            {
+                if (authored.Any(s => s.Contains(Str(c.tags[c.tags.Length - 1]))))
+                {
+                    continue;
+                }
+                if (c.node < 0 || c.radius <= 0)
+                {
+                    Skip("standard collider (no bone)");
+                    continue;
+                }
+                yield return $"{{\"volume\":{{\"node\":{c.node},\"shape\":{Round(c.radius, c.height)},\"position\":{Vec(c.position)}," +
+                    $"\"rotation\":{Quat(c.rotation)}}},\"tags\":[{string.Join(",", c.tags.Select(Str))}],\"local_only\":false}}";
+            }
+        }
+
+        List<(string field, string[] tags, int node, float radius, float height, Vector3 position, Quaternion rotation)> standard;
+
+        /// The descriptor's standard colliders that are not disabled. Automatic ones are computed by the SDK's own
+        /// `UpdateAutoColliders` (by reflection), once.
+        List<(string field, string[] tags, int node, float radius, float height, Vector3 position, Quaternion rotation)> StandardColliders()
+        {
+            if (standard != null)
+            {
+                return standard;
+            }
+            standard = new List<(string, string[], int, float, float, Vector3, Quaternion)>();
             if (descriptor == null)
             {
-                yield break;
+                return standard;
             }
             var update = descriptor.targetObject.GetType().GetMethod("UpdateAutoColliders", Type.EmptyTypes);
             if (update == null)
             {
                 Skip("standard colliders (no UpdateAutoColliders)");
-                yield break;
+                return standard;
             }
             update.Invoke(descriptor.targetObject, null);
             descriptor.Update();
-            var colliders = new List<(string field, string[] tags)> { ("head", new[] { "Head" }), ("torso", new[] { "Torso" }) };
+            var fields = new List<(string field, string[] tags)> { ("head", new[] { "Head" }), ("torso", new[] { "Torso" }) };
             foreach (var side in new[] { "L", "R" })
             {
-                colliders.Add(("hand" + side, new[] { "Hand", "Hand" + side }));
-                colliders.Add(("foot" + side, new[] { "Foot", "Foot" + side }));
+                fields.Add(("hand" + side, new[] { "Hand", "Hand" + side }));
+                fields.Add(("foot" + side, new[] { "Foot", "Foot" + side }));
                 foreach (var finger in new[] { "Index", "Middle", "Ring", "Little" })
                 {
-                    colliders.Add(($"finger{finger}{side}", new[] { "Finger", "Finger" + side, "Finger" + finger, $"Finger{finger}{side}" }));
+                    fields.Add(($"finger{finger}{side}", new[] { "Finger", "Finger" + side, "Finger" + finger, $"Finger{finger}{side}" }));
                 }
             }
-            foreach (var (field, tags) in colliders)
+            foreach (var (field, tags) in fields)
             {
                 var c = descriptor.FindProperty("collider_" + field);
-                if (c == null || EnumName(P(c, "state")) == "Disabled"
-                    || authored.Any(s => s.Contains(Str(tags[tags.Length - 1]))))
+                if (c == null || EnumName(P(c, "state")) == "Disabled")
                 {
                     continue;
                 }
-                int n = node(P(c, "transform").objectReferenceValue as Transform);
-                float r = P(c, "radius").floatValue, h = P(c, "height").floatValue;
-                if (n < 0 || r <= 0)
-                {
-                    Skip("standard collider (no bone)");
-                    continue;
-                }
-                string shape = h > 0 ? $"{{\"Capsule\":{{\"radius\":{Num(r)},\"height\":{Num(h)}}}}}" : $"{{\"Sphere\":{{\"radius\":{Num(r)}}}}}";
-                yield return $"{{\"volume\":{{\"node\":{n},\"shape\":{shape},\"position\":{Vec(P(c, "position").vector3Value)}," +
-                    $"\"rotation\":{Quat(P(c, "rotation").quaternionValue)}}},\"tags\":[{string.Join(",", tags.Select(Str))}],\"local_only\":false}}";
+                standard.Add((field, tags, node(P(c, "transform").objectReferenceValue as Transform),
+                    P(c, "radius").floatValue, P(c, "height").floatValue, P(c, "position").vector3Value,
+                    P(c, "rotation").quaternionValue));
             }
+            return standard;
         }
 
         /// VRChat constraints as format `Constraint` JSON with their options (ADR 0040).

@@ -16,12 +16,17 @@ PhysBone parameters. Schema: [`schema/CIVBB_dynamics.schema.json`](schema/CIVBB_
     length).
   - `limit`: `none`, `angle` or `hinge` (`max_angle`, `rotation`) or `polar` (`max_pitch`, `max_yaw`, `rotation`).
   - `colliders`: indices into `colliders`. `grab` and `pose` allow grabbing and posing.
+  - `touch`: optional `{own, others}`, whose `global` colliders push the chain besides its `colliders`: the
+    avatar's own, other avatars'. Absent is neither.
   - `outputs`: optional state entries the chain writes after each frame (ADR 0088): `is_grabbed`, `is_posed`,
     `angle` (tip angle from rest, 0 to 1 for 0 to 180 degrees), `stretch`, `squish`.
 - `colliders`, each: `node`, `shape` (`sphere` with `radius`, `capsule` with `radius` and `height`, or `plane`),
   `position` and `rotation` relative to the node, `inside` (keep bones inside instead of outside).
+- `global`: optional, the avatar's hands and fingers, which push the chains whose `touch` lets them (ADR 0256);
+  the same fields as `colliders`.
 
 ## Rules
 
 Roots, ignored nodes and collider nodes exist; collider indices resolve; every number is finite; a graded curve has at
-most 64 points; outputs are existing entries and not platform values. At most 1,024 chains and 512 colliders.
+most 64 points; outputs are existing entries and not platform values. At most 1,024 chains, 512 colliders and 16
+global ones, which are spheres or capsules and not `inside`.

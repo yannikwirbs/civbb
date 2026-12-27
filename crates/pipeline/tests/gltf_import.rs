@@ -962,3 +962,23 @@ fn vrm1_imports() {
     };
     assert_eq!((t.shade_color, t.outline.unwrap().width), ([0.2, 0.3, 0.4], 0.002));
 }
+
+#[test]
+fn native_dynamics_keep_hands_and_touch() {
+    let mut a = civbb_corpus::generate(&civbb_corpus::bloated());
+    let node = a.dynamics.chains[0].root;
+    a.dynamics.chains[0].touch = civbb_format::dynamics::Touch {
+        own: true,
+        others: true,
+    };
+    a.dynamics.global = vec![civbb_format::dynamics::Collider {
+        node,
+        shape: civbb_format::dynamics::Shape::Sphere { radius: 0.05 },
+        position: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        inside: false,
+    }];
+    let glb = civbb_corpus::gltf::to_source_glb(&a);
+    let back = import(&glb, &Limits::default(), no_files).expect("imports").avatar;
+    assert_eq!(back.dynamics, a.dynamics);
+}

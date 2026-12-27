@@ -102,6 +102,10 @@
           "$ref": "#/$defs/Graded",
           "description": "Stiffness (advanced only), 0 to 1."
         },
+        "touch": {
+          "$ref": "#/$defs/Touch",
+          "description": "Whose hands push it too."
+        },
         "version": {
           "$ref": "#/$defs/Version",
           "description": "Solver version: 1.1 bends the rest direction towards gravity, 1.0 pulls with a force."
@@ -465,6 +469,25 @@
         }
       ]
     },
+    "Touch": {
+      "additionalProperties": false,
+      "description": "Whose global colliders push a chain, besides the colliders it names.",
+      "properties": {
+        "others": {
+          "description": "Other avatars'.",
+          "type": "boolean"
+        },
+        "own": {
+          "description": "The avatar's own.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "own",
+        "others"
+      ],
+      "type": "object"
+    },
     "Version": {
       "description": "PhysBone versions, `1.0` and `1.1` as the VRChat SDK numbers them.",
       "enum": [
@@ -487,6 +510,13 @@
     },
     "colliders": {
       "description": "Colliders chains can reference.",
+      "items": {
+        "$ref": "#/$defs/Collider"
+      },
+      "type": "array"
+    },
+    "global": {
+      "description": "The avatar's hands and fingers, which push the chains that let them ([`Chain::touch`], ADR 0256): spheres and\ncapsules.",
       "items": {
         "$ref": "#/$defs/Collider"
       },

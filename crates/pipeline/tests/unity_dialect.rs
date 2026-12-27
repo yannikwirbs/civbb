@@ -898,3 +898,21 @@ fn unity_audio_reads_as_the_native_model() {
     assert_eq!((x.source, x.pitch.unwrap().max, x.volume), (0, 2.0, None));
     assert!(x.play_on_enter && x.stop_on_exit);
 }
+
+/// The hands that push chains, and which chains let them (ADR 0256): their nodes are mapped as the colliders' are.
+#[test]
+fn hands_and_who_they_push_are_imported() {
+    let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+    let dynamics = &mut doc["extensions"]["X_dynamics"];
+    dynamics["chains"][0]["touch"] = json!({"own": true, "others": false});
+    let mut hand = dynamics["colliders"][0].clone();
+    hand["shape"] = json!({"Sphere": {"radius": 0.05}});
+    hand["inside"] = json!(false);
+    dynamics["global"] = json!([hand]);
+    let a = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files)
+        .unwrap()
+        .avatar;
+    let d = &a.dynamics;
+    assert!(d.chains[0].touch.own && !d.chains[0].touch.others && d.chains[1].touch.is_none());
+    assert_eq!(d.global[0].node, d.colliders[0].node);
+}

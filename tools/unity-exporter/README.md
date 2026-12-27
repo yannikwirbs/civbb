@@ -14,7 +14,8 @@ links no VRChat SDK code.
   that cannot be read as imported is reimported as PCM for the export, then its `.meta` is put back.
 - `Editor/ConstraintExport.cs`: Unity constraint components as `X_constraints`.
 - `Editor/VrcExport.cs`: VRChat components (ADR 0042): descriptor (playable layers, viewpoint, visemes, blink, eye
-  look, expressions, standard colliders as body-part senders per ADR 0061), PhysBones and colliders, contacts,
+  look, expressions, standard colliders as body-part senders per ADR 0061), PhysBones and colliders, the hands and
+  fingers that push PhysBones (ADR 0256), contacts,
   VRChat constraints. Read by field name; no SDK reference.
 - `Editor/Json.cs`: JSON text helpers and the X mirror for vectors, rotations and Euler angles.
 - `Editor/Reference.cs`: reference renders for parity (ADR 0048): `Civbb.Exporter.Reference.Render` renders a

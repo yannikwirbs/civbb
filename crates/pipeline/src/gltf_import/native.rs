@@ -262,7 +262,8 @@ impl Importer<'_> {
             nodes.push((y, &mut ch.root));
             nodes.extend(ch.ignore.iter_mut().map(|n| (y, n)));
         }
-        nodes.extend(dynamics.colliders.iter_mut().map(|c| (y, &mut c.node)));
+        let colliders = dynamics.colliders.iter_mut().chain(&mut dynamics.global);
+        nodes.extend(colliders.map(|c| (y, &mut c.node)));
         let volumes = contacts.senders.iter_mut().map(|s| &mut s.volume);
         for v in volumes.chain(contacts.receivers.iter_mut().map(|r| &mut r.volume)) {
             nodes.push(("CIVBB_contacts", &mut v.node));

@@ -62,6 +62,7 @@ pub struct Caps {
     /// Colliders of all chains together, one counted for each chain that names it.
     pub chain_colliders: usize,
     pub colliders: usize,
+    pub global_colliders: usize,
     pub contacts: usize,
     pub constraints: usize,
     /// Sources of all constraints together.
@@ -112,6 +113,7 @@ impl Default for Caps {
             chain_ignored: 4096,
             chain_colliders: 4096,
             colliders: 512,
+            global_colliders: 16,
             contacts: 1024,
             constraints: 4096,
             constraint_sources: 16_384,

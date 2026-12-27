@@ -201,7 +201,7 @@ impl Importer<'_> {
                     *n = self.x_node("X_dynamics", *n)?;
                 }
             }
-            for c in &mut s.dynamics.colliders {
+            for c in s.dynamics.colliders.iter_mut().chain(&mut s.dynamics.global) {
                 c.node = self.x_node("X_dynamics", c.node)?;
             }
         }

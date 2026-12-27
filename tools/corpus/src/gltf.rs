@@ -159,7 +159,7 @@ pub fn to_source_glb(a: &Document) -> Vec<u8> {
         let x = json!({"constraints": a.constraints});
         ext.insert("CIVBB_constraints".into(), versioned(x));
     }
-    if !a.dynamics.chains.is_empty() || !a.dynamics.colliders.is_empty() {
+    if a.dynamics != Default::default() {
         ext.insert("CIVBB_dynamics".into(), versioned(json!(a.dynamics)));
     }
     if !a.contacts.senders.is_empty() || !a.contacts.receivers.is_empty() {

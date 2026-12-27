@@ -12,7 +12,7 @@ use civbb_format::dynamics::*;
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::math::{Transform, Vec3};
 
-fn node(name: &str, parent: Option<u32>, t: Vec3) -> Node {
+pub(crate) fn node(name: &str, parent: Option<u32>, t: Vec3) -> Node {
     Node {
         name: name.into(),
         parent,
@@ -24,12 +24,12 @@ fn node(name: &str, parent: Option<u32>, t: Vec3) -> Node {
     }
 }
 
-fn g(v: f32) -> Graded {
+pub(crate) fn g(v: f32) -> Graded {
     Graded::constant(v)
 }
 
 /// Pull 0.5, everything else off.
-fn chain(root: u32) -> Chain {
+pub(crate) fn chain(root: u32) -> Chain {
     Chain {
         root,
         ignore: Vec::new(),
@@ -51,6 +51,7 @@ fn chain(root: u32) -> Chain {
         max_squish: g(0.0),
         allow_grab: true,
         allow_posing: true,
+        touch: Default::default(),
         outputs: Default::default(),
     }
 }
@@ -66,6 +67,7 @@ fn avatar(bones: usize, c: Chain) -> Document {
         dynamics: Dynamics {
             chains: vec![Chain { root: 1, ..c }],
             colliders: Vec::new(),
+            global: Vec::new(),
         },
         ..Document::default()
     }
@@ -86,7 +88,7 @@ fn run(a: &Document, s: &mut State, rig: &Rig, seconds: f32, hz: f32, origin: im
     locals
 }
 
-fn world(a: &Document, locals: &[Transform]) -> Vec<Pose> {
+pub(crate) fn world(a: &Document, locals: &[Transform]) -> Vec<Pose> {
     let mut w: Vec<Pose> = Vec::new();
     for (i, n) in a.hierarchy.nodes.iter().enumerate() {
         let p = n.parent.map_or(Pose::IDENTITY, |p| w[p as usize]);

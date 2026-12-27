@@ -532,6 +532,7 @@ pub fn generate(spec: &Spec) -> Document {
                 max_squish: graded(0.1),
                 allow_grab: true,
                 allow_posing: true,
+                touch: Default::default(),
                 outputs: Default::default(),
             });
         }

@@ -203,11 +203,13 @@ pub(super) fn dynamics(v: &mut Value) {
             tagged(l, plain);
         }
     });
-    each(v, "colliders", |c| {
-        if let Some(s) = c.get_mut("shape") {
-            tagged(s, plain);
-        }
-    });
+    for list in ["colliders", "global"] {
+        each(v, list, |c| {
+            if let Some(s) = c.get_mut("shape") {
+                tagged(s, plain);
+            }
+        });
+    }
 }
 
 /// `X_contacts`.

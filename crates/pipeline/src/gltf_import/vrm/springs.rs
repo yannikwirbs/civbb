@@ -211,6 +211,7 @@ fn chain(root: NodeIndex, ignore: Vec<NodeIndex>, endpoint: Vec3, p: &Params, co
         limit: Limit::None,
         radius: p.radius.clone(),
         colliders,
+        touch: Default::default(),
         max_stretch: constant(0.0),
         max_squish: constant(0.0),
         allow_grab: true,

@@ -214,6 +214,7 @@ pub(crate) mod testutil {
                     max_squish: Graded::constant(0.0),
                     allow_grab: true,
                     allow_posing: true,
+                    touch: Default::default(),
                     outputs: ChainOutputs {
                         angle: Some(1),
                         ..ChainOutputs::default()
@@ -229,6 +230,7 @@ pub(crate) mod testutil {
                     rotation: [0.0, 0.0, 0.0, 1.0],
                     inside: false,
                 }],
+                global: Vec::new(),
             },
             contacts: Contacts {
                 senders: vec![],

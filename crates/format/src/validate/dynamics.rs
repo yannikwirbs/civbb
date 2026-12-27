@@ -1,7 +1,7 @@
 //! Validation of what moves nodes after the animator: chains, colliders, contacts and constraints.
 
 use crate::constraint::{Constraint, ConstraintKind, WorldUp};
-use crate::dynamics::{Chain, ContactShape, ContactVolume, Contacts, Dynamics, Graded, Limit, Shape};
+use crate::dynamics::{Chain, Collider, ContactShape, ContactVolume, Contacts, Dynamics, Graded, Limit, Shape};
 
 use super::{MAX_LENGTH, MAX_SETTING, V};
 
@@ -10,6 +10,7 @@ impl V {
         let colliders = d.colliders.len();
         self.cap(d.chains.len(), self.caps.chains, "dynamics.chains");
         self.cap(colliders, self.caps.colliders, "dynamics.colliders");
+        self.cap(d.global.len(), self.caps.global_colliders, "dynamics.global");
         let sum = |f: fn(&Chain) -> usize| d.chains.iter().map(f).sum();
         self.cap(
             sum(|c| c.ignore.len()),
@@ -69,17 +70,26 @@ impl V {
             }
         }
         for (i, col) in d.colliders.iter().enumerate() {
-            let p = || format!("dynamics.colliders[{i}]");
-            self.index(col.node as usize, nodes, p, "node");
-            let dims = match col.shape {
-                Shape::Sphere { radius } => vec![radius],
-                Shape::Capsule { radius, height } => vec![radius, height],
-                Shape::Plane => vec![],
-            };
-            self.bounded(&col.position, MAX_LENGTH, p);
-            self.bounded(&dims, MAX_LENGTH, p);
-            self.rotation(&col.rotation, p);
+            self.collider(col, nodes, || format!("dynamics.colliders[{i}]"));
         }
+        for (i, col) in d.global.iter().enumerate() {
+            let p = || format!("dynamics.global[{i}]");
+            self.collider(col, nodes, p);
+            let hand = col.shape != Shape::Plane && !col.inside;
+            self.ensure(hand, p, "not a sphere or capsule that pushes outwards");
+        }
+    }
+
+    fn collider(&mut self, col: &Collider, nodes: usize, path: impl Fn() -> String) {
+        self.index(col.node as usize, nodes, &path, "node");
+        let dims = match col.shape {
+            Shape::Sphere { radius } => vec![radius],
+            Shape::Capsule { radius, height } => vec![radius, height],
+            Shape::Plane => vec![],
+        };
+        self.bounded(&col.position, MAX_LENGTH, &path);
+        self.bounded(&dims, MAX_LENGTH, &path);
+        self.rotation(&col.rotation, path);
     }
 
     pub(super) fn contacts(&mut self, c: &Contacts, nodes: usize) {

@@ -106,6 +106,7 @@ fn chain(root: u32) -> Chain {
         max_squish: c(0.0),
         allow_grab: true,
         allow_posing: true,
+        touch: Default::default(),
         outputs: Default::default(),
     }
 }
