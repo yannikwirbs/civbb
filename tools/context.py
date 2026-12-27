@@ -5,7 +5,7 @@ Reads the newest main-thread API usage from the end of the session transcript (i
 tokens: what the next call re-reads).
 
     python tools/context.py statusline   # statusLine command: prints "ctx 254k/250k"
-    python tools/context.py hook         # hook after each tool call: one note per band past the limit, one per 3 red cargo runs in a row
+    python tools/context.py hook         # hook after each tool call, message and session start (ADR 0254): one note per band past the limit, one per 3 red cargo runs in a row
     python tools/context.py awake        # what the hook starts: keeps Windows from sleeping for half an hour, then ends
 
 The limit is 250 k tokens (CIVBB_CONTEXT_LIMIT overrides it), 120 k for a subagent. Both read Claude Code's JSON on stdin.

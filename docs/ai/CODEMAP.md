@@ -834,6 +834,7 @@ Internal deps: none
 - `docs/adr/0248-personal-space.md`: 0248: Personal space: who comes too close fades out
 - `docs/adr/0249-everybody-inside-for-who-rules.md`: 0249: Who rules an instance is told everybody inside
 - `docs/adr/0250-generated-emotes.md`: 0250: Emotes for the SDK's empty clips are generated from key poses
+- `docs/adr/0254-the-pc-is-awake-from-the-first-message.md`: 0254: The PC is kept awake from the first message on
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

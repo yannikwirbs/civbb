@@ -41,3 +41,4 @@ Read by the coordinator of a sprint.
   Before reading for an issue of the performance kind, look for the number that asks for it (ADR 0150): #61 has none (session 77).
 - A limit in metres per frame measures speed, not jumps: a brief that asks for "nothing jumps" says to play the clip in much finer steps (600 Hz) under a speed limit.
   Asked for the wrong way it cost a worker its three tries on a backflip (#151).
+- The skill `update-config` prints Claude Code's whole settings schema, about 100 k tokens: change a hook in `.claude/settings.json` by hand (session 78).

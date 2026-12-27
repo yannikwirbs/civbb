@@ -10,6 +10,16 @@
     "command": "python \"$CLAUDE_PROJECT_DIR/tools/context.py\" statusline"
   },
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [{ "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/tools/context.py\" hook" }]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/tools/context.py\" hook" }]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Agent",
