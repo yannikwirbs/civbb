@@ -68,6 +68,7 @@ fn avatar(bones: usize, c: Chain) -> Document {
             chains: vec![Chain { root: 1, ..c }],
             colliders: Vec::new(),
             global: Vec::new(),
+            shared: Vec::new(),
         },
         ..Document::default()
     }

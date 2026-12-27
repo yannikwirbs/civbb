@@ -1,7 +1,7 @@
 //! Compiles an avatar's chains into one flat particle list, parents first, with per-particle parameters (ADR 0049).
 
 use civbb_format::Document;
-use civbb_format::dynamics::{Chain, Collider, Graded, ImmobileType, Integration, Limit, MultiChild, Version};
+use civbb_format::dynamics::{Chain, Collider, Graded, ImmobileType, Integration, Limit, MultiChild, Shared, Version};
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Vec3};
 
@@ -81,6 +81,8 @@ pub struct Rig {
     pub colliders: Vec<Collider>,
     /// The avatar's hands and fingers, for others' chains.
     pub global: Vec<Collider>,
+    /// The author's global colliders that push others' chains (ADR 0264).
+    pub shared: Vec<Collider>,
     /// The node a particle drives; `None` for endpoint tips.
     pub node: Vec<Option<NodeIndex>>,
     /// Parent particle, or [`NO_PARENT`].
@@ -127,13 +129,22 @@ impl Rig {
             parents: nodes.iter().map(|n| n.parent).collect(),
             colliders: avatar.dynamics.colliders.clone(),
             global: avatar.dynamics.global.clone(),
+            shared: (avatar.dynamics.shared.iter())
+                .filter(|s| s.touch.others)
+                .filter_map(|s| avatar.dynamics.colliders.get(s.collider as usize).cloned())
+                .collect(),
             ..Self::default()
         };
         if avatar.dynamics.chains.iter().any(|c| c.touch.own) {
             rig.colliders.extend_from_slice(&avatar.dynamics.global);
         }
         for chain in &avatar.dynamics.chains {
-            rig.add(chain, &children, nodes[chain.root as usize].parent);
+            rig.add(
+                chain,
+                &avatar.dynamics.shared,
+                &children,
+                nodes[chain.root as usize].parent,
+            );
         }
         rig
     }
@@ -148,7 +159,7 @@ impl Rig {
         self.node.is_empty()
     }
 
-    fn add(&mut self, c: &Chain, children: &[Vec<NodeIndex>], frame: Option<NodeIndex>) {
+    fn add(&mut self, c: &Chain, shared: &[Shared], children: &[Vec<NodeIndex>], frame: Option<NodeIndex>) {
         // Preorder from the root, skipping ignored subtrees: (node, parent particle within the chain, depth).
         let mut order: Vec<(Option<NodeIndex>, u32, u32)> = Vec::new();
         let most = MAX_PARTICLES.min(MAX_TOTAL.saturating_sub(self.node.len())).max(1);
@@ -220,6 +231,13 @@ impl Rig {
             let first_hand = (self.colliders.len() - self.global.len()) as u32;
             let free = (first_hand..).zip(&self.global).filter(|(_, g)| !carries(g.node));
             colliders.extend(free.map(|(i, _)| i));
+            // The author's global colliders likewise, and once where the chain names one already (ADR 0264).
+            for s in shared.iter().filter(|s| s.touch.own) {
+                let node = self.colliders.get(s.collider as usize).map(|col| col.node);
+                if node.is_some_and(|n| !carries(n)) && !colliders.contains(&s.collider) {
+                    colliders.push(s.collider);
+                }
+            }
         }
         self.chains.push(ChainRig {
             root: c.root,

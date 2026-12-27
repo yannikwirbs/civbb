@@ -32,6 +32,9 @@ use civbb_protocol::thing::Part;
 
 use crate::sounds::sources::{Playing, Sources};
 
+/// The number of the first of an author's global colliders among what pushes others' chains: beyond any hand's.
+const FIRST_SHARED: u32 = 64;
+
 /// An avatar's systems compiled once, shared by every island showing that avatar.
 #[derive(Clone)]
 pub struct Model {
@@ -633,7 +636,7 @@ impl Island {
     }
 
     /// Each hand that pushes others' chains, after a step, with its number (ADR 0256): the avatar's global colliders,
-    /// and for a humanoid without any a capsule along each palm.
+    /// and for a humanoid without any a capsule along each palm; then the author's global colliders for others (ADR 0264).
     pub(crate) fn hands(&self, mut hand: impl FnMut(u32, Reach)) {
         if self.world.is_empty() {
             return;
@@ -658,6 +661,8 @@ impl Island {
                 );
             }
         }
+        let shared = civbb_dynamics::placed(&self.model.chains.shared, &self.world, self.drawn_nodes());
+        (FIRST_SHARED..).zip(shared).for_each(|(k, r)| hand(k, r));
     }
 
     /// Whether a chain of this avatar lets others' hands push it.

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::animator::{BlendTree, BlendTreeKind, ChildMotion, Condition, ConditionMode, Mask, Motion};
-use crate::dynamics::{Collider, ContactShape, Dynamics, Graded, Limit, Shape, Touch};
+use crate::dynamics::{Collider, ContactShape, Dynamics, Graded, Limit, Shape, Shared, Touch};
 use crate::face::ShapeBind;
 use crate::testutil::sample_avatar;
 
@@ -222,4 +222,46 @@ fn hands_are_capped_spheres_and_capsules_and_add_no_bytes_when_absent() {
     refused("global[0]", "", one(|c| c.position[0] = f32::NAN));
     refused("global[0]", "not a sphere or capsule", one(|c| c.shape = Shape::Plane));
     refused("global[0]", "not a sphere or capsule", one(|c| c.inside = true));
+}
+
+#[test]
+fn authors_global_colliders_are_capped_spheres_and_capsules_and_add_no_bytes_when_absent() {
+    let mut a = sample_avatar();
+    let json = serde_json::to_string(&a.dynamics).expect("serialises");
+    assert!(!json.contains("shared"), "{json}");
+
+    a.dynamics.colliders[0].shape = Shape::Sphere { radius: 0.05 };
+    a.dynamics.colliders[0].inside = false;
+    let shared = Shared {
+        collider: 0,
+        touch: Touch {
+            own: true,
+            others: false,
+        },
+    };
+    a.dynamics.shared = vec![shared; Caps::default().shared_colliders];
+    assert_eq!(a.dynamics.shared.len(), 4);
+    validate(&a, &Caps::default(), |_| true).expect("four");
+    let back: Dynamics = serde_json::from_str(&serde_json::to_string(&a.dynamics).expect("serialises")).expect("reads");
+    assert_eq!(back, a.dynamics);
+
+    refused("dynamics.shared", "exceeds cap", |a| {
+        a.dynamics.shared = vec![Shared::default(); 5]
+    });
+    refused("shared[0]", "out of range", |a| {
+        a.dynamics.shared = vec![Shared {
+            collider: 40,
+            ..Shared::default()
+        }]
+    });
+    let one = |change: fn(&mut Collider)| {
+        move |a: &mut Document| {
+            a.dynamics.colliders[0].shape = Shape::Sphere { radius: 0.05 };
+            a.dynamics.colliders[0].inside = false;
+            change(&mut a.dynamics.colliders[0]);
+            a.dynamics.shared = vec![Shared::default()];
+        }
+    };
+    refused("shared[0]", "not a sphere or capsule", one(|c| c.shape = Shape::Plane));
+    refused("shared[0]", "not a sphere or capsule", one(|c| c.inside = true));
 }

@@ -469,6 +469,27 @@
         }
       ]
     },
+    "Shared": {
+      "additionalProperties": false,
+      "description": "One of the avatar's colliders that pushes chains which do not name it.",
+      "properties": {
+        "collider": {
+          "description": "Index into [`Dynamics::colliders`]: a sphere or capsule that pushes outwards.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "touch": {
+          "$ref": "#/$defs/Touch",
+          "description": "Whose chains it may push: the avatar's own, others'. The chain has to take it too ([`Chain::touch`])."
+        }
+      },
+      "required": [
+        "collider",
+        "touch"
+      ],
+      "type": "object"
+    },
     "Touch": {
       "additionalProperties": false,
       "description": "Whose global colliders push a chain, besides the colliders it names.",
@@ -519,6 +540,13 @@
       "description": "The avatar's hands and fingers, which push the chains that let them ([`Chain::touch`], ADR 0256): spheres and\ncapsules.",
       "items": {
         "$ref": "#/$defs/Collider"
+      },
+      "type": "array"
+    },
+    "shared": {
+      "description": "The author's own global colliders, which push like hands the chains that let them, named by them or not (ADR 0264).",
+      "items": {
+        "$ref": "#/$defs/Shared"
       },
       "type": "array"
     },

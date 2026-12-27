@@ -35,6 +35,7 @@ fn avatar(c: Chain, on: u32, at: Vec3) -> Document {
             }],
             colliders: Vec::new(),
             global: vec![hand],
+            shared: Vec::new(),
         },
         ..Document::default()
     }
@@ -61,11 +62,15 @@ fn taking(own: bool, others: bool) -> Chain {
 
 /// The chain's tip after two seconds beside the avatar's own hand.
 fn own(c: Chain, on: u32) -> f32 {
-    let a = avatar(c, on, [0.03, 0.75, 0.0]);
-    let rig = Rig::new(&a);
+    settled(&avatar(c, on, [0.03, 0.75, 0.0]))
+}
+
+/// The chain's tip after two seconds.
+fn settled(a: &Document) -> f32 {
+    let rig = Rig::new(a);
     let mut s = State::new(&rig);
-    let l = (0..180).map(|_| frame(&a, &rig, &mut s)).last().expect("frames");
-    tip(&a, &l)
+    let l = (0..180).map(|_| frame(a, &rig, &mut s)).last().expect("frames");
+    tip(a, &l)
 }
 
 #[test]
@@ -134,4 +139,35 @@ fn hands_are_placed_where_their_nodes_are() {
         (got[0].a, got[0].b, got[0].radius),
         ([0.1, 0.5, 0.0], [0.1, 0.5, 0.0], 0.05)
     );
+}
+
+/// The hand's sphere as the author's global collider instead.
+fn shared(c: Chain, on: u32, own: bool) -> Document {
+    let mut a = avatar(c, on, [0.03, 0.75, 0.0]);
+    a.dynamics.colliders = std::mem::take(&mut a.dynamics.global);
+    a.dynamics.shared = vec![Shared {
+        collider: 0,
+        touch: Touch { own, others: false },
+    }];
+    a
+}
+
+#[test]
+fn an_authors_global_collider_pushes_the_avatars_own_chains_that_take_it() {
+    assert!(settled(&shared(taking(true, false), 5, true)) < -0.02);
+    assert_eq!(settled(&shared(taking(false, true), 5, true)), 0.0);
+    assert_eq!(settled(&shared(taking(true, true), 5, false)), 0.0);
+    // One the chain names counts once.
+    let named = Chain {
+        colliders: vec![0],
+        ..taking(true, false)
+    };
+    let both = shared(named.clone(), 5, true);
+    assert_eq!(Rig::new(&both).chains[0].colliders, [0]);
+    let mut listed = shared(named, 5, true);
+    listed.dynamics.shared.clear();
+    assert_eq!(settled(&both).to_bits(), settled(&listed).to_bits());
+    for on in [0, 1, 3] {
+        assert_eq!(settled(&shared(taking(true, true), on, true)), 0.0, "node {on}");
+    }
 }

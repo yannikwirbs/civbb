@@ -194,6 +194,7 @@ impl Case {
                 chains: vec![chain],
                 colliders,
                 global: Vec::new(),
+                shared: Vec::new(),
             },
             ..Document::default()
         }

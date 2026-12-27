@@ -11,7 +11,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   Base, Additive, Gesture, Action, FX; Action starts at 0; SDK default layers and proxy clips referenced, not
   copied; each layer's mask intersected with its group's descriptor mask, #80), behaviours, viewpoint, visemes, blink, eye look, expressions, PhysBones and colliders, contacts, VRChat
   constraints. The descriptor's 14 standard colliders (computed by the SDK's `UpdateAutoColliders`, without it sized by us) export as
-  `X_contacts` senders with VRChat's body-part tags (ADR 0061), its hands and fingers also as `X_dynamics.global` with each PhysBone's `touch` from `allowCollision` (ADR 0256). Material-slot curves (`m_Materials.Array.data[n]`) export as `Property::MaterialSlot` keyed by glTF
+  `X_contacts` senders with VRChat's body-part tags (ADR 0061), its hands and fingers also as `X_dynamics.global` with each PhysBone's `touch` from `allowCollision` (ADR 0256); an author's up to four global colliders as `X_dynamics.shared` (ADR 0264). Material-slot curves (`m_Materials.Array.data[n]`) export as `Property::MaterialSlot` keyed by glTF
   material index (ADR 0059, format v20); other object-reference curves are skipped and counted. State and blend
   tree child mirror flags and the mirror parameter export too (ADR 0060, v21). `X_avatar` carries muscle frames and the face. Unity constraints export the target's local
   transform as at-rest (`Object.Instantiate` resets it). `Batch.Import` survives the SDK's domain reload.
@@ -600,7 +600,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   collapse tests use it) and `frame::Runtime` (bevy_ecs world, one entity per island, the island and
   contact systems in `Avatars`/`CrossAvatar`, `Permits` and `Workers` resources; the bench and viewer use it, #131).
   After the contacts, `reaching.rs` hands each island's hands (else a capsule per humanoid palm) to the chains of others
-  that let others' hands, one frame late, if `permits` lets the sender; bounded in size and to the 40 nearest (ADR 0256).
+  that let others' hands, one frame late, if `permits` lets the sender; bounded in size and to the 40 nearest (ADR 0256); an author's global colliders (`shared`) go the same way (ADR 0264).
   Packages (#134, ADR 0104): `package::Package` (validated `Document`, `Arc<Model>`, decoded textures kept in RAM for a package
   that comes back,
   process-unique `id`) behind `Handle = Arc<Package>`; `package::spawn(load)` runs a load on bevy's `IoTaskPool`
@@ -812,7 +812,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   last step towards the frame's by `r / (1 - pull (1 - r))`, steps against the pose interpolated from the last step's,
   colliders from the last frame's, ADR 0074; versions 1.0/1.1, simplified and advanced
   integration, immobile, limits with their rotation composed `qz qy qx` as the SDK does (#108), segment colliders;
-  the avatar's `global` hands and fingers on chains whose `touch` lets them, and as `visitors` other avatars', ADR 0256) with grab/pose (ADR 0015's, unverified; outputs written to their entries before the next frame's animator update,
+  the avatar's `global` hands and fingers on chains whose `touch` lets them, and as `visitors` other avatars', ADR 0256; an author's global colliders count like hands, ADR 0264) with grab/pose (ADR 0015's, unverified; outputs written to their entries before the next frame's animator update,
   as receivers are), and contacts with the
   cross-avatar grid broadphase (`contact::step`/`step_with`, ADR 0017): sphere, capsule and box shapes, face proximity, the
   component's node apart from the root transform, Proximity from a sender's second frame (ADR 0047). Format v13

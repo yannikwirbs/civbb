@@ -15,5 +15,8 @@ namespace Civbb.Exporter.StandIns
         public float radius = 0.5f, height = 2;
         public Vector3 position;
         public Quaternion rotation = Quaternion.identity;
+        public VRCPhysBone.AdvancedBool globalCollision = VRCPhysBone.AdvancedBool.False;
+        public bool globalCollisionAllowSelf = true, globalCollisionAllowOthers = true;
+        public int globalCollisionFlags;
     }
 }

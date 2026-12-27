@@ -293,7 +293,7 @@ public static class StandInCase
             ("Avatar", 0, "{x: 0, y: 0, z: 0}", 1), ("Body", 1, "{x: 0, y: 0, z: 0}", 1), ("LeftEye", 1, "{x: -0.03, y: 1.5, z: 0.1}", 0),
             ("RightEye", 1, "{x: 0.03, y: 1.5, z: 0.1}", 0), ("Tail", 1, "{x: 0, y: 1, z: -0.1}", 1), ("TailMid", 5, "{x: 0, y: 0, z: -0.2}", 0),
             ("TailTip", 6, "{x: 0, y: 0, z: -0.2}", 0), ("Ribbon", 1, "{x: 0, y: 1.6, z: 0}", 1), ("RibbonTip", 8, "{x: 0, y: -0.2, z: 0}", 0),
-            ("Unused", 1, "{x: 0, y: 1.6, z: 0}", 1), ("Hand", 1, "{x: -0.6, y: 1.2, z: 0}", 3), ("Held", 1, "{x: 0.5, y: 0, z: 0}", 1),
+            ("Unused", 1, "{x: 0, y: 1.6, z: 0}", 1), ("Hand", 1, "{x: -0.6, y: 1.2, z: 0}", 4), ("Held", 1, "{x: 0.5, y: 0, z: 0}", 1),
         };
         for (int n = 1; n <= objects.Length; n++)
         {
@@ -441,6 +441,20 @@ public static class StandInCase
   position: {x: 0.01, y: 0.02, z: 0.03}
   rotation: {x: 0, y: 0, z: 0.6, w: 0.8}
   bonesAsSpheres: 0
+".Replace("\r", ""));
+        // A global one (ADR 0264) that no chain names: for others only, on avatars.
+        s.Append(Script(1106, 1101, PhysBoneCollider) + @"  rootTransform: {fileID: 0}
+  shapeType: 0
+  insideBounds: 0
+  radius: 0.04
+  height: 2
+  position: {x: 0, y: 0.1, z: 0}
+  rotation: {x: 0, y: 0, z: 0, w: 1}
+  bonesAsSpheres: 0
+  globalCollision: 2
+  globalCollisionAllowSelf: 0
+  globalCollisionAllowOthers: 1
+  globalCollisionFlags: 1
 ".Replace("\r", ""));
         s.Append(Script(1104, 1101, Sender) + @"  rootTransform: {fileID: 0}
   shapeType: 0

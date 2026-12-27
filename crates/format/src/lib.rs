@@ -232,6 +232,7 @@ pub(crate) mod testutil {
                     inside: false,
                 }],
                 global: Vec::new(),
+                shared: Vec::new(),
             },
             contacts: Contacts {
                 senders: vec![],

@@ -60,6 +60,7 @@ Internal deps: civbb-format
 
 - `benches/callback.rs`: What the audio callback costs per 10 ms (#223, ADR 0165): voices that are only mixed, heard from a place, and heard from
 - `benches/clip.rs`: What decoding avatars' sounds costs the thread that does it (ADR 0169), per clip playing and 10 ms of sound:
+- `benches/late.rs`: How late Windows wakes the threads that make voice (#303): one like the device's callback, which mixes 12 voices every 10 ms, and one
 - `benches/process.rs`: What the microphone's processing costs per 20 ms on the voice thread (#224, ADR 0187), part by part, while both sides talk
 - `build.rs`: Makes the table of ear responses `src/spatial.rs` includes (ADR 0165): from the measurements of a dummy head in the
 - `src/capture.rs`: What a microphone gives, cut into frames for Opus (ADR 0161): one channel at 48 kHz, each frame with the time it was
@@ -866,6 +867,7 @@ Internal deps: none
 - `docs/adr/0261-export-window-copy-and-compiler.md`: 0261: The export menu entry writes a copy at the origin and runs `civbb` as a program
 - `docs/adr/0262-the-mask-vrchat-gives-fx.md`: 0262: The mask VRChat gives FX, and states that zero all muscles
 - `docs/adr/0263-curves-on-audio-sources.md`: 0263: Curves on audio sources
+- `docs/adr/0264-authors-global-colliders.md`: 0264: An author's own global colliders
 - `docs/adr/0265-receivers-hold-poses-to-the-avatar.md`: 0265: Receivers hold a pose to the avatar, the node does not
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

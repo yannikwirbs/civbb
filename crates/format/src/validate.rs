@@ -63,6 +63,7 @@ pub struct Caps {
     pub chain_colliders: usize,
     pub colliders: usize,
     pub global_colliders: usize,
+    pub shared_colliders: usize,
     pub contacts: usize,
     pub constraints: usize,
     /// Sources of all constraints together.
@@ -114,6 +115,7 @@ impl Default for Caps {
             chain_colliders: 4096,
             colliders: 512,
             global_colliders: 16,
+            shared_colliders: 4,
             contacts: 1024,
             constraints: 4096,
             constraint_sources: 16_384,

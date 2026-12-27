@@ -19,6 +19,19 @@ pub struct Dynamics {
     /// capsules.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub global: Vec<Collider>,
+    /// The author's own global colliders, which push like hands the chains that let them, named by them or not (ADR 0264).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared: Vec<Shared>,
+}
+
+/// One of the avatar's colliders that pushes chains which do not name it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Shared {
+    /// Index into [`Dynamics::colliders`]: a sphere or capsule that pushes outwards.
+    pub collider: u32,
+    /// Whose chains it may push: the avatar's own, others'. The chain has to take it too ([`Chain::touch`]).
+    pub touch: Touch,
 }
 
 /// Whose global colliders push a chain, besides the colliders it names.

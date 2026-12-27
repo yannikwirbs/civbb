@@ -82,6 +82,7 @@ fn hanging(global: Vec<Collider>) -> Document {
             chains: vec![chain],
             colliders: Vec::new(),
             global,
+            shared: Vec::new(),
         },
         ..Document::default()
     }
@@ -142,17 +143,22 @@ fn anothers_hand_pushes_the_chain_if_its_owner_lets_it() {
 fn a_humanoid_without_hand_colliders_pushes_with_its_palm() {
     let humanoid = civbb_corpus::generate(&civbb_corpus::lean());
     assert!(humanoid.dynamics.global.is_empty());
+    let z = palm_across(&humanoid);
+    assert!(z < -0.005, "{z}");
+}
+
+/// How far the palm of `humanoid`, moved across the hanging chain, pushes its tip along Z.
+fn palm_across(humanoid: &Document) -> f32 {
     // Where its left palm is, then moved so that the palm lies along X across the chain, a little in front of it.
-    let mut probe = [island(&humanoid, 2, [0.0; 3])];
+    let mut probe = [island(humanoid, 2, [0.0; 3])];
     frame::step(&mut probe, all, 1.0 / 90.0);
     let palm = probe[0].part(Part::LeftHand);
     let along = civbb_core::math::rotate(palm.rot, [0.0, 0.0, 0.8 * palm.scale]);
     let middle = [0.0, 0.75, 0.02];
     let at: Vec3 = std::array::from_fn(|k| middle[k] - palm.pos[k] - along[k]);
-    let mut two = [island(&hanging(Vec::new()), 1, [0.0; 3]), island(&humanoid, 2, at)];
+    let mut two = [island(&hanging(Vec::new()), 1, [0.0; 3]), island(humanoid, 2, at)];
     tip(&mut two, 1, all);
-    let z = two[0].world()[4].pos[2];
-    assert!(z < -0.005, "{z}");
+    two[0].world()[4].pos[2]
 }
 
 #[test]
@@ -197,4 +203,33 @@ fn nobody_let_to_touch_me_moves_nothing_of_mine() {
     };
     assert!(x(Who::Everyone) < -0.02);
     assert_eq!(x(Who::Nobody), 0.0);
+}
+
+/// `a` with `collider` as its author's global one for others' chains, or not.
+fn sharing(mut a: Document, collider: Collider, others: bool) -> Document {
+    a.dynamics.colliders = vec![collider];
+    a.dynamics.shared = vec![Shared {
+        collider: 0,
+        touch: Touch { own: true, others },
+    }];
+    a
+}
+
+#[test]
+fn an_authors_global_collider_pushes_another_avatars_chain() {
+    let nothing = || reacher(sphere(BESIDE, 0.05)).dynamics.global.remove(0);
+    let pushed = |others: bool, permits: fn(u64, u64) -> bool| {
+        let mut pusher = sharing(reacher(nothing()), nothing(), others);
+        pusher.dynamics.global.clear();
+        let mut two = [island(&hanging(Vec::new()), 1, [0.0; 3]), island(&pusher, 2, [0.0; 3])];
+        tip(&mut two, 1, permits)
+    };
+    assert!(pushed(true, all) < -0.02);
+    assert_eq!(pushed(false, all), 0.0);
+    assert_eq!(pushed(true, |receiver, sender| (receiver, sender) != (1, 2)), 0.0);
+
+    // Beside the palms of a humanoid without hand colliders, not instead of them.
+    let away = sphere([9.0, 0.0, 0.0], 0.05);
+    let humanoid = sharing(civbb_corpus::generate(&civbb_corpus::lean()), away, true);
+    assert!(palm_across(&humanoid) < -0.005);
 }

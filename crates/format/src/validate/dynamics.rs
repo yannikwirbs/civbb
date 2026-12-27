@@ -78,6 +78,15 @@ impl V {
             let hand = col.shape != Shape::Plane && !col.inside;
             self.ensure(hand, p, "not a sphere or capsule that pushes outwards");
         }
+        self.cap(d.shared.len(), self.caps.shared_colliders, "dynamics.shared");
+        for (i, s) in d.shared.iter().enumerate() {
+            let p = || format!("dynamics.shared[{i}]");
+            self.index(s.collider as usize, d.colliders.len(), p, "collider");
+            if let Some(col) = d.colliders.get(s.collider as usize) {
+                let hand = col.shape != Shape::Plane && !col.inside;
+                self.ensure(hand, p, "not a sphere or capsule that pushes outwards");
+            }
+        }
     }
 
     fn collider(&mut self, col: &Collider, nodes: usize, path: impl Fn() -> String) {

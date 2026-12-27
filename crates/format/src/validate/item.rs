@@ -48,6 +48,7 @@ impl Caps {
             colliders: 16,
             // Hands are an avatar's: who may touch whom is asked of players, not of things (ADR 0256).
             global_colliders: 0,
+            shared_colliders: 0,
             contacts: 16,
             constraints: 32,
             constraint_sources: 64,

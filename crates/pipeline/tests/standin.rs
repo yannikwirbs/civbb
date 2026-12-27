@@ -9,8 +9,8 @@ use civbb_format::animator::{
 };
 use civbb_format::constraint::{ConstraintKind, ConstraintOptions};
 use civbb_format::dynamics::{
-    ContactSender, ContactShape, Graded, ImmobileType, Integration, Limit, MultiChild, ReceiverKind, Shape, Touch,
-    Version,
+    ContactSender, ContactShape, Graded, ImmobileType, Integration, Limit, MultiChild, ReceiverKind, Shape, Shared,
+    Touch, Version,
 };
 use civbb_format::expressions::{Control, ControlKind};
 use civbb_format::face::{EyeDriver, Viseme};
@@ -258,7 +258,7 @@ fn sdk_masks_name_their_fingers() {
 #[test]
 fn a_phys_bone_has_its_values_and_its_collider() {
     let a = exported().avatar;
-    let [collider] = &a.dynamics.colliders[..] else {
+    let [collider, global] = &a.dynamics.colliders[..] else {
         panic!("{} colliders", a.dynamics.colliders.len());
     };
     assert_eq!((collider.node, collider.inside), (node(&a, "Hand"), true));
@@ -271,6 +271,18 @@ fn a_phys_bone_has_its_values_and_its_collider() {
     );
     near(&collider.position, &[-0.01, 0.02, 0.03]);
     near(&collider.rotation, &[0.0, 0.0, -0.6, 0.8]);
+    // The author's global one, which no chain names: others', not the avatar's own.
+    assert_eq!(global.shape, Shape::Sphere { radius: 0.04 });
+    assert_eq!(
+        a.dynamics.shared,
+        [Shared {
+            collider: 1,
+            touch: Touch {
+                own: false,
+                others: true
+            }
+        }]
+    );
 
     let tail = &a.dynamics.chains[0];
     assert_eq!(

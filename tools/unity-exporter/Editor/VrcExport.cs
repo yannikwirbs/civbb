@@ -298,6 +298,7 @@ namespace Civbb.Exporter
         {
             var colliders = new List<string>();
             var colliderIndex = new Dictionary<Component, int>();
+            var shared = new List<string>();
             foreach (var c in Working(DynamicsNs + "PhysBone.Components.VRCPhysBoneCollider"))
             {
                 try
@@ -317,6 +318,22 @@ namespace Civbb.Exporter
                     colliderIndex[c] = colliders.Count;
                     colliders.Add($"{{\"node\":{n},\"shape\":{shape},\"position\":{Vec(P(so, "position").vector3Value)}," +
                         $"\"rotation\":{Quat(P(so, "rotation").quaternionValue)},\"inside\":{Bool(P(so, "insideBounds").boolValue)}}}");
+                    var (own, others) = Global(so);
+                    if (own || others)
+                    {
+                        if (type == "Plane" || P(so, "insideBounds").boolValue)
+                        {
+                            Skip("global collider (not a sphere or capsule that pushes outwards)");
+                        }
+                        else if (shared.Count == 4)
+                        {
+                            Skip("global collider (more than four)");
+                        }
+                        else
+                        {
+                            shared.Add($"{{\"collider\":{colliderIndex[c]},\"touch\":{{\"own\":{Bool(own)},\"others\":{Bool(others)}}}}}");
+                        }
+                    }
                 }
                 catch (MissingFieldException)
                 {
@@ -387,10 +404,31 @@ namespace Civbb.Exporter
                 .Select(c => $"{{\"node\":{c.node},\"shape\":{Round(c.radius, c.height)},\"position\":{Vec(c.position)}," +
                     $"\"rotation\":{Quat(c.rotation)},\"inside\":false}}")
                 .ToList();
-            notes.Add($"{chains.Count} PhysBones ({v11} version 1.1), {colliders.Count} colliders, {global.Count} hand colliders");
+            notes.Add($"{chains.Count} PhysBones ({v11} version 1.1), {colliders.Count} colliders, {global.Count} hand colliders" +
+                (shared.Count > 0 ? $", {shared.Count} global colliders" : ""));
             return chains.Count + colliders.Count + global.Count > 0
                 ? $"{{\"chains\":[{string.Join(",", chains)}],\"colliders\":[{string.Join(",", colliders)}]," +
-                    $"\"global\":[{string.Join(",", global)}]}}" : null;
+                    $"\"global\":[{string.Join(",", global)}]" +
+                    (shared.Count > 0 ? $",\"shared\":[{string.Join(",", shared)}]" : "") + "}" : null;
+        }
+
+        /// Whose chains an author's collider pushes without being in their lists (ADR 0264). An SDK without the fields
+        /// has no such colliders. That bit 0 of the flags is the avatars' (bit 1 the worlds', -1 everything) is assumed.
+        static (bool own, bool others) Global(SerializedObject so)
+        {
+            var mode = so.FindProperty("globalCollision");
+            var self = so.FindProperty("globalCollisionAllowSelf");
+            var others = so.FindProperty("globalCollisionAllowOthers");
+            var flags = so.FindProperty("globalCollisionFlags");
+            switch (mode == null ? "False" : EnumName(mode))
+            {
+                case "True":
+                    return (true, true);
+                case "Other" when flags != null && (flags.intValue & 1) != 0:
+                    return (self?.boolValue ?? false, others?.boolValue ?? false);
+                default:
+                    return (false, false);
+            }
         }
 
         /// A sphere, or with a height a capsule.
