@@ -813,6 +813,7 @@ Internal deps: none
 - `docs/adr/0242-names-for-the-players-in-an-instance.md`: 0242: Names for the players in an instance
 - `docs/adr/0243-owner-and-moderator-pages.md`: 0243: The pages of an instance's owner and moderators
 - `docs/adr/0244-leave-to-dress-another.md`: 0244: Dressing another player takes that player's leave
+- `docs/adr/0245-blocks-kept-by-the-hub-enforced-by-the-node.md`: 0245: The hub keeps blocks, and the node keeps the two apart
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
