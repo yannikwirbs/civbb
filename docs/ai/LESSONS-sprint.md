@@ -31,3 +31,7 @@ Read by the coordinator of a sprint.
   queue's titles and STATUS.md, then read for that one only.
 - A change of the wire also changes `docs/spec/protocol.md` (version and message tables): name it in the brief (#316).
 - Look for an open issue before fixing a flaky test found in CI: #323 was filed already, but `issue.sh queue` lists only the current milestone (session 74).
+- An ADR changes the code map too: `cargo xtask codemap` before the gate on a commit of docs (session 75).
+- Two halves of one feature go to two workers at once when the ADR and the request between them are fixed first; afterwards the coordinator adds the test that runs both
+  together: each worker had tested against its own picture of the other (#324, #325).
+- Compare the load test with the commit before in the same minute, runs alternating: single runs of the same binary differ by 0.3 cores (session 75).

@@ -1072,7 +1072,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   than `PLAYERS` 512 others or an impossible time (`Estimator::pong` is `None`) ends the connection; poses of players not
   announced are dropped. `Library::tidy` (each `remote::sync`) takes in finished loads and frees packages nothing else has held
   for `Library::keep` (5 min) through `package::free` on the I/O pool.
-- `protocol::VERSION` 7, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
+- `protocol::VERSION` 8, `OLDEST = VERSION` (#257, ADR 0181). `tests/golden.rs`: `WIRE` pins each version to a hash (golden bytes,
   known tags, bounds, steps); a changed wire needs a new version and a new line, pushed lines are never edited. `Hello` and
   `Refused(Version)` are frozen frames. `Refusal` has a `Display` for players. Node certificate: `Config::identity` /
   `--identity`, default `node.pem` in `%LOCALAPPDATA%\CIVBB` or `~/.local/share/civbb`, made once by `secret::kept` (also the

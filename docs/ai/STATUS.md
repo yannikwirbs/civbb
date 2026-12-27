@@ -15,11 +15,12 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 8 and format 39 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #204** (block, hide an avatar, nameplates; the mute is there): names come from `net::names::Names::of` (#322, ADR 0242); a block has to end the
-friendship and with it a moderator's right (ADR 0231 point 6). Split it before a sprint. `client/src/view.rs` is at 993 of 1,000 lines,
-`node/src/things.rs` at about 962. Look whether #276 has anything left; if not, close it. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may need wire 9, as 8 is pushed.
+**Then #326**, blocking from the client: the hub (#325) and the node (#324) do it already (ADR 0245), nobody can press it yet. The design is in a comment on the
+issue; the player's page in `menu/voice.rs` has "Hide avatar" to copy from, the start screen's friends page the rest. Then #328 (nameplates) and #329
+(personal space), which close #204; #330 is what a block leaves open for owners. `client/src/view.rs` is at 996 of 1,000 lines, `node/src/things.rs` at 974:
+split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may need wire 9, as 8 is pushed.
 Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
-98, 87, 126 (beside a parity run) and 91 s (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
+98, 87, 126 (beside a parity run), 91, 95, 99, 59 and 101 s (these four partly beside workers' builds) (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -114,6 +115,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     lets back in, locks. With `--xr`: do the rows of buttons fit on the panel?
   - Dressing others (#316, new zip, node too): hold a hat, menu, Items, Wear, Others, the other player: ask, let the other allow it, put it on, withdraw.
     Do the labels read well on the ring, is a page of eight still easy to hit?
+  - Safety (#327; two accounts, a friend and a stranger in an instance): P: the stranger vanishes and goes silent, P again: back. Menu, Voice, Players, a
+    player, "Hide avatar": a stand-in that still moves. Menu, Safety, "Who touches me", restart: kept. With `--xr`: is Safety quick enough to reach?
   - Colour toggles (#321): export a lilToon or Poiyomi avatar with a colour toggle or dial again: the shaded side changes with the lit one. No avatar in
     `corpus/local` shows it, so only tests have seen it.
   - Kept things (#317, #155, #319): wear a hat, turn its dials, take it off, restart, put it on: as before. With a gamepad: menu, Locomotion, "Snap
@@ -140,9 +143,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-27 (72): fourteenth sprint, two issues closed by two workers: #308 with the choice of the avatar (ADR 0240), #321 (ADR 0241, parity equal in all 928 views,
-  so no recorded state shows it). Filed #322, which #318 needs first. No failed try. Next: #202 by the owner, #322, #318.
 - 2026-12-27 (73): fifteenth sprint, two issues closed: #322 by a worker (names, ADR 0242) and #310 by the coordinator (the extract step allocates nothing; parity
   equal). The design of #316 is on the issue. No failed try. Next: #202 by the owner, #318 and #316.
 - 2026-12-27 (74): sixteenth sprint, two issues closed: #318 (owners' and moderators' pages, ADR 0243) and #316 (dressing others with their leave, ADR 0244,
   wire 8), by two workers. #323: the clock that failed on GitHub is out, the proof it asks for is still missing. No failed try. Next: #202 by the owner, #204.
+- 2026-12-27 (75): seventeenth sprint, three issues closed by three workers: #324 and #325 (blocks at the node and the hub, ADR 0245), #327 (hide an avatar, friends only,
+  who touches my contacts, ADR 0246). #204 split into #324 to #329; #330 filed. Load test: no difference. No failed try. Next: #202 by the owner, #326.
