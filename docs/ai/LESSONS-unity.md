@@ -160,3 +160,6 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - Type-checking the exporter takes 10 s: `Data` is under `<version>/Editor`, and `-define:UNITY_EDITOR` belongs in the response file (#92).
 - Unity's YAML parser refuses an empty list item written as `  -` without the space after it, and loads the part of the file before it without failing:
   write `- ''` and grep the log for `Unable to parse`. Numbers interpolated in C# follow the PC's locale (`0,5`): write them as text in made-up YAML (#217).
+- Type-checking the exporter needs the list of DLLs in a response file; on the command line csc fails with "Argument list too long" (#260).
+- What a reference render plays shows without the SDK too: `Reference.Render` in a project without it logs each state's clips and muscles. Its
+  states run one after another and never reset a parameter: replay them in that order on one instance before comparing (#270).

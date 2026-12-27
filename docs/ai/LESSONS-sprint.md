@@ -48,3 +48,5 @@ Read by the coordinator of a sprint.
   reading and the first part (#217). Count what the brief asks for, not only whether the design is clear.
 - Data questions first, in the coordinator's hands: a table of guids and a fit of sizes over the local avatars, both checked before the brief, turned the half of #217
   that had cost a handoff into eight minutes of a worker (session 81).
+- Reading two issues for workers and one for oneself reached 250 k tokens before any was finished (session 82): the coordinator's own issue goes first, or is a small one.
+- `civbb-client` without arguments opens the start screen and stays: ask for its usage with a wrong argument, not with none (session 82).

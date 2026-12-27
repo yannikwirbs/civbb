@@ -75,6 +75,7 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0194: 0185's rule 8 for layers with muscles, and the first two of its known differences.
 - 0195 adds to 0169 (Doppler, which it left out) and 0165 (whose "no Doppler" now holds for voices only).
 - 0196 adds to 0186 (tangents for swapped-in normal maps) and 0173 (MToon's rim is `[HDR]` too).
+- 0261 adds to 0038 and 0258 (the export menu entry writes a copy at the origin and runs civbb as a program).
 - 0262: 0194's point 4 (motionless Write Defaults off states zero the muscles; FX gets VRChat's default mask).
 - 0197: 0185's rule 1 for additive groups (their values are added, not laid over).
 - 0198: 0038's "the prefab root is exported at the origin", for its scale.
