@@ -40,6 +40,10 @@ harness = false
 name = "process"
 harness = false
 
+[[bench]]
+name = "late"
+harness = false
+
 # What decoding clips costs (#226): `cargo bench -p civbb-audio --bench clip`.
 [[bench]]
 name = "clip"
