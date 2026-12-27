@@ -18,7 +18,7 @@ fn gltf(x: Value) -> Vec<u8> {
 }
 
 /// [`gltf`] with `png` as texture 0's image.
-fn gltf_png(x: Value, png: &[u8]) -> Vec<u8> {
+pub(crate) fn gltf_png(x: Value, png: &[u8]) -> Vec<u8> {
     let mut bin: Vec<u8> = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
         .iter()
         .flat_map(|v| v.to_le_bytes())
@@ -49,7 +49,7 @@ fn material(x: Value) -> Material {
     import_material(x).avatar.materials[0].clone()
 }
 
-fn toon(m: &Material) -> &Toon {
+pub(crate) fn toon(m: &Material) -> &Toon {
     match &m.model {
         MaterialModel::Toon(t) => t,
         other => panic!("not toon: {other:?}"),
@@ -76,7 +76,7 @@ fn close(a: f32, b: f32) -> bool {
 }
 
 /// `texture` as a saved texture property on texture 0 with Unity tiling.
-fn tex(st: [f32; 4]) -> Value {
+pub(crate) fn tex(st: [f32; 4]) -> Value {
     json!({"index": 0, "scale_offset": st})
 }
 
@@ -472,8 +472,8 @@ fn hostile_toon_materials() {
 }
 
 #[test]
-fn liltoon_emission_gradient_scales_the_emission_by_its_start() {
-    // A 2x1 gradient, white then black: a repeating sampler at u = 0 averages them.
+fn liltoon_emission_gradient_stays_a_texture_on_the_material() {
+    // A 2x1 gradient, white then black.
     let mut png = Vec::new();
     let img = image::RgbaImage::from_raw(2, 1, vec![255, 255, 255, 255, 0, 0, 0, 255]).unwrap();
     img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -486,9 +486,10 @@ fn liltoon_emission_gradient_scales_the_emission_by_its_start() {
     });
     let imported = import(&gltf_png(x, &png), &Limits::default(), |_| None).unwrap();
     let t = toon(&imported.avatar.materials[0]);
-    // `[HDR]` 2 reaches the shader as saved (ADR 0062), times the averaged texel 0.5.
-    let want = 2.0 * 0.5;
-    assert!(close(emissive(t)[0], want), "{:?} != {want}", emissive(t));
+    // `[HDR]` 2 reaches the shader as saved (ADR 0062); the shader multiplies the gradient in.
+    assert!(close(emissive(t)[0], 2.0), "{:?}", emissive(t));
+    let g = t.emission.and_then(|e| e.gradient).expect("the gradient");
+    assert_eq!((g.scale_offset, g.scroll), ([0.0, 0.0, 0.0, 0.5], [1.0, 0.0]));
 }
 
 #[test]

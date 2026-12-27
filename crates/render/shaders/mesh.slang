@@ -24,7 +24,8 @@ struct Draw
     float faded;  // 0: whole, 1: gone
 };
 
-// A texture slot: `st` is (scale u, scale v, offset u, offset v); `tex` is (texture or NONE, uv set, 0, 0).
+// A texture slot: `st` is (scale u, scale v, offset u, offset v); `tex` is (texture or NONE, uv set, and the bits of the
+// scroll in u and v, UV units per second).
 struct Slot
 {
     float4 st;
@@ -58,6 +59,8 @@ struct Material
     float4 matcap2_mode;   // its blend (as rim.w) and emission weight
     Slot matcap2_tex;
     Slot matcap2_mask;
+    Slot gradient;         // multiplies the emission; sampled at its offset plus its scroll, whatever the surface's UV
+    float4 blink;          // the emission's: strength (0: off), 1 for hard, speed, phase
 };
 
 // A linear ramp from `lo` to `hi`, clamped to 0 to 1 (lilToon's tooning scale without anti-aliasing).
@@ -69,7 +72,7 @@ float ramp(float x, float lo, float hi)
 struct View
 {
     float4 view_proj[4]; // columns
-    float4 eye;
+    float4 eye;          // w: the time in seconds, for what moves
     float4 light_dir;    // towards the light
     float4 light_color;  // what a white Lambert surface facing the light shows
     float4 ambient;
@@ -124,6 +127,13 @@ Varyings vertex(uint index: SV_VulkanVertexID, uint instance: SV_VulkanInstanceI
     return place(d, s, pc.attrs[d.attrs + index], s.position.xyz, view);
 }
 
+// Where the slot samples its texture, moved by its scroll. Every view of a pass has the same time.
+float2 coords(Slot s, float4 uv)
+{
+    float2 moved = frac(asfloat(s.tex.zw) * pc.view[0].eye.w);
+    return (s.tex.y == 0 ? uv.xy : uv.zw) * s.st.xy + s.st.zw + moved;
+}
+
 // Toon outlines (ADR 0034): the vertex pushed out along its skinned normal by the outline width in metres, times
 // the width texture's G channel (MToon 1.0) sampled at the top mip.
 [shader("vertex")]
@@ -137,8 +147,7 @@ Varyings outline_vertex(uint index: SV_VulkanVertexID, uint instance: SV_VulkanI
     Slot w = m.outline_width;
     if (w.tex.x != NONE)
     {
-        float2 c = (w.tex.y == 0 ? uv.xy : uv.zw) * w.st.xy + w.st.zw;
-        width *= textures[NonUniformResourceIndex(w.tex.x)].SampleLevel(c, 0).g;
+        width *= textures[NonUniformResourceIndex(w.tex.x)].SampleLevel(coords(w, uv), 0).g;
     }
     float3 n = s.normal.xyz;
     float l = length(n);
@@ -151,8 +160,7 @@ float4 sample(Slot s, float4 uv)
 {
     if (s.tex.x == NONE)
         return 1;
-    float2 c = (s.tex.y == 0 ? uv.xy : uv.zw) * s.st.xy + s.st.zw;
-    return textures[NonUniformResourceIndex(s.tex.x)].Sample(c);
+    return textures[NonUniformResourceIndex(s.tex.x)].Sample(coords(s, uv));
 }
 
 // lilToon's tone correction (`lilToneCorrection`): gamma, then hue shift, saturation and value scaled in HSV.
@@ -310,7 +318,13 @@ float4 toon(Varyings i, bool front: SV_IsFrontFace) : SV_Target
         color = matcap(color, light, uv, i.uv, m.matcap2_tex, m.matcap2.xyz, m.matcap2.w, m.matcap2_mask,
             m.matcap2_mode.x, m.matcap2_mode.y);
     }
-    color += m.emissive.xyz * sample(m.slots[4], i.uv).rgb * lerp(1, lit.rgb, m.shade_border.w);
+    // lilToon's gradient and blink (`lilCalcBlink`); the gradient's alpha scales its blend, which adds here.
+    float4 gradient = sample(m.gradient, i.uv);
+    float blink = sin(v.eye.w * m.blink.z + m.blink.w) * 0.5 + 0.5;
+    if (m.blink.y > 0.5)
+        blink = round(blink);
+    float3 emission = m.emissive.xyz * sample(m.slots[4], i.uv).rgb * gradient.rgb * gradient.a;
+    color += emission * lerp(1, blink, m.blink.x) * lerp(1, lit.rgb, m.shade_border.w);
     return float4(color, lit.a);
 }
 

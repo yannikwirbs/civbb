@@ -36,7 +36,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `_LimitBrightness` is off, and shades by its `_Ramp` with an albedo-coloured shadow, #105). Matcaps add, multiply
   or replace (MatCap Lit multiplies, ADR 0051) with a tint and a mask (lilToon `_MatCapColor`/`_MatCapBlendMask`,
   Poiyomi's add/multiply/replace weights and emission, both its matcaps, slots on their `_<Slot>UV`, #106, ADR
-  0053); lilToon rim shade, the emission gradient's start and `_EmissionMainStrength`
+  0053); lilToon rim shade, the emission gradient and `_EmissionMainStrength`
   (ADRs 0052, 0053). Plain colours linearise as Unity does (`pow(x, 2.2)` above 1); `[HDR]` ones (lilToon, Poiyomi
   emission, UTS2 emissive) are taken as saved (ADR 0062), converted where a clip animates them (ADR 0173). lilToon's shadow ramp in
   half-Lambert terms, shadow bands (strength, second shadow, main strength, border colour), rim ramp and masks, and
@@ -263,8 +263,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   the importer reads go through `gltf_import/material.rs::texels` (64 MiB decoded, checked from the header). 1.0's
   `matcapFactor` is the matcap's colour.
 - Emission curves (ADR 0203, #239): `unity_clip/hdr.rs` multiplies them by the factors in `Emitted` (colour, weight = Poiyomi strength or
-  lilToon alpha, tint = lilToon's blend and gradient). They stay sRGB-encoded while the weight never changes, else they are linear
+  lilToon alpha, tint = lilToon's blend). They stay sRGB-encoded while the weight never changes, else they are linear
   with extra keys. A component no clip animates is 0, lilToon's alpha too (`tests/unity/emission.json`).
+- Moving materials (ADR 0260): lilToon `_ScrollRotate` (xy; turning reported) of main (and what sits on its coordinates),
+  outline and emission textures, `_EmissionBlink` and, without Lite, `_EmissionGradTex` as `Emission::gradient`; Poiyomi
+  `_MainTexPan` and `_EmissionMapPan`. A scroll in Unity's V is negated. A baked map and mask that scroll apart stay still.
 - Textures made at import (ADRs 0212, 0214): lilToon's emission map times its alpha and `_EmissionBlendMask` (`Importer::masked`; other
   coordinates, blend modes other than add: reported). `_EmissionMap_UVMode` takes the second UV set, the other modes and the second
   emission are reported (`liltoon_losses`, #288), and a mask beside a tiled main texture (an uploaded lilToon may tile it too).
@@ -383,10 +386,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   (unity-truth, needs `--graphics`) records how Unity draws them; `pipeline/tests/scale.rs` replays it.
 - Toon outlines (ADR 0034): inverted hulls, a second indirect draw per outlined toon submesh (`Shader::Outline`,
   front faces culled), width in metres times the width texture's G channel sampled in the vertex shader, unlit
-  outline colour times the outline texture. Material records are 164 words (toon: light model and bounds, matcap blend, tint and mask, rim
+  outline colour times the outline texture. Material records are 176 words (toon: light model and bounds, matcap blend, tint and mask, rim
   shade, shadow bands, rim ramp, tone correction; ADRs 0050 to 0054, 0057, 0058). Matcaps add, multiply or replace
   (Poiyomi: towards the matcap lit as the colour is), each with an unlit emission weight; a toon has up to two
-  (`Toon::matcaps`, ADR 0090). A mesh without UV1 reads UV0 there, as Unity does (`scene.rs`).
+  (`Toon::matcaps`, ADR 0090). Slots scroll by `View::time` (seconds, the eye's `w`; the viewer's is the sum of its frame steps,
+  0 in parity), and toon emission has a gradient and a blink over it (ADR 0260). A mesh without UV1 reads UV0 there, as Unity does (`scene.rs`).
 - The viewer's title and `--frames` summary report draws and skinned meshes of the last frame. KTX2 textures are
   checked (header, level index, one 2D image) and transcoded to BC7 by the pure-Rust `basisu` crate (ETC1S, UASTC
   and XUASTC); the renderer uploads BC7 levels and device selection requires BC textures. RGBA8 textures get CPU

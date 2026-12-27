@@ -5,7 +5,7 @@
 struct View
 {
     float4 view_proj[4]; // columns
-    float4 eye;
+    float4 eye;   // w: the time, unused here
     float4 light_dir;
     float4 light_color;
     float4 ambient;

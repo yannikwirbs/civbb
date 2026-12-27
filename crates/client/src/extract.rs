@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use civbb_core::math::Pose;
+use civbb_core::schedule::Dt;
 use civbb_core::{Counters, System, jobs};
 use civbb_format::material::Material;
 use civbb_format::math::{Mat4, Vec3};
@@ -77,6 +78,9 @@ pub struct IslandSnapshot {
 pub struct Snapshot {
     /// The camera.
     pub camera: Camera,
+    /// Seconds, for materials that move: the frames' time steps added up, from 0 again every hour so that it stays exact.
+    /// 0 in a snapshot no step made.
+    pub time: f32,
     /// Every island, in spawn order; after them, with a mirror, a second entry for one that is hidden or whose head is, under
     /// the complement of its key ([`Seen::InMirror`]).
     pub islands: Vec<IslandSnapshot>,
@@ -98,6 +102,8 @@ type Entry<'s, 'a> = (&'s mut IslandSnapshot, Source<'a>, Seen);
 pub(crate) struct Buffers {
     sources: Vec<(Spawned, Source<'static>, Seen)>,
     entries: Vec<Entry<'static, 'static>>,
+    /// The frames' time steps added up, for [`Snapshot::time`].
+    time: f64,
 }
 
 impl Snapshot {
@@ -207,12 +213,14 @@ type Extras<'w> = (
 pub(crate) fn extract_system(
     q: Query<(Entity, &Spawned, &Shows, &Island)>,
     camera: Res<Camera>,
-    workers: Res<Workers>,
+    (workers, dt): (Res<Workers>, Res<Dt>),
     (overlay, mirror, effects): Extras,
     mut snapshot: ResMut<Snapshot>,
     mut counters: ResMut<Counters>,
     mut buffers: Local<Buffers>,
 ) {
+    buffers.time = (buffers.time + f64::from(dt.0)) % 3600.0;
+    snapshot.time = buffers.time as f32;
     let s = &mut snapshot.overlay;
     match overlay {
         // Field by field: the vertex list keeps its allocation.
@@ -240,4 +248,20 @@ pub(crate) fn extract_system(
     }));
     buffers.entries = recycle(entries);
     buffers.sources = recycle(all);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_snapshots_time_adds_up_the_steps_and_wraps() {
+        let mut runtime = crate::frame::Runtime::default();
+        runtime.extract_to_snapshot();
+        let mut after = |dt| {
+            runtime.step(dt);
+            runtime.world.resource::<Snapshot>().time
+        };
+        assert_eq!([after(0.5), after(0.25), after(3600.0)], [0.5, 0.75, 0.75]);
+    }
 }

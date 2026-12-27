@@ -49,6 +49,8 @@ pub struct View {
     /// The tangents of the field of view's left, right, up and down edges (left and down negative), for UI fixed to
     /// the head ([`crate::overlay::lens`]).
     pub tangents: [f32; 4],
+    /// Seconds, for materials that move; 0 in a still picture.
+    pub time: f32,
 }
 
 impl View {
@@ -117,6 +119,7 @@ impl View {
             light_color: LIGHT_COLOR,
             ambient: AMBIENT,
             tangents: [-aspect / g, aspect / g, 1.0 / g, -1.0 / g],
+            time: 0.0,
         }
     }
 
@@ -170,6 +173,7 @@ impl View {
             light_color: LIGHT_COLOR,
             ambient: AMBIENT,
             tangents: [l, r, u, d],
+            time: 0.0,
         }
     }
 
@@ -182,6 +186,7 @@ impl View {
         {
             w[16 + i * 4..][..3].copy_from_slice(v);
         }
+        w[19] = self.time; // the eye's w
         w.map(f32::to_bits)
     }
 }

@@ -113,6 +113,7 @@ mod tests {
                     texture: 0,
                     uv_set: 0,
                     scale_offset: [1.0, 1.0, 0.0, 0.0],
+                    scroll: [0.0; 2],
                 }),
                 strength: 1.0,
                 blend: MatcapBlend::Add,

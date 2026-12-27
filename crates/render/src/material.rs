@@ -4,7 +4,7 @@
 use civbb_format::material::{AlphaMode, Emission, Matcap, MatcapBlend, Material, MaterialModel, TextureSlot};
 
 /// 32-bit words per material record (`Material` in `mesh.slang`).
-pub const MATERIAL_WORDS: usize = 164;
+pub const MATERIAL_WORDS: usize = 176;
 /// A texture slot without a texture.
 pub const NONE: u32 = u32::MAX;
 
@@ -95,8 +95,10 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
     // Shade shift, shade toony, rim power, matcap strength.
     let mut toon = [0.0; 4];
     // Base, normal, metallic-roughness or shade, occlusion, emissive, matcap, outline width, matcap mask, outline,
-    // second matcap, its mask.
-    let mut slots: [Option<TextureSlot>; 11] = [None; 11];
+    // second matcap, its mask, emission gradient.
+    let mut slots: [Option<TextureSlot>; 12] = [None; 12];
+    // Emission blink: strength (0: off), 1 for hard, speed, phase.
+    let mut blink = [0.0; 4];
     // Outline colour and width.
     let mut outline = [0.0; 4];
     // Rim shade colour and strength (0: off); its ramp's start and end and its fresnel power.
@@ -138,6 +140,7 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
                 None,
                 None,
                 None,
+                None,
             ];
         }
         MaterialModel::Toon(t) => {
@@ -146,8 +149,13 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
                 color: [0.0; 3],
                 tex: None,
                 main_strength: 0.0,
+                gradient: None,
+                blink: None,
             });
             emissive = emission.color;
+            if let Some(b) = emission.blink {
+                blink = [b.strength, if b.hard { 1.0 } else { 0.0 }, b.speed, b.phase];
+            }
             let clamped = if t.light_clamp.is_some() { 1.0 } else { 0.0 };
             shade = [t.shade_color[0], t.shade_color[1], t.shade_color[2], clamped];
             let off = Matcap {
@@ -211,6 +219,7 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
                 t.outline.and_then(|o| o.tex),
                 second.and_then(|m| m.tex),
                 second.and_then(|m| m.mask_tex),
+                emission.gradient,
             ];
             if let Some(m) = second {
                 matcap2 = [m.color[0], m.color[1], m.color[2], m.strength];
@@ -238,10 +247,13 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
     vec4(rim);
     vec4(params);
     vec4(toon);
-    let mut slot_words = Vec::with_capacity(88);
+    let mut slot_words = Vec::with_capacity(96);
     for slot in slots {
         let (st, tex) = match slot.and_then(|s| Some((s, *textures.get(s.texture as usize)?))) {
-            Some((s, index)) => (s.scale_offset, [index, u32::from(s.uv_set), 0, 0]),
+            Some((s, index)) => {
+                let [u, v] = s.scroll.map(f32::to_bits);
+                (s.scale_offset, [index, u32::from(s.uv_set), u, v])
+            }
             None => ([1.0, 1.0, 0.0, 0.0], [NONE, 0, 0, 0]),
         };
         slot_words.extend(st.map(f32::to_bits));
@@ -262,7 +274,9 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
     words.extend(&slot_words[64..72]);
     words.extend(matcap2.map(f32::to_bits));
     words.extend(matcap2_mode.map(f32::to_bits));
-    words.extend(&slot_words[72..]);
+    words.extend(&slot_words[72..88]);
+    words.extend(&slot_words[88..]);
+    words.extend(blink.map(f32::to_bits));
     words.try_into().expect("a material record is MATERIAL_WORDS long")
 }
 

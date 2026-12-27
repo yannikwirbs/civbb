@@ -15,6 +15,7 @@ mod machines;
 mod main_tiling;
 mod material_records;
 mod merge;
+mod moving;
 mod native_fixtures;
 mod native_import;
 mod parity;

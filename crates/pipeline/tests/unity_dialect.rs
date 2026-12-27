@@ -637,9 +637,9 @@ fn animated_emission_keeps_poiyomis_strength() {
     assert!(off < 0.02, "{off}");
 }
 
-/// lilToon's alpha and gradient multiply its emission; the alpha is part of the colour, so Unity writes it with the colour.
+/// lilToon's alpha multiplies its emission's curves, its gradient stays on the material; the alpha is part of the colour, so Unity writes it with the colour.
 #[test]
-fn animated_emission_keeps_liltoons_alpha_and_gradient() {
+fn animated_emission_keeps_liltoons_alpha() {
     let x = json!({"shader": "lilToon", "floats": {"_UseEmission": 1, "_EmissionUseGrad": 1},
         "colors": {"_EmissionColor": [1, 1, 1, 0.5]}, "textures": {"_EmissionGradTex": {"index": 0, "scale_offset": [1, 1, 0, 0]}}});
     let clip = |alpha: Option<f32>| {
@@ -649,13 +649,7 @@ fn animated_emission_keeps_liltoons_alpha_and_gradient() {
         }
         c
     };
-    let shown = |alpha: f32| {
-        [
-            to_linear(0.5) * to_linear(128.0 / 255.0) * alpha,
-            to_linear(2.0) * alpha,
-            0.0,
-        ]
-    };
+    let shown = |alpha: f32| [to_linear(0.5) * alpha, to_linear(2.0) * alpha, alpha];
     let near = |a: Vec3, b: Vec3| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4);
     // The saved alpha, another one, and a clip that leaves it to the default because the other has it.
     for alpha in [0.5, 0.25] {

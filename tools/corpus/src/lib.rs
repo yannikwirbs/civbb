@@ -341,6 +341,8 @@ fn toon(name: &str, color: [f32; 4]) -> Material {
                 color: [0.0; 3],
                 tex: None,
                 main_strength: 0.0,
+                gradient: None,
+                blink: None,
             }),
             matcaps: Vec::new(),
             rim: None,

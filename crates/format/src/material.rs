@@ -140,6 +140,13 @@ pub struct TextureSlot {
     pub uv_set: u8,
     /// `[scale_u, scale_v, offset_u, offset_v]`.
     pub scale_offset: [f32; 4],
+    /// UV units per second added to the offset (V down), for a texture that moves.
+    #[serde(default, skip_serializing_if = "still")]
+    pub scroll: [f32; 2],
+}
+
+fn still(scroll: &[f32; 2]) -> bool {
+    *scroll == [0.0; 2]
 }
 
 /// Metallic-roughness PBR.
@@ -244,7 +251,7 @@ pub struct Normal {
 }
 
 /// Emission: `color` (linear RGB) times the texture, multiplied towards itself times the albedo by `main_strength`,
-/// added after lighting.
+/// added after lighting. It may change with time.
 #[allow(missing_docs)]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -253,6 +260,24 @@ pub struct Emission {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tex: Option<TextureSlot>,
     pub main_strength: f32,
+    /// Multiplies the colour by its colour times its alpha; sampled at its offset plus its scroll times time, whatever the
+    /// surface's UV.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<TextureSlot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blink: Option<Blink>,
+}
+
+/// Emission that blinks: multiplied by `1 + strength * (b - 1)` with `b = sin(time * speed + phase) / 2 + 1 / 2`, rounded
+/// to 0 or 1 when `hard` (lilToon's `lilCalcBlink`). Time in seconds.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Blink {
+    pub strength: f32,
+    pub hard: bool,
+    pub speed: f32,
+    pub phase: f32,
 }
 
 /// The fresnel rim: `(1 - |n . v|)^power` ramps linearly from `border - blur / 2` to `border + blur / 2` (both

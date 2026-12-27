@@ -1,5 +1,33 @@
 {
   "$defs": {
+    "Blink": {
+      "additionalProperties": false,
+      "description": "Emission that blinks: multiplied by `1 + strength * (b - 1)` with `b = sin(time * speed + phase) / 2 + 1 / 2`, rounded\nto 0 or 1 when `hard` (lilToon's `lilCalcBlink`). Time in seconds.",
+      "properties": {
+        "hard": {
+          "type": "boolean"
+        },
+        "phase": {
+          "format": "float",
+          "type": "number"
+        },
+        "speed": {
+          "format": "float",
+          "type": "number"
+        },
+        "strength": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "strength",
+        "hard",
+        "speed",
+        "phase"
+      ],
+      "type": "object"
+    },
     "ColorAdjust": {
       "additionalProperties": false,
       "description": "Colour correction of the base colour texture's linear texels, before `base_color`: hue shift (turns), saturation\nand value factors, gamma.",
@@ -31,8 +59,18 @@
     },
     "Emission": {
       "additionalProperties": false,
-      "description": "Emission: `color` (linear RGB) times the texture, multiplied towards itself times the albedo by `main_strength`,\nadded after lighting.",
+      "description": "Emission: `color` (linear RGB) times the texture, multiplied towards itself times the albedo by `main_strength`,\nadded after lighting. It may change with time.",
       "properties": {
+        "blink": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Blink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "color": {
           "items": {
             "format": "float",
@@ -41,6 +79,17 @@
           "maxItems": 3,
           "minItems": 3,
           "type": "array"
+        },
+        "gradient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextureSlot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Multiplies the colour by its colour times its alpha; sampled at its offset plus its scroll times time, whatever the\nsurface's UV."
         },
         "main_strength": {
           "format": "float",
@@ -377,6 +426,16 @@
           },
           "maxItems": 4,
           "minItems": 4,
+          "type": "array"
+        },
+        "scroll": {
+          "description": "UV units per second added to the offset (V down), for a texture that moves.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
           "type": "array"
         },
         "texture": {

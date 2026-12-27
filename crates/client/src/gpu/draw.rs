@@ -29,6 +29,8 @@ pub(crate) struct Scratch {
     mirror_draws: Vec<Draw>,
     mirror_batches: Batches,
     mirror_frusta: Vec<Frustum>,
+    /// The views with the snapshot's time.
+    views: Vec<View>,
 }
 
 /// Skins and draws the islands of `snapshot`, each with its own instance in `gpu`, from the snapshot's camera;
@@ -61,6 +63,14 @@ pub(crate) fn draw_views(
     depth: Option<External>,
 ) -> Result<Option<(usize, usize)>> {
     gpu.sync(renderer, snapshot)?;
+    // Taken and put back, to be borrowed beside the other buffers.
+    let mut timed = std::mem::take(&mut s.views);
+    timed.clear();
+    timed.extend(views.iter().map(|v| View {
+        time: snapshot.time,
+        ..*v
+    }));
+    let views = &timed[..];
     let clear = snapshot.camera.clear;
     s.draws.clear();
     s.updates.clear();
@@ -179,6 +189,7 @@ pub(crate) fn draw_views(
         Some(t) => renderer.frame_into(t, build)?,
         None => renderer.frame(build)?,
     };
+    s.views = timed;
     if status == FrameStatus::Skipped {
         // The updates were not recorded: the next frame writes every record again.
         let b = gpu.built.as_mut().expect("synced above");

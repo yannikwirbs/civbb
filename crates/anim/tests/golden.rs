@@ -582,6 +582,7 @@ fn unity_material(spec: &BTreeMap<String, Value>) -> Material {
                 texture: 0,
                 uv_set: 0,
                 scale_offset: [st[0], st[1], st[2], 1.0 - st[1] - st[3]],
+                scroll: [0.0; 2],
             }),
             metallic: num("_Metallic", 0.0),
             roughness: 1.0 - num("_Glossiness", 0.5),

@@ -71,6 +71,7 @@ fn unlit(name: &str, texture: u32, color: [f32; 4], scale_offset: [f32; 4]) -> M
                 texture,
                 uv_set: 0,
                 scale_offset,
+                scroll: [0.0; 2],
             }),
         }),
         alpha: AlphaMode::Opaque,
@@ -411,6 +412,7 @@ fn pbr_avatar() -> (Imported, RgbaImage, RgbaImage) {
         texture,
         uv_set: 0,
         scale_offset: [1.0, 1.0, 0.0, 0.0],
+        scroll: [0.0; 2],
     };
     i.avatar.materials = vec![Material {
         name: "pbr".into(),
@@ -621,4 +623,32 @@ fn local_avatars_atlas_and_shrink() {
         assert!(mean < 6.0 && p99 < 40, "{name}: mean {mean}, p99 {p99}");
         assert!(ktx2_bytes < png_bytes, "{name}: package grew");
     }
+}
+
+#[test]
+fn atlas_leaves_scrolling_and_gradient_textures_alone() {
+    let mut after = avatar();
+    let original = uv_colour(&after.avatar.materials[0]).unwrap();
+    let name = after.avatar.textures[original.texture as usize].name.clone();
+    // `a` scrolls; `c` gets an emission gradient of the same texture.
+    if let MaterialModel::Unlit(u) = &mut after.avatar.materials[0].model {
+        u.color_tex.as_mut().unwrap().scroll = [0.5, 0.0];
+    }
+    let c = uv_colour(&after.avatar.materials[2]).unwrap();
+    let toon = serde_json::json!({"base_color": [1, 1, 1, 1], "shade_color": [1, 1, 1], "shade_shift": 0, "shade_toony": 0.9,
+        "matcaps": [], "base_color_tex": c,
+        "emission": {"color": [1, 1, 1], "main_strength": 0, "gradient": original}});
+    after.avatar.materials[2].model = MaterialModel::Toon(serde_json::from_value(toon).unwrap());
+    atlas(&mut after, 4096).unwrap();
+    valid(&after);
+    let kept = |slot: TextureSlot| {
+        let texture = &after.avatar.textures[slot.texture as usize];
+        assert_eq!((&texture.name, slot.scale_offset), (&name, original.scale_offset));
+    };
+    let find = |n: &str| after.avatar.materials.iter().find(|m| m.name == n).unwrap();
+    kept(uv_colour(find("a")).unwrap());
+    let MaterialModel::Toon(t) = &find("c").model else {
+        panic!("a toon");
+    };
+    kept(t.emission.and_then(|e| e.gradient).unwrap());
 }

@@ -124,6 +124,7 @@ fn animated_materials_do_not_allocate_after_warm_up() {
         texture: 0,
         uv_set: 0,
         scale_offset: [1.0, 1.0, 0.0, 0.0],
+        scroll: [0.0; 2],
     });
     t.shade_tex = t.base_color_tex;
     let key = |time: f32| Key {

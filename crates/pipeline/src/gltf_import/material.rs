@@ -317,6 +317,7 @@ impl Importer<'_> {
             texture: index,
             uv_set: tex_coord as u8,
             scale_offset: scale_offset.unwrap_or([1.0, 1.0, 0.0, 0.0]),
+            scroll: [0.0; 2],
         })
     }
 

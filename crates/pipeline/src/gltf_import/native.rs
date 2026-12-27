@@ -186,11 +186,13 @@ impl Importer<'_> {
             let mut toon = Toon::deserialize(Value::Object(o)).map_err(|e| format!("{name}: {e}"))?;
             for (slot, space) in toon_slots(&mut toon) {
                 let n = slot.texture;
+                let scroll = slot.scroll;
                 let texture = (doc.textures().nth(n as usize))
                     .ok_or_else(|| format!("CIVBB_materials_toon: texture {n} does not exist"))?;
                 *slot = self
                     .slot(&texture, slot.uv_set.into(), Some(slot.scale_offset), space)
                     .ok_or_else(|| format!("CIVBB_materials_toon: texture {n} unreadable"))?;
+                slot.scroll = scroll;
             }
             self.materials[i].model = MaterialModel::Toon(toon);
             self.materials[i].order = order;
@@ -332,7 +334,10 @@ fn toon_slots(t: &mut Toon) -> Vec<(&mut TextureSlot, ColorSpace)> {
     out.extend(t.base_color_tex.as_mut().map(|x| (x, s)));
     out.extend(t.shade_tex.as_mut().map(|x| (x, s)));
     out.extend(t.normal.as_mut().map(|n| (&mut n.tex, l)));
-    out.extend(t.emission.as_mut().and_then(|e| e.tex.as_mut()).map(|x| (x, s)));
+    if let Some(e) = &mut t.emission {
+        out.extend(e.tex.as_mut().map(|x| (x, s)));
+        out.extend(e.gradient.as_mut().map(|x| (x, s)));
+    }
     for m in &mut t.matcaps {
         out.extend(m.tex.as_mut().map(|x| (x, s)));
         out.extend(m.mask_tex.as_mut().map(|x| (x, l)));

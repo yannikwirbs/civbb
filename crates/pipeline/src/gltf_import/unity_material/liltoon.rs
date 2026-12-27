@@ -2,8 +2,8 @@
 
 use civbb_anim::material::{to_linear, to_srgb};
 use civbb_format::material::{
-    ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Outline, Rim, RimShade, Shade, TextureSlot,
-    Toon,
+    Blink, ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Outline, Rim, RimShade, Shade,
+    TextureSlot, Toon,
 };
 use civbb_format::math::Vec3;
 use image::imageops::sample_bilinear;
@@ -13,15 +13,38 @@ use super::super::Importer;
 use super::super::material::png;
 use super::super::unity_clip::Emitted;
 use super::family::{LilVariant, lil_multi};
-use super::{Props, WHITE, XToonMaterial, emission, main_st, mul, normal, plain_toon, scale, st_to_gltf};
+use super::{
+    MAX_SCROLL, Props, WHITE, XToonMaterial, emission, main_st, mul, normal, plain_toon, scale, scroll_to_gltf,
+    st_to_gltf,
+};
 
 /// A slot whose own tiling the shader applies to the tiled coordinates of the main texture (`LIL_SAMPLE_2D_ST` of `uvMain`).
 fn over_main(x: &XToonMaterial, slot: TextureSlot) -> TextureSlot {
     let ([sx, sy, ox, oy], main) = (slot.scale_offset, main_st(x));
+    let ([u, v], [own_u, own_v]) = (lil_scroll(x, "_MainTex_ScrollRotate"), slot.scroll);
     TextureSlot {
         scale_offset: [main[0] * sx, main[1] * sy, main[2] * sx + ox, main[3] * sy + oy],
+        scroll: [u * sx + own_u, v * sy + own_v].map(|s| s.clamp(-MAX_SCROLL, MAX_SCROLL)),
         ..slot
     }
+}
+
+/// The scroll of a `*_ScrollRotate` vector `[x, y, angle, angular speed]`: lilToon adds `frac(xy * _Time.y)` to the tiled UV
+/// (`lilCalcUV`). Turning is not modelled ([`Importer::liltoon_losses`]).
+fn lil_scroll(x: &XToonMaterial, key: &str) -> [f32; 2] {
+    let [u, v, ..] = x.colors.get(key).copied().unwrap_or_default();
+    scroll_to_gltf(u, v)
+}
+
+/// `_EmissionBlink`, `[strength, type, speed, phase]` (`lilCalcBlink`).
+fn lil_blink(x: &XToonMaterial) -> Option<Blink> {
+    let [strength, kind, speed, phase] = x.colors.get("_EmissionBlink").copied().unwrap_or_default();
+    (strength != 0.0).then_some(Blink {
+        strength,
+        hard: kind > 0.5,
+        speed,
+        phase,
+    })
 }
 
 /// What lilToon's shadow takes in place of the lit colour, by the alpha of `_ShadowColorTex`.
@@ -99,6 +122,8 @@ impl Importer<'_> {
         let x = full.as_ref().unwrap_or(x);
         let p = Props(x);
         let srgb = ColorSpace::Srgb;
+        let scroll = lil_scroll(x, "_MainTex_ScrollRotate");
+        let main = main.map(|s| TextureSlot { scroll, ..s });
         let base = p.color("_Color", WHITE);
         let mut t = plain_toon(base, main);
         let base_rgb = [base[0], base[1], base[2]];
@@ -208,23 +233,31 @@ impl Importer<'_> {
         if lite && p.on("_UseEmission") {
             // Lite adds the colour times the map, without their alpha, a blend, a mask texture or a gradient.
             let tex = self.uv_slot(x, "_EmissionMap", "_EmissionMap_UVMode", srgb);
-            t.emission = Some(emission(p.hdr_rgb("_EmissionColor", WHITE), tex));
+            let scroll = lil_scroll(x, "_EmissionMap_ScrollRotate");
+            let tex = tex.map(|s| TextureSlot { scroll, ..s });
+            t.emission = Some(Emission {
+                blink: lil_blink(x),
+                ..emission(p.hdr_rgb("_EmissionColor", WHITE), tex)
+            });
         } else if p.on("_UseEmission") {
             let tex = self.liltoon_emission_tex(x);
             let blend = p.f("_EmissionBlend", 1.0);
-            let mut e = Emitted {
+            let e = Emitted {
                 color: p.hdr_rgb("_EmissionColor", WHITE),
                 weight: p.color("_EmissionColor", WHITE)[3],
                 alpha: true,
                 tint: [blend; 3],
             };
-            if p.on("_EmissionUseGrad") {
-                // The gradient is sampled at speed times time; without time in our runtime, at its start (where
-                // Unity's reference renders sample it too).
-                if let Some(g) = self.unity_texel_at_zero(x, "_EmissionGradTex") {
-                    e.tint = scale(g, blend);
-                }
-            }
+            // `_EmissionGradTex` along its middle row at speed times time; white without one.
+            let gradient = p
+                .on("_EmissionUseGrad")
+                .then(|| self.unity_slot(x, "_EmissionGradTex", srgb))
+                .flatten()
+                .map(|s| TextureSlot {
+                    scale_offset: [0.0, 0.0, 0.0, 0.5],
+                    scroll: [p.f("_EmissionGradSpeed", 1.0).clamp(-MAX_SCROLL, MAX_SCROLL), 0.0],
+                    ..s
+                });
             // Normal 0, add 1, screen 2, multiply 3 (`lilBlendColor`); ours adds.
             let mode = p.f("_EmissionBlendMode", 1.0) as i32;
             if mode != 1 && blend != 0.0 {
@@ -237,6 +270,8 @@ impl Importer<'_> {
                 color: e.shown(),
                 tex,
                 main_strength: p.f("_EmissionMainStrength", 0.0),
+                gradient,
+                blink: lil_blink(x),
             });
         }
         if outline {
@@ -253,7 +288,10 @@ impl Importer<'_> {
                 color: p.rgb("_OutlineColor", [0.6, 0.56, 0.73, 1.0]),
                 width_tex: width_tex.map(|s| self.width_from_red(s)),
                 // The outline colour times `_OutlineTex` (lilToon's `LIL_GET_OUTLINE_TEX`).
-                tex: self.unity_slot(x, "_OutlineTex", srgb),
+                tex: self.unity_slot(x, "_OutlineTex", srgb).map(|s| TextureSlot {
+                    scroll: lil_scroll(x, "_OutlineTex_ScrollRotate"),
+                    ..s
+                }),
             });
         }
         t
@@ -287,6 +325,16 @@ impl Importer<'_> {
                 lost("third shadow (_Shadow3rdColor)");
             }
         }
+        let turns = [
+            ("_MainTex_ScrollRotate", true),
+            ("_OutlineTex_ScrollRotate", true),
+            ("_EmissionMap_ScrollRotate", p.on("_UseEmission")),
+            ("_EmissionBlendMask_ScrollRotate", !lite && p.on("_UseEmission")),
+        ];
+        let turned = |k| x.colors.get(k).is_some_and(|v| v[2] != 0.0 || v[3] != 0.0);
+        if turns.iter().any(|&(k, read)| read && turned(k)) {
+            lost("turning of textures (angle and speed in _ScrollRotate)");
+        }
         // Lite masks the three by its channels.
         let masks = ["_UseMatCap", "_UseRim", "_UseEmission"].iter().any(|k| p.on(k));
         if lite && masks && has("_TriMask") {
@@ -312,8 +360,8 @@ impl Importer<'_> {
                 made
             }
         };
-        // On the main texture's tiling; its own is `[NoScaleOffset]`.
-        let scale_offset = main_st(x);
+        // On the main texture's tiling and scroll; its own is `[NoScaleOffset]`.
+        let (scale_offset, scroll) = (main_st(x), lil_scroll(x, "_MainTex_ScrollRotate"));
         match made {
             Ok(Shadow::Lit) => return None,
             Ok(Shadow::Mixed(texture)) => {
@@ -328,6 +376,7 @@ impl Importer<'_> {
                     texture,
                     uv_set: 0,
                     scale_offset,
+                    scroll,
                 });
             }
             Ok(Shadow::Own) => {}
@@ -336,7 +385,11 @@ impl Importer<'_> {
                 .push(format!("X_toon_material: the alpha of _ShadowColorTex dropped: {e}")),
         }
         let slot = self.unity_slot(x, "_ShadowColorTex", ColorSpace::Srgb)?;
-        Some(TextureSlot { scale_offset, ..slot })
+        Some(TextureSlot {
+            scale_offset,
+            scroll,
+            ..slot
+        })
     }
 
     /// `main` (white without one) times `color`, turned towards `tex` by its alpha in linear light, in the size of the larger, or
@@ -377,10 +430,11 @@ impl Importer<'_> {
 
     /// lilToon's emission map under its blend mask. The shader multiplies the two, alpha included, which scales the blend
     /// (`lilEmission`), and the model has one texture, without alpha, for both. A mask that cannot be multiplied in is
-    /// reported.
+    /// reported, and so are map and mask that scroll apart: the texture of both then stays still.
     fn liltoon_emission_tex(&mut self, x: &XToonMaterial) -> Option<TextureSlot> {
         let set = |k: &str| x.textures.get(k).and_then(|t| Some((t.index?, t.scale_offset)));
         let map = set("_EmissionMap");
+        let map_scroll = lil_scroll(x, "_EmissionMap_ScrollRotate");
         // The multi shader reads the mask by keyword (`lil_replace_keywords.hlsl`).
         let read = !lil_multi(x) || x.keywords.iter().any(|k| k == "_SUNDISK_SIMPLE");
         if let Some((mask, tiling)) = set("_EmissionBlendMask").filter(|_| read) {
@@ -404,10 +458,21 @@ impl Importer<'_> {
                                 .into(),
                         );
                     }
+                    let mask_scroll = lil_scroll(x, "_EmissionBlendMask_ScrollRotate");
+                    let scroll = if map.is_none() || map_scroll == mask_scroll {
+                        mask_scroll
+                    } else {
+                        self.warnings.push(
+                            "X_toon_material: _EmissionMap and _EmissionBlendMask scroll apart; the emission stays still"
+                                .into(),
+                        );
+                        [0.0; 2]
+                    };
                     return Some(TextureSlot {
                         texture,
                         uv_set: 0,
                         scale_offset: st_to_gltf(tiling),
+                        scroll,
                     });
                 }
                 Ok(None) => {}
@@ -417,6 +482,10 @@ impl Importer<'_> {
             }
         }
         let slot = self.uv_slot(x, "_EmissionMap", "_EmissionMap_UVMode", ColorSpace::Srgb)?;
+        let slot = TextureSlot {
+            scroll: map_scroll,
+            ..slot
+        };
         match self.masked(map.map(|m| m.0), None) {
             Ok(Some(texture)) => Some(TextureSlot { texture, ..slot }),
             Ok(None) => Some(slot),

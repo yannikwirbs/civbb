@@ -13,10 +13,13 @@ Schema: [`schema/CIVBB_materials_toon.schema.json`](schema/CIVBB_materials_toon.
   `normal` (tangent-space normal map), `emission`, `matcaps` (blended in order, at most 2), `rim` (Fresnel rim
   light), `rim_shade` (darkening towards grazing angles), `shade` (strength, a second shadow and a border colour),
   `color_adjust` (hue, saturation, value and gamma of the base colour texture), `outline` (an inverted-hull pass).
-- A texture slot is `{texture, uv_set, scale_offset}`: `texture` a glTF texture index, `uv_set` 0 or 1,
-  `scale_offset` `[scale_u, scale_v, offset_u, offset_v]`. Colour textures are sRGB, data textures (normal, masks,
-  widths) linear.
+- A texture slot is `{texture, uv_set, scale_offset, scroll}`: `texture` a glTF texture index, `uv_set` 0 or 1,
+  `scale_offset` `[scale_u, scale_v, offset_u, offset_v]`, `scroll` (optional) `[u, v]` UV units per second added to
+  the offset, for a texture that moves. Colour textures are sRGB, data textures (normal, masks, widths) linear.
+- `emission` may change with time: `gradient`, a slot whose colour times alpha multiplies the emission, sampled at its
+  offset plus `scroll` times time whatever the surface's UV; and `blink` `{strength, hard, speed, phase}`, which
+  multiplies it by `1 + strength * (b - 1)` with `b = sin(time * speed + phase) / 2 + 1 / 2`, rounded when `hard`.
 
 ## Rules
 
-Every texture index resolves to a readable glTF texture; `uv_set` is 0 or 1; at most 2 matcaps.
+Every texture index resolves to a readable glTF texture; `uv_set` is 0 or 1; `scroll` is at most 100 in size; at most 2 matcaps.

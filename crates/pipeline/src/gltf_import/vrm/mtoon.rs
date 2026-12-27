@@ -101,6 +101,8 @@ impl Importer<'_> {
                     color: emissive,
                     tex: emissive_tex,
                     main_strength: 0.0,
+                    gradient: None,
+                    blink: None,
                 }),
                 matcaps: matcap_tex.map(|tex| matcap(tex, matcap_color)).into_iter().collect(),
                 rim: Some(rim(
@@ -215,6 +217,8 @@ impl Importer<'_> {
                     color: hdr("_EmissionColor"),
                     tex: emissive_tex,
                     main_strength: 0.0,
+                    gradient: None,
+                    blink: None,
                 }),
                 matcaps: matcap_tex.map(|tex| matcap(tex, [1.0; 3])).into_iter().collect(),
                 rim: Some(rim(hdr("_RimColor"), num(&f["_RimFresnelPower"], 1.0))),

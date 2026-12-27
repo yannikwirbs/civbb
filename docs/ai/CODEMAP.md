@@ -465,6 +465,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/main_tiling.rs`: An animated main tiling (`_MainTex_ST`, ADR 0224) from the import to the avatar's materials: it moves the shaded side with the
 - `tests/material_records.rs`: The material records the renderer uploads (`civbb_render::material::pack`), pinned so a restructuring of the
 - `tests/merge.rs`: Mesh merging (ADR 0027): meshes always visible together merge and same-material submeshes join, everything
+- `tests/moving.rs`: Materials that move (ADR 0260): scroll, emission gradient and blink from lilToon's and Poiyomi's saved properties.
 - `tests/native_fixtures.rs`: Frozen `CIVBB_*` fixtures (ADR 0087 point 2): every version of every extension, with the newest of the others,
 - `tests/native_import.rs`: The native `CIVBB_*` extensions (ADRs 0086, 0101): the generated corpus round-trips through them, and
 - `tests/parity.rs`: FLIP parity on a device (ADR 0033): the lean and bloated corpus avatars after every compiler stage render like
@@ -860,6 +861,7 @@ Internal deps: none
 - `docs/adr/0257-item-image.md`: 0257: An item's own image over the view
 - `docs/adr/0258-stand-ins-for-vrchats-classes.md`: 0258: Stand-ins for VRChat's classes
 - `docs/adr/0259-what-the-sdk-holds.md`: 0259: What the SDK holds itself, without the SDK
+- `docs/adr/0260-materials-that-move.md`: 0260: Materials that move
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

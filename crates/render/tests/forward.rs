@@ -58,6 +58,7 @@ fn material_records() {
             texture,
             uv_set,
             scale_offset: [2.0, 3.0, 0.25, 0.5],
+            scroll: [0.0; 2],
         })
     };
     let pbr = Material {
@@ -168,11 +169,13 @@ fn outlined_toon_materials_add_an_outline_draw() {
                 texture: 1,
                 uv_set: 1,
                 scale_offset: [2.0, 3.0, 0.25, 0.5],
+                scroll: [0.0; 2],
             }),
             tex: Some(TextureSlot {
                 texture: 0,
                 uv_set: 0,
                 scale_offset: [1.0, 1.0, 0.0, 0.0],
+                scroll: [0.0; 2],
             }),
         }),
     });

@@ -1,5 +1,5 @@
 //! `[HDR]` colours of Unity materials under clips: the values they have once a curve binds them (ADR 0173), and emission
-//! curves under the factors the importer stores with the colour: lilToon's alpha and gradient, Poiyomi's strength (ADR 0203).
+//! curves under the factors the importer stores with the colour: lilToon's alpha and blend, Poiyomi's strength (ADR 0203).
 
 use civbb_anim::material::{get, to_linear, to_srgb};
 use civbb_format::animator::{Clip, Curve, Key, MeshProperty, Target};
@@ -20,7 +20,7 @@ pub(in crate::gltf_import) struct Emitted {
     pub weight: f32,
     /// Whether the weight is the colour's alpha, which Unity writes with the colour: 0 unless a curve animates it.
     pub alpha: bool,
-    /// What no clip changes: lilToon's `_EmissionBlend`, and its gradient at its start.
+    /// What no clip changes: lilToon's `_EmissionBlend`. Its gradient is on the material and multiplies curves in the shader.
     pub tint: Vec3,
 }
 
@@ -32,7 +32,7 @@ impl Emitted {
 }
 
 /// The `[HDR]` colours of `m`, mapped from `x`, once a curve binds them: Unity then converts the saved colour from gamma
-/// as it does plain ones (ADR 0067), under the same factors (strength, alpha, gradient).
+/// as it does plain ones (ADR 0067), under the same factors (strength, alpha, blend).
 pub(in crate::gltf_import) fn bound_hdr(x: &XToonMaterial, m: &Material) -> Vec<(MaterialField, Vec3)> {
     let emission = ("_EmissionColor", MaterialField::Emission);
     let names = match family(x) {

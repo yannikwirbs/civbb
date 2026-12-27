@@ -32,7 +32,7 @@ pub use validate::{Caps, validate};
 
 /// Version of the runtime package's data model. Bump on any change to the types in this crate; readers refuse
 /// packages of any other version, which are rebuilt from their kept source (ADR 0087).
-pub const FORMAT_VERSION: u32 = 39;
+pub const FORMAT_VERSION: u32 = 40;
 
 #[cfg(test)]
 pub(crate) mod testutil {
@@ -101,6 +101,7 @@ pub(crate) mod testutil {
                         texture: 0,
                         uv_set: 0,
                         scale_offset: [1.0, 1.0, 0.0, 0.0],
+                        scroll: [0.0; 2],
                     }),
                     shade_color: [0.8, 0.7, 0.7],
                     shade_tex: None,
@@ -466,6 +467,25 @@ pub(crate) mod testutil {
                     junctions: vec![],
                 },
             }],
+        }
+    }
+
+    #[test]
+    fn a_scroll_that_is_no_speed_is_refused() {
+        for (scroll, ok) in [
+            (100.0, true),
+            (-101.0, false),
+            (f32::NAN, false),
+            (f32::INFINITY, false),
+        ] {
+            let mut a = sample_avatar();
+            let MaterialModel::Toon(t) = &mut a.materials[0].model else {
+                panic!("a toon");
+            };
+            t.base_color_tex.as_mut().unwrap().scroll = [0.0, scroll];
+            let errors = validate(&a, &Caps::default(), |_| true).err();
+            let refused = errors.is_some_and(|e| format!("{e:?}").contains("materials[0]"));
+            assert_eq!(!refused, ok, "{scroll}");
         }
     }
 

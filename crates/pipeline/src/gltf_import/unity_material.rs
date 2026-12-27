@@ -115,6 +115,14 @@ pub(super) fn st_to_gltf(st: [f32; 4]) -> [f32; 4] {
     [st[0], st[1], st[2], 1.0 - st[1] - st[3]]
 }
 
+/// Unity's scroll of `u`, `v` UV units per second as the format's (V down), within what it allows.
+fn scroll_to_gltf(u: f32, v: f32) -> [f32; 2] {
+    [u, 0.0 - v].map(|s| s.clamp(-MAX_SCROLL, MAX_SCROLL))
+}
+
+/// The fastest scroll the format takes.
+const MAX_SCROLL: f32 = 100.0;
+
 /// The main texture's tiling as the format's, whether the texture is set or not.
 fn main_st(x: &XToonMaterial) -> [f32; 4] {
     let main = x.textures.get("_MainTex");
@@ -161,6 +169,8 @@ fn emission(color: Vec3, tex: Option<TextureSlot>) -> Emission {
         color,
         tex,
         main_strength: 0.0,
+        gradient: None,
+        blink: None,
     }
 }
 
@@ -173,6 +183,15 @@ fn matcap(tex: Option<TextureSlot>, strength: f32, blend: MatcapBlend) -> Matcap
         color: [1.0; 3],
         mask_tex: None,
         emission: 0.0,
+    }
+}
+
+/// Poiyomi's panning of a texture: it adds `_Time.x`, a twentieth of the seconds, times the vector (`POI2D_SAMPLER_PAN`).
+fn poiyomi_pan(x: &XToonMaterial, key: &str, slot: TextureSlot) -> TextureSlot {
+    let [u, v, ..] = x.colors.get(key).copied().unwrap_or_default();
+    TextureSlot {
+        scroll: scroll_to_gltf(u / 20.0, v / 20.0),
+        ..slot
     }
 }
 
@@ -260,6 +279,7 @@ impl Importer<'_> {
                     texture,
                     uv_set: 0,
                     scale_offset: [1.0, 1.0, 0.0, 0.0],
+                    scroll: [0.0; 2],
                 });
             }
         }
@@ -324,16 +344,6 @@ impl Importer<'_> {
                 .push(format!("X_toon_material: {uv} {n} has no counterpart; UV0")),
         }
         Some(slot)
-    }
-
-    /// What a repeating bilinear sampler returns at `u = 0` on the middle row of a colour texture property (the
-    /// first and last texels averaged), linear; `None` when unset or undecodable.
-    fn unity_texel_at_zero(&mut self, x: &XToonMaterial, key: &str) -> Option<Vec3> {
-        let row = self.unity_middle_row(x, key)?;
-        let (a, b) = (row[0], row[row.len() - 1]);
-        Some(std::array::from_fn(|c| {
-            (to_linear(f32::from(a[c]) / 255.0) + to_linear(f32::from(b[c]) / 255.0)) * 0.5
-        }))
     }
 
     /// A linear ramp texture property sampled along its middle row: where it leaves its darkest value and where it
@@ -418,6 +428,7 @@ impl Importer<'_> {
             Family::Poiyomi => {
                 let base = p.color("_Color", WHITE);
                 let main = self.uv_slot(x, "_MainTex", "_MainTextureUV", srgb);
+                let main = main.map(|s| poiyomi_pan(x, "_MainTexPan", s));
                 let mut t = plain_toon(base, main);
                 let ramp = x.textures.get("_ToonRamp").is_some_and(|t| t.index.is_some());
                 self.shades = Some([PLAIN_SHADE; 3]);
@@ -453,10 +464,9 @@ impl Importer<'_> {
                         tint: [1.0; 3],
                     };
                     self.emits = Some(e);
-                    t.emission = Some(emission(
-                        e.shown(),
-                        self.uv_slot(x, "_EmissionMap", "_EmissionMapUV", srgb),
-                    ));
+                    let tex = self.uv_slot(x, "_EmissionMap", "_EmissionMapUV", srgb);
+                    let tex = tex.map(|s| poiyomi_pan(x, "_EmissionMapPan", s));
+                    t.emission = Some(emission(e.shown(), tex));
                 }
                 let alpha = queue_alpha.unwrap_or_else(|| mode_alpha(p.f("_Mode", 0.0)));
                 (MaterialModel::Toon(t), alpha, p.f("_Cull", 2.0))

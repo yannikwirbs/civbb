@@ -32,6 +32,7 @@ fn pbr() -> Material {
                 texture: 0,
                 uv_set: 0,
                 scale_offset: [2.0, 0.5, 0.25, 0.125],
+                scroll: [0.0; 2],
             }),
             metallic: 0.75,
             roughness: 0.25,
@@ -181,6 +182,7 @@ fn a_shaded_side_on_the_base_texture_is_tiled_with_it() {
             texture,
             uv_set,
             scale_offset,
+            scroll: [0.0; 2],
         })
     };
     let st = [2.0, 0.5, 0.25, 0.125];

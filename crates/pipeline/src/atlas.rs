@@ -40,7 +40,7 @@ pub struct Atlased {
 }
 
 /// A material's texture slots in a fixed order, each with whether it is sampled by UV (matcaps are sampled by
-/// normal). A toon's first matcap and its features' slots have places even when absent.
+/// normal, an emission gradient by time). A toon's first matcap and its features' slots have places even when absent.
 fn slots(m: &mut MaterialModel) -> Vec<(Option<&mut TextureSlot>, bool)> {
     match m {
         MaterialModel::Pbr(p) => vec![
@@ -60,15 +60,20 @@ fn slots(m: &mut MaterialModel) -> Vec<(Option<&mut TextureSlot>, bool)> {
                 Some(o) => (o.width_tex.as_mut(), o.tex.as_mut()),
                 None => (None, None),
             };
+            let (emission, gradient) = match &mut t.emission {
+                Some(e) => (e.tex.as_mut(), e.gradient.as_mut()),
+                None => (None, None),
+            };
             let mut slots = vec![
                 (t.base_color_tex.as_mut(), true),
                 (t.normal.as_mut().map(|n| &mut n.tex), true),
                 (t.shade_tex.as_mut(), true),
                 (matcap_tex, false),
                 (matcap_mask, true),
-                (t.emission.as_mut().and_then(|e| e.tex.as_mut()), true),
+                (emission, true),
                 (outline_width, true),
                 (outline_tex, true),
+                (gradient, false),
             ];
             for m in matcaps {
                 slots.extend([(m.tex.as_mut(), false), (m.mask_tex.as_mut(), true)]);
@@ -315,7 +320,9 @@ fn eligible(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> (Vec<Option<Size
         .iter()
         .map(|m| {
             let used: Vec<TextureSlot> = uv_slots(m).into_iter().flatten().collect();
-            let plain = used.iter().all(|s| s.uv_set == 0 && s.scale_offset == IDENTITY_ST);
+            let plain = used
+                .iter()
+                .all(|s| s.uv_set == 0 && s.scale_offset == IDENTITY_ST && s.scroll == [0.0; 2]);
             let size = dims[used.first()?.texture as usize]?;
             (plain && used.iter().all(|s| dims[s.texture as usize] == Some(size))).then_some(size)
         })

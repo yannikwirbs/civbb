@@ -474,7 +474,11 @@ impl V {
                         x.shade_tex,
                         x.normal.map(|n| n.tex),
                         x.emission.and_then(|e| e.tex),
+                        x.emission.and_then(|e| e.gradient),
                     ];
+                    if let Some(b) = x.emission.and_then(|e| e.blink) {
+                        self.finite(&[b.strength, b.speed, b.phase], p);
+                    }
                     if let Some(o) = &x.outline {
                         slots.extend([o.width_tex, o.tex]);
                     }
@@ -488,6 +492,7 @@ impl V {
             for s in slots.into_iter().flatten() {
                 self.index(s.texture as usize, a.textures.len(), p, "texture");
                 self.ensure(s.uv_set <= 1, p, "uv_set must be 0 or 1");
+                self.bounded(&s.scroll, 100.0, p);
             }
         }
         for (i, t) in a.textures.iter().enumerate() {
