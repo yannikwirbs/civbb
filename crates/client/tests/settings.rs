@@ -16,6 +16,7 @@ use civbb_client::frame::Runtime;
 use civbb_client::gamepad::{SMOOTH, SNAP, Turning};
 use civbb_client::hearing::{Devices, Hearing};
 use civbb_client::menu::ExpressionMenu;
+use civbb_client::nameplates::Nameplates;
 use civbb_client::net::{Connect, Link};
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{Input, Player};
@@ -273,6 +274,23 @@ fn who_may_touch_is_kept_and_the_rest_of_safety_is_not() {
     let safety = runtime.world.resource::<Safety>();
     assert_eq!(safety.contacts, Who::Nobody);
     assert!(!safety.friends_only && !safety.hides(who));
+}
+
+#[test]
+fn names_switched_off_stay_off() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let start = || {
+        let mut runtime = client(folder.open(), &package);
+        runtime.world.insert_resource(Nameplates::default());
+        runtime.step(DT);
+        runtime
+    };
+    let mut runtime = start();
+    assert!(runtime.world.resource::<Nameplates>().on);
+    runtime.world.resource_mut::<Nameplates>().on = false;
+    runtime.step(DT);
+    drop(runtime);
+    assert!(!start().world.resource::<Nameplates>().on);
 }
 
 #[test]

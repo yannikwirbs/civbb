@@ -116,11 +116,12 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/main.rs`: `civbb-client`: the client binary: the client itself with its start screen (without a command), a headless benchmark of N avatar islands (`bench`), a desktop
 - `src/menu/dressing.rs`: The menu's pages of dressing others (ADR 0244): one per player, to put on it what a hand holds, to ask it, and to let it or not.
 - `src/menu/items.rs`: The menu's page of the toy box (ADRs 0222, 0225): what the hands hold goes away or onto the body, what is worn comes off or is moved a
-- `src/menu/safety.rs`: The menu's safety page (ADR 0246): "Friends only", and who may touch the contacts of the own avatar.
+- `src/menu/safety.rs`: The menu's safety page (ADR 0246): "Friends only", who may touch the contacts of the own avatar, and whether names are
 - `src/menu/voice.rs`: The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/microphone.rs`: Whether the microphone is on, shown fixed to the view, low on the left, in the headset and in the window (ADR
 - `src/mirror.rs`: The world's mirror (design doc §6, ADR 0174): one rectangle that the player switches on and off (M, or the menu's
+- `src/nameplates.rs`: Names over the other players (ADR 0247): a plate in the world over each head, facing the viewer.
 - `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
 - `src/net/clock.rs`: The server clock as the client estimates it (design doc §12 Timing, ADR 0148): an offset to the local clock from
 - `src/net/fetch/cache.rs`: The packages kept from the hub, up to a size (ADR 0221): the least recently seen goes first, never one in use, and never a file
@@ -187,6 +188,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/measure.rs`: `civbb-client measure` (ADR 0032): debug builds refuse, release builds print CPU times and, with a device, GPU
 - `tests/menu.rs`: The expression menu on the frame schedule (ADR 0117): simulated mouse input opens the lean corpus avatar's menu,
 - `tests/microphone.rs`: The controllers' talk button on the frame schedule (ADR 0170): it holds the microphone open or mutes and unmutes an
+- `tests/nameplates.rs`: Names over the other players (ADR 0247): who has a plate, and what it says.
 - `tests/net.rs`: The network thread against a loopback node (ADR 0140): synced parameters pack in table order, a walking player's
 - `tests/node_lies.rs`: A node that lies (#249): whatever it announces or says the time is, the client ends the connection and keeps running.
 - `tests/overload.rs`: Real-time tests on a loaded PC (#286): a priority for what stands in for devices, lines and other PCs, and a second and
@@ -825,6 +827,7 @@ Internal deps: none
 - `docs/adr/0244-leave-to-dress-another.md`: 0244: Dressing another player takes that player's leave
 - `docs/adr/0245-blocks-kept-by-the-hub-enforced-by-the-node.md`: 0245: The hub keeps blocks, and the node keeps the two apart
 - `docs/adr/0246-safety-on-the-client.md`: 0246: What a player does alone against others
+- `docs/adr/0247-nameplates.md`: 0247: Nameplates
 - `docs/adr/0248-personal-space.md`: 0248: Personal space: who comes too close fades out
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

@@ -765,6 +765,53 @@ mod tests {
         end(&renderer, gpu);
     }
 
+    /// A name over a head (ADR 0247) is in the world too, its letters from the atlas. Skips without a device or fonts.
+    #[test]
+    fn a_nameplate_is_drawn_in_the_world() {
+        let Some(mut renderer) = renderer() else { return };
+        let mut gpu = Gpu::new(&renderer, 1, 1);
+        let mut scratch = Scratch::default();
+        let mut runtime = runtime();
+        runtime.spawn_package(&package(0), 0, true, at(0.0));
+        runtime.step(1.0 / 60.0);
+        let mut snapshot = runtime.world.resource_mut::<Snapshot>();
+        // Narrow, so that a plate is more than a pixel or two of this small image.
+        snapshot.camera.fov_y = 0.15;
+        let Camera { eye, target, fov_y, .. } = snapshot.camera;
+        let view = View::look_at(eye, target, fov_y, 1.0, NEAR);
+        let ways = [eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let head = [target[0] + 0.05, target[1] - 0.4, target[2]];
+        let mut text = civbb_ui::text::Text::new();
+        let plate = crate::nameplates::plate(&mut text, "Ben", head, ways).expect("near");
+        snapshot.overlay.atlas = Some(std::sync::Arc::clone(text.atlas()));
+        let at = plate.at;
+        let images = [vec![], vec![plate]].map(|plates| {
+            snapshot.overlay.plates = plates;
+            draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap();
+            renderer.read_last().unwrap()
+        });
+        let changed: Vec<usize> = (0..64 * 64)
+            .filter(|i| images[0][i * 4..][..3] != images[1][i * 4..][..3])
+            .collect();
+        if changed.is_empty() && text.atlas().rgba.iter().all(|&b| b == 0) {
+            eprintln!("skipped: no fonts");
+            return end(&renderer, gpu);
+        }
+        let m = view.view_proj;
+        let clip = |r: usize| m[r] * at[0] + m[4 + r] * at[1] + m[8 + r] * at[2] + m[12 + r];
+        for (k, clip) in [clip(0), clip(1)].into_iter().map(|c| c / clip(3)).enumerate() {
+            let pixels = changed.iter().map(|i| [i % 64, i / 64][k] as f32 + 0.5);
+            let middle = pixels.sum::<f32>() / changed.len() as f32;
+            let want = 32.0 * (1.0 + clip);
+            assert!((middle - want).abs() < 1.0, "axis {k}: {middle}, not {want}");
+        }
+        assert!(
+            changed.iter().any(|i| images[1][i * 4..][..3].iter().all(|&c| c > 200)),
+            "white letters"
+        );
+        end(&renderer, gpu);
+    }
+
     /// A package there is no memory for, wherever in its upload that shows, is left out and everything made for it is freed
     /// (ADR 0180): the others are drawn as before, and it is tried again only once nobody wears it. Allocations fail at a
     /// simulated limit. Skips without a device.

@@ -14,6 +14,12 @@ const ABOVE: f32 = 0.4;
 /// The disc's radius, in metres for each metre from the listener, and at least.
 const RADIUS: [f32; 2] = [0.02, 0.04];
 
+/// The centre and radius of the mark over a head at `head` of an avatar `size` times its own size, for a listener at `ear`.
+pub(crate) fn mark(head: Vec3, size: f32, ear: Vec3) -> (Vec3, f32) {
+    let at = add(head, [0.0, ABOVE * size, 0.0]);
+    (at, (RADIUS[0] * length(sub(at, ear))).max(RADIUS[1]))
+}
+
 /// The mark above someone who talks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Talker {
@@ -29,8 +35,7 @@ impl Talker {
     /// The mark for a head at `head` of an avatar `size` times its own size, facing the listener at `ear` whose right and
     /// up are `right` and `up`.
     pub(crate) fn above(head: Vec3, size: f32, [ear, right, up]: [Vec3; 3], heard: bool) -> Talker {
-        let at = add(head, [0.0, ABOVE * size, 0.0]);
-        let radius = (RADIUS[0] * length(sub(at, ear))).max(RADIUS[1]);
+        let (at, radius) = mark(head, size, ear);
         Talker {
             at,
             axes: [scale(right, radius), scale(up, radius)],

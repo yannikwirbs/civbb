@@ -345,6 +345,14 @@ pub(crate) fn head(camera: &Camera, headset: Option<&HeadsetPoses>) -> (Vec3, [V
     (camera.eye, [right, cross(back, right), back])
 }
 
+/// Where the mouth of a remote player's island is: its head, else the avatar's viewpoint.
+pub(crate) fn mouth(island: &Island, shows: &Shows) -> Vec3 {
+    island.head().unwrap_or_else(|| {
+        let viewpoint = shows.0.avatar.avatar().map_or([0.0; 3], |a| a.viewpoint);
+        island.origin.point(viewpoint)
+    })
+}
+
 /// The system of `Extract` that places each remote player's voice at its head as this frame shows it, heard from the camera
 /// or headset, as far as the world lets voices carry and as loud as the player wants it; the overlay shows who talks.
 pub(crate) fn place_system(
@@ -376,10 +384,7 @@ pub(crate) fn place_system(
         .map(|p| (p, silent));
     let seen = players.iter().filter(|(.., r)| !unseen(r.player));
     let heard = seen.map(|(island, shows, remote)| {
-        let mouth = island.head().unwrap_or_else(|| {
-            let viewpoint = shows.0.avatar.avatar().map_or([0.0; 3], |a| a.viewpoint);
-            island.origin.point(viewpoint)
-        });
+        let mouth = mouth(island, shows);
         let way = sub(mouth, ear);
         let place = Place {
             towards: axes.map(|a| dot(a, way)),

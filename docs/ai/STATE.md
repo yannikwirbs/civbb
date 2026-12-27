@@ -869,6 +869,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   senders on the own avatar's receivers, on top of the `Permits` hook.
   Block: a player's voice page ("Yes, block"), `Safety::block`, a thread per call; only the node parts the two, the client
   hides nothing itself. Who left stays listed as "gone" until the menu closes.
+- Nameplates (#328, ADR 0247): `nameplates.rs`, made by `add_remotes`: in `Extract` a plate in the world over the 32
+  nearest other players shown (`Names::of`, else "Player N"), whole to 15 m and gone at 20 m, over everything like the
+  talkers' marks, not in the mirror. Glyphs are the menu's `Text`; laid out anew only when `Text::generation` changes. "Names"
+  on the Safety page switches them off (kept).
 
 ## Audio (`civbb-audio`)
 

@@ -68,7 +68,8 @@ through it (ADR 0110); E sits on its bench and gets up again, = and - scale the 
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
 world allows it (the test world does; ADR 0119). M, or Mirror on the menu's Locomotion page, switches a mirror 3 m in
 front of the player's start on and off (ADR 0174). In an instance P, or Friends only on the menu's Safety page, shows
-and lets hear the friends only (ADR 0246). --mirror is for measuring what it costs: on and off have the camera
+and lets hear the friends only (ADR 0246). The others' names stand over their heads; Names on the Safety page switches
+them off (ADR 0247). --mirror is for measuring what it costs: on and off have the camera
 look into it from behind the avatars, over their heads; near has it on, with the camera 1.5 m before it.
 --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
 calibrated on the first frame (ADRs 0113, 0144). --walk walks for S seconds, right by R and forward by F (-1 to 1, as

@@ -9,10 +9,14 @@ use civbb_anim::ik::{Goal, Targets};
 use civbb_audio::clip::Clip;
 use civbb_audio::mixer::mixer;
 use civbb_client::comfort::Comfort;
-use civbb_client::extract::{Seen, Snapshot};
+use civbb_client::extract::{Camera, Seen, Snapshot};
 use civbb_client::frame::{self, Runtime};
 use civbb_client::hearing::{Devices, Hearing};
 use civbb_client::mirror::Mirror;
+use civbb_client::nameplates::Nameplates;
+use civbb_client::net::remote::Library;
+use civbb_client::net::{Connect, Link, Network, Remote};
+use civbb_client::package::Handle;
 use civbb_client::package::Package;
 use civbb_client::player::{Input, Player};
 use civbb_client::settings::Kept;
@@ -23,7 +27,9 @@ use civbb_core::math::Pose;
 use civbb_format::animator::{Curve, Key, MeshProperty, Target};
 use civbb_format::audio::{AudioSource, Rolloff};
 use civbb_format::material::{MaterialField, MaterialModel, TextureSlot};
+use civbb_protocol::pose as protocol;
 use civbb_protocol::thing::Item;
+use civbb_protocol::{InstanceId, PlayerId};
 
 /// The system allocator, counting allocations made on the current thread.
 struct Counting;
@@ -393,4 +399,63 @@ fn noticing_what_is_set_does_not_allocate_after_warm_up() {
     );
     drop(runtime);
     let _ = std::fs::remove_dir_all(folder);
+}
+
+/// Names over players that stand and walk (ADR 0247). The islands of remote players are looked after between frames at the
+/// cost of some allocations whatever is shown, so frames with names are held against frames without.
+#[test]
+fn nameplates_do_not_allocate_after_warm_up() {
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
+    runtime.extract_to_snapshot();
+    runtime.add_player();
+    runtime.add_menu();
+    let link = Link::connect(Connect {
+        addr: "127.0.0.1:9".parse().expect("address"),
+        certificate: Vec::new(),
+        place: InstanceId(1).into(),
+    });
+    runtime.add_network(link.expect("network thread"));
+    runtime.add_remotes(Library::new(Handle::clone(&package), None));
+    runtime.world.init_resource::<Camera>();
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    // Without a certificate the link gives up at once, and forgets everybody as it does.
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        runtime.step(1.0 / 90.0);
+    }
+    for n in 1..=4 {
+        let players = &mut runtime.world.resource_mut::<Network>().players;
+        players.insert(PlayerId(n), Remote::default());
+    }
+    // The usual frame's count: the second half of the players walks.
+    let mut frames = |on: bool| {
+        runtime.world.resource_mut::<Nameplates>().on = on;
+        let mut counts: Vec<u64> = (0..200)
+            .map(|f| {
+                let mut net = runtime.world.resource_mut::<Network>();
+                // Sampled now: playback would fling a player on from poses of long ago.
+                let now = net.server_time();
+                for (&p, remote) in &mut net.players {
+                    let z = if p.0 > 2 { (f as f32 * 0.05).sin() } else { 0.0 };
+                    let pose = protocol::Pose {
+                        root: protocol::Pose::root_from_metres([f32::from(p.0), 0.0, z]),
+                        ..protocol::Pose::default()
+                    };
+                    remote.buffer.push(now, now, Box::new(pose));
+                }
+                let before = allocations();
+                runtime.step(1.0 / 90.0);
+                allocations() - before
+            })
+            .collect();
+        let shown = runtime.world.resource::<Snapshot>().overlay.plates.len();
+        assert_eq!(shown, if on { 4 } else { 0 });
+        counts.sort_unstable();
+        counts[counts.len() / 2]
+    };
+    frames(true);
+    let without = frames(false);
+    assert_eq!(frames(true), without, "heap allocations in a frame with names");
 }

@@ -32,6 +32,7 @@ use crate::frame::Shows;
 use crate::gamepad::{SMOOTH, SNAP, Turning};
 use crate::island::Island;
 use crate::mirror::Mirror;
+use crate::nameplates::{Nameplates, Plate};
 use crate::net::remote::RemotePlayer;
 use crate::player::{FloorPose, Player, RESIZE, WorldRules};
 use crate::safety::Safety;
@@ -106,6 +107,11 @@ impl ExpressionMenu {
     /// The avatar's menu with the client's pages, as last built.
     pub fn shown(&self) -> Option<&Menu> {
         self.menu.as_ref()
+    }
+
+    /// What draws labels into the renderer's one atlas, once there is something.
+    pub(crate) fn glyphs(&mut self) -> Option<&mut Text> {
+        self.text.as_mut()
     }
 
     /// Where the open menu is in VR.
@@ -300,6 +306,8 @@ pub struct Overlay {
     pub microphone: Option<bool>,
     /// Whether a moderator has the player muted for everybody: the icon says that instead.
     pub silenced: bool,
+    /// The names over the other players ([`crate::nameplates`]).
+    pub plates: Vec<Plate>,
     /// The marks above the heads of those who talk ([`crate::talking`]).
     pub talkers: Vec<Talker>,
     /// The marks on things ([`crate::toys::marks`]).
@@ -316,7 +324,7 @@ pub(crate) fn menu_system(
     mut q: Query<(&Shows, &mut Island, Option<&RemotePlayer>)>,
     mut controls: voice::Controls,
     (mut overlay, mut toys): (ResMut<Overlay>, Option<ResMut<Toys>>),
-    mut mirror: Option<ResMut<Mirror>>,
+    (mut mirror, mut plates): (Option<ResMut<Mirror>>, Option<ResMut<Nameplates>>),
 ) {
     let m = &mut *menu;
     if m.fonts.as_ref().is_some_and(JoinHandle::is_finished) {
@@ -398,7 +406,15 @@ pub(crate) fn menu_system(
     };
     let mut vr = vr.as_deref_mut();
     let safety = controls.safety.as_deref();
-    fill(&mut m.params, &island, &player, &comfort, vr.as_deref(), safety);
+    let named = plates.as_ref().is_some_and(|p| p.on);
+    fill(
+        &mut m.params,
+        &island,
+        &player,
+        &comfort,
+        vr.as_deref(),
+        (safety, named),
+    );
     items::fill(&mut m.params, toys.as_deref(), controls.net.as_deref());
     m.voice.fill(&mut m.params, &controls);
     m.writes.clear();
@@ -474,6 +490,7 @@ pub(crate) fn menu_system(
             }
             Some(SAFETY) => controls.safety.iter_mut().for_each(|s| s.friends_only = v != 0.0),
             Some(TOUCH) => controls.safety.iter_mut().for_each(|s| safety::touch(s, v)),
+            Some(NAMES) => plates.iter_mut().for_each(|p| p.on = v != 0.0),
             Some(ITEMS) => {
                 let net = controls.net.as_deref();
                 toys.iter_mut().for_each(|toys| m.items.apply(v, toys, net));
@@ -488,7 +505,15 @@ pub(crate) fn menu_system(
     let text = m.text.get_or_insert_with(Text::without_fonts);
     text.begin();
     let safety = controls.safety.as_deref();
-    fill(&mut m.params, &island, &player, &comfort, vr.as_deref(), safety);
+    let named = plates.as_ref().is_some_and(|p| p.on);
+    fill(
+        &mut m.params,
+        &island,
+        &player,
+        &comfort,
+        vr.as_deref(),
+        (safety, named),
+    );
     items::fill(&mut m.params, toys.as_deref(), controls.net.as_deref());
     m.voice.fill(&mut m.params, &controls);
     m.radial.draw(page, &m.params, text, &mut overlay.list, screen);
@@ -500,14 +525,15 @@ pub(crate) fn menu_system(
 }
 
 /// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed, buttons (sizes,
-/// mirror, instance, resetting the avatar), snap turning and steering by hand, then the safety page's two,
+/// mirror, instance, resetting the avatar), snap turning and steering by hand, then the safety page's three,
 /// [`ITEMS`] and what belongs to that.
-pub const LOCOMOTION: usize = 11 + items::SITS;
-/// Of them, the safety page's: "Friends only" and who touches.
+pub const LOCOMOTION: usize = 12 + items::SITS;
+/// Of them, the safety page's: "Friends only", who touches and whether names are shown.
 const SAFETY: EntryIndex = 8;
 const TOUCH: EntryIndex = 9;
+const NAMES: EntryIndex = 10;
 /// The items page's; those after it are its dials.
-const ITEMS: EntryIndex = 10;
+const ITEMS: EntryIndex = 11;
 
 /// The parameters the menu reads: the island's, then [`LOCOMOTION`] entries.
 fn fill(
@@ -516,7 +542,7 @@ fn fill(
     player: &Player,
     comfort: &Comfort,
     vr: Option<&Vr>,
-    safety: Option<&Safety>,
+    (safety, named): (Option<&Safety>, bool),
 ) {
     params.clear();
     params.extend_from_slice(island.params());
@@ -531,7 +557,7 @@ fn fill(
         flag(matches!(vr.map_or(player.turning, |v| v.pad.turning), Turning::Snap(_))),
         flag(vr.is_some_and(|v| v.steer == Steer::Hand)),
     ]);
-    params.extend(safety::values(safety));
+    params.extend(safety::values(safety, named));
     params.push(0.0);
 }
 

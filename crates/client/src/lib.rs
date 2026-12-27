@@ -20,6 +20,7 @@ pub mod look;
 pub mod menu;
 pub mod microphone;
 pub mod mirror;
+pub mod nameplates;
 pub mod net;
 pub mod package;
 #[cfg(feature = "parity")]

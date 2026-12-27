@@ -204,6 +204,7 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
         .map(|i| &b.uploads[&i.package].bindless);
     let atlas = b.atlas.map_or(NO_TEXTURE, |(slot, _)| slot);
     out.clear();
+    crate::nameplates::draw(&o.plates, atlas, out);
     crate::talking::draw(&o.talkers, out);
     crate::toys::marks::draw(&o.marks, out);
     crate::comfort::vignette(o.vignette, out);

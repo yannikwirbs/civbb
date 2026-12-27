@@ -22,6 +22,7 @@ use crate::island::Island;
 use crate::look::look_system;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::microphone::microphone_system;
+use crate::nameplates::{Nameplates, plates_system};
 use crate::net::names::{self, Names, names_system};
 use crate::net::remote::player_of;
 use crate::net::remote::{self, Library, remote_system};
@@ -372,6 +373,10 @@ impl Runtime {
     pub fn add_remotes(&mut self, library: Library) {
         self.library = Some(library);
         (self.schedule).add_systems(remote_system.after(network_system).in_set(Step::NetworkApply));
+        // Their names over them (ADR 0247).
+        self.world.init_resource::<Nameplates>();
+        let plates = plates_system.before(extract_system);
+        self.schedule.add_systems(plates.in_set(Step::Extract));
     }
 
     /// Shows the things of the toy box and lets the player make, take and hand them over (ADR 0222; after [`Self::add_menu`] and,

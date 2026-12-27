@@ -53,6 +53,7 @@ pub struct Text {
     shelf: (u32, u32, u32),
     /// A glyph did not fit: the atlas is cleared at the next [`Text::begin`].
     full: bool,
+    generation: u64,
 }
 
 impl Default for Text {
@@ -87,6 +88,7 @@ impl Text {
             glyphs: HashMap::new(),
             shelf: (0, 0, 0),
             full: false,
+            generation: version(),
         }
     }
 
@@ -106,6 +108,13 @@ impl Text {
         let atlas = Arc::make_mut(&mut self.atlas);
         atlas.rgba.fill(0);
         atlas.version = version();
+        self.generation = atlas.version;
+    }
+
+    /// Another one in every [`Text`] and after every clearing of its atlas: what was drawn before no longer samples its
+    /// glyphs.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Draws `text` centred on `center`, wrapped to `width` pixels, `size` pixels high, in `color`.
@@ -260,5 +269,17 @@ mod tests {
         text.label(&mut list, "Hat", [200.0, 100.0], 120.0, 16.0, [1.0; 4]);
         assert_eq!(text.atlas().version, version, "drawn again from the atlas");
         assert!(text.atlas().rgba.chunks(4).any(|t| t[3] > 0));
+    }
+
+    #[test]
+    fn a_cleared_atlas_is_another_generation() {
+        let mut text = Text::without_fonts();
+        let first = text.generation();
+        assert_ne!(Text::without_fonts().generation(), first);
+        text.begin();
+        assert_eq!(text.generation(), first);
+        text.full = true;
+        text.begin();
+        assert_ne!(text.generation(), first);
     }
 }

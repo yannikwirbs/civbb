@@ -25,6 +25,7 @@ use crate::frame::Shows;
 use crate::gamepad::{SMOOTH, SNAP, Turning};
 use crate::hearing::{Devices, Hearing};
 use crate::island::Island;
+use crate::nameplates::Nameplates;
 use crate::net::remote::hex;
 use crate::player::{EYE_MAX, EYE_MIN, Player};
 use crate::safety::{Safety, Who};
@@ -72,6 +73,8 @@ pub struct Settings {
     pub turning: Option<Turn>,
     /// Who may touch the contacts of the own avatar (ADR 0246).
     pub contacts: Option<Who>,
+    /// Whether names are shown over the others (ADR 0247).
+    pub nameplates: Option<bool>,
     /// How worn items sit, by content id in hex.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, Item>,
@@ -256,6 +259,7 @@ struct Seen {
     /// The desktop's.
     pad_turning: Option<Turn>,
     contacts: Option<Who>,
+    nameplates: Option<bool>,
     /// Whether the world's toys have what is kept for them.
     toys: bool,
 }
@@ -335,6 +339,9 @@ impl Kept {
         }
         if let (None, Some(who), Some(safety)) = (seen.contacts, now.contacts, &mut live.safety) {
             safety.contacts = who;
+        }
+        if let (None, Some(on), Some(plates)) = (seen.nameplates, now.nameplates, &mut live.nameplates) {
+            plates.on = on;
         }
         let Some(voice) = live.voice.as_mut().filter(|_| seen.talk.is_none()) else {
             return;
@@ -426,6 +433,10 @@ impl Kept {
         if changed(&mut self.seen.contacts, contacts) {
             self.set(|s| s.contacts = contacts);
         }
+        let nameplates = live.nameplates.as_ref().map(|p| p.on);
+        if changed(&mut self.seen.nameplates, nameplates) {
+            self.set(|s| s.nameplates = nameplates);
+        }
         let steering = vr.map(|v| v.steer);
         if changed(&mut self.seen.steering, steering) {
             self.set(|s| s.headset.steering = steering);
@@ -478,6 +489,7 @@ pub(crate) struct Live<'w> {
     vr: Option<ResMut<'w, Vr>>,
     toys: Option<ResMut<'w, Toys>>,
     safety: Option<ResMut<'w, Safety>>,
+    nameplates: Option<ResMut<'w, Nameplates>>,
     trackers: Option<ResMut<'w, Trackers>>,
     /// The script calibrates by itself: nothing is given or kept.
     scripted: Option<Res<'w, Scripted>>,

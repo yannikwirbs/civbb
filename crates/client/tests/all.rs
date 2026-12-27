@@ -14,6 +14,7 @@ mod look;
 mod measure;
 mod menu;
 mod microphone;
+mod nameplates;
 mod net;
 mod node_lies;
 mod overload;

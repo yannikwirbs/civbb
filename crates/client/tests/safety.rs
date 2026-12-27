@@ -386,8 +386,8 @@ fn the_safety_page_sets_it_all_and_the_unseen_stay_listed() {
     }
     runtime.step(0.01);
     let safety = (root, root - 1);
-    walk(&mut runtime, &[safety, (2, 0)]);
-    walk(&mut runtime, &[safety, (2, 1), (3, 1)]);
+    walk(&mut runtime, &[safety, (3, 0)]);
+    walk(&mut runtime, &[safety, (3, 1), (3, 1)]);
     // Pressing the marked one again keeps it.
     point(&mut runtime, 3, 1, true);
     point(&mut runtime, 3, 1, false);
@@ -403,7 +403,7 @@ fn the_safety_page_sets_it_all_and_the_unseen_stay_listed() {
         "Player 7, 20 m, hidden",
     ];
     assert_eq!(listed(&runtime), all);
-    walk(&mut runtime, &[safety, (2, 0)]);
+    walk(&mut runtime, &[safety, (3, 0)]);
     assert!(!runtime.world.resource::<Safety>().friends_only);
     walk(&mut runtime, &[voice, (7, 0), (2, 0), (3, 2)]);
     let set = runtime.world.resource::<Safety>();
