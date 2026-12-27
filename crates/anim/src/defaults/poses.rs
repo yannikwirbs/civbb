@@ -9,6 +9,7 @@ use civbb_format::animator::{Clip, Curve, HumanoidProperty, Key, Target};
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Transform};
 
+use super::emotes::Emote;
 use crate::body::BodyRig;
 use crate::muscle::{COUNT, MUSCLES, Rig, find, property};
 
@@ -43,6 +44,8 @@ pub enum Kind {
     Lie,
     /// A hand gesture on both hands.
     Hands(Hand),
+    /// An emote of the SDK's menus (ADR 0250).
+    Emote(Emote),
 }
 
 /// The gaits: posture, cycle time and swing sizes.
@@ -81,20 +84,37 @@ pub enum Hand {
     ThumbsUp,
 }
 
-/// One key pose: muscle values and the body's forward pitch in radians.
+/// One key pose: muscle values, the body's forward pitch in radians and its height above the floor over the human
+/// scale.
 #[derive(Clone, Copy)]
-struct P {
-    m: [f32; COUNT],
-    pitch: f32,
+pub(super) struct P {
+    pub(super) m: [f32; COUNT],
+    pub(super) pitch: f32,
+    pub(super) lift: f32,
 }
 
 impl P {
-    fn set(&mut self, name: &str, v: f32) {
+    pub(super) fn set(&mut self, name: &str, v: f32) {
         self.m[muscle(name)] = v;
     }
 
+    pub(super) fn get(&self, name: &str) -> f32 {
+        self.m[muscle(name)]
+    }
+
+    pub(super) fn add(&mut self, name: &str, v: f32) {
+        self.m[muscle(name)] += v;
+    }
+
+    /// The right hand's fingers as `from` has them.
+    pub(super) fn take_right_hand(&mut self, from: &P) {
+        for i in right_fingers() {
+            self.m[i] = from.m[i];
+        }
+    }
+
     /// Both sides' muscle `name` (without its `Left `/`Right ` prefix).
-    fn both(&mut self, name: &str, v: f32) {
+    pub(super) fn both(&mut self, name: &str, v: f32) {
         self.set(&format!("Left {name}"), v);
         self.set(&format!("Right {name}"), v);
     }
@@ -106,13 +126,13 @@ fn muscle(name: &str) -> usize {
 
 /// Upper leg front-back for a thigh swung `deg` forward of standing: standing is 0.6 (30 degrees on the muscle's
 /// 50-degree positive side), forward runs into the 90-degree negative side.
-fn thigh(deg: f32) -> f32 {
+pub(super) fn thigh(deg: f32) -> f32 {
     let a = 30.0 - deg;
     if a >= 0.0 { a / 50.0 } else { a / 90.0 }
 }
 
 /// Lower leg or forearm stretch for a joint bent by `deg`: 1 is straight, each unit 80 degrees.
-fn bend(deg: f32) -> f32 {
+pub(super) fn bend(deg: f32) -> f32 {
     1.0 - deg / 80.0
 }
 
@@ -129,12 +149,17 @@ fn finger_muscles() -> impl Iterator<Item = usize> {
     (0..COUNT).filter(|&i| MUSCLES[i].name.contains("Hand."))
 }
 
+fn right_fingers() -> impl Iterator<Item = usize> {
+    finger_muscles().filter(|&i| MUSCLES[i].name.starts_with("Right"))
+}
+
 /// Standing with straight legs and the arms down. Signs on the rig (`tests/defaults.rs`): front-back of the spine,
 /// chest, neck, head and arms is positive backwards, nods positive up, upper leg in-out positive outwards.
-fn stand() -> P {
+pub(super) fn stand() -> P {
     let mut p = P {
         m: [0.0; COUNT],
         pitch: 0.0,
+        lift: 0.0,
     };
     p.both("Upper Leg Front-Back", thigh(0.0));
     p.both("Lower Leg Stretch", bend(0.0));
@@ -180,7 +205,7 @@ impl Style {
 }
 
 /// The pose of `kind` at normalised time `t` (0 to 1).
-fn pose(kind: Kind, t: f32) -> P {
+pub(super) fn pose(kind: Kind, t: f32) -> P {
     let s = (TAU * t).sin();
     match kind {
         Kind::Idle => {
@@ -245,6 +270,7 @@ fn pose(kind: Kind, t: f32) -> P {
             p
         }
         Kind::Hands(h) => hands(h),
+        Kind::Emote(e) => e.pose(t),
     }
 }
 
@@ -290,10 +316,11 @@ fn gait(style: Style, forward: f32, right: f32, t: f32) -> P {
     p
 }
 
-fn hands(h: Hand) -> P {
+pub(super) fn hands(h: Hand) -> P {
     let mut p = P {
         m: [0.0; COUNT],
         pitch: 0.0,
+        lift: 0.0,
     };
     // Stretch per finger (thumb, index, middle, ring, little) and the thumb's spread.
     let (fingers, thumb_spread) = match h {
@@ -330,6 +357,7 @@ impl Kind {
             Kind::Fall => (1.0, true),
             Kind::Land { deep } => (if deep { 0.6 } else { 0.35 }, false),
             Kind::Afk | Kind::Sit | Kind::FloorSit | Kind::Lie | Kind::Hands(_) => (1.0, true),
+            Kind::Emote(e) => e.timing(),
         }
     }
 
@@ -337,7 +365,7 @@ impl Kind {
     fn moves(self) -> bool {
         match self {
             Kind::Gait { forward, right, .. } => forward != 0.0 || right != 0.0,
-            Kind::Idle | Kind::Fall | Kind::Land { .. } => true,
+            Kind::Idle | Kind::Fall | Kind::Land { .. } | Kind::Emote(_) => true,
             Kind::Afk | Kind::Sit | Kind::FloorSit | Kind::Lie | Kind::Hands(_) => false,
         }
     }
@@ -385,16 +413,31 @@ impl Poser {
     /// The body position height (over the human scale) that puts the lowest human bone of the pose with muscles
     /// `m` and body rotation `q` at the rest pose's floor.
     pub fn height(&self, m: &[f32; COUNT], q: Quat) -> f32 {
-        let mut locals = self.rest.clone();
-        for (n, r) in self.rig.rotations(m) {
-            locals[n as usize].rotation = r;
-        }
+        let mut locals = self.posed(m);
         self.body.place([0.0, 0.0, 0.0, q[0], q[1], q[2], q[3]], &mut locals);
         let world = world_poses(&self.parents, Pose::IDENTITY, &locals);
         let low = (self.bones.iter())
             .map(|&n| world[n as usize].pos[1])
             .fold(f32::INFINITY, f32::min);
         (self.floor - low) / self.body.human_scale()
+    }
+
+    /// The rest pose with the muscles `m` applied.
+    fn posed(&self, m: &[f32; COUNT]) -> Vec<Transform> {
+        let mut locals = self.rest.clone();
+        for (n, r) in self.rig.rotations(m) {
+            locals[n as usize].rotation = r;
+        }
+        locals
+    }
+
+    /// The body pose of `p`: over the rest pose's spot, turned by its pitch, grounded and lifted.
+    fn grounded(&self, p: &P) -> [f32; 7] {
+        let (s, c) = (p.pitch * 0.5).sin_cos();
+        let q = [s, 0.0, 0.0, c];
+        let y = self.height(&p.m, q) + p.lift;
+        let rest = self.body.rest;
+        [rest[0], y, rest[2], q[0], q[1], q[2], q[3]]
     }
 
     /// The rest pose's body pose.
@@ -405,14 +448,25 @@ impl Poser {
     /// The clip of `kind`, called `name`.
     pub fn clip(&self, name: &str, kind: Kind) -> Clip {
         let (length, looping) = kind.timing();
-        let n = if kind.moves() { 16 } else { 1 };
+        let n = match kind {
+            // About 12 keys a second.
+            Kind::Emote(_) => (length * 12.0).round() as usize,
+            _ if kind.moves() => 16,
+            _ => 1,
+        };
         let poses: Vec<P> = (0..n).map(|i| pose(kind, i as f32 / n as f32)).collect();
+        // The pose on the last key of a clip that does not loop: an emote's own end; landings end standing.
+        let end = match kind {
+            Kind::Emote(_) => pose(kind, 1.0),
+            _ => poses[0],
+        };
         let hands = matches!(kind, Kind::Hands(_));
         let mut curves = Vec::new();
         let written: Vec<usize> = if hands {
             finger_muscles().collect()
         } else {
-            body_muscles().collect()
+            let fingers = matches!(kind, Kind::Emote(e) if e.hand().is_some());
+            body_muscles().chain(right_fingers().filter(|_| fingers)).collect()
         };
         for m in written {
             let values: Vec<f32> = poses.iter().map(|p| p.m[m]).collect();
@@ -421,26 +475,40 @@ impl Poser {
                     property: property(m as u8),
                 },
                 &values,
+                end.m[m],
                 length,
                 looping,
             ));
         }
         if !hands {
-            let rest = self.body.rest;
+            // A seated emote keeps the hips where the sitting clip has them; the rest of it is grounded.
+            let chair = match kind {
+                Kind::Emote(e) if e.seated() => {
+                    let sit = pose(Kind::Sit, 0.0);
+                    let mut locals = self.posed(&sit.m);
+                    self.body.place(self.grounded(&sit), &mut locals);
+                    Some(locals)
+                }
+                _ => None,
+            };
             let mut body: [Vec<f32>; 7] = Default::default();
-            for p in &poses {
-                let (s, c) = (p.pitch * 0.5).sin_cos();
-                let q = [s, 0.0, 0.0, c];
-                let y = self.height(&p.m, q);
-                for (k, v) in [rest[0], y, rest[2], q[0], q[1], q[2], q[3]].into_iter().enumerate() {
-                    body[k].push(v);
+            let mut ends = [0.0; 7];
+            for (i, p) in poses.iter().chain([&end]).enumerate() {
+                let held = (chair.as_ref()).and_then(|chair| self.body.held(chair, &mut self.posed(&p.m)));
+                let values = held.unwrap_or_else(|| self.grounded(p));
+                for (k, v) in values.into_iter().enumerate() {
+                    if i < poses.len() {
+                        body[k].push(v);
+                    } else {
+                        ends[k] = v;
+                    }
                 }
             }
             for (k, values) in body.iter().enumerate() {
                 let target = Target::Humanoid {
                     property: HumanoidProperty::Body { component: k as u8 },
                 };
-                curves.push(curve(target, values, length, looping));
+                curves.push(curve(target, values, ends[k], length, looping));
             }
         }
         Clip {
@@ -455,8 +523,8 @@ impl Poser {
 }
 
 /// A curve through `values` spaced evenly over `length` seconds, with Catmull-Rom tangents; a looping curve ends
-/// on its first value and its tangents wrap.
-fn curve(target: Target, values: &[f32], length: f32, looping: bool) -> Curve {
+/// on its first value and its tangents wrap, one that does not ends at rest on `last`.
+fn curve(target: Target, values: &[f32], last: f32, length: f32, looping: bool) -> Curve {
     let n = values.len();
     if n == 1 {
         let k = |time| Key {
@@ -491,11 +559,10 @@ fn curve(target: Target, values: &[f32], length: f32, looping: bool) -> Curve {
         })
         .collect();
     if !looping {
-        // The last key holds the start pose: landings end standing.
-        let last = keys.last_mut().expect("n > 1 keys");
-        last.value = values[0];
-        last.in_tangent = 0.0;
-        last.out_tangent = 0.0;
+        let end = keys.last_mut().expect("n > 1 keys");
+        end.value = last;
+        end.in_tangent = 0.0;
+        end.out_tangent = 0.0;
     }
     Curve { target, keys }
 }

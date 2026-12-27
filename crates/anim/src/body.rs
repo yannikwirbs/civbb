@@ -93,6 +93,37 @@ impl BodyRig {
     /// that turns the pose's orientation into the body rotation, then the position that puts its centre of mass
     /// at the body position times the human scale.
     pub fn place(&self, body: [f32; 7], locals: &mut [Transform]) {
+        let Some((parent, s, axes, offset)) = self.shape(locals) else {
+            return;
+        };
+        let rot = mul(
+            mul(qnormalize([body[3], body[4], body[5], body[6]]), self.rest_axes),
+            conj(axes),
+        );
+        let target = scale([body[0], body[1], body[2]], self.human_scale);
+        let pos = sub(target, rotate(rot, scale(offset, s)));
+        let hips = &mut locals[self.hips as usize];
+        hips.rotation = mul(conj(parent.rot), rot);
+        hips.translation = scale(rotate(conj(parent.rot), sub(pos, parent.pos)), 1.0 / parent.scale);
+    }
+
+    /// The body pose that leaves the hips of `locals` where `held` has them: [`Self::place`] turned round. The pose in
+    /// `locals` moves about them, as on a chair.
+    pub fn held(&self, held: &[Transform], locals: &mut [Transform]) -> Option<[f32; 7]> {
+        locals[self.hips as usize] = held[self.hips as usize];
+        let (parent, s, axes, offset) = self.shape(locals)?;
+        let hips = &locals[self.hips as usize];
+        let rot = mul(parent.rot, hips.rotation);
+        let pos = add(parent.pos, rotate(parent.rot, scale(hips.translation, parent.scale)));
+        let c = scale(add(pos, rotate(rot, scale(offset, s))), 1.0 / self.human_scale);
+        let q = mul(mul(rot, axes), conj(self.rest_axes));
+        let q = if q[3] < 0.0 { q.map(|x| -x) } else { q };
+        Some([c[0], c[1], c[2], q[0], q[1], q[2], q[3]])
+    }
+
+    /// Of the pose in `locals`, whatever its hips: what is above the hips, the hips' world scale, and the body's axes
+    /// and centre of mass in the hips' frame.
+    fn shape(&self, locals: &[Transform]) -> Option<(Pose, f32, Quat, Vec3)> {
         let parent = (self.above.iter().enumerate()).fold(Pose::IDENTITY, |p, (i, &n)| {
             let mut local = locals[n as usize];
             if i == 0 {
@@ -117,18 +148,7 @@ impl BodyRig {
             Hips => Some([0.0; 3]),
             _ => below.iter().find(|(x, _)| *x == b).map(|(_, p)| *p),
         };
-        let Some(axes) = orientation(at) else {
-            return;
-        };
-        let rot = mul(
-            mul(qnormalize([body[3], body[4], body[5], body[6]]), self.rest_axes),
-            conj(axes),
-        );
-        let target = scale([body[0], body[1], body[2]], self.human_scale);
-        let pos = sub(target, rotate(rot, scale(add(center_of_mass(at), self.anchor), s)));
-        let hips = &mut locals[self.hips as usize];
-        hips.rotation = mul(conj(parent.rot), rot);
-        hips.translation = scale(rotate(conj(parent.rot), sub(pos, parent.pos)), 1.0 / parent.scale);
+        Some((parent, s, orientation(at)?, add(center_of_mass(at), self.anchor)))
     }
 }
 

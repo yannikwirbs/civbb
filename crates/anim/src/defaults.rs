@@ -1,8 +1,10 @@
 //! Built-in locomotion (ADR 0108): substitutes for the SDK's empty proxy clips and default Base, Gesture and Action
 //! layers, generated in muscle space and merged into a loaded avatar before it compiles.
 
+mod emotes;
 mod poses;
 
+pub use emotes::Emote;
 pub use poses::{Hand, Kind, Poser, Style};
 
 use civbb_format::Document;
@@ -19,8 +21,10 @@ use crate::action::at_rest;
 pub const POSE: &str = "civbb/pose";
 
 /// What the generator makes for an SDK proxy clip called `name` (trailing digits and spaces ignored unless they follow
-/// `_`: creators duplicate clips as `proxy_stand_still3`); `None` for names it does not cover (emotes, #151).
+/// `_`: creators duplicate clips as `proxy_stand_still3`); `None` for names it does not cover.
 pub fn proxy(name: &str) -> Option<Kind> {
+    use Emote::*;
+    use Kind::Emote as E;
     use Kind::{Gait, Hands};
     use Style::*;
     let name = name.strip_prefix("proxy_")?;
@@ -63,6 +67,23 @@ pub fn proxy(name: &str) -> Option<Kind> {
         "landing" => Kind::Land { deep: true },
         "afk" => Kind::Afk,
         "sit" => Kind::Sit,
+        "stand_wave" => E(Wave),
+        "stand_clap" => E(Clap { seated: false }),
+        "stand_point" => E(Point { seated: false }),
+        "stand_cheer" => E(Cheer),
+        "dance" => E(Dance),
+        "stand_sadkick" => E(SadKick),
+        "backflip" => E(Backflip),
+        "die" => E(Die),
+        "supine_getup" => E(GetUp),
+        "seated_raise_hand" => E(RaiseHand),
+        "seated_clap" => E(Clap { seated: true }),
+        "seated_point" => E(Point { seated: true }),
+        "seated_drum" => E(Drum),
+        "seated_laugh" => E(Laugh),
+        "seated_disbelief" => E(Disbelief),
+        "seated_disapprove" => E(Disapprove),
+        "seated_shake_fist" => E(ShakeFist),
         "hands_idle" => Hands(Hand::Idle),
         "hands_fist" => Hands(Hand::Fist),
         "hands_open" => Hands(Hand::Open),

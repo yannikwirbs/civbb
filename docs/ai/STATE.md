@@ -642,9 +642,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   off, else fall; `Grounded` = walkable within 1 cm). Test world `civbb_corpus::world()` (CC0 rigid meshes, avatar
   role until a world role exists): `civbb-client view --world` spawns it at the origin as an island; the player
   starts at the origin facing +Z towards it, so the orbit camera (at +Z) has it behind.
-- Built-in locomotion (#143, #152; ADRs 0108, 0109): `civbb_anim::defaults::apply(&mut Document)` merges generated
+- Built-in locomotion (#143, #151, #152; ADRs 0108, 0109): `civbb_anim::defaults::apply(&mut Document)` merges generated
   muscle-space clips into a humanoid with muscle frames: fills empty `proxy_*` clips by name (`defaults::proxy`;
-  emotes stay empty, #151) and adds `civbb/locomotion` (Base: standing/crouching/prone 2D freeform trees on
+  emotes, ADR 0250: `defaults/emotes.rs`, key poses per `Emote`; `P::lift` = height off the floor, `BodyRig::held` keeps
+  seated ones' hips on the chair, standing one-shots are over by 0.72 to 0.8 of the clip) and adds `civbb/locomotion` (Base: standing/crouching/prone 2D freeform trees on
   `VelocityX`/`VelocityZ`, falling on `Grounded`, postures at `Upright` 0.7/0.4), `civbb/hand_left`/`_right`
   (Gesture: any-state per gesture value, fist blended by its weight, masked per hand) and `civbb/action` (AFK,
   sitting, floor sitting and lying on `civbb/pose` 1/2, an owner-synced int 0..=2 (ADR 0119); raises the Action

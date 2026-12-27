@@ -9,6 +9,7 @@ mod body_pose;
 mod constraint;
 mod curve;
 mod defaults;
+mod emotes;
 mod eyes;
 mod golden;
 mod ik;

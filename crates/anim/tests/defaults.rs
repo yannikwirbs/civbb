@@ -15,7 +15,7 @@ use civbb_format::{Caps, Document, validate};
 const DT: f32 = 1.0 / 60.0;
 
 /// The lean corpus avatar with index and middle fingers, muscle frames and an FX layer only.
-fn humanoid() -> Document {
+pub(crate) fn humanoid() -> Document {
     use HumanBone as H;
     let mut doc = civbb_corpus::generate(&civbb_corpus::lean());
     let fingers = [
@@ -76,14 +76,14 @@ fn humanoid() -> Document {
     doc
 }
 
-struct Run {
-    doc: Document,
-    c: Controller,
-    i: Instance,
+pub(crate) struct Run {
+    pub(crate) doc: Document,
+    pub(crate) c: Controller,
+    pub(crate) i: Instance,
 }
 
 impl Run {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut doc = humanoid();
         assert!(apply(&mut doc));
         validate(&doc, &Caps::default(), |_| true).unwrap();
@@ -92,18 +92,23 @@ impl Run {
         Run { doc, c, i }
     }
 
-    fn set(&mut self, p: Platform, v: f32) {
+    pub(crate) fn set(&mut self, p: Platform, v: f32) {
         self.i.set_platform(&self.c, p, v);
     }
 
-    fn step(&mut self, frames: usize) {
+    pub(crate) fn step(&mut self, frames: usize) {
         for _ in 0..frames {
             self.i.update(&self.c, DT);
         }
     }
 
+    /// One frame of `dt` seconds.
+    pub(crate) fn step_by(&mut self, dt: f32) {
+        self.i.update(&self.c, dt);
+    }
+
     /// World position of `bone` in the current pose.
-    fn at(&self, bone: HumanBone) -> [f32; 3] {
+    pub(crate) fn at(&self, bone: HumanBone) -> [f32; 3] {
         let nodes = &self.doc.hierarchy.nodes;
         let mut locals: Vec<_> = nodes.iter().map(|n| n.rest).collect();
         let mut active: Vec<_> = nodes.iter().map(|n| n.active).collect();
@@ -115,14 +120,14 @@ impl Run {
     }
 
     /// The lowest human bone's height.
-    fn low(&self) -> f32 {
+    pub(crate) fn low(&self) -> f32 {
         let h = self.doc.avatar().unwrap().humanoid.as_ref().unwrap();
         h.bones.iter().map(|b| self.at(b.bone)[1]).fold(f32::INFINITY, f32::min)
     }
 }
 
 /// The rest pose's lowest human bone: the floor every grounded pose keeps.
-fn floor() -> f32 {
+pub(crate) fn floor() -> f32 {
     let doc = humanoid();
     let nodes = &doc.hierarchy.nodes;
     let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
@@ -160,9 +165,8 @@ fn proxy_names_map_to_generated_clips() {
     assert_eq!(proxy("proxy_sit"), Some(Kind::Sit));
     assert_eq!(proxy("proxy_hands_idle2"), Some(Kind::Hands(Hand::Idle)));
     assert_eq!(proxy("proxy_hands_thumbs_up"), Some(Kind::Hands(Hand::ThumbsUp)));
-    // Emotes stay empty (#151); other names are not proxies.
-    assert_eq!(proxy("proxy_dance"), None);
-    assert_eq!(proxy("proxy_seated_clap"), None);
+    // Other names are not proxies.
+    assert_eq!(proxy("proxy_moonwalk"), None);
     assert_eq!(proxy("walk_forward"), None);
 }
 
@@ -178,7 +182,7 @@ fn empty_proxy_clips_are_filled_and_others_kept() {
         curves: Vec::new(),
     };
     doc.clips.push(empty("proxy_hands_fist"));
-    doc.clips.push(empty("proxy_dance"));
+    doc.clips.push(empty("proxy_moonwalk"));
     let mut own = doc.clips[0].clone();
     own.name = "proxy_walk_forward".into();
     let kept = own.clone();
@@ -200,7 +204,7 @@ fn empty_proxy_clips_are_filled_and_others_kept() {
             property: HumanoidProperty::Body { .. }
         }
     )));
-    assert!(doc.clips[n - 2].curves.is_empty(), "emotes stay empty");
+    assert!(doc.clips[n - 2].curves.is_empty(), "unknown names stay empty");
     assert_eq!(doc.clips[n - 1], kept, "a creator's own clip under a proxy name stays");
 }
 

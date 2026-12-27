@@ -16,6 +16,7 @@ Internal deps: civbb-core, civbb-format
 - `src/constraint.rs`: Constraints: ordered by dependency once when compiled, then evaluated in one pass over the local pose (ADR 0018).
 - `src/controller.rs`: A compiled animator controller and one running instance of it: parameters, layers, the evaluated pose.
 - `src/curve.rs`: Evaluates a curve of Hermite keys with Unity `AnimationCurve` semantics (ADR 0007).
+- `src/defaults/emotes.rs`: Generated emotes for the SDK's emote clips (ADR 0250): a few key poses each, with sines for what repeats.
 - `src/defaults/poses.rs`: Generated built-in clips (ADR 0108): key poses and a procedural gait in muscle space, each key's body height
 - `src/defaults.rs`: Built-in locomotion (ADR 0108): substitutes for the SDK's empty proxy clips and default Base, Gesture and Action
 - `src/eyes.rs`: Automatic blinking and eye look from an avatar's [`Face`](civbb_format::face::Face) (design doc §7, ADR 0168): when
@@ -39,6 +40,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/constraint.rs`: Constraints (ADR 0018): every case recorded from Unity's constraints (`tests/unity/constraints.json`), and
 - `tests/curve.rs`: Unity `AnimationCurve` key semantics, hand-derived from the Hermite basis (ADR 0007): clamp, tangent scaling,
 - `tests/defaults.rs`: Built-in locomotion (ADR 0108) on the generated humanoid: proxy names, the merged layers, and the poses they
+- `tests/emotes.rs`: The generated emotes (ADR 0250), played on the generated humanoid and judged by where bones end up.
 - `tests/eyes.rs`: Automatic blinking and eye look (ADR 0168): the schedule, whom the eyes follow, and how the bones and shapes move.
 - `tests/golden.rs`: Golden-file conformance: runs every `tests/golden/*.json` case frame by frame and compares the pose.
 - `tests/ik.rs`: Full-body IK (ADRs 0111, 0112) on the lean corpus humanoid: reachable targets are met within 1 mm with bone
@@ -831,6 +833,7 @@ Internal deps: none
 - `docs/adr/0247-nameplates.md`: 0247: Nameplates
 - `docs/adr/0248-personal-space.md`: 0248: Personal space: who comes too close fades out
 - `docs/adr/0249-everybody-inside-for-who-rules.md`: 0249: Who rules an instance is told everybody inside
+- `docs/adr/0250-generated-emotes.md`: 0250: Emotes for the SDK's empty clips are generated from key poses
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
