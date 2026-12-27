@@ -132,3 +132,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0248 adds to 0246 and 0023: personal space; a draw can be faded by leaving out pixels.
 - 0249 adds to 0245, 0243 and 0228: who rules an instance is told by the hub who is inside, also those whom a block hides; kept-out accounts are left out.
 - 0250 adds to 0108 (point 4): emotes for the SDK's empty clips, generated from key poses.
+- 0251 adds to 0178: a node also limits the connections of one address, after every address was validated by a Retry.
+- 0253 adds to 0217 and 0131: view effects of toy-box items are one pass between the scene and the UI.

@@ -46,3 +46,5 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   `node/tests/muted.rs`). A node that can start anew with the same address and certificate is `Home` in `client/tests/hub.rs` (#313).
 - A line of `protocol/tests/golden.rs` that was pushed is never edited, though the gate would not notice: take the next version, also while no
   zip with the last one is out (#313, ADR 0181).
+- A test that opens more than 32 connections at once from 127.0.0.1, or more than one a second after that, sets `Limits::connections_per_address` (ADR 0251); otherwise
+  it fails with `handshake: ConnectionClosed(CONNECTION_REFUSED)`.
