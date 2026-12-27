@@ -100,6 +100,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/affinity.rs`: Pins the calling thread to a performance core, so one-worker timings on hybrid CPUs do not depend on where the
 - `src/bench.rs`: Headless CPU benchmark: N avatar islands stepped for a number of frames at each worker count (design doc §21).
 - `src/body.rs`: Where things are worn on an avatar (ADR 0225): for each part of its body a point, axes and a width, measured once on the avatar
+- `src/cache.rs`: Files kept on disk up to a size, such as the packages from the hub (ADR 0221): the least recently seen goes first, never one in
 - `src/comfort.rs`: The comfort vignette (design doc §18, ADR 0131): how far it closes, from the artificial motion of what carries the
 - `src/controller.rs`: The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 - `src/cull.rs`: Frustum culling of mesh instances before skinning (design doc §6, ADR 0077): conservative world bounds from
@@ -128,7 +129,6 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/nameplates.rs`: Names over the other players (ADR 0247): a plate in the world over each head, facing the viewer.
 - `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
 - `src/net/clock.rs`: The server clock as the client estimates it (design doc §12 Timing, ADR 0148): an offset to the local clock from
-- `src/net/fetch/cache.rs`: The packages kept from the hub, up to a size (ADR 0221): the least recently seen goes first, never one in use, and never a file
 - `src/net/fetch.rs`: Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, shown,
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 - `src/net/names.rs`: The names of the players in an instance (ADR 0242): a node announces accounts' ids only, so the hub is asked, on a thread of its own.

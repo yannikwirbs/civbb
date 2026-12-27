@@ -14,8 +14,8 @@ use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, Verifying
 use civbb_protocol::AvatarId;
 use civbb_protocol::thing::MAX_ITEMS;
 
+use crate::cache::InUse;
 use crate::island::Model;
-use crate::net::fetch::InUse;
 use crate::net::remote::{Loader, hex};
 use crate::view::{TextureImage, decode_textures};
 

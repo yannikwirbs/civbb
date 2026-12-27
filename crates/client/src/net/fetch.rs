@@ -1,8 +1,6 @@
 //! Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, shown,
 //! and then kept in the cache.
 
-mod cache;
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -12,10 +10,9 @@ use civbb_format::VerifyingKey;
 use civbb_hub_client::{Error, Hub};
 use civbb_protocol::AvatarId;
 
-use self::cache::Cache;
-pub(crate) use self::cache::InUse;
-pub use self::cache::LIMIT;
 use super::remote::{Loader, hex};
+pub use crate::cache::LIMIT;
+use crate::cache::{Cache, PACKAGES};
 use crate::package::{self, Handle};
 
 /// Downloads at once.
@@ -48,7 +45,7 @@ fn disk() -> &'static TaskPool {
 /// Finds avatars among those kept from the hub, `limit` bytes at most, and among the packages people put into the folder `cache`,
 /// as [`package::finder`] does, else at `hub`, whose key it trusts beside `keys`.
 pub fn loader(cache: PathBuf, limit: u64, keys: Vec<VerifyingKey>, hub: Arc<Hub>) -> Loader {
-    let kept = Arc::new(Cache::new(&cache, limit));
+    let kept = Arc::new(Cache::new(&cache, limit, &PACKAGES));
     let start = kept.clone();
     disk().spawn(async move { start.make_room(0) }).detach();
     Box::new(move |id| {
@@ -59,7 +56,7 @@ pub fn loader(cache: PathBuf, limit: u64, keys: Vec<VerifyingKey>, hub: Arc<Hub>
             keys.extend(hubs.as_ref().ok());
             let (from, trusted) = (kept.clone(), keys.clone());
             let here = package::spawn(move || {
-                let (bytes, in_use) = from.read(id).ok_or("it is not kept")?;
+                let (bytes, in_use) = from.read(id.0, u64::MAX).ok_or("it is not kept")?;
                 // Damaged, or from another hub: this one's takes its place.
                 let package =
                     load(&bytes, &trusted, id).inspect_err(|e| eprintln!("civbb-client: kept {}: {e}", hex(id)))?;
@@ -83,7 +80,7 @@ pub fn loader(cache: PathBuf, limit: u64, keys: Vec<VerifyingKey>, hub: Arc<Hub>
                 let package = load(&bytes, &keys, id)?;
                 let shown = package.clone();
                 let write = async move {
-                    match kept.write(id, &bytes) {
+                    match kept.write(id.0, &bytes) {
                         Ok(in_use) => drop(in_use.map(|kept| shown.kept.set(kept))),
                         Err(e) => eprintln!("civbb-client: {} keeps no avatars: {e}", cache.display()),
                     }
