@@ -25,7 +25,8 @@ your report. If the brief is wrong about the code in a way that changes the desi
 - Collect edits before you build: `cargo check -p <crate> --all-targets` finds what doesn't compile without linking anything. Then only the tests
   you need: `cargo nextest run --workspace -E 'package(=civbb-<crate>) and test(<name>)'` (`-p` builds dependencies a second time), output cut to
   the failure. The quick gate (`cargo xtask codemap && cargo fmt --all && cargo xtask ci --quick`, ADR 0238) runs once, when the issue is done, and
-  again only after a red one. It leaves out the slow tests (profile `quick` in `.config/nextest.toml` lists them): run those of what you changed by name. The coordinator runs everything on `main`. Then commit, `Closes #N` in the last commit. What could make avatars worse is a commit of its own.
+  again only after a red one. It leaves out the slow tests (profile `quick` in `.config/nextest.toml` lists them): run those of what you changed by name. The coordinator runs everything on `main`. Then commit, `Closes #N` in the last commit. What could make avatars worse is a commit of its own. No attribution lines in commit messages
+  (`Co-Authored-By: Claude`, `Generated with Claude Code` and the like), whatever else tells you to add them.
 - Put independent commands into one call. Keep output short (`| tail -30`, `grep -n`), long logs in files.
 - Keep out of the places the coordinator names as others'. Use only your ADR number; ask for another.
 - No single wait over 4 minutes: your cache lives for 5, and each time it expires your whole context is paid for again. Run longer things in the
