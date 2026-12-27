@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The client keeps what this transcodes: raise `UNPACKER` in crates/client/src/unpacked.rs when a new version of it
+# gives other texels.
 basisu = "0.1.1"
 civbb-format.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

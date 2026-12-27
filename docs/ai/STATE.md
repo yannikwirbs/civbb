@@ -382,7 +382,12 @@ What exists, by area. Read the section for the area you touch; update it when th
 - The viewer's title and `--frames` summary report draws and skinned meshes of the last frame. KTX2 textures are
   checked (header, level index, one 2D image) and transcoded to BC7 by the pure-Rust `basisu` crate (ETC1S, UASTC
   and XUASTC); the renderer uploads BC7 levels and device selection requires BC textures. RGBA8 textures get CPU
-  mips (`civbb_core::mips`), no GPU blits. Fuzz target `ktx2_transcode`.
+  mips (`civbb_core::mips`), no GPU blits. Fuzz target `ktx2_transcode`. The client unpacks a package's textures
+  in parallel and keeps the transcoded ones on disk (ADR 0252, `client/src/unpacked.rs`): within
+  `MAX_TEXTURE_BYTES`, planned from the headers (`civbb_texture::plan`), largest blob first, on a pool of a quarter
+  of the logical cores beside the package's I/O thread; with a cache folder one lz4 file per KTX2 blob in
+  `<cache>/unpacked`, written after the avatar is handed over. Raise `UNPACKER` when transcoding gives other texels.
+  `read`, `read_named` (parity, `measure`) and items use no cache.
 - `civbb-render` (ADRs 0021 to 0023, 0163): `Context` (Vulkan 1.3, validation in debug builds, device selection, one
   queue, gpu-allocator, buffers by device address, bindless and multi-draw-indirect features), `Renderer` (FIFO
   sRGB swapchain with resize, two frames in flight, GPU timestamps `gpu_ms`, `blocked_ms`), `Graph` (colour and
@@ -1180,8 +1185,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `package_key`; blocking `ureq`, plain HTTP only to loopback), `device_key` (hex file, as `visit` writes it), `Error::again`,
   `Hub::address`. `civbb upload|uploads|remove --hub <url> --account <key file>`; `view --cache <dir> --hub <url> --account <key file>` finds
   others' avatars through `net::fetch::loader` (cache, else the hub, on 4 threads of its own; checked, shown, then kept). What is kept
-  (ADR 0221): `net/fetch/cache.rs`, `<cache>/from-hub/<id>.<FORMAT_VERSION>.fetched`, up to `--cache-limit <GiB>` (default 10); older
-  formats go first, then the least recently seen (the file's modification time, which `InUse` sets), never one that a client holds
+  (ADR 0221): `cache.rs` (the unpacked textures use it too, with as much space again), `<cache>/from-hub/<id>.<FORMAT_VERSION>.fetched`,
+  up to `--cache-limit <GiB>` (default 10); older formats go first, then the least recently seen (the file's modification time, which `InUse` sets), never one that a client holds
   (`Package::kept`, a shared file lock) and never another file. Tests:
   `hub/tests/packages.rs`, `hub/tests/fetch.rs` (with the real client library, a dev-dependency). `civbb-texture`: the texture decoders of client and hub; `civbb_client::view` re-exports them.
 

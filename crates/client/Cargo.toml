@@ -13,6 +13,8 @@ autotests = false
 arboard = { version = "3.7.0", default-features = false }
 bevy_ecs.workspace = true
 bevy_tasks.workspace = true
+# The hash that unpacked textures are kept with (ADR 0252).
+blake3 = "1"
 civbb-anim.workspace = true
 civbb-audio.workspace = true
 civbb-core.workspace = true
@@ -27,6 +29,8 @@ civbb-ui.workspace = true
 civbb-xr.workspace = true
 flip-rs = { version = "0.1.2", optional = true }
 gilrs = "0.11"
+# What is kept of unpacked textures: BC7 shrinks to 28 % and unpacks at several GB/s (ADR 0252).
+lz4_flex = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # The network thread's QUIC (design doc §12 Transport), as the node's: ring rather than aws-lc, no cmake or nasm.
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }

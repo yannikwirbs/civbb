@@ -4,8 +4,10 @@
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
+use bevy_tasks::{TaskPool, TaskPoolBuilder};
 use civbb_format::FORMAT_VERSION;
 use civbb_protocol::AvatarId;
 
@@ -18,13 +20,23 @@ pub const LIMIT: u64 = 10 << 30;
 /// Nobody writes at one file for so long: what is left of one was left by a client that ended meanwhile.
 const LEFT: Duration = Duration::from_secs(3600);
 
+/// The thread that writes and deletes in the caches, one after the other, while the avatars are shown already.
+pub(crate) fn disk() -> &'static TaskPool {
+    static POOL: OnceLock<TaskPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        (TaskPoolBuilder::new().num_threads(1))
+            .thread_name("civbb cache".into())
+            .build()
+    })
+}
+
 /// What one cache keeps: in which folder of the one of `--cache` (that one may be full of somebody's own packages, ADR 0181),
 /// of which version, under which ending.
 pub(crate) struct Kind {
-    folder: &'static str,
+    pub(crate) folder: &'static str,
     /// Files of older versions, which no client reads any more, go first.
-    version: u32,
-    ending: &'static str,
+    pub(crate) version: u32,
+    pub(crate) ending: &'static str,
 }
 
 /// The packages fetched from the hub, by content id.
@@ -67,6 +79,14 @@ impl Cache {
             limit,
             kind,
         }
+    }
+
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    pub(crate) fn limit(&self) -> u64 {
+        self.limit
     }
 
     fn path(&self, key: [u8; 32]) -> PathBuf {

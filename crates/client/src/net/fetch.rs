@@ -12,8 +12,9 @@ use civbb_protocol::AvatarId;
 
 use super::remote::{Loader, hex};
 pub use crate::cache::LIMIT;
-use crate::cache::{Cache, PACKAGES};
+use crate::cache::{Cache, PACKAGES, disk};
 use crate::package::{self, Handle};
+use crate::unpacked::Unpacked;
 
 /// Downloads at once.
 const DOWNLOADS: usize = 4;
@@ -32,34 +33,28 @@ fn downloads() -> &'static TaskPool {
     })
 }
 
-/// The thread that writes and deletes in the cache, one after the other, while the avatars are shown already.
-fn disk() -> &'static TaskPool {
-    static POOL: OnceLock<TaskPool> = OnceLock::new();
-    POOL.get_or_init(|| {
-        (TaskPoolBuilder::new().num_threads(1))
-            .thread_name("civbb cache".into())
-            .build()
-    })
-}
-
 /// Finds avatars among those kept from the hub, `limit` bytes at most, and among the packages people put into the folder `cache`,
-/// as [`package::finder`] does, else at `hub`, whose key it trusts beside `keys`.
+/// as [`package::finder`] does, else at `hub`, whose key it trusts beside `keys`. Their textures are kept unpacked, in as much
+/// space again.
 pub fn loader(cache: PathBuf, limit: u64, keys: Vec<VerifyingKey>, hub: Arc<Hub>) -> Loader {
     let kept = Arc::new(Cache::new(&cache, limit, &PACKAGES));
     let start = kept.clone();
     disk().spawn(async move { start.make_room(0) }).detach();
+    let unpacked = Unpacked::new(&cache, limit);
+    unpacked.trim();
     Box::new(move |id| {
         let (cache, kept, mut keys, hub) = (cache.clone(), kept.clone(), keys.clone(), hub.clone());
+        let unpacked = unpacked.clone();
         Some(downloads().spawn(async move {
             // Without it, what other keys signed can still be shown.
             let hubs = patiently(|| hub.package_key());
             keys.extend(hubs.as_ref().ok());
-            let (from, trusted) = (kept.clone(), keys.clone());
+            let (from, trusted, textures) = (kept.clone(), keys.clone(), unpacked.clone());
             let here = package::spawn(move || {
                 let (bytes, in_use) = from.read(id.0, u64::MAX).ok_or("it is not kept")?;
                 // Damaged, or from another hub: this one's takes its place.
-                let package =
-                    load(&bytes, &trusted, id).inspect_err(|e| eprintln!("civbb-client: kept {}: {e}", hex(id)))?;
+                let package = load(&bytes, &trusted, id, &textures)
+                    .inspect_err(|e| eprintln!("civbb-client: kept {}: {e}", hex(id)))?;
                 let _ = package.kept.set(in_use);
                 Ok(package)
             });
@@ -67,8 +62,8 @@ pub fn loader(cache: PathBuf, limit: u64, keys: Vec<VerifyingKey>, hub: Arc<Hub>
                 return Ok(package);
             }
             if let Some(path) = package::find_package(&cache, id) {
-                let (keys, shown) = (keys.clone(), path.clone());
-                match package::spawn(move || load(&read(&path)?, &keys, id)).await {
+                let (keys, shown, textures) = (keys.clone(), path.clone(), unpacked.clone());
+                match package::spawn(move || load(&read(&path)?, &keys, id, &textures)).await {
                     Ok(package) => return Ok(package),
                     // Damaged, or signed by somebody unknown: the hub's may be better.
                     Err(e) => eprintln!("civbb-client: {}: {e}", shown.display()),
@@ -77,7 +72,7 @@ pub fn loader(cache: PathBuf, limit: u64, keys: Vec<VerifyingKey>, hub: Arc<Hub>
             hubs.map_err(|e| e.to_string())?;
             let bytes = patiently(|| hub.download(&hex(id))).map_err(|e| e.to_string())?;
             package::spawn(move || {
-                let package = load(&bytes, &keys, id)?;
+                let package = load(&bytes, &keys, id, &unpacked)?;
                 let shown = package.clone();
                 let write = async move {
                     match kept.write(id.0, &bytes) {
@@ -111,8 +106,8 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// The avatar in `bytes`, if a key of `keys` signed it and it is the one asked for.
-fn load(bytes: &[u8], keys: &[VerifyingKey], id: AvatarId) -> Result<Handle, String> {
-    let package = package::load_bytes(bytes, keys)?;
+fn load(bytes: &[u8], keys: &[VerifyingKey], id: AvatarId, unpacked: &Arc<Unpacked>) -> Result<Handle, String> {
+    let package = package::load_bytes(bytes, keys, Some(unpacked))?;
     match package.content == Some(id) {
         true => Ok(package),
         false => Err("it is another avatar".into()),

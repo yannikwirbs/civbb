@@ -102,10 +102,11 @@ shows how to get one). When such a connection is lost, start again with a new ti
 Once joined, the player is moved to a free place on a ring around the origin, facing the middle (ADR 0167).
 Other players appear with their avatars, moving as they do: avatars shown here are found by their content id,
 others in --cache, a directory of packages of any name, signed by a key in --key; the viewer copies its
-own packages there, as <content id in hex>.civpkg, unless they are there already (ADR 0181). With --hub, what the cache lacks
+own packages there, as <content id in hex>.civpkg, unless they are there already (ADR 0181). Textures that had to be transcoded are
+kept unpacked in the folder unpacked in it, so that an avatar seen before shows sooner, up to 10 GiB (ADR 0252). With --hub, what the cache lacks
 comes from that hub, for the account whose key --account holds, and packages signed by the hub count too (ADR 0210). They are kept
-in the folder from-hub in it, up to --cache-limit GiB (default 10, 0 keeps none), those seen last the longest; nothing else in --cache
-is ever deleted, and the viewer copies nothing there, since others get its avatars from the hub too (ADR 0221). Players whose avatar is not
+in the folder from-hub in it, up to --cache-limit GiB (default 10, 0 keeps none), those seen last the longest; the unpacked textures
+take as much again at most, and --cache-limit 0 keeps none of them either. Nothing else in --cache is ever deleted, and the viewer copies nothing there, since others get its avatars from the hub too (ADR 0221). Players whose avatar is not
 found show the lean corpus avatar (ADR 0141). The nearest
 others are heard on the default output. --voice opens the microphone: push sends it while T is held, open
 always, and T mutes and unmutes it; without --voice it is as the menu left it, closed at first (ADRs 0161, 0230). In the headset X on Touch, either

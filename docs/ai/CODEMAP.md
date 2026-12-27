@@ -170,6 +170,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/toys/wear.rs`: Wearing things (ADR 0225): where one is on the part of a body that wears it, and what the menu asks for: putting on what a hand
 - `src/toys.rs`: The toy box in the world (ADRs 0217, 0222, 0225): an island for every thing, at the place where it lies, in the hand of its holder or
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
+- `src/unpacked.rs`: A package's textures unpacked, several at once, and those that had to be transcoded kept on disk (ADR 0252): an avatar seen
 - `src/view/start.rs`: The viewer with the start screen in front (ADR 0229): it changes the world for the one of the instance that the player goes into,
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
@@ -214,6 +215,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/toys/wear.rs`: Wearing things (ADR 0225): a hat fits every head for everybody, but isn't in its wearer's view; its wearer adjusts it, takes it off
 - `tests/toys.rs`: The toy box (ADRs 0217, 0222, 0225): the menu's Items page, on the desktop and in VR, puts things in front of the player, who takes
 - `tests/tracking.rs`: Tracker input on the frame schedule (ADRs 0113, 0144): the scripted source's devices drive the player island's IK
+- `tests/unpacked.rs`: Loading a package with a cache folder keeps its textures unpacked there (ADR 0252).
 - `tests/view.rs`: Viewer helpers without a window (ADR 0024): placement matrices agree with `Pose::point`, the grid is centred,
 - `tests/viewer.rs`: The client as it is put together (#258): two viewers without a window join a node, with avatars loaded from packages. Each
 - `tests/voice.rs`: Voice from microphone to speaker (#222, ADR 0161) without devices: a tone goes through two clients and a loopback node
@@ -842,6 +844,7 @@ Internal deps: none
 - `docs/adr/0249-everybody-inside-for-who-rules.md`: 0249: Who rules an instance is told everybody inside
 - `docs/adr/0250-generated-emotes.md`: 0250: Emotes for the SDK's empty clips are generated from key poses
 - `docs/adr/0251-connections-per-address.md`: 0251: A node limits the connections of one address
+- `docs/adr/0252-unpacked-textures-are-kept.md`: 0252: Textures are unpacked in parallel, and what was transcoded is kept
 - `docs/adr/0253-view-effects-are-one-pass-under-the-menu.md`: 0253: View effects are one pass, under the menu
 - `docs/adr/0254-the-pc-is-awake-from-the-first-message.md`: 0254: The PC is kept awake from the first message on
 - `docs/adr/README.md`: Architecture decision records

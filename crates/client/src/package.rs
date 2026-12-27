@@ -14,10 +14,11 @@ use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, Verifying
 use civbb_protocol::AvatarId;
 use civbb_protocol::thing::MAX_ITEMS;
 
-use crate::cache::InUse;
+use crate::cache::{InUse, LIMIT};
 use crate::island::Model;
 use crate::net::remote::{Loader, hex};
-use crate::view::{TextureImage, decode_textures};
+use crate::unpacked::{Fresh, Unpacked, textures};
+use crate::view::TextureImage;
 
 /// A loaded package, shared by every island that shows it; it lives as long as its last handle.
 pub type Handle = Arc<Package>;
@@ -170,17 +171,33 @@ pub fn read_named(
     path: &Path,
     keys: &Path,
 ) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>, Vec<Arc<Clip>>), String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    read_bytes(&bytes, &trusted_keys(keys)?, ContentKind::Avatar).map_err(|e| format!("{}: {e}", path.display()))
+    read_file(path, keys, None).map(|r| (r.id, r.avatar, r.textures, r.clips))
 }
 
-/// [`read_named`] for a package in memory that holds a `kind`, signed by one of `keys`.
-#[allow(clippy::type_complexity)]
+/// What a package holds, read, checked and decoded.
+struct Contents {
+    id: AvatarId,
+    avatar: Document,
+    textures: Vec<Option<TextureImage>>,
+    clips: Vec<Arc<Clip>>,
+    /// The textures that `unpacked` may keep.
+    fresh: Vec<Fresh>,
+}
+
+/// The avatar in the file `path`; textures that `unpacked` has are not transcoded.
+fn read_file(path: &Path, keys: &Path, unpacked: Option<&Unpacked>) -> Result<Contents, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    read_bytes(&bytes, &trusted_keys(keys)?, ContentKind::Avatar, unpacked)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// [`read_file`] for a package in memory that holds a `kind`, signed by one of `keys`.
 fn read_bytes(
     bytes: &[u8],
     keys: &[VerifyingKey],
     kind: ContentKind,
-) -> Result<(AvatarId, Document, Vec<Option<TextureImage>>, Vec<Arc<Clip>>), String> {
+    unpacked: Option<&Unpacked>,
+) -> Result<Contents, String> {
     let limits = ReadLimits::of(kind);
     let pkg = (keys.iter())
         .map(|key| civbb_format::Package::decode_verified(bytes, key, &limits))
@@ -195,9 +212,15 @@ fn read_bytes(
         let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
         format!("invalid {kind}: {}", list.join("; "))
     })?;
-    let textures = decode_textures(&avatar, |id| pkg.blob(id));
+    let (textures, fresh) = textures(unpacked, &avatar, |id| pkg.blob(id));
     let clips = clips(&avatar, &pkg);
-    Ok((AvatarId(pkg.id().0), avatar, textures, clips))
+    Ok(Contents {
+        id: AvatarId(pkg.id().0),
+        avatar,
+        textures,
+        clips,
+        fresh,
+    })
 }
 
 /// The package with content id `id` in `dir`, whatever its file is called: packages are handed on by hand and keep the
@@ -218,21 +241,28 @@ pub(crate) fn find_package(dir: &Path, id: AvatarId) -> Option<PathBuf> {
 }
 
 /// Loads the package at `path`, signed by a key in the file `key`, for the viewer: built-in locomotion and proxy substitutes added (ADR 0108; parity and
-/// `measure` show packages as built), meshes at LOD `lod`; copied into `cache` under its content id (ADR 0141).
+/// `measure` show packages as built), meshes at LOD `lod`; copied into `cache` under its content id (ADR 0141), where its
+/// textures are kept unpacked too (ADR 0252).
 pub fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) -> Result<Handle, String> {
-    let (id, avatar, textures, clips) = read_named(path, key)?;
+    let unpacked = cache.map(|dir| Unpacked::new(dir, LIMIT));
+    let read = read_file(path, key, unpacked.as_deref())?;
+    let id = read.id;
     if let Some(dir) = cache.filter(|dir| find_package(dir, id).is_none()) {
         let cached = dir.join(format!("{}.civpkg", hex(id)));
         (std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(path, &cached)))
             .map_err(|e| format!("{}: {e}", cached.display()))?;
     }
-    Ok(shown(id, avatar, textures, clips, lod))
+    Ok(shown(read, lod, unpacked.as_ref()))
 }
 
 /// [`load_avatar`] for a package in memory, signed by one of `keys`: another player's avatar.
-pub(crate) fn load_bytes(bytes: &[u8], keys: &[VerifyingKey]) -> Result<Handle, String> {
-    let (id, avatar, textures, clips) = read_bytes(bytes, keys, ContentKind::Avatar)?;
-    Ok(shown(id, avatar, textures, clips, 0))
+pub(crate) fn load_bytes(
+    bytes: &[u8],
+    keys: &[VerifyingKey],
+    unpacked: Option<&Arc<Unpacked>>,
+) -> Result<Handle, String> {
+    let read = read_bytes(bytes, keys, ContentKind::Avatar, unpacked.map(Arc::as_ref))?;
+    Ok(shown(read, 0, unpacked))
 }
 
 /// Loads the item (ADR 0217) in the package at `path`, signed by a key in the file `keys`; an avatar is refused.
@@ -240,8 +270,8 @@ pub fn load_item(path: &Path, keys: &Path) -> Result<Handle, String> {
     let failed = |e: String| format!("{}: {e}", path.display());
     let bytes = std::fs::read(path).map_err(|e| failed(e.to_string()))?;
     let keys = trusted_keys(keys)?;
-    let (id, item, textures, clips) = read_bytes(&bytes, &keys, ContentKind::Item).map_err(failed)?;
-    Ok(Package::sounding(item, textures, clips, Some(id)))
+    let item = read_bytes(&bytes, &keys, ContentKind::Item, None).map_err(failed)?;
+    Ok(Package::sounding(item.avatar, item.textures, item.clips, Some(item.id)))
 }
 
 /// Finds items among the packages in `dir` signed by a key in the file `keys`, as [`load_item`] loads them.
@@ -281,26 +311,39 @@ pub fn items_in(dir: &Path, keys: &Path) -> Result<Named, String> {
     Ok(items)
 }
 
-fn shown(
-    id: AvatarId,
-    mut avatar: Document,
-    textures: Vec<Option<TextureImage>>,
-    clips: Vec<Arc<Clip>>,
-    lod: usize,
-) -> Handle {
+/// The handle on an avatar as the viewer shows it; then `unpacked` keeps what it lacked.
+fn shown(read: Contents, lod: usize, unpacked: Option<&Arc<Unpacked>>) -> Handle {
+    let Contents {
+        id,
+        mut avatar,
+        textures,
+        clips,
+        fresh,
+    } = read;
     civbb_anim::defaults::apply(&mut avatar);
     if lod > 0 {
         avatar.meshes = avatar.meshes.iter().map(|m| m.level(lod)).collect();
         let triangles: usize = avatar.meshes.iter().map(|m| m.indices.len() / 3).sum();
         println!("{}: LOD {lod}, {triangles} triangles", avatar.name);
     }
-    Package::sounding(avatar, textures, clips, Some(id))
+    let package = Package::sounding(avatar, textures, clips, Some(id));
+    if let Some(unpacked) = unpacked {
+        unpacked.keep_later(package.clone(), fresh);
+    }
+    package
 }
 
-/// Finds other players' avatars among the packages in `dir` signed by a key in the file `key`, as [`load_avatar`] loads them.
+/// Finds other players' avatars among the packages in `dir` signed by a key in the file `key`, as [`load_avatar`] loads them;
+/// their textures are kept unpacked there.
 pub fn finder(dir: PathBuf, key: PathBuf) -> Loader {
+    let unpacked = Unpacked::new(&dir, LIMIT);
     Box::new(move |id| {
-        let key = key.clone();
-        find_package(&dir, id).map(|path| spawn(move || load_avatar(&path, &key, 0, None)))
+        let (key, unpacked) = (key.clone(), unpacked.clone());
+        find_package(&dir, id).map(|path| {
+            spawn(move || {
+                let read = read_file(&path, &key, Some(&unpacked))?;
+                Ok(shown(read, 0, Some(&unpacked)))
+            })
+        })
     })
 }

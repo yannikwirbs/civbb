@@ -32,6 +32,8 @@ it.
 - `net`: the network thread (`Link`, QUIC on its own Tokio runtime) and the `Network` resource, whose system sends
   the player's pose at 30 Hz and applies what arrived; `view --connect <host:port> --cert <node.der>` (or `--ticket <file>`, from a hub, ADR 0204) joins a node
   (ADR 0140). `net::fetch` gets others' avatars that `--cache` lacks from a hub (`--hub <https://...> --account <key-file>`, ADR 0210) and keeps them up to `--cache-limit` GiB (ADR 0221).
+- `unpacked` (ADR 0252): a package's textures are unpacked on several threads; those transcoded from KTX2 are kept in
+  `<cache>/unpacked`, as much again as the limit of the packages. `cache.rs` is the on-disk cache of both.
 - `voice`: the voice thread (ADR 0161): microphone to node, others to the mixer. `view --connect ... --voice push|open` also
   opens the microphone; T talks, or mutes an open one, as a controller's talk button does. Others are always heard.
   What the microphone gives loses echo and noise first and is raised if quiet (ADR 0187); the menu switches each part.
