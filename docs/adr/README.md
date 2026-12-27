@@ -125,3 +125,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0240 adds to 0229, 0230 and 0210 (the avatar chosen on the start screen, kept as a setting and loaded by the library of the others).
 - 0243 adds to 0229, 0231 and 0233 (the buttons for them; the page of an instance asks the hub anew when it opens).
 - 0244: 0225's point 8 (nobody dresses another), and widens its point 5: with leave one may (wire 8).
+- 0245 adds to 0231 (point 6), 0228 and 0223: blocks, kept by the hub and enforced by the node; a separate request to it, not a field of 0233's.
