@@ -24,3 +24,4 @@ Read before working on Booth archives, Blender conversions, GLB files, meshes or
 - UniVRM's migration from 0.x to 1.0 is not what 0.x shows (the rim colour's space, the outline width's channel and colour space): check
   `MToon.shader` and `MToonCore.cginc` (#266).
 - The Unity dialect fixture's UVs are all 0, so tangent tests on it need another UV accessor (#266).
+- `unity_dialect::emission_file` keeps the fixture's first clip, which animates `_Color.r`: empty `X_animator.clips[0].curves` when testing colour curves (#321).

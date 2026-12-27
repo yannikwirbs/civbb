@@ -120,3 +120,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0239 adds to 0229 and 0228 (friends' pages; being in an instance no longer means its page is shown).
 - 0235 adds to 0230 (its point 8: worn items and tracker calibrations are kept; a gamepad's turning is no longer only a flag).
 - 0232 adds to 0224 and 0227 (UTS2's shades without maps, the alpha of lilToon's shadow texture).
+- 0241 narrows 0232 (clips on `_Color` reach the shadow, but for a mixed texture) and does for shades what 0203 does for emission.
