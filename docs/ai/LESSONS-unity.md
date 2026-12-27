@@ -163,3 +163,5 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - Type-checking the exporter needs the list of DLLs in a response file; on the command line csc fails with "Argument list too long" (#260).
 - What a reference render plays shows without the SDK too: `Reference.Render` in a project without it logs each state's clips and muscles. Its
   states run one after another and never reset a parameter: replay them in that order on one instance before comparing (#270).
+- References can be rendered without the SDK: `corpus/local/unity-nosdk` (all avatars, exporter, lilToon, Poiyomi, UTS2), `Reference.Render` as in the exporter's
+  README. The first import takes 2 minutes, then 6 to 10 s per avatar. Pink there is one of the SDK's own `VRChat/Mobile` shaders (#333).

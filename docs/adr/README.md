@@ -144,3 +144,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0258 adds to 0037, 0042 and 0155: without the SDK the exporter reads VRChat's components through stand-in classes, from a rewritten copy of the package.
 - 0259 adds to 0258 and 0061: the SDK's own clips, blend trees and masks are made anew by name, and standard colliders are the file's or sized from the skeleton.
 - 0260 supersedes point 2 of 0052: materials have a time, for lilToon's emission gradient and blink and for scrolling textures.
+- 0264 adds to 0256: an author's own global colliders push chains that allow it, by a list of indices with a filter each.
+- 0265 adds to point 3 of 0146: who shows an avatar holds the eye height and reach of its pose to it; the node learns nothing about avatars.

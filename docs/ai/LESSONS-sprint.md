@@ -50,3 +50,6 @@ Read by the coordinator of a sprint.
   that had cost a handoff into eight minutes of a worker (session 81).
 - Reading two issues for workers and one for oneself reached 250 k tokens before any was finished (session 82): the coordinator's own issue goes first, or is a small one.
 - `civbb-client` without arguments opens the start screen and stays: ask for its usage with a wrong argument, not with none (session 82).
+- A new field in the format also changes `docs/spec/schema/*.schema.json`: name `cargo xtask schema` in the brief (#332).
+- Before briefing an issue that is weeks old, check whether what it asks is still needed: #200 wanted the node to read manifests, while whoever shows an
+  avatar has it already (session 83).
