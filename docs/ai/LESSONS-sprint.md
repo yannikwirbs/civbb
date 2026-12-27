@@ -44,3 +44,5 @@ Read by the coordinator of a sprint.
 - The skill `update-config` prints Claude Code's whole settings schema, about 100 k tokens: change a hook in `.claude/settings.json` by hand (session 78).
 - A brief that adds a field to a role or a control to a menu page names every test that builds or counts them (`grep` for the literal in all
   crates, `hub` too, and for loops over sector numbers, not only `press(`) (#300).
+- An issue with new classes, a file rewriter, a test case and a comparison over 13 avatars is two briefs: its worker passed its context limit after
+  reading and the first part (#217). Count what the brief asks for, not only whether the design is clear.
