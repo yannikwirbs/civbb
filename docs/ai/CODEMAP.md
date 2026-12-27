@@ -862,6 +862,7 @@ Internal deps: none
 - `docs/adr/0258-stand-ins-for-vrchats-classes.md`: 0258: Stand-ins for VRChat's classes
 - `docs/adr/0259-what-the-sdk-holds.md`: 0259: What the SDK holds itself, without the SDK
 - `docs/adr/0260-materials-that-move.md`: 0260: Materials that move
+- `docs/adr/0261-export-window-copy-and-compiler.md`: 0261: The export menu entry writes a copy at the origin and runs `civbb` as a program
 - `docs/adr/0262-the-mask-vrchat-gives-fx.md`: 0262: The mask VRChat gives FX, and states that zero all muscles
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

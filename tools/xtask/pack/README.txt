@@ -35,6 +35,14 @@ that. What makes your node yours is a secret file outside this folder, %LOCALAPP
 anybody. The same goes for a key file without .pub.
 
 
+YOUR OWN AVATAR
+
+With the avatar's project open in Unity (2022.3 or newer): Window > Package Manager, +, "Add package from git URL":
+https://github.com/yannikwirbs/civbb.git?path=tools/unity-exporter
+Then Tools > CIVBB > Export avatar, choose civbb.exe from this folder, press Export. Give the host the .civpkg and your
+public key %LOCALAPPDATA%\CIVBB\signing.key.pub (rename it to yourname.pub) for the folder "shared". Never send signing.key.
+
+
 THINGS TO HOLD
 
 Open the menu (Tab, in VR the left menu button) and choose something on the page "Items": it appears in front of you. The

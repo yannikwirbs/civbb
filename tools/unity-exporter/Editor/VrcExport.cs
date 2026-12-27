@@ -17,6 +17,8 @@ namespace Civbb.Exporter
     {
         const string AvatarsNs = "VRC.SDK3.Avatars.Components.", DynamicsNs = "VRC.SDK3.Dynamics.";
 
+        internal const string Descriptor = AvatarsNs + "VRCAvatarDescriptor";
+
         /// The playable layers in VRChat's order; groups keep these names even when empty.
         static readonly string[] Playable = { "Base", "Additive", "Gesture", "Action", "FX" };
 
@@ -39,7 +41,7 @@ namespace Civbb.Exporter
         {
             this.root = root;
             this.node = node;
-            var d = Components(AvatarsNs + "VRCAvatarDescriptor").FirstOrDefault();
+            var d = Components(Descriptor).FirstOrDefault();
             descriptor = d != null ? new SerializedObject(d) : null;
         }
 
@@ -51,6 +53,8 @@ namespace Civbb.Exporter
         /// What was skipped as a JSON object of counts, for the source package: the compiler repeats it in its report.
         public string Dropped() => skipped.Count == 0 ? null
             : $"{{{string.Join(",", skipped.Select(s => $"{Json.Str(s.Key)}:{s.Value}"))}}}";
+
+        public IEnumerable<(string what, int count)> Skipped() => skipped.Select(s => (s.Key, s.Value));
 
         public void Skip(string what) => Skip(what, 1);
 

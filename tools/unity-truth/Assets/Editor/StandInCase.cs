@@ -76,7 +76,7 @@ public static class StandInCase
 
     /// A humanoid, scaled, whose bones point anywhere, with a descriptor that stores no collider. `partly`: the left hand
     /// stores one, the torso's is disabled, and the eyes, toes and right middle finger are not mapped.
-    static GameObject Body(bool partly)
+    internal static GameObject Body(bool partly)
     {
         var root = new GameObject("Avatar");
         var animator = root.AddComponent<Animator>();

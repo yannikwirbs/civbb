@@ -16,7 +16,12 @@ namespace Civbb.Exporter
     {
         /// The GLB bytes and a one-line summary of what went in. `layers` names the controllers that fill the
         /// animator's layer groups, in order (`Base=<asset path>`); empty writes no animator.
-        public static (byte[] glb, string report) Write(GameObject root, IList<(string group, string path)> layers)
+        public static (byte[] glb, string report) Write(GameObject root, IList<(string group, string path)> layers) =>
+            WriteListed(root, layers, new List<(string what, int count)>());
+
+        /// As `Write`, and adds to `dropped` what was left out, by kind.
+        public static (byte[] glb, string report) WriteListed(GameObject root, IList<(string group, string path)> layers,
+            List<(string what, int count)> dropped)
         {
             var w = new Writer();
             w.Run(root.transform);
@@ -50,6 +55,7 @@ namespace Civbb.Exporter
             vrc.CountOthers();
             w.Lost(vrc.Skip);
             w.Dropped = vrc.Dropped();
+            dropped.AddRange(vrc.Skipped());
             return (w.Finish(), $"{w.Report()}; {animator.report}; {constraints.report}; {audio.Report()}; {vrc.Report()}");
         }
 

@@ -4,6 +4,8 @@ CIVBB's Unity editor package (`civbb.unity-exporter`, ADRs 0037 and 0038): expor
 package of design doc §9, glTF plus `X_*` extensions. Not a crate (excluded from the workspace). Editor-only;
 links no VRChat SDK code.
 
+- `Editor/ExportWindow.cs`: the window of *Tools > CIVBB > Export avatar* (ADR 0261), UI only.
+- `Editor/AvatarExport.cs`: its steps: find the avatar, write a copy of it that stands at the origin, run `civbb build`.
 - `Editor/Batch.cs`: batch entry points `Civbb.Exporter.Batch.Import` and `Civbb.Exporter.Batch.Export`.
 - `Editor/UnityPackage.cs`: lists a `.unitypackage`'s asset paths so the import step can refuse packages with code.
 - `Editor/StandInPackage.cs`: without the VRChat SDK, the import takes a copy of the package whose VRChat components are our
@@ -42,6 +44,13 @@ from the skeleton (ADR 0259). Each export logs what it skipped.
 
 In a creator project's `Packages/manifest.json`:
 `"civbb.unity-exporter": "https://github.com/yannikwirbs/civbb.git?path=tools/unity-exporter"`.
+
+## Export an avatar
+
+Open the avatar's project and choose *Tools > CIVBB > Export avatar*. The selected avatar is filled in. Choose the
+`civbb` program (in the zip) and an output folder; **Check** lists what would be left out, **Export** writes the
+`.civpkg` and shows the compiler's report. The signing key is made on first use as `signing.key` in your local
+application data folder `CIVBB` (keep it secret; whoever sees the avatar needs `signing.key.pub`).
 
 ## Local runs on the Booth corpus (sessions)
 
