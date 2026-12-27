@@ -157,3 +157,4 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - A batch run can also end with a `StackOverflowException` in `EditorApplication.Exit` after its files were written: check the files (#278).
 - A `StateMachineBehaviour` in an `Editor` folder is dropped from controllers (#278).
 - Keep `Machines.Record` files to 512 layers and 2,048 state entries (about 340 random cases), or our importer refuses them (#278).
+- Type-checking the exporter takes 10 s: `Data` is under `<version>/Editor`, and `-define:UNITY_EDITOR` belongs in the response file (#92).

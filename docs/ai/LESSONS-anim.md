@@ -141,3 +141,4 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
   something no curve changes (#293).
 - The body rotation of a humanoid clip is the hips-to-shoulders axis: bending the spine at a fixed body rotation swings hips and legs instead of the torso. A pose
   that leans needs the body's pitch (#151).
+- `civbb_corpus::gltf::to_glb` writes no `CIVBB_*` extensions, `to_source_glb` does; `civbb_corpus::lean()` has no chains (#92).

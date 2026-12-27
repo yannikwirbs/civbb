@@ -136,3 +136,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0253 adds to 0217 and 0131: view effects of toy-box items are one pass between the scene and the UI.
 - 0252 adds to 0221 and 0029: textures are unpacked in parallel, and what was transcoded is kept in the cache folder.
 - 0255 adds to 0253 and 0217: items change the view of their own user only, within the client's limits; one button ends it.
+- 0256 adds to 0049 and 0061: the hands and fingers of avatars push PhysBones that allow it, their own and others'.
