@@ -254,3 +254,52 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
     crate::microphone::draw(o.microphone, o.silenced, out);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use civbb_corpus::{generate, lean};
+    use civbb_format::material::{Blink, Emission, MaterialModel};
+
+    use super::super::tests::{at, end, renderer, runtime};
+    use super::*;
+
+    /// The snapshot's time reaches the materials (ADR 0260): emission that blinks once in two seconds is on in the first and
+    /// off in the second. Skips without a device.
+    #[test]
+    fn what_blinks_follows_the_snapshots_time() {
+        let Some(mut renderer) = renderer() else { return };
+        let mut avatar = generate(&lean());
+        for m in &mut avatar.materials {
+            if let MaterialModel::Toon(t) = &mut m.model {
+                t.emission = Some(Emission {
+                    color: [0.5, 0.0, 0.0],
+                    tex: None,
+                    main_strength: 0.0,
+                    gradient: None,
+                    blink: Some(Blink {
+                        strength: 1.0,
+                        hard: true,
+                        speed: std::f32::consts::PI,
+                        phase: 0.0,
+                    }),
+                });
+            }
+        }
+        let package = crate::package::Package::new(avatar, Vec::new());
+        let mut gpu = Gpu::new(&renderer, 1, 1);
+        let mut scratch = Scratch::default();
+        let mut runtime = runtime();
+        runtime.spawn_package(&package, 0, true, at(0.0));
+        runtime.step(1.0 / 60.0);
+        let mut snapshot = runtime.world.resource_mut::<Snapshot>();
+        let [on, off, again] = [0.5, 1.5, 2.5].map(|time| {
+            snapshot.time = time;
+            draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap();
+            renderer.read_last().unwrap()
+        });
+        let light = |image: &[u8]| image.iter().map(|&b| u64::from(b)).sum::<u64>();
+        assert!(light(&on) > light(&off) + 1000, "{} and {}", light(&on), light(&off));
+        assert!(on == again, "the next blink looks like the first");
+        end(&renderer, gpu);
+    }
+}
