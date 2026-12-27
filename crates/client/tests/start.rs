@@ -27,6 +27,7 @@ use crate::hub::{Home, start_with};
 
 mod avatars;
 mod names;
+mod rule;
 
 const WAIT: Duration = Duration::from_secs(40);
 
@@ -119,6 +120,13 @@ impl Player {
             if let Some(names) = &mut self.names {
                 names.look(network.players.values().map(|r| r.who));
             }
+        }
+        if let Some(network) = &self.network {
+            let names = self.names.as_ref();
+            self.start.there(network.players.iter().map(|(number, r)| {
+                let name = names.and_then(|n| n.of(r.who));
+                (*number, civbb_protocol::AccountId(r.who.0), name)
+            }));
         }
         while let Some(answer) = self.worker.answer() {
             self.start.answer(answer);
@@ -303,7 +311,7 @@ fn a_new_token_leads_back_in_and_who_is_kept_out_hears_why() {
     let ben_id = second_account(&folders[1].0, &address);
     owner.ban(id, ben_id).expect("a ban");
     second.wait("out", |p| p.start.page() == Page::Home);
-    second.says("You are out of the instance: the owner of the instance keeps you out.");
+    second.says("You are out of the instance: the owner or a moderator of the instance keeps you out.");
     second.settle();
     second.says("No instance is open to you now");
 

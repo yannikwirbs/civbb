@@ -153,6 +153,9 @@ impl Start {
                 } else {
                     page.push(Item::Text("Who opened the instance can invite others.".into()));
                 }
+                if let Some(instance) = instance {
+                    self.rule_buttons(instance, &mut page);
+                }
                 page.push(Item::Buttons(vec![
                     button("Friends", Act::Friends),
                     button("Avatars", Act::Avatars),
@@ -166,6 +169,8 @@ impl Start {
             Page::Friends => self.friends_items(&mut page),
             Page::Friend => self.friend_items(&mut page),
             Page::Avatars => self.avatars_items(&mut page),
+            Page::People => self.people_items(&mut page),
+            Page::Person => self.person_items(&mut page),
         }
         if busy {
             page.push(Item::Text("Asking the hub ...".into()));

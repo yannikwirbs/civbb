@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use civbb_hub_client::{Account, DeviceCode, Error, Friend, Hub, Instance, Kind, Link, Package, device_key};
 use civbb_protocol::{AccountId, InstanceId};
 
-use super::{LIFE, USES, files};
+use super::{LIFE, USES, files, rule};
 use crate::net::{Connect, ticket};
 
 /// Something to ask the hub.
@@ -63,6 +63,47 @@ pub enum Job {
     Hide(bool),
     /// Which packages has the account?
     Avatars,
+    /// Do this in the instance, and read how it is then.
+    Rule(InstanceId, Deed),
+    /// How is this instance now? Nothing is said if there is no answer.
+    LookInside(InstanceId),
+}
+
+/// What an owner or a moderator does in an instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deed {
+    /// Nothing: only read how it is.
+    Look,
+    /// Lock it, or unlock it.
+    Lock(bool),
+    /// Have this one leave for a while.
+    Kick(AccountId),
+    /// Keep this one out.
+    Ban(AccountId),
+    /// Lift a ban.
+    LetBack(AccountId),
+    /// Have nobody hear this one.
+    Mute(AccountId),
+    /// Let this one be heard again.
+    Unmute(AccountId),
+    /// Make this one a moderator.
+    Name(AccountId),
+    /// Take that back.
+    Unname(AccountId),
+}
+
+/// How an instance is, for who has a say there.
+pub struct Ruled {
+    /// The instance now.
+    pub instance: Instance,
+    /// Its moderators.
+    pub moderators: Vec<Account>,
+    /// Who is banned.
+    pub banned: Vec<Account>,
+    /// Who is muted.
+    pub muted: Vec<Account>,
+    /// The friends, if the account is the owner.
+    pub friends: Option<Vec<Friend>>,
 }
 
 /// What it takes to go into an instance.
@@ -109,6 +150,10 @@ pub enum Answer {
     SeenFriends(Option<Vec<Friend>>),
     /// The account's packages.
     Avatars(Vec<Package>),
+    /// The instance, after [`Job::Rule`].
+    Ruled(Box<Ruled>),
+    /// The instance, if the hub listed it, for [`Job::LookInside`].
+    SeenInside(Option<Instance>),
     /// Nothing, and nothing to say about it.
     Nothing,
 }
@@ -215,6 +260,13 @@ impl Desk {
             Job::Join(instance) => ready(hub, instance),
             Job::Invite(id) => Ok(Answer::Link(id, hub.link(id, USES, LIFE)?)),
             Job::Avatars => Ok(Answer::Avatars(hub.packages()?)),
+            Job::Rule(id, deed) => rule::does(&hub, id, deed),
+            Job::LookInside(id) => {
+                let all = hub.instances().ok();
+                Ok(Answer::SeenInside(
+                    all.and_then(|all| all.into_iter().find(|i| i.id == id)),
+                ))
+            }
             Job::Friends => friends(&hub, Some(hub.hidden()?)),
             Job::LookAtFriends => Ok(Answer::SeenFriends(hub.friends().ok())),
             Job::AskFriend(name) => {

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
-use civbb_protocol::AvatarId;
+use civbb_protocol::{AccountId, AvatarId};
 use civbb_ui::form::Form;
 use civbb_ui::radial::Pointer;
 use civbb_ui::text::Text;
@@ -16,7 +16,7 @@ use civbb_ui::text::Text;
 use super::work::{Ready, Worker};
 use super::{Order, Start, files};
 use crate::menu::{ExpressionMenu, HOVER_PULSE, Overlay, PANEL, PRESS_PULSE, Panel};
-use crate::net::{Link, Network, fetch, names, ticket};
+use crate::net::{Link, Network, fetch, names, names::Names, ticket};
 use crate::package::{self, Handle};
 use crate::settings::Kept;
 use crate::view::Config;
@@ -243,7 +243,7 @@ impl Screen {
 pub(crate) fn screen_system(
     mut screen: ResMut<Screen>,
     (mut menu, mut overlay): (ResMut<ExpressionMenu>, ResMut<Overlay>),
-    net: Option<Res<Network>>,
+    (net, names): (Option<Res<Network>>, Option<Res<Names>>),
     (headset, vr): (Option<Res<HeadsetPoses>>, Option<Res<Vr>>),
     haptics: Option<ResMut<Haptics>>,
     mut kept: Option<ResMut<Kept>>,
@@ -255,6 +255,11 @@ pub(crate) fn screen_system(
     if let Some(net) = &net {
         s.start.connected(&net.status);
     }
+    let players = net.iter().flat_map(|n| &n.players);
+    s.start.there(players.map(|(number, r)| {
+        let name = names.as_ref().and_then(|n| n.of(r.who));
+        (*number, AccountId(r.who.0), name)
+    }));
     s.work(kept.as_deref_mut());
     if menu.instance == Some(true) {
         s.start.open(true);
@@ -308,11 +313,11 @@ pub(crate) fn screen_system(
 
 #[cfg(test)]
 mod tests {
-    use civbb_hub_client::{Account, DeviceCode, Hub, Instance, device_key};
-    use civbb_protocol::{AccountId, InstanceId, PlayerId, hex};
+    use civbb_hub_client::{Account, DeviceCode, Hub, Instance, Role, device_key};
+    use civbb_protocol::{InstanceId, PlayerId, hex};
     use civbb_render::{Error, Renderer};
 
-    use super::super::work::Answer;
+    use super::super::work::{Answer, Ruled};
     use super::super::{Act, Field};
     use super::*;
     use crate::extract::Snapshot;
@@ -555,6 +560,26 @@ mod tests {
             picture("11-friend-inside", &|s| {
                 s.act(Act::Friend(AccountId([2; 16])));
             });
+            // As the owner of it.
+            let ruled = || {
+                let mut own = instance(1, 1, "Anna", "friends_only");
+                own.role = Role::Owner;
+                Answer::Ruled(Box::new(Ruled {
+                    instance: own,
+                    moderators: Vec::new(),
+                    banned: Vec::new(),
+                    muted: Vec::new(),
+                    friends: None,
+                }))
+            };
+            picture("11a-people", &|s| {
+                s.act(Act::Back);
+                s.act(Act::Back);
+                s.act(Act::People);
+                s.there([(PlayerId(1), AccountId([2; 16]), Some("Ben"))].into_iter());
+                s.answer(ruled());
+            });
+            picture("11b-person", &|s| s.act(Act::Person(AccountId([2; 16]))));
             picture("12-friends-outside", &|s| {
                 s.act(Act::Leave);
                 s.answer(Answer::Nothing);

@@ -154,7 +154,7 @@ fn an_owner_rules_and_a_friend_hides_leaves_and_signs_out() {
     assert!(locked.locked);
     let shut = ben.ticket(id).unwrap_err();
     assert!(
-        shut.is("locked") && shut.to_string().contains("only its owner"),
+        shut.is("locked") && shut.to_string().contains("only its owner and moderators"),
         "{shut}"
     );
     assert!(!anna.lock(id, false).unwrap().locked);
@@ -164,7 +164,7 @@ fn an_owner_rules_and_a_friend_hides_leaves_and_signs_out() {
     let kicked = ben.ticket(id).unwrap_err();
     assert_eq!(
         kicked.to_string(),
-        "the owner of the instance had you leave: you can come back in 5 min"
+        "the owner or a moderator of the instance had you leave: you can come back in 5 min"
     );
     assert_eq!((kicked.is("kicked"), kicked.again()), (true, None));
     assert_eq!(anna.banned(id).unwrap(), []);

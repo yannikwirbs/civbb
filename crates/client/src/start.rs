@@ -6,6 +6,7 @@ mod avatars;
 pub mod files;
 mod friends;
 mod page;
+mod rule;
 pub mod screen;
 pub mod work;
 
@@ -18,7 +19,7 @@ use civbb_protocol::{AccountId, InstanceId};
 use civbb_ui::form::{Key, Line};
 
 use crate::net::Status;
-use work::{Answer, Job, Ready};
+use work::{Answer, Deed, Job, Ready};
 
 /// Seconds between questions whether this device was added to the account. The hub's limit for signing in is one in 6 s.
 const LOOK: f32 = 10.0;
@@ -49,6 +50,10 @@ pub enum Page {
     Friends,
     /// One of them.
     Friend,
+    /// Those in the instance and those kept from something there, for its owner and moderators.
+    People,
+    /// One of them.
+    Person,
     /// The avatars, in an instance or not.
     Avatars,
 }
@@ -131,6 +136,14 @@ pub enum Act {
     Wear(Option<AvatarId>),
     /// The next avatars of the list.
     MoreAvatars,
+    /// To the page [`Page::People`].
+    People,
+    /// To the page of this one.
+    Person(AccountId),
+    /// The next of the list.
+    MorePeople,
+    /// Do this in the instance.
+    Rule(Deed),
 }
 
 /// What the start screen wants done.
@@ -203,6 +216,7 @@ pub struct Start {
     going: bool,
     friends: friends::Friends,
     avatars: avatars::Avatars,
+    rule: rule::Rule,
     connection: Connection,
     /// A link to it that was made.
     invite: Option<Link>,
@@ -250,6 +264,7 @@ impl Start {
             going: false,
             friends: Default::default(),
             avatars: Default::default(),
+            rule: Default::default(),
             connection: Connection::Joining,
             invite: None,
             open: false,
@@ -282,6 +297,9 @@ impl Start {
         (self.open, self.unasked) = (open, false);
         if !open && self.inside.is_some() {
             self.turn(Page::Inside);
+        }
+        if open {
+            self.look_inside();
         }
     }
 
@@ -339,7 +357,7 @@ impl Start {
             Page::Home => &[Field::Link],
             Page::Add => &[Field::Code],
             Page::Friends => &[Field::Friend],
-            Page::Waiting | Page::Inside | Page::Friend | Page::Avatars => &[],
+            Page::Waiting | Page::Inside | Page::Friend | Page::Avatars | Page::People | Page::Person => &[],
         }
     }
 
@@ -353,7 +371,7 @@ impl Start {
             Page::Home => Act::Enter,
             Page::Add => Act::Add,
             Page::Friends => Act::AskFriend,
-            Page::Waiting | Page::Inside | Page::Friend | Page::Avatars => return,
+            Page::Waiting | Page::Inside | Page::Friend | Page::Avatars | Page::People | Page::Person => return,
         };
         self.act(act);
     }
@@ -362,7 +380,9 @@ impl Start {
     pub fn escape(&mut self) {
         match self.page {
             Page::Inside => self.open(false),
-            Page::Waiting | Page::Add | Page::Friends | Page::Friend | Page::Avatars => self.act(Act::Back),
+            Page::Waiting | Page::Add | Page::Friends | Page::Friend | Page::Avatars | Page::People | Page::Person => {
+                self.act(Act::Back)
+            }
             Page::Hub | Page::New | Page::Home => {}
         }
     }
@@ -395,6 +415,7 @@ impl Start {
             }
             Act::Back if self.page == Page::Inside => return self.open(false),
             Act::Back if self.among_friends() => return self.back_from_friends(),
+            Act::Back if self.among_people() => return self.back_from_people(),
             Act::Back if self.page == Page::Avatars => return self.back_from_avatars(),
             // One thing after the other: what is asked for may change the page.
             _ if self.busy() => return,
@@ -477,6 +498,7 @@ impl Start {
             | Act::Unfriend(_)
             | Act::Hide(_) => self.friends_act(act),
             Act::Avatars | Act::Wear(_) | Act::MoreAvatars => self.avatars_act(act),
+            Act::People | Act::Person(_) | Act::MorePeople | Act::Rule(_) => self.rule_act(act),
             Act::Focus(_) | Act::Paste(_) | Act::Copy | Act::Leave => {}
         }
     }
@@ -520,7 +542,10 @@ impl Start {
     /// Takes the answer to a question.
     pub fn answer(&mut self, answer: Answer) {
         // The device that waits looks without keeping anybody from anything.
-        if !matches!(answer, Answer::Looked(_) | Answer::SeenFriends(_)) {
+        if !matches!(
+            answer,
+            Answer::Looked(_) | Answer::SeenFriends(_) | Answer::SeenInside(_)
+        ) {
             self.waiting = self.waiting.saturating_sub(1);
         }
         match answer {
@@ -552,6 +577,7 @@ impl Start {
                 self.lines[Field::Link as usize].set("");
                 self.inside = Some(ready.instance.clone());
                 (self.connection, self.invite) = (Connection::Joining, None);
+                self.rule = Default::default();
                 (self.open, self.unasked) = (true, true);
                 self.turn(Page::Inside);
                 self.orders.push_back(Order::Enter(ready));
@@ -564,6 +590,7 @@ impl Start {
             }
             answer @ (Answer::Friends { .. } | Answer::SeenFriends(_)) => self.friends_answer(answer),
             Answer::Avatars(packages) => self.avatars_answer(packages),
+            answer @ (Answer::Ruled(_) | Answer::SeenInside(_)) => self.rule_answer(answer),
             Answer::Failed { why, no_account } => {
                 self.going = false;
                 self.friends.failed();
@@ -575,6 +602,7 @@ impl Start {
                     // An instance may be open all the same, or gone. If this fails too, nothing more is said.
                     self.ask(Job::Instances { quiet: true });
                 }
+                self.rule_failed();
             }
             Answer::Nothing => {}
         }
@@ -612,6 +640,7 @@ impl Start {
             return;
         }
         (self.inside, self.invite, self.open) = (None, None, false);
+        self.rule = Default::default();
         self.note = if note.is_empty() { String::new() } else { sentence(note) };
         self.turn(Page::Home);
         self.orders.push_back(Order::Leave);
@@ -847,7 +876,8 @@ mod tests {
         assert!(!start.shows());
         start.connected(&Status::Ended("join refused: the instance or the node is full".into()));
         assert!(read(&start).contains("You are out of the instance: the instance or the node is full."));
-        assert!(matches!(start.order(), Some(Order::Leave)));
+        let orders: Vec<_> = std::iter::from_fn(|| start.order()).collect();
+        assert!(matches!(orders[..], [Order::Ask(Job::LookInside(_)), Order::Leave, ..]));
     }
 
     #[test]

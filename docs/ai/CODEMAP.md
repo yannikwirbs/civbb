@@ -146,6 +146,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/start/files.rs`: What the start screen keeps in the client's data folder: the key of this device, by which hubs know the account, and the address of
 - `src/start/friends.rs`: The pages of the friends: who is one, who asks to be, where they are; what is pressed there and what the hub answers.
 - `src/start/page.rs`: What each page of the start screen shows, in the words a player reads.
+- `src/start/rule.rs`: The pages of an instance's owner and moderators: who is here and who is kept out, and what may be done to one of them (ADR 0243).
 - `src/start/screen.rs`: The start screen in front of the player: a resource with the state, the thread that asks the hub and the clipboard, and the
 - `src/start/work.rs`: What the start screen asks the hub, on a thread of its own as every call blocks, one after the other.
 - `src/start.rs`: The start screen (ADR 0229): signing in at a hub, opening an instance or entering an invite link, and leaving again. [`Start`] is
@@ -194,6 +195,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
 - `tests/start/avatars.rs`: Choosing the avatar (#308, ADR 0240): uploaded ones are listed, chosen, worn without leaving and again after a restart. Skips
 - `tests/start/names.rs`: That the names of the others in an instance come from the hub (#322, ADR 0242).
+- `tests/start/rule.rs`: That the owner and a moderator of an instance do from its pages what the hub lets them (#318, ADR 0243).
 - `tests/start.rs`: The start screen with a real hub and node (#307, ADR 0229): from an invite code and a link into the instance by what a player
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/toys/wear.rs`: Wearing things (ADR 0225): a hat fits every head for everybody, but isn't in its wearer's view; its wearer adjusts it, takes it off
@@ -805,6 +807,7 @@ Internal deps: none
 - `docs/adr/0240-choosing-the-avatar.md`: 0240: Choosing the avatar
 - `docs/adr/0241-shade-curves-follow-the-lit-colour.md`: 0241: The importer makes the shade's curves for animated colours
 - `docs/adr/0242-names-for-the-players-in-an-instance.md`: 0242: Names for the players in an instance
+- `docs/adr/0243-owner-and-moderator-pages.md`: 0243: The pages of an instance's owner and moderators
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

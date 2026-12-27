@@ -60,7 +60,7 @@ pub struct Instance {
     /// Who else may join; `None` if a newer hub has a kind that this library doesn't know.
     #[serde(rename = "type", deserialize_with = "kind")]
     pub kind: Option<Kind>,
-    /// Whether only its owner gets in now.
+    /// Whether only its owner and moderators get in now.
     pub locked: bool,
     /// What the account may do there: which buttons to show. The hub checks each call all the same.
     #[serde(default, deserialize_with = "role")]
@@ -201,29 +201,29 @@ impl Hub {
         self.signed_in(|token| read(self.post("/v1/instances", Some(&new), token)?))
     }
 
-    /// Locks the account's own instance `id`, so that nobody but the account gets in, or unlocks it. Who is inside stays.
+    /// Locks the instance `id`, so that only its owner and moderators get in, or unlocks it; for those. Who is inside stays.
     pub fn lock(&self, id: InstanceId, locked: bool) -> Result<Instance, Error> {
         let change = json!({ "locked": locked });
         self.signed_in(|token| read(self.send_json("PATCH", &path(id), &change, token)?))
     }
 
-    /// Has `who` leave the account's own instance `id` and stay out for five minutes, or until [`Hub::unban`].
+    /// Has `who` leave the instance `id` and stay out for five minutes, or until [`Hub::unban`]; for its owner and moderators.
     pub fn kick(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
         let path = format!("{}/players/{}", path(id), hex::encode(&who.0));
         self.signed_in(|token| self.ask("DELETE", &path, token).map(|_| ()))
     }
 
-    /// Has `who` leave the account's own instance `id` and stay out until [`Hub::unban`].
+    /// Has `who` leave the instance `id` and stay out until [`Hub::unban`]; for its owner and moderators.
     pub fn ban(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
         self.signed_in(|token| self.ask("PUT", &ban(id, who), token).map(|_| ()))
     }
 
-    /// Lets `who` back into the account's own instance `id` after a ban or a kick.
+    /// Lets `who` back into the instance `id` after a ban or a kick; for its owner and moderators.
     pub fn unban(&self, id: InstanceId, who: AccountId) -> Result<(), Error> {
         self.signed_in(|token| self.ask("DELETE", &ban(id, who), token).map(|_| ()))
     }
 
-    /// Who is banned from the account's own instance `id`, by name, without those who are only kicked.
+    /// Who is banned from the instance `id`, by name, without those who are only kicked; for its owner and moderators.
     pub fn banned(&self, id: InstanceId) -> Result<Vec<Account>, Error> {
         #[derive(Deserialize)]
         struct Bans {

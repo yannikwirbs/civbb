@@ -33,7 +33,7 @@ pub enum State {
 /// Whether a friend is online, as the hub knew it a minute or two ago.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Presence {
-    /// In an instance: this one, or one that this account may not join. If it is locked, only its owner gets in now.
+    /// In an instance: this one, or one that this account may not join. If it is locked, only its owner and moderators get in now.
     Online(Option<Instance>),
     /// In none, or hiding.
     Offline,

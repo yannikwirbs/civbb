@@ -34,6 +34,11 @@ impl Friends {
         })
     }
 
+    /// All that the hub last listed.
+    pub(super) fn all(&self) -> impl Iterator<Item = &Friend> {
+        self.all.iter()
+    }
+
     /// The hub did not do what was asked.
     pub(super) fn failed(&mut self) {
         self.asked = None;
@@ -152,7 +157,7 @@ impl Start {
         }
     }
 
-    fn listed(&mut self, mut all: Vec<Friend>) {
+    pub(super) fn listed(&mut self, mut all: Vec<Friend>) {
         all.sort_by_cached_key(|f| {
             let rank = match (f.state, &f.presence) {
                 (State::Asking, _) => 0,

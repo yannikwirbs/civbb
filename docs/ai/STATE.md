@@ -850,6 +850,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `start::screen::tests::pictures_of_the_pages` (ignored; `CIVBB_PICTURES=<dir>`). Not yet seen in a headset.
   Friends (#308, ADR 0239; `start/friends.rs`): pages `Friends` and `Friend`, from the start page and an instance's. Whether one is in an instance
   is `Start::inside`, not the page; a join's `Ready` counts only while `going`.
+  Owner and moderators (#318, ADR 0243; `start/rule.rs`): pages `People` and `Person`, told who is there by `Start::there` each frame.
+  Opening an instance's page reads it anew (`Job::LookInside`), so `Start::inside` follows a role or lock given since the join.
   Avatars (ADR 0240; `start/avatars.rs`): page `Avatars`; the choice is `Settings::avatar`. `Screen::wear` holds what is wished and not
   worn yet, `Screen::plain` the plain avatar (`Screen::instance` takes it out of the `Config`); `Viewer::dress` (`view/start.rs`) puts it
   on, loaded by the `Library` that shows the others.
