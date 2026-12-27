@@ -25,9 +25,9 @@ fn their_page(runtime: &Runtime) -> &Control {
 }
 
 /// Opens the menu on the other player's page, presses button `button` there if any, and closes it. What the page said before.
-fn with_them(runtime: &mut Runtime, button: Option<usize>) -> Vec<String> {
+pub(super) fn with_them(runtime: &mut Runtime, button: Option<usize>) -> Vec<String> {
     open_items(runtime);
-    press(runtime, 4, 1);
+    press(runtime, 5, 1);
     press(runtime, 8, 7);
     press(runtime, 1, 0);
     let page = their_page(runtime);
@@ -44,10 +44,10 @@ fn with_them(runtime: &mut Runtime, button: Option<usize>) -> Vec<String> {
 }
 
 /// Makes a hat and takes it in the right hand.
-fn takes_a_hat(all: &mut [&mut Runtime], who: PlayerId) {
+pub(super) fn takes_a_hat(all: &mut [&mut Runtime], who: PlayerId) {
     let before = things(all[0]).len();
     open_items(all[0]);
-    press(all[0], 4, 3);
+    press(all[0], 5, 4);
     all[0].world.resource_mut::<ExpressionMenu>().toggle = true;
     all[0].step(DT);
     until(all, "both show it", |r| r.iter_mut().all(|r| islands(r) == before + 1));
@@ -117,7 +117,7 @@ fn a_hat_goes_onto_another_only_while_it_lets_one() {
     until(&mut [&mut a, &mut b], "A may not", |r| !lets(r[0], pb));
     // B takes the first one off, so that its head is free.
     open_items(&mut b);
-    press(&mut b, 4, 1);
+    press(&mut b, 5, 1);
     press(&mut b, 8, 1);
     press(&mut b, 8, 0);
     b.world.resource_mut::<ExpressionMenu>().toggle = true;

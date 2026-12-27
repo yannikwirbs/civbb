@@ -277,7 +277,7 @@ fn holding(node: &Node, dir: &toys::Dir) -> (Runtime, Runtime, ThingId, PlayerId
     c.step(DT);
     let pages = toys::pages();
     toys::press(&mut c, pages + 1, pages - 1);
-    toys::press(&mut c, 4, 3);
+    toys::press(&mut c, 5, 4);
     c.world.resource_mut::<ExpressionMenu>().toggle = true;
     c.step(DT);
     toys::until(&mut [&mut a, &mut c], "both show it", |r| {

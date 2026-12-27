@@ -3,6 +3,7 @@
 
 pub mod alone;
 pub mod arm;
+pub mod effects;
 pub mod marks;
 pub mod reach;
 pub mod shape;
@@ -111,6 +112,8 @@ pub struct Toys {
     hands: [Grasp; 2],
     /// How what is worn is to sit.
     dresser: Dresser,
+    /// Whose effects are on, and what is shown of them.
+    effects: effects::State,
     /// How the player dialled each item to sit, by the part it was on: it sits so when it is put on again (ADR 0235).
     pub(crate) remembered: HashMap<(AvatarId, u8), Adjust>,
     /// What of it changed since it was last taken.

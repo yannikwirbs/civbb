@@ -911,6 +911,7 @@ impl ApplicationHandler for Viewer {
                         }
                     }
                     KeyCode::KeyP => safety::panic_button(&mut self.runtime.world),
+                    KeyCode::KeyO => toys::effects::stop_effects(&mut self.runtime.world),
                     KeyCode::KeyC => self.runtime.world.resource_mut::<Input>().crouch = true,
                     KeyCode::KeyZ => self.runtime.world.resource_mut::<Input>().prone = true,
                     KeyCode::KeyE => self.runtime.world.resource_mut::<Input>().interact = true,

@@ -48,6 +48,10 @@ page has a part of the body each, where you take it off or move it a little; cho
 first person you don't see your own hat, but the others do, and so does the mirror. In VR you can also take it off your head by
 hand. Nobody can put something on you.
 
+Some things change what you see while you hold or wear them, and only you see that. To end it: O, or in VR a click on the
+right stick (one hand only: that stick), or the menu: "Items", "Effects", "Stop effects". "Strength" on that page says how
+much of it you want; all the way down means never. What somebody else puts on you does nothing until you take it in your hand.
+
 "Put away what I hold" makes it disappear, "Clear all" everything; only the host has that. Everybody can have 8 things out.
 
 The folder shared\items is the toy box. A few things are in it. The host can add more, up to 64. You need a model as a .glb
@@ -76,6 +80,13 @@ file (Blender exports it as glTF 2.0) as large as the real thing, upright, and s
    shoulders, and from one shoulder to the other. hand: the wrist, and from there to the middle knuckle. hips: the middle of the
    body, and its width. If the model's front is not the wearer's, add front = [0.0, 0.0, -1.0]; on a hand that is where the
    fingers point, and up = [...] where its back looks. What is held in one hand goes onto the other.
+
+   Something that changes the view also needs this; leave out what you don't want. All but waves are 0 to 1:
+
+      [effects]
+      hue = 0.25          # colours turn; hue_speed = 0.3 makes the turn swing to and fro
+      wobble = 0.25       # the view waves; wobble_speed = 0.3, and waves = 4 (1 to 10)
+      edges = 0.3         # dark rim; also grey, blur, blocks
 
 2. Click into the address bar of the CIVBB folder's window, type cmd, press Enter, and type (the first line only once, ever):
 

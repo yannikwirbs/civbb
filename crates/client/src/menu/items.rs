@@ -22,6 +22,7 @@ const LETTERS: usize = 32;
 const PUT_AWAY: u16 = 101;
 const CLEAR: u16 = 102;
 const PUT_ON: u16 = 103;
+const STOP_EFFECTS: u16 = 150;
 /// From here on, taking off what the parts wear.
 const TAKE_OFF: u16 = 104;
 /// From here on, the buttons of the other players' pages.
@@ -102,10 +103,11 @@ impl Page {
         std::mem::replace(&mut self.built, built) != built || listed
     }
 
-    /// The page's control for the root, its entry `entry`; `None` where there are no items.
+    /// The page's control for the root, its entry `entry` and that of the effects' strength `strength`; `None` where there
+    /// are no items.
     pub fn build(
         &self,
-        entry: EntryIndex,
+        (entry, strength): (EntryIndex, EntryIndex),
         toys: Option<&Toys>,
         net: Option<&Network>,
         names: Option<&Names>,
@@ -135,10 +137,15 @@ impl Page {
         let others = self.others.build(names, ready, |name, b| button(name, OTHERS + b));
         let wear = std::iter::once(button(put_on, PUT_ON)).chain(parts).chain([others]);
         let wear = sub("Wear", wear.collect());
+        let strength = Control {
+            sub_parameters: vec![Some(strength)],
+            ..control("Strength", ControlKind::RadialPuppet, None, 0.0)
+        };
+        let effects = sub("Effects", vec![strength, button("Stop effects", STOP_EFFECTS)]);
         let clear = things.host.then(|| button("Clear all", CLEAR));
         let items = things.items.iter().zip(1u8..);
         let controls: Vec<Control> = std::iter::once(button("Put away what I hold", PUT_AWAY))
-            .chain([wear])
+            .chain([wear, effects])
             .chain(clear)
             .chain(items.map(|(item, i)| button(&label(toys, item, i), u16::from(i))))
             .collect();
@@ -164,6 +171,7 @@ impl Page {
             PUT_AWAY => toys.wishes.put_away = true,
             CLEAR => toys.wishes.clear = true,
             PUT_ON => toys.put_on(),
+            STOP_EFFECTS => toys.stop_effects(),
             b if b >= OTHERS => self.others.apply(b - OTHERS, toys, net),
             i if i >= TAKE_OFF => toys.wishes.take_off = Part::ALL.get(usize::from(i - TAKE_OFF)).copied(),
             i => toys.make(i as u8 - 1),

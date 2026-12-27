@@ -302,6 +302,28 @@ fn the_personal_space_is_kept() {
 }
 
 #[test]
+fn how_strong_items_change_the_view_is_kept() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let start = || {
+        let mut runtime = client(folder.open(), &package);
+        runtime.world.insert_resource(Toys::default());
+        runtime.step(DT);
+        runtime
+    };
+    let strength = |r: &Runtime| r.world.resource::<Toys>().effect_strength();
+    let mut runtime = start();
+    assert_eq!(strength(&runtime), 0.5, "nobody set it");
+    runtime.world.resource_mut::<Toys>().set_effect_strength(0.0);
+    runtime.step(DT);
+    drop(runtime);
+    assert_eq!(strength(&start()), 0.0);
+    for bad in ["1.5", "-1.0"] {
+        folder.put(format!(r#"{{"version": 1, "effects": {bad}}}"#).as_bytes());
+        assert_eq!(strength(&start()), 0.5, "{bad}");
+    }
+}
+
+#[test]
 fn names_switched_off_stay_off() {
     let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
     let start = || {

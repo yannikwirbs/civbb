@@ -67,7 +67,7 @@ fn one_hat_sits_on_a_small_and_on_a_large_head_for_others() {
     view(&mut a, View::Orbit);
     view(&mut b, View::Orbit);
     open_items(&mut a);
-    press(&mut a, 4, 3);
+    press(&mut a, 5, 4);
     toggle(&mut a);
     until(&mut [&mut a, &mut b], "both show it", |r| {
         r.iter_mut().all(|r| islands(r) == 1)
@@ -78,7 +78,7 @@ fn one_hat_sits_on_a_small_and_on_a_large_head_for_others() {
         take(r[k], 1);
         let holds = |r: &Runtime| matches!(things(r)[0].spot, Spot::Held { by, .. } if by == who);
         until(r, "it is in the hand", |r| holds(r[k]));
-        open_wear(r[k], 4);
+        open_wear(r[k], 5);
         press(r[k], 8, 0);
         toggle(r[k]);
         until(r, "it is worn", |r| {
@@ -95,7 +95,7 @@ fn one_hat_sits_on_a_small_and_on_a_large_head_for_others() {
     assert_eq!(b.world.resource::<Toys>().targets(), [None; 2]);
 
     // A takes it off: it lies in front of A as large as it was made, and B puts it on.
-    open_wear(&mut a, 4);
+    open_wear(&mut a, 5);
     press(&mut a, 8, 1);
     press(&mut a, 8, 0);
     toggle(&mut a);
@@ -166,16 +166,16 @@ fn the_wearer_adjusts_a_hat_and_does_not_see_it_but_in_the_mirror() {
     until(&mut [&mut runtime], "the folder is read", |r| offered(r[0]) == 3);
     view(&mut runtime, View::Orbit);
     // Made one after the other, each taken with the hand of its own: hat, glove.
-    for (i, hand) in [(4, 0), (5, 1)] {
+    for (i, hand) in [(5, 0), (6, 1)] {
         open_items(&mut runtime);
-        press(&mut runtime, 6, i);
+        press(&mut runtime, 7, i);
         toggle(&mut runtime);
         until(&mut [&mut runtime], "it is shown", |r| islands(r[0]) == hand + 1);
         runtime.step(DT);
         take(&mut runtime, hand);
         pass(&mut runtime, 0.5);
     }
-    open_wear(&mut runtime, 6);
+    open_wear(&mut runtime, 7);
     press(&mut runtime, 8, 0);
     runtime.step(DT);
     let spots = |r: &Runtime| things(r).iter().map(|t| t.spot).collect::<Vec<_>>();
@@ -255,13 +255,13 @@ fn the_wearer_adjusts_a_hat_and_does_not_see_it_but_in_the_mirror() {
     // Another of that hat takes its place and sits as that one was dialled (#317); the first comes off.
     toggle(&mut runtime);
     open_items(&mut runtime);
-    press(&mut runtime, 6, 4);
+    press(&mut runtime, 7, 5);
     toggle(&mut runtime);
     until(&mut [&mut runtime], "it is shown", |r| islands(r[0]) == 3);
     view(&mut runtime, View::Orbit);
     take(&mut runtime, 0);
     pass(&mut runtime, 0.5);
-    open_wear(&mut runtime, 6);
+    open_wear(&mut runtime, 7);
     press(&mut runtime, 8, 0);
     runtime.step(DT);
     let now = spots(&runtime);
@@ -281,12 +281,12 @@ fn what_is_not_made_to_be_worn_stays_in_the_hand() {
     until(&mut [&mut runtime], "the folder is read", |r| offered(r[0]) == 1);
     view(&mut runtime, View::Orbit);
     open_items(&mut runtime);
-    press(&mut runtime, 4, 3);
+    press(&mut runtime, 5, 4);
     toggle(&mut runtime);
     until(&mut [&mut runtime], "it is shown", |r| islands(r[0]) == 1);
     runtime.step(DT);
     take(&mut runtime, 1);
-    open_wear(&mut runtime, 4);
+    open_wear(&mut runtime, 5);
     press(&mut runtime, 8, 0);
     pass(&mut runtime, 1.5);
     assert!(matches!(things(&runtime)[0].spot, Spot::Held { .. }));

@@ -389,7 +389,8 @@ pub(crate) fn menu_system(
         root.controls
             .extend(m.voice.build(first + LOCOMOTION as EntryIndex, &controls));
         let (net, names) = (controls.net.as_deref(), controls.names.as_deref());
-        let items = (m.items).build(first + ITEMS, toys.as_deref(), net, names);
+        let entries = (first + ITEMS, first + EFFECTS);
+        let items = (m.items).build(entries, toys.as_deref(), net, names);
         root.controls.extend(items);
         if m.instance.is_some() {
             root.controls
@@ -414,6 +415,7 @@ pub(crate) fn menu_system(
         &comfort,
         vr.as_deref(),
         (safety, named),
+        toys.as_deref(),
     );
     items::fill(&mut m.params, toys.as_deref(), controls.net.as_deref());
     m.voice.fill(&mut m.params, &controls);
@@ -493,6 +495,7 @@ pub(crate) fn menu_system(
             Some(NAMES) => plates.iter_mut().for_each(|p| p.on = v != 0.0),
             Some(SPACE) => controls.safety.iter_mut().for_each(|s| safety::space(s, v)),
             Some(FRIENDS_TOO) => controls.safety.iter_mut().for_each(|s| s.friends_too = v != 0.0),
+            Some(EFFECTS) => toys.iter_mut().for_each(|toys| toys.set_effect_strength(v)),
             Some(ITEMS) => {
                 let net = controls.net.as_deref();
                 toys.iter_mut().for_each(|toys| m.items.apply(v, toys, net));
@@ -515,6 +518,7 @@ pub(crate) fn menu_system(
         &comfort,
         vr.as_deref(),
         (safety, named),
+        toys.as_deref(),
     );
     items::fill(&mut m.params, toys.as_deref(), controls.net.as_deref());
     m.voice.fill(&mut m.params, &controls);
@@ -528,8 +532,8 @@ pub(crate) fn menu_system(
 
 /// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed, buttons (sizes,
 /// mirror, instance, resetting the avatar), snap turning and steering by hand, then the safety page's five,
-/// [`ITEMS`] and what belongs to that.
-pub const LOCOMOTION: usize = 14 + items::SITS;
+/// the strength of items' effects, [`ITEMS`] and what belongs to that.
+pub const LOCOMOTION: usize = 15 + items::SITS;
 /// Of them, the safety page's: "Friends only", who touches, whether names are shown, the personal space's distance and
 /// whether it is for friends too.
 const SAFETY: EntryIndex = 8;
@@ -537,8 +541,10 @@ const TOUCH: EntryIndex = 9;
 const NAMES: EntryIndex = 10;
 const SPACE: EntryIndex = 11;
 const FRIENDS_TOO: EntryIndex = 12;
+/// The dial of the items page's effects.
+const EFFECTS: EntryIndex = 13;
 /// The items page's; those after it are its dials.
-const ITEMS: EntryIndex = 13;
+const ITEMS: EntryIndex = 14;
 
 /// The parameters the menu reads: the island's, then [`LOCOMOTION`] entries.
 fn fill(
@@ -548,6 +554,7 @@ fn fill(
     comfort: &Comfort,
     vr: Option<&Vr>,
     (safety, named): (Option<&Safety>, bool),
+    toys: Option<&Toys>,
 ) {
     params.clear();
     params.extend_from_slice(island.params());
@@ -563,7 +570,7 @@ fn fill(
         flag(vr.is_some_and(|v| v.steer == Steer::Hand)),
     ]);
     params.extend(safety::values(safety, named));
-    params.push(0.0);
+    params.extend([toys.map_or(0.0, Toys::effect_strength), 0.0]);
 }
 
 /// A control without an icon.

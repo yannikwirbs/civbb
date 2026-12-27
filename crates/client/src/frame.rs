@@ -15,6 +15,7 @@ use civbb_dynamics::contact::{self, Participant};
 use crate::affinity;
 use crate::comfort::{Comfort, comfort_system};
 use crate::controller::WorldMesh;
+use crate::effects::Effects;
 use crate::extract::{Camera, Snapshot, extract_system};
 use crate::face::{FaceTracking, face_system};
 use crate::hearing::Hearing;
@@ -36,6 +37,7 @@ use crate::spawn::return_system;
 use crate::start::screen::{Screen, screen_system};
 use crate::touch::touch_system;
 use crate::toys::arm::arms_system;
+use crate::toys::effects::effects_system;
 use crate::toys::reach::reach_system;
 use crate::toys::{self, Toy, Toys, marks_system, things_system};
 use crate::tracking::{Scripted, Trackers, scripted_system, trackers_system};
@@ -390,10 +392,12 @@ impl Runtime {
         let unknown = Package::new(civbb_corpus::items::unknown(), Vec::new());
         self.toys = Some(Library::new(unknown, load));
         self.world.insert_resource(Toys::new(folder));
+        self.world.insert_resource(Effects::default());
         let reach = (reach_system.after(player_system).after(trackers_system)).after(stage_system);
         self.schedule.add_systems((
             (reach, arms_system).chain().in_set(Step::PosesIn),
             things_system.after(islands_system).in_set(Step::Avatars),
+            effects_system.after(things_system).in_set(Step::Avatars),
             marks_system.before(extract_system).in_set(Step::Extract),
         ));
     }

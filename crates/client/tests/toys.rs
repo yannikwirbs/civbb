@@ -3,6 +3,7 @@
 //! and who joins later sees it there; what is not in the folder is a plain box. Wearing is in `wear`.
 
 mod dress;
+mod effects;
 mod wear;
 
 use std::path::{Path, PathBuf};
@@ -170,7 +171,7 @@ pub(crate) fn until(all: &mut [&mut Runtime], what: &str, mut done: impl FnMut(&
 }
 
 /// Steps for that long.
-fn pass(runtime: &mut Runtime, seconds: f32) {
+pub(crate) fn pass(runtime: &mut Runtime, seconds: f32) {
     for _ in 0..(seconds / DT) as usize {
         runtime.step(DT);
     }
@@ -261,9 +262,9 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
     let mut runtime = runtime(Some(&dir.0), None, false);
     until(&mut [&mut runtime], "the folder is read", |r| offered(r[0]) == 2);
 
-    // Put away, wear, clear, low, high.
+    // Put away, wear, effects, clear, low, high.
     open_items(&mut runtime);
-    press(&mut runtime, 5, 4);
+    press(&mut runtime, 6, 5);
     let [thing] = things(&runtime)[..] else {
         panic!("one press, one thing: {:?}", things(&runtime));
     };
@@ -275,7 +276,7 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
     assert!(close(ahead.pos, [0.0, 0.0, 1.0], 0.02), "{ahead:?}");
     assert!(rotate(ahead.rot, [0.0, 0.0, 1.0])[2] < -0.99, "it faces the player");
     // The next one lies beside it.
-    press(&mut runtime, 5, 3);
+    press(&mut runtime, 6, 4);
     let both: Vec<_> = things(&runtime).iter().map(|t| t.spot).collect();
     let [Spot::Lying(a), Spot::Lying(b)] = both[..] else {
         panic!("{both:?}")
@@ -356,15 +357,15 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
     let held = |r: &Runtime| things(r).iter().filter(|t| matches!(t.spot, Spot::Held { .. })).count();
     assert_eq!(held(&runtime), 1, "in orbit view what is near is taken");
     open_items(&mut runtime);
-    press(&mut runtime, 5, 0);
+    press(&mut runtime, 6, 0);
     assert_eq!((things(&runtime).len(), held(&runtime)), (1, 0));
-    press(&mut runtime, 5, 2);
+    press(&mut runtime, 6, 3);
     assert!(things(&runtime).is_empty());
     runtime.step(DT);
     assert_eq!(islands(&mut runtime), 0);
     // Eight and no more.
     for _ in 0..10 {
-        press(&mut runtime, 5, 3);
+        press(&mut runtime, 6, 4);
     }
     assert_eq!(things(&runtime).len(), 8);
 }
@@ -375,7 +376,7 @@ fn whoever_has_grown_holds_it_by_the_palm_again() {
     let mut runtime = runtime(Some(&dir.0), None, false);
     until(&mut [&mut runtime], "the folder is read", |r| offered(r[0]) == 1);
     open_items(&mut runtime);
-    press(&mut runtime, 4, 3);
+    press(&mut runtime, 5, 4);
     runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
     until(&mut [&mut runtime], "it is shown", |r| islands(r[0]) == 1);
     runtime.step(DT);
@@ -456,7 +457,7 @@ fn in_vr_a_hand_that_closes_takes_and_one_that_opens_puts_down() {
     };
     let pages = pages();
     pick(&mut runtime, pages, pages - 1);
-    pick(&mut runtime, 4, 3);
+    pick(&mut runtime, 5, 4);
     let [thing] = things(&runtime)[..] else {
         panic!("one press, one thing: {:?}", things(&runtime));
     };
@@ -596,7 +597,7 @@ fn a_thing_goes_from_one_player_to_the_other_and_a_third_who_joins_sees_it() {
         r.world.resource_mut::<ExpressionMenu>().toggle = true;
         r.step(DT);
         press(r, pages + 1, pages - 1);
-        press(r, 5, 3);
+        press(r, 6, 4);
         r.world.resource_mut::<ExpressionMenu>().toggle = true;
         r.step(DT);
     };
@@ -657,7 +658,7 @@ fn a_thing_goes_from_one_player_to_the_other_and_a_third_who_joins_sees_it() {
     c.world.resource_mut::<ExpressionMenu>().toggle = true;
     c.step(DT);
     press(&mut c, pages + 1, pages - 1);
-    press(&mut c, 5, 2);
+    press(&mut c, 6, 3);
     until(&mut [&mut a, &mut c], "all is gone for both", |r| {
         r.iter_mut().all(|r| islands(r) == 0)
     });

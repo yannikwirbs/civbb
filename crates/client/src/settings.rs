@@ -79,6 +79,8 @@ pub struct Settings {
     pub space: Option<f32>,
     /// Whether friends fade out in it too.
     pub space_friends: Option<bool>,
+    /// How strong items change the view (ADR 0255).
+    pub effects: Option<f32>,
     /// How worn items sit, by content id in hex.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, Item>,
@@ -191,6 +193,7 @@ impl Settings {
             &mut self.avatar_sounds,
             &mut self.vignette,
             &mut self.headset.vignette,
+            &mut self.effects,
         ] {
             *v = v.filter(share);
         }
@@ -267,6 +270,7 @@ struct Seen {
     nameplates: Option<bool>,
     space: Option<f32>,
     space_friends: Option<bool>,
+    effects: Option<f32>,
     /// Whether the world's toys have what is kept for them.
     toys: bool,
 }
@@ -332,6 +336,9 @@ impl Kept {
             self.seen.toys = true;
         }
         let (now, seen) = (&self.now, &self.seen);
+        if let (None, Some(strength), Some(toys)) = (seen.effects, now.effects, &mut live.toys) {
+            toys.set_effect_strength(strength);
+        }
         if seen.eye_height.is_none() && now.eye_height.is_some() {
             live.player.eye_height = now.eye_height;
         }
@@ -445,6 +452,10 @@ impl Kept {
         let contacts = live.safety.as_ref().map(|s| s.contacts);
         if changed(&mut self.seen.contacts, contacts) {
             self.set(|s| s.contacts = contacts);
+        }
+        let effects = live.toys.as_ref().map(|t| t.effect_strength());
+        if changed(&mut self.seen.effects, effects) {
+            self.set(|s| s.effects = effects);
         }
         let space = live.safety.as_ref().map(|s| s.space);
         if changed(&mut self.seen.space, space) {

@@ -2,7 +2,7 @@
 //! of any size holds it.
 
 use civbb_core::math::{Pose, add, conj, length, mul, rotate, scale, sub, transform_point};
-use civbb_format::item::{Grip, Wear};
+use civbb_format::item::{self, Grip, Wear};
 use civbb_format::math::Vec3;
 use civbb_protocol::pose::{Goal, Point, rotation};
 use civbb_protocol::thing::{self, Hand, Place, Spot};
@@ -24,6 +24,8 @@ pub struct Shape {
     grip: Grip,
     /// How it is worn, if it is made for that.
     pub wear: Option<Wear>,
+    /// What it does to the view of who holds or wears it.
+    pub effects: Option<item::Effects>,
     /// Its middle.
     pub middle: Vec3,
     /// From there to its furthest corner.
@@ -62,6 +64,7 @@ impl Shape {
         Shape {
             grip,
             wear: package.avatar.item().and_then(|item| item.wear),
+            effects: package.avatar.item().and_then(|item| item.effects),
             middle: scale(add(lo, hi), 0.5),
             radius: (length(sub(hi, lo)) / 2.0).min(LARGEST),
             low: lo[1],
