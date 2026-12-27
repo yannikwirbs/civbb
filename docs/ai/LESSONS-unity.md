@@ -158,3 +158,5 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - A `StateMachineBehaviour` in an `Editor` folder is dropped from controllers (#278).
 - Keep `Machines.Record` files to 512 layers and 2,048 state entries (about 340 random cases), or our importer refuses them (#278).
 - Type-checking the exporter takes 10 s: `Data` is under `<version>/Editor`, and `-define:UNITY_EDITOR` belongs in the response file (#92).
+- Unity's YAML parser refuses an empty list item written as `  -` without the space after it, and loads the part of the file before it without failing:
+  write `- ''` and grep the log for `Unable to parse`. Numbers interpolated in C# follow the PC's locale (`0,5`): write them as text in made-up YAML (#217).
