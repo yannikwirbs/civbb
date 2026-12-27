@@ -43,7 +43,7 @@ const SCREEN: [f32; 2] = [1280.0, 720.0];
 
 /// The vowel a (resonances at 730, 1090 and 2440 Hz) with an RMS of 0.15. Its pitch glides from 100 to 160 Hz and back three
 /// times a second: Opus takes a voice that hardly changes for the noise of a room and stops sending it.
-fn vowel(samples: usize) -> Vec<f32> {
+pub(crate) fn vowel(samples: usize) -> Vec<f32> {
     let mut phase = 0.0f32;
     let mut sound: Vec<f32> = (0..samples)
         .map(|i| {
@@ -86,7 +86,7 @@ fn mouth(runtime: &Runtime, k: usize) -> (Viseme, f32, f32) {
     (Viseme::ALL[*viseme as usize], *voice, weights[0][Viseme::Aa as usize])
 }
 
-fn player(runtime: &mut Runtime, package: &Handle) {
+pub(crate) fn player(runtime: &mut Runtime, package: &Handle) {
     runtime.add_player();
     let e = runtime.spawn_package(package, 0, true, Origin::IDENTITY);
     let mut player = runtime.world.resource_mut::<Player>();
@@ -270,7 +270,7 @@ fn volumes_mute_and_earmuffs_are_heard_and_the_mouth_moves_on() {
 }
 
 /// Presses sector `i` of `n` in the menu, or lets go.
-fn point(runtime: &mut Runtime, n: usize, i: usize, press: bool) {
+pub(crate) fn point(runtime: &mut Runtime, n: usize, i: usize, press: bool) {
     let ring = Ring::new(SCREEN);
     runtime.world.resource_mut::<ExpressionMenu>().pointer = Pointer {
         pos: ring.at((ring.inner + ring.outer) / 2.0, Ring::middle(n, i)),
@@ -282,7 +282,7 @@ fn point(runtime: &mut Runtime, n: usize, i: usize, press: bool) {
 }
 
 /// Presses the sectors `(of, i)` one after the other in a freshly opened menu.
-fn walk(runtime: &mut Runtime, way: &[(usize, usize)]) {
+pub(crate) fn walk(runtime: &mut Runtime, way: &[(usize, usize)]) {
     if runtime.world.resource::<ExpressionMenu>().radial.is_open() {
         runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
         runtime.step(0.01);
@@ -304,7 +304,7 @@ fn named(name: &str) -> Device {
 
 /// A player with the menu and two others, the farther one with the lower number, connected to nothing; where its
 /// microphone writes, and how many controls the menu's root has.
-fn with_menu(talk: Talk) -> (Runtime, Framer, usize) {
+pub(crate) fn with_menu(talk: Talk) -> (Runtime, Framer, usize) {
     let mut link = Link::connect(Connect {
         addr: "127.0.0.1:9".parse().expect("address"),
         certificate: Vec::new(),
@@ -316,8 +316,8 @@ fn with_menu(talk: Talk) -> (Runtime, Framer, usize) {
     let voice = Voice::start(link.voice().expect("a line"), control.clone(), Some(frames), talk).expect("a thread");
     let package = avatar();
     let own = &package.avatar.avatar().expect("an avatar").expressions;
-    // The client's two pages after the avatar's own.
-    let root = own.as_ref().expect("a menu").menu.controls.len() + 2;
+    // The client's three pages after the avatar's own: the voice page is the last but one.
+    let root = own.as_ref().expect("a menu").menu.controls.len() + 3;
     let mut runtime = Runtime::default();
     player(&mut runtime, &package);
     runtime.add_menu();
@@ -344,7 +344,7 @@ fn with_menu(talk: Talk) -> (Runtime, Framer, usize) {
 }
 
 /// The names of the entries of the page that lists the players.
-fn listed(runtime: &Runtime) -> Vec<String> {
+pub(crate) fn listed(runtime: &Runtime) -> Vec<String> {
     let inside = |menu: &Menu, name: &str| {
         // "Voice" may also say that the connection is gone.
         let control = menu
@@ -381,7 +381,7 @@ fn the_voice_page_names_the_players_it_knows() {
         Ok(vec![(Identity([5; 16]), "Ben".into())])
     }));
     runtime.step(0.01);
-    walk(&mut runtime, &[(root, root - 1)]);
+    walk(&mut runtime, &[(root, root - 2)]);
     assert_eq!(listed(&runtime), ["Player 5, 2 m", "Player 3, 9 m"]);
 
     tell.send(()).expect("it waits");
@@ -397,7 +397,7 @@ fn the_voice_page_names_the_players_it_knows() {
 #[test]
 fn the_voice_page_sets_what_is_heard_and_how() {
     let (mut runtime, _framer, root) = with_menu(Talk::Open);
-    let page = (root, root - 1);
+    let page = (root, root - 2);
     // The nearest player comes first: mute, then the volume's dial pointed at its lowest quarter.
     walk(&mut runtime, &[page, (7, 0), (2, 0), (2, 0)]);
     walk(&mut runtime, &[page, (7, 0), (2, 1), (2, 1)]);
@@ -440,7 +440,7 @@ fn the_voice_page_sets_what_is_heard_and_how() {
 #[test]
 fn the_voice_page_picks_devices_and_talk_modes() {
     let (mut runtime, _framer, root) = with_menu(Talk::Open);
-    let page = (root, root - 1);
+    let page = (root, root - 2);
     // The devices are looked for while the menu opens.
     walk(&mut runtime, &[page]);
     let start = Instant::now();

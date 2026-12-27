@@ -262,7 +262,7 @@ mod tests {
             sounds: None,
             talk: crate::voice::Talk::Off,
             find: None,
-            names: None,
+            people: None,
             items: None,
             kept: None,
         })

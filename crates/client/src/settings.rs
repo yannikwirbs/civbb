@@ -27,6 +27,7 @@ use crate::hearing::{Devices, Hearing};
 use crate::island::Island;
 use crate::net::remote::hex;
 use crate::player::{EYE_MAX, EYE_MIN, Player};
+use crate::safety::{Safety, Who};
 use crate::sounds::AvatarSounds;
 use crate::toys::Toys;
 use crate::tracking::{Scripted, Trackers};
@@ -69,6 +70,8 @@ pub struct Settings {
     pub vignette: Option<f32>,
     /// How a gamepad turns on the desktop.
     pub turning: Option<Turn>,
+    /// Who may touch the contacts of the own avatar (ADR 0246).
+    pub contacts: Option<Who>,
     /// How worn items sit, by content id in hex.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, Item>,
@@ -252,6 +255,7 @@ struct Seen {
     one_handed: Option<Option<usize>>,
     /// The desktop's.
     pad_turning: Option<Turn>,
+    contacts: Option<Who>,
     /// Whether the world's toys have what is kept for them.
     toys: bool,
 }
@@ -328,6 +332,9 @@ impl Kept {
         }
         if let (None, Some(vr)) = (seen.height, &mut live.vr) {
             vr.height = now.headset.height.or(vr.height);
+        }
+        if let (None, Some(who), Some(safety)) = (seen.contacts, now.contacts, &mut live.safety) {
+            safety.contacts = who;
         }
         let Some(voice) = live.voice.as_mut().filter(|_| seen.talk.is_none()) else {
             return;
@@ -415,6 +422,10 @@ impl Kept {
         if changed(&mut self.seen.pad_turning, pad) {
             self.set(|s| s.turning = pad);
         }
+        let contacts = live.safety.as_ref().map(|s| s.contacts);
+        if changed(&mut self.seen.contacts, contacts) {
+            self.set(|s| s.contacts = contacts);
+        }
         let steering = vr.map(|v| v.steer);
         if changed(&mut self.seen.steering, steering) {
             self.set(|s| s.headset.steering = steering);
@@ -466,6 +477,7 @@ pub(crate) struct Live<'w> {
     devices: Option<ResMut<'w, Devices>>,
     vr: Option<ResMut<'w, Vr>>,
     toys: Option<ResMut<'w, Toys>>,
+    safety: Option<ResMut<'w, Safety>>,
     trackers: Option<ResMut<'w, Trackers>>,
     /// The script calibrates by itself: nothing is given or kept.
     scripted: Option<Res<'w, Scripted>>,

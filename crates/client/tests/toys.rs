@@ -40,7 +40,7 @@ const POSES: u64 = 5;
 const SCREEN: [f32; 2] = [1280.0, 720.0];
 
 /// An item: the plain box, by another name and that much higher off its origin.
-fn item(name: &str, up: f32) -> Document {
+pub(crate) fn item(name: &str, up: f32) -> Document {
     let mut item = civbb_corpus::items::unknown();
     item.name = name.into();
     (item.meshes.iter_mut().flat_map(|m| &mut m.positions)).for_each(|p| p[1] += up);
@@ -66,7 +66,7 @@ fn worn(name: &str, part: For) -> Document {
 }
 
 /// A directory of its own that goes with it.
-struct Dir(PathBuf);
+pub(crate) struct Dir(pub(crate) PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {
@@ -76,7 +76,7 @@ impl Drop for Dir {
 
 impl Dir {
     /// With `items`, signed, by their names, and the key's public half in `key`.
-    fn new(name: &str, items: &[Document]) -> Dir {
+    pub(crate) fn new(name: &str, items: &[Document]) -> Dir {
         let dir = std::env::temp_dir().join(format!("civbb-toys-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a directory");
         let key = SigningKey::from_bytes(&[5; 32]);
@@ -121,7 +121,7 @@ fn named(avatar: Document) -> Handle {
 }
 
 /// A runtime with a player, a menu and marks, that shows things with what `folder` has.
-fn runtime(folder: Option<&Path>, connect: Option<Link>, vr: bool) -> Runtime {
+pub(crate) fn runtime(folder: Option<&Path>, connect: Option<Link>, vr: bool) -> Runtime {
     runtime_as(&lean(), &[], folder, connect, vr)
 }
 
@@ -155,7 +155,7 @@ fn runtime_as(package: &Handle, others: &[Handle], folder: Option<&Path>, connec
 }
 
 /// Steps all of them in real time until `done`.
-fn until(all: &mut [&mut Runtime], what: &str, mut done: impl FnMut(&mut [&mut Runtime]) -> bool) {
+pub(crate) fn until(all: &mut [&mut Runtime], what: &str, mut done: impl FnMut(&mut [&mut Runtime]) -> bool) {
     let (start, mut last) = (Instant::now(), Instant::now());
     while !done(all) {
         if start.elapsed() > WAIT {
@@ -176,21 +176,21 @@ fn pass(runtime: &mut Runtime, seconds: f32) {
     }
 }
 
-fn things(runtime: &Runtime) -> Vec<Thing> {
+pub(crate) fn things(runtime: &Runtime) -> Vec<Thing> {
     let toys = runtime.world.resource::<Toys>();
     let things = toys.things(runtime.world.get_resource::<Network>());
     things.map_or(Vec::new(), |t| t.all.values().copied().collect())
 }
 
 /// The items on offer.
-fn offered(runtime: &Runtime) -> usize {
+pub(crate) fn offered(runtime: &Runtime) -> usize {
     let toys = runtime.world.resource::<Toys>();
     let things = toys.things(runtime.world.get_resource::<Network>());
     things.map_or(0, |t| t.items.len())
 }
 
 /// Presses sector `i` of `n` of the open menu, and lets go.
-fn press(runtime: &mut Runtime, n: usize, i: usize) {
+pub(crate) fn press(runtime: &mut Runtime, n: usize, i: usize) {
     let ring = Ring::new(SCREEN);
     let pos = ring.at((ring.inner + ring.outer) / 2.0, Ring::middle(n, i));
     for (press, release) in [(true, false), (false, true)] {
@@ -204,22 +204,23 @@ fn press(runtime: &mut Runtime, n: usize, i: usize) {
     }
 }
 
-/// Opens the menu and enters its page of items, the last of the root: the avatar's pages, locomotion, items.
+/// Opens the menu and enters its page of items: the avatar's pages, locomotion, items and, with a network, safety.
 fn open_items(runtime: &mut Runtime) {
     let pages = pages();
     runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
     runtime.step(DT);
-    press(runtime, pages, pages - 1);
+    let safety = usize::from(runtime.world.contains_resource::<Network>());
+    press(runtime, pages + safety, pages - 1);
 }
 
-fn pages() -> usize {
+pub(crate) fn pages() -> usize {
     let lean = civbb_corpus::generate(&civbb_corpus::lean());
     let menu = &(lean.avatar().and_then(|a| a.expressions.as_ref()).expect("a menu")).menu;
     menu.controls.len() + 2
 }
 
 /// Presses the key that takes with that hand, and steps once.
-fn take(runtime: &mut Runtime, hand: usize) {
+pub(crate) fn take(runtime: &mut Runtime, hand: usize) {
     runtime.world.resource_mut::<Input>().take[hand] = true;
     runtime.step(DT);
 }
@@ -238,7 +239,7 @@ fn shown(runtime: &mut Runtime, thing: ThingId) -> Pose {
     all[0]
 }
 
-fn islands(runtime: &mut Runtime) -> usize {
+pub(crate) fn islands(runtime: &mut Runtime) -> usize {
     let mut q = runtime.world.query::<&Toy>();
     q.iter(&runtime.world).count()
 }
@@ -511,7 +512,7 @@ fn in_vr_a_hand_that_closes_takes_and_one_that_opens_puts_down() {
     assert!(lying(&place).pos[1].abs() < 0.01);
 }
 
-fn node(rt: &tokio::runtime::Runtime, dir: &Path) -> Node {
+pub(crate) fn node(rt: &tokio::runtime::Runtime, dir: &Path) -> Node {
     let (items, refused) = civbb_node::items::read(dir).expect("the folder");
     assert!(refused.is_empty(), "{refused:?}");
     rt.block_on(async {
@@ -525,7 +526,7 @@ fn node(rt: &tokio::runtime::Runtime, dir: &Path) -> Node {
     .expect("node starts")
 }
 
-fn link(node: &Node) -> Link {
+pub(crate) fn link(node: &Node) -> Link {
     Link::connect(Connect {
         addr: node.addr,
         certificate: node.certificate.as_ref().to_vec(),
@@ -534,7 +535,7 @@ fn link(node: &Node) -> Link {
     .expect("network thread")
 }
 
-fn me(runtime: &Runtime) -> Option<PlayerId> {
+pub(crate) fn me(runtime: &Runtime) -> Option<PlayerId> {
     match runtime.world.resource::<Network>().status {
         Status::Joined(you) => Some(you),
         _ => None,
@@ -548,7 +549,7 @@ fn says(runtime: &Runtime) -> Vec<Says> {
 }
 
 /// Where `runtime` shows the thing, and where the right palm of `who` is there.
-fn in_hand_of(runtime: &mut Runtime, thing: ThingId, who: PlayerId) -> bool {
+pub(crate) fn in_hand_of(runtime: &mut Runtime, thing: ThingId, who: PlayerId) -> bool {
     let mut q = runtime.world.query::<(&Toy, &Island)>();
     let Some(at) = q
         .iter(&runtime.world)
@@ -594,7 +595,7 @@ fn a_thing_goes_from_one_player_to_the_other_and_a_third_who_joins_sees_it() {
         let pages = pages();
         r.world.resource_mut::<ExpressionMenu>().toggle = true;
         r.step(DT);
-        press(r, pages, pages - 1);
+        press(r, pages + 1, pages - 1);
         press(r, 5, 3);
         r.world.resource_mut::<ExpressionMenu>().toggle = true;
         r.step(DT);
@@ -655,7 +656,7 @@ fn a_thing_goes_from_one_player_to_the_other_and_a_third_who_joins_sees_it() {
     let pages = pages();
     c.world.resource_mut::<ExpressionMenu>().toggle = true;
     c.step(DT);
-    press(&mut c, pages, pages - 1);
+    press(&mut c, pages + 1, pages - 1);
     press(&mut c, 5, 2);
     until(&mut [&mut a, &mut c], "all is gone for both", |r| {
         r.iter_mut().all(|r| islands(r) == 0)

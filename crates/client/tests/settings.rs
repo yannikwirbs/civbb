@@ -19,6 +19,7 @@ use civbb_client::menu::ExpressionMenu;
 use civbb_client::net::{Connect, Link};
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{Input, Player};
+use civbb_client::safety::{Safety, Who};
 use civbb_client::settings::{Flags, Hands, Kept, Pick, Settings, Tracker, Turn};
 use civbb_client::sounds::AvatarSounds;
 use civbb_client::toys::Toys;
@@ -250,6 +251,28 @@ fn what_the_player_set_is_there_at_the_next_start() {
     let kept = runtime.world.resource::<Kept>().settings();
     let own = kept.avatars.values().next().expect("the avatar");
     assert!(own.parameters.len() < shared.max(3), "only what was changed: {own:?}");
+}
+
+#[test]
+fn who_may_touch_is_kept_and_the_rest_of_safety_is_not() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let who = civbb_protocol::Identity([3; 16]);
+    let start = || {
+        let mut runtime = client(folder.open(), &package);
+        runtime.world.insert_resource(Safety::default());
+        runtime.step(DT);
+        runtime
+    };
+    let mut runtime = start();
+    let mut safety = runtime.world.resource_mut::<Safety>();
+    (safety.contacts, safety.friends_only) = (Who::Nobody, true);
+    safety.hide(who, true);
+    runtime.step(DT);
+    drop(runtime);
+    let runtime = start();
+    let safety = runtime.world.resource::<Safety>();
+    assert_eq!(safety.contacts, Who::Nobody);
+    assert!(!safety.friends_only && !safety.hides(who));
 }
 
 #[test]

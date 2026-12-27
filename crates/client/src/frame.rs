@@ -23,10 +23,12 @@ use crate::look::look_system;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::microphone::microphone_system;
 use crate::net::names::{self, Names, names_system};
+use crate::net::remote::player_of;
 use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::{self, Handle, Package};
 use crate::player::{Input, Player, WorldRules, player_system};
+use crate::safety::{self, Safety, safety_system};
 use crate::settings::{Kept, give_system, notice_system};
 use crate::sounds::{AvatarSounds, sounds_system};
 use crate::spawn::return_system;
@@ -106,7 +108,8 @@ pub(crate) fn recycle<T, U>(mut v: Vec<T>) -> Vec<U> {
     v.into_iter().map(|_| unreachable!("the vector is empty")).collect()
 }
 
-/// Whose contacts may affect whose avatar: `(receiving owner, sending owner) -> allowed`. Everyone by default.
+/// Whose contacts may affect whose avatar: `(receiving owner, sending owner) -> allowed`. Everyone by default; what the
+/// player set ([`Safety`]) refuses on top of it.
 #[derive(Resource)]
 pub struct Permits(pub Box<dyn Fn(u64, u64) -> bool + Send + Sync>);
 
@@ -141,13 +144,21 @@ fn contacts_system(
     mut q: Query<&mut Island>,
     dt: Res<Dt>,
     permits: Res<Permits>,
+    (safety, player): (Option<Res<Safety>>, Option<Res<Player>>),
     mut counters: ResMut<Counters>,
     mut buffer: Local<Vec<&'static mut Island>>,
     mut scratch: Local<ContactScratch>,
 ) {
+    // The player's setting rules its own avatar's receivers and what other players send.
+    let own = player.and_then(|p| q.get(p.island?).ok().map(|i| i.id));
+    let allowed = |receiver, sender| {
+        let refused =
+            own == Some(receiver) && player_of(sender).is_some_and(|p| safety.as_ref().is_some_and(|s| !s.touches(p)));
+        !refused && (permits.0)(receiver, sender)
+    };
     let mut all: Vec<&mut Island> = recycle(std::mem::take(&mut *buffer));
     all.extend(q.iter_mut().map(Mut::into_inner));
-    contacts(&mut scratch, &mut all, &permits.0, dt.0, &mut counters);
+    contacts(&mut scratch, &mut all, allowed, dt.0, &mut counters);
     *buffer = recycle(all);
 }
 
@@ -303,7 +314,9 @@ impl Runtime {
     /// the one that gives the player its place once joined.
     pub fn add_network(&mut self, link: Link) {
         self.world.insert_resource(Network::new(link));
-        self.schedule.add_systems(network_system.in_set(Step::NetworkApply));
+        self.world.init_resource::<Safety>();
+        let apply = (network_system, safety_system.after(network_system));
+        self.schedule.add_systems(apply.in_set(Step::NetworkApply));
         let place = place_system.after(vr_system).before(player_system);
         self.schedule.add_systems(place.in_set(Step::PosesIn));
     }
@@ -314,6 +327,11 @@ impl Runtime {
         self.world.insert_resource(Names::new(ask));
         let system = names_system.after(network_system);
         self.schedule.add_systems(system.in_set(Step::NetworkApply));
+    }
+
+    /// Says who the friends are (ADR 0246, after [`Self::add_network`]): the [`Safety`] resource asks `ask` now and then.
+    pub fn add_friends(&mut self, ask: safety::Ask) {
+        self.world.resource_mut::<Safety>().ask(ask);
     }
 
     /// Lets the player talk and hears the others (ADR 0161, after [`Self::add_network`]), those [`Self::add_remotes`] shows

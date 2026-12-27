@@ -34,6 +34,7 @@ use crate::net::Network;
 use crate::net::link::Line;
 use crate::net::remote::RemotePlayer;
 use crate::player::{Input, Player, WorldRules};
+use crate::safety::Safety;
 use crate::sounds;
 use crate::talking::Talker;
 use crate::vr::{HeadsetPoses, from_play_space};
@@ -351,6 +352,7 @@ pub(crate) fn place_system(
     (camera, headset, rules): (Res<Camera>, Option<Res<HeadsetPoses>>, Res<WorldRules>),
     (hearing, player): (Res<Hearing>, Res<Player>),
     players: Query<(&Island, &Shows, &RemotePlayer)>,
+    (net, safety): (Option<Res<Network>>, Option<Res<Safety>>),
     islands: Query<&Island>,
     mut overlay: Option<ResMut<Overlay>>,
 ) {
@@ -360,7 +362,20 @@ pub(crate) fn place_system(
     if let Some(talkers) = &mut talkers {
         talkers.clear();
     }
-    voice.place(players.iter().map(|(island, shows, remote)| {
+    let unseen = |player| safety.as_ref().is_some_and(|s| s.unseen(player));
+    // Who is unseen is silent, island or not: a speaker keeps the last gain it was given.
+    let silent = Spot {
+        place: Place {
+            towards: [0.0, 0.0, -1.0],
+            gain: 0.0,
+        },
+        gain: 0.0,
+    };
+    let strangers = (net.iter().flat_map(|n| n.players.keys().copied()))
+        .filter(|&p| unseen(p))
+        .map(|p| (p, silent));
+    let seen = players.iter().filter(|(.., r)| !unseen(r.player));
+    let heard = seen.map(|(island, shows, remote)| {
         let mouth = island.head().unwrap_or_else(|| {
             let viewpoint = shows.0.avatar.avatar().map_or([0.0; 3], |a| a.viewpoint);
             island.origin.point(viewpoint)
@@ -383,7 +398,8 @@ pub(crate) fn place_system(
             ));
         }
         (remote.player, Spot { place, gain })
-    }));
+    });
+    voice.place(heard.chain(strangers));
 }
 
 /// Someone heard: when its last packet came, and when its mouth last moved.

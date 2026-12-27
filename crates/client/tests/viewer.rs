@@ -135,7 +135,7 @@ fn view(connect: Connect, path: PathBuf, talker: PlayerId, viewers: &AtomicUsize
         talk: Talk::Off,
         sounds: None,
         find: Some(find),
-        names: None,
+        people: None,
         items: None,
         kept: None,
     };

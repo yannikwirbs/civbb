@@ -450,7 +450,7 @@ fn place(kept: Option<&mut Kept>) -> Config {
         talk: Talk::Off,
         sounds: None,
         find: None,
-        names: None,
+        people: None,
         items: None,
         kept: None,
     }

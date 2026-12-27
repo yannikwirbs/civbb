@@ -21,9 +21,15 @@ use crate::frame::{Runtime, Shows};
 use crate::island::Island;
 use crate::package::{self, Handle};
 use crate::player::{EYE_MAX, EYE_MIN};
+use crate::safety::Safety;
 
 /// Island ids of remote players start here, past the viewer's grid of local copies.
 const IDS: u64 = 1 << 32;
+
+/// The player whose island has the id `island`; `None` for one that is no remote player's.
+pub(crate) fn player_of(island: u64) -> Option<PlayerId> {
+    (island >> 32 == IDS >> 32).then_some(PlayerId(island as u16))
+}
 
 /// How long a package nobody shows is kept, for whoever comes back or changes avatar and back ([`Library::keep`]).
 const KEEP: Duration = Duration::from_secs(300);
@@ -157,8 +163,14 @@ pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
     let Some(net) = runtime.world.get_resource::<Network>() else {
         return;
     };
+    // Who is unseen has no island, so nothing of theirs loads; a hidden avatar is the placeholder's.
+    let safety = runtime.world.get_resource::<Safety>();
     let players: Vec<(PlayerId, Option<AvatarId>, Origin)> = (net.players.iter())
-        .filter_map(|(&p, r)| Some((p, r.avatar, origin(r.buffer.newest()?, 0.0))))
+        .filter(|&(&p, _)| !safety.is_some_and(|s| s.unseen(p)))
+        .filter_map(|(&p, r)| {
+            let avatar = r.avatar.filter(|_| !safety.is_some_and(|s| s.hides(r.who)));
+            Some((p, avatar, origin(r.buffer.newest()?, 0.0)))
+        })
         .collect();
     library.tidy();
     library.forget(players.len(), |id| players.iter().any(|(_, a, _)| *a == Some(id)));

@@ -26,6 +26,7 @@ pub mod package;
 pub mod parity;
 pub mod player;
 mod render_thread;
+pub mod safety;
 pub mod settings;
 pub mod sounds;
 pub mod spawn;

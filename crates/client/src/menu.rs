@@ -3,10 +3,12 @@
 //! into the [`Overlay`] that the extract step hands to the renderer. The client appends its own locomotion page (ADR
 //! 0121): floor poses and flight, set on the [`Player`], and the comfort settings (ADR 0131). In VR the pointing
 //! controller ticks when the pointer moves onto another sector and pulses on a press (ADR 0133); its ray and the hit
-//! are drawn (ADR 0145). Pages after that one hold what concerns voices ([`voice`], ADR 0172) and things ([`items`], ADR 0222).
+//! are drawn (ADR 0145). Pages after that one hold what concerns voices ([`voice`], ADR 0172), things ([`items`], ADR 0222) and, with a
+//! network, safety ([`safety`], ADR 0246).
 
 mod dressing;
 mod items;
+mod safety;
 mod voice;
 
 use std::f32::consts::TAU;
@@ -32,6 +34,7 @@ use crate::island::Island;
 use crate::mirror::Mirror;
 use crate::net::remote::RemotePlayer;
 use crate::player::{FloorPose, Player, RESIZE, WorldRules};
+use crate::safety::Safety;
 use crate::talking::Talker;
 use crate::toys::Toys;
 use crate::toys::marks::Mark;
@@ -87,9 +90,9 @@ pub struct ExpressionMenu {
     writes: Writes,
     voice: voice::Page,
     items: items::Page,
-    /// The avatar's menu with the client's pages, and what it was built for: package id, floor poses, flight, VR.
+    /// The avatar's menu with the client's pages, and what it was built for: package id, floor poses, flight, VR, others.
     menu: Option<Menu>,
-    built: Option<(u64, bool, bool, bool)>,
+    built: Option<(u64, bool, bool, bool, bool)>,
     /// The island's parameters followed by the locomotion page's [`LOCOMOTION`] entries and the voice page's.
     params: Vec<f32>,
 }
@@ -344,8 +347,13 @@ pub(crate) fn menu_system(
         let others: Vec<_> = (q.iter())
             .filter_map(|(_, i, remote)| Some((remote?.player, away(i))))
             .collect();
-        m.voice.open(&controls, others.iter().copied());
         m.items.open(controls.net.as_deref(), &others);
+        // Who is unseen has no island, and is still found on the voice page.
+        let unseen = (controls.net.iter().zip(controls.safety.iter()))
+            .flat_map(|(net, safety)| net.players.iter().filter(|&(&p, _)| safety.unseen(p)))
+            .filter(|&(p, _)| others.iter().all(|(o, _)| o != p))
+            .filter_map(|(&p, r)| Some((p, length(sub(r.buffer.newest()?.root_metres(), own)))));
+        m.voice.open(&controls, others.iter().copied().chain(unseen));
     }
     let Some((e, (shows, mut island, _))) = player.island.and_then(|e| Some((e, q.get_mut(e).ok()?))) else {
         return;
@@ -353,7 +361,8 @@ pub(crate) fn menu_system(
     // The locomotion page's entries come after the island's own.
     let first = island.params().len() as EntryIndex;
     let poses = island.model().controller().and_then(|c| c.state.find(POSE)).is_some();
-    let built = Some((shows.0.id, poses, rules.flight, vr.is_some()));
+    let safe = controls.net.is_some() && controls.safety.is_some();
+    let built = Some((shows.0.id, poses, rules.flight, vr.is_some(), safe));
     if m.built != built {
         m.voice.release();
     }
@@ -378,6 +387,9 @@ pub(crate) fn menu_system(
             root.controls
                 .push(control("Instance", ControlKind::Button, Some(first + 5), 5.0));
         }
+        if safe {
+            root.controls.push(safety::build(first + SAFETY));
+        }
         (m.menu, m.built) = (Some(root), built);
     }
     let Some(page) = &m.menu else {
@@ -385,7 +397,8 @@ pub(crate) fn menu_system(
         return;
     };
     let mut vr = vr.as_deref_mut();
-    fill(&mut m.params, &island, &player, &comfort, vr.as_deref());
+    let safety = controls.safety.as_deref();
+    fill(&mut m.params, &island, &player, &comfort, vr.as_deref(), safety);
     items::fill(&mut m.params, toys.as_deref(), controls.net.as_deref());
     m.voice.fill(&mut m.params, &controls);
     m.writes.clear();
@@ -459,6 +472,8 @@ pub(crate) fn menu_system(
                 let steer = if v != 0.0 { Steer::Hand } else { Steer::Head };
                 vr.iter_mut().for_each(|vr| vr.steer = steer);
             }
+            Some(SAFETY) => controls.safety.iter_mut().for_each(|s| s.friends_only = v != 0.0),
+            Some(TOUCH) => controls.safety.iter_mut().for_each(|s| safety::touch(s, v)),
             Some(ITEMS) => {
                 let net = controls.net.as_deref();
                 toys.iter_mut().for_each(|toys| m.items.apply(v, toys, net));
@@ -472,7 +487,8 @@ pub(crate) fn menu_system(
     }
     let text = m.text.get_or_insert_with(Text::without_fonts);
     text.begin();
-    fill(&mut m.params, &island, &player, &comfort, vr.as_deref());
+    let safety = controls.safety.as_deref();
+    fill(&mut m.params, &island, &player, &comfort, vr.as_deref(), safety);
     items::fill(&mut m.params, toys.as_deref(), controls.net.as_deref());
     m.voice.fill(&mut m.params, &controls);
     m.radial.draw(page, &m.params, text, &mut overlay.list, screen);
@@ -484,14 +500,24 @@ pub(crate) fn menu_system(
 }
 
 /// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed, buttons (sizes,
-/// mirror, instance, resetting the avatar), snap turning and steering by hand, then
+/// mirror, instance, resetting the avatar), snap turning and steering by hand, then the safety page's two,
 /// [`ITEMS`] and what belongs to that.
-pub const LOCOMOTION: usize = 9 + items::SITS;
-/// Of them, the items page's; those after it are its dials.
-const ITEMS: EntryIndex = 8;
+pub const LOCOMOTION: usize = 11 + items::SITS;
+/// Of them, the safety page's: "Friends only" and who touches.
+const SAFETY: EntryIndex = 8;
+const TOUCH: EntryIndex = 9;
+/// The items page's; those after it are its dials.
+const ITEMS: EntryIndex = 10;
 
 /// The parameters the menu reads: the island's, then [`LOCOMOTION`] entries.
-fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfort, vr: Option<&Vr>) {
+fn fill(
+    params: &mut Vec<f32>,
+    island: &Island,
+    player: &Player,
+    comfort: &Comfort,
+    vr: Option<&Vr>,
+    safety: Option<&Safety>,
+) {
     params.clear();
     params.extend_from_slice(island.params());
     let flag = |b: bool| f32::from(u8::from(b));
@@ -504,8 +530,9 @@ fn fill(params: &mut Vec<f32>, island: &Island, player: &Player, comfort: &Comfo
         0.0,
         flag(matches!(vr.map_or(player.turning, |v| v.pad.turning), Turning::Snap(_))),
         flag(vr.is_some_and(|v| v.steer == Steer::Hand)),
-        0.0,
     ]);
+    params.extend(safety::values(safety));
+    params.push(0.0);
 }
 
 /// A control without an icon.

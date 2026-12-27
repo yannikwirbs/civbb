@@ -27,7 +27,7 @@ const DT: f32 = 1.0 / 90.0;
 const WAIT: Duration = Duration::from_secs(10);
 
 /// The lean corpus avatar, with the platform entries a Gesture layer reads (ADR 0096).
-fn lean() -> Handle {
+pub(crate) fn lean() -> Handle {
     let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
     let state = &mut avatar.state.entries;
     state.push(Entry::new(Platform::GestureLeft.name(), EntryKind::Int, 0.0));
@@ -239,7 +239,7 @@ fn a_remote_island_follows_recorded_pose_messages() {
     }
 }
 
-fn node(rt: &tokio::runtime::Runtime) -> Node {
+pub(crate) fn node(rt: &tokio::runtime::Runtime) -> Node {
     rt.block_on(async {
         Node::start(Config {
             listen: "127.0.0.1:0".parse().expect("address"),
@@ -253,7 +253,7 @@ fn node(rt: &tokio::runtime::Runtime) -> Node {
 }
 
 /// A walking networked runtime that shows remote players with `known` and the placeholder for the rest.
-fn online(node: &Node, package: &Handle, known: &[&Handle]) -> Runtime {
+pub(crate) fn online(node: &Node, package: &Handle, known: &[&Handle]) -> Runtime {
     let mut library = Library::new(
         Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new()),
         None,
@@ -265,7 +265,7 @@ fn online(node: &Node, package: &Handle, known: &[&Handle]) -> Runtime {
 }
 
 /// The same, finding their avatars in `library`.
-fn online_with(node: &Node, package: &Handle, library: Library) -> Runtime {
+pub(crate) fn online_with(node: &Node, package: &Handle, library: Library) -> Runtime {
     let mut runtime = walking(package);
     let link = Link::connect(Connect {
         addr: node.addr,
@@ -280,7 +280,7 @@ fn online_with(node: &Node, package: &Handle, library: Library) -> Runtime {
     runtime
 }
 
-fn remotes(runtime: &mut Runtime) -> Vec<(RemotePlayer, Origin)> {
+pub(crate) fn remotes(runtime: &mut Runtime) -> Vec<(RemotePlayer, Origin)> {
     let mut q = runtime.world.query::<(&RemotePlayer, &civbb_client::island::Island)>();
     q.iter(&runtime.world).map(|(r, i)| (*r, i.origin)).collect()
 }
