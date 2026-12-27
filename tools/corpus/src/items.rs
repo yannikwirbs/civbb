@@ -1,6 +1,7 @@
-//! The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag and a hat, each with its settings file.
+//! The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag, a hat and glasses
+//! that change the view (ADR 0255), each with its settings file.
 //!
-//! Metres, +Y up, the front towards +Z. The duck, the hammer and the hat are red on their left (+X) and green on their right,
+//! Metres, +Y up, the front towards +Z. The duck, the hammer, the hat and the glasses are red on their left (+X) and green on their right,
 //! as a ship is, and the flag flies to its left, so that one sees which way round somebody holds them.
 
 use civbb_format::hierarchy::{Hierarchy, Node};
@@ -34,7 +35,7 @@ const BLACK: Vec3 = [0.01, 0.01, 0.01];
 
 /// All examples.
 pub fn items() -> Vec<Example> {
-    vec![duck(), hammer(), flag(), hat()]
+    vec![duck(), hammer(), flag(), hat(), glasses()]
 }
 
 /// What stands in for an item whose package is not here: a grey box, held by its right side with the thumb up.
@@ -61,6 +62,7 @@ pub fn unknown() -> Document {
             rotation: [turn, -turn, 0.0, 0.0],
         },
         wear: None,
+        effects: None,
     });
     item
 }
@@ -212,6 +214,52 @@ back = [-1.0, 0.0, 0.0]
 on = \"head\"
 at = [0.0, 0.035, 0.0]
 width = 0.18
+",
+    }
+}
+
+/// Two rings before the eyes, and the view through them swims.
+fn glasses() -> Example {
+    // A lens's frame, its axis turned to look forward.
+    let ring = |x: f32| {
+        let profile = [
+            (0.022, -0.003),
+            (0.029, -0.003),
+            (0.029, 0.003),
+            (0.022, 0.003),
+            (0.022, -0.003),
+        ];
+        turned(&profile, move |[px, py, pz]| [x + px, -pz, py])
+    };
+    let temple = |side: f32| ellipsoid([side * 0.067, 0.005, -0.05], [0.004, 0.004, 0.055]);
+    Example {
+        file: "dream-glasses",
+        model: model(vec![
+            ("Left ring", RED, ring(0.036)),
+            ("Right ring", GREEN, ring(-0.036)),
+            ("Bridge", YELLOW, ellipsoid([0.0, 0.008, 0.0], [0.011, 0.003, 0.003])),
+            ("Left temple", RED, temple(1.0)),
+            ("Right temple", GREEN, temple(-1.0)),
+        ]),
+        settings: "name = \"Dream glasses\"
+
+[grip]  # the hand at the right temple, thumb up
+wrist = [-0.095, -0.02, -0.08]
+fingers = [0.0, 0.0, 1.0]
+back = [-1.0, 0.0, 0.0]
+
+[wear]  # the skin between the eyes a little behind the rings
+on = \"face\"
+at = [0.0, 0.0, -0.015]
+width = 0.145
+
+[effects]  # shares of the most that a client shows
+hue = 0.25
+hue_speed = 0.3
+wobble = 0.25
+waves = 4
+wobble_speed = 0.3
+edges = 0.3
 ",
     }
 }

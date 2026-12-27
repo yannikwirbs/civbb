@@ -2,7 +2,7 @@
 //! how a body wears it.
 
 use civbb_core::math::{Pose, add, cross, dot, qnormalize, rotate, scale, sub, transform_point, unit, world_matrices};
-use civbb_format::item::{Grip, Item, Part, Wear};
+use civbb_format::item::{Effects, Grip, Item, Part, Wear};
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::package::ContentKind;
 use civbb_format::{Caps, Document, Role, validate};
@@ -29,6 +29,8 @@ pub struct Settings {
     grip: Option<Hold>,
     /// How it is worn; without, it is only held.
     wear: Option<Fit>,
+    /// What it does to the view of who holds or wears it (ADR 0255).
+    effects: Option<View>,
 }
 
 /// The right hand on the item, in the model's space: metres, +Y up, the model's front towards +Z. The left hand is its
@@ -62,6 +64,81 @@ struct Fit {
     front: Vec3,
 }
 
+/// [`Effects`] as a settings file says them: all that it leaves out is none.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct View {
+    hue: f32,
+    hue_speed: f32,
+    grey: f32,
+    wobble: f32,
+    blur: f32,
+    blocks: f32,
+    edges: f32,
+    waves: f32,
+    wobble_speed: f32,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View {
+            hue: 0.0,
+            hue_speed: 0.0,
+            grey: 0.0,
+            wobble: 0.0,
+            blur: 0.0,
+            blocks: 0.0,
+            edges: 0.0,
+            waves: 4.0,
+            wobble_speed: 0.0,
+        }
+    }
+}
+
+impl View {
+    fn effects(&self) -> Result<Effects, String> {
+        let View {
+            hue,
+            hue_speed,
+            grey,
+            wobble,
+            blur,
+            blocks,
+            edges,
+            waves,
+            wobble_speed,
+        } = *self;
+        for (name, share) in [
+            ("hue", hue),
+            ("hue_speed", hue_speed),
+            ("grey", grey),
+            ("wobble", wobble),
+            ("blur", blur),
+            ("blocks", blocks),
+            ("edges", edges),
+            ("wobble_speed", wobble_speed),
+        ] {
+            if !(0.0..=1.0).contains(&share) {
+                return Err(format!("effects.{name}: 0 to 1"));
+            }
+        }
+        if !(1.0..=10.0).contains(&waves) {
+            return Err("effects.waves: 1 to 10".into());
+        }
+        Ok(Effects {
+            hue,
+            hue_speed,
+            grey,
+            wobble,
+            blur,
+            blocks,
+            edges,
+            waves,
+            wobble_speed,
+        })
+    }
+}
+
 fn up() -> Vec3 {
     [0.0, 1.0, 0.0]
 }
@@ -86,6 +163,9 @@ impl Settings {
         }
         if let Some(fit) = &settings.wear {
             fit.wear()?;
+        }
+        if let Some(view) = &settings.effects {
+            view.effects()?;
         }
         Ok(settings)
     }
@@ -166,7 +246,8 @@ pub fn item(imported: &mut Imported, settings: &Settings) -> Result<(), String> 
     let grip = settings.grip.as_ref().map_or_else(|| Ok(beside(lo, hi)), Hold::grip)?;
     model.name = settings.name.trim().into();
     let wear = settings.wear.as_ref().map(Fit::wear).transpose()?;
-    model.role = Role::Item(Item { grip, wear });
+    let effects = settings.effects.as_ref().map(View::effects).transpose()?;
+    model.role = Role::Item(Item { grip, wear, effects });
     let blobs = &imported.blobs;
     validate(model, &Caps::of(ContentKind::Item), |id| blobs.contains_key(&id)).map_err(|errors| {
         let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -278,6 +359,14 @@ mod tests {
     }
 
     #[test]
+    fn effects_left_out_are_none() {
+        let settings = Settings::parse("name = \"x\"\n[effects]\ngrey = 0.5\nhue_speed = 1").unwrap();
+        let e = settings.effects.unwrap().effects().unwrap();
+        assert_eq!((e.grey, e.hue_speed, e.waves), (0.5, 1.0, 4.0));
+        assert_eq!([e.hue, e.wobble, e.blur, e.blocks, e.edges, e.wobble_speed], [0.0; 6]);
+    }
+
+    #[test]
     fn hostile_settings_are_refused() {
         let hold = |wrist: &str, fingers: &str, back: &str| {
             format!("name = \"x\"\n[grip]\nwrist = {wrist}\nfingers = {fingers}\nback = {back}")
@@ -314,6 +403,15 @@ mod tests {
                 "missing field",
                 "name = \"x\"\n[wear]\non = \"head\"\nat = [0, 0, 0]".into(),
             ),
+            ("effects.blur", "name = \"x\"\n[effects]\nblur = 1.5".into()),
+            ("effects.hue", "name = \"x\"\n[effects]\nhue = -0.1".into()),
+            (
+                "effects.wobble_speed",
+                "name = \"x\"\n[effects]\nwobble_speed = nan".into(),
+            ),
+            ("effects.waves", "name = \"x\"\n[effects]\nwaves = 0".into()),
+            ("effects.waves", "name = \"x\"\n[effects]\nwaves = 11".into()),
+            ("unknown field", "name = \"x\"\n[effects]\nstrobe = 1".into()),
             ("bytes", format!("name = \"x\" #{}", " ".repeat(MAX_SETTINGS))),
         ];
         for (why, text) in cases {

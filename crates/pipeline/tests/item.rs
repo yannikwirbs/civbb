@@ -55,7 +55,14 @@ fn the_examples_become_items() {
         let grip = loaded.avatar.item().unwrap().grip;
         assert!(grip.position.iter().any(|c| *c != 0.0), "{grip:?}");
         let wear = loaded.avatar.item().unwrap().wear;
-        assert_eq!(wear.is_some(), item.file == "party-hat", "{wear:?}");
+        let worn = ["party-hat", "dream-glasses"].contains(&item.file);
+        assert_eq!(wear.is_some(), worn, "{wear:?}");
+        let effects = loaded.avatar.item().unwrap().effects;
+        assert_eq!(effects.is_some(), item.file == "dream-glasses", "{effects:?}");
+        if let Some(e) = effects {
+            assert_eq!([e.hue, e.hue_speed, e.wobble, e.wobble_speed], [0.25, 0.3, 0.25, 0.3]);
+            assert_eq!([e.grey, e.blur, e.blocks, e.edges, e.waves], [0.0, 0.0, 0.0, 0.3, 4.0]);
+        }
         assert!(item.settings.contains(&format!("name = {:?}", loaded.avatar.name)));
         show(loaded);
 
@@ -177,6 +184,7 @@ fn a_lying_package_is_refused() {
             rotation: [0.0; 4],
         },
         wear: None,
+        effects: None,
     });
     let [as_item, _] = load(&good.clone().with_document(&document));
     assert!(as_item.contains("invalid item: item.grip"), "{as_item}");

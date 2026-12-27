@@ -81,6 +81,9 @@ impl ReadLimits {
 const MAX_WORN: f32 = 10.0;
 /// The widths in metres that a worn item may be made for: it is scaled by the wearer's own width through this one.
 const WIDTHS: std::ops::RangeInclusive<f32> = 0.01..=10.0;
+/// What an effect's share may be, and how many waves a wobble may have.
+const SHARE: std::ops::RangeInclusive<f32> = 0.0..=1.0;
+const WAVES: std::ops::RangeInclusive<f32> = 1.0..=10.0;
 
 impl V {
     pub(super) fn item(&mut self, item: &Item) {
@@ -99,6 +102,21 @@ impl V {
             self.rotation(rotation, path);
             self.ensure(WIDTHS.contains(width), path, "width outside 0.01 to 10 m");
         }
+        if let Some(e) = &item.effects {
+            let path = || "item.effects".to_owned();
+            let shares = [
+                e.hue,
+                e.hue_speed,
+                e.grey,
+                e.wobble,
+                e.blur,
+                e.blocks,
+                e.edges,
+                e.wobble_speed,
+            ];
+            self.ensure(shares.iter().all(|v| SHARE.contains(v)), path, "a share outside 0 to 1");
+            self.ensure(WAVES.contains(&e.waves), path, "waves outside 1 to 10");
+        }
     }
 }
 
@@ -109,6 +127,7 @@ mod tests {
     use crate::{Document, Role, cbor, validate};
 
     use super::*;
+    use crate::item::Effects;
 
     fn sample() -> Document {
         let mut item = sample_avatar();
@@ -119,6 +138,7 @@ mod tests {
                 rotation: [0.0, 0.0, 0.0, 1.0],
             },
             wear: None,
+            effects: None,
         });
         item
     }
@@ -172,6 +192,7 @@ mod tests {
             item.role = Role::Item(Item {
                 grip: Grip { position, rotation },
                 wear: None,
+                effects: None,
             });
             assert!(errors(&item).contains(why), "{position:?} {rotation:?}");
         }
@@ -203,6 +224,70 @@ mod tests {
         let mut v = whole;
         v["role"]["type"] = "pet".into();
         assert!(serde_json::from_value::<Document>(v).is_err());
+    }
+
+    /// [`sample`] with effects, `change`d.
+    fn drugged(change: impl Fn(&mut Effects)) -> Document {
+        let mut effects = Effects {
+            hue: 1.0,
+            hue_speed: 0.0,
+            grey: 0.5,
+            wobble: 1.0,
+            blur: 0.0,
+            blocks: 0.25,
+            edges: 1.0,
+            waves: 10.0,
+            wobble_speed: 1.0,
+        };
+        change(&mut effects);
+        let mut item = sample();
+        if let Role::Item(i) = &mut item.role {
+            i.effects = Some(effects);
+        }
+        item
+    }
+
+    #[test]
+    fn effects_are_checked_and_cost_nothing_where_there_are_none() {
+        let item = drugged(|e| e.waves = 1.0);
+        assert_eq!(errors(&item), "");
+        assert_eq!(errors(&drugged(|_| {})), "");
+        let bytes = cbor::to_vec(&item);
+        assert_eq!(cbor::from_slice::<Document>(&bytes, 1 << 20, 1 << 20).unwrap(), item);
+        // Without effects there is no key, so a package is the bytes that it was, and a document without it reads.
+        let plain = serde_json::to_value(sample()).unwrap();
+        assert!(plain["role"].get("effects").is_none(), "{}", plain["role"]);
+        assert!(!cbor::to_vec(&sample()).windows(7).any(|w| w == b"effects"));
+        let bytes = cbor::to_vec(&sample());
+        assert_eq!(
+            cbor::from_slice::<Document>(&bytes, 1 << 20, 1 << 20).unwrap(),
+            sample()
+        );
+
+        let shares: [fn(&mut Effects) -> &mut f32; 8] = [
+            |e| &mut e.hue,
+            |e| &mut e.hue_speed,
+            |e| &mut e.grey,
+            |e| &mut e.wobble,
+            |e| &mut e.blur,
+            |e| &mut e.blocks,
+            |e| &mut e.edges,
+            |e| &mut e.wobble_speed,
+        ];
+        for (k, share) in shares.iter().enumerate() {
+            for bad in [f32::NAN, f32::INFINITY, -0.1, 1.1] {
+                let all = errors(&drugged(|e| *share(e) = bad));
+                assert!(all.contains("item.effects: a share"), "{k} {bad}: {all}");
+            }
+        }
+        for bad in [f32::NAN, f32::INFINITY, 0.0, 11.0] {
+            let all = errors(&drugged(|e| e.waves = bad));
+            assert!(all.contains("item.effects: waves"), "{bad}: {all}");
+        }
+        let mut unknown = serde_json::to_value(drugged(|_| {})).unwrap()["role"]["effects"].take();
+        assert!(serde_json::from_value::<Effects>(unknown.clone()).is_ok());
+        unknown["strobe"] = 1.into();
+        assert!(serde_json::from_value::<Effects>(unknown).is_err());
     }
 
     #[test]

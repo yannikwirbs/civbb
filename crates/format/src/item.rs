@@ -13,6 +13,34 @@ pub struct Item {
     /// How it is worn; `None` for an item that is only held.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wear: Option<Wear>,
+    /// What it does to the view of who holds or wears it; `None` for most.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Effects>,
+}
+
+/// What an item does to the view of who holds or wears it (ADR 0255). All but `waves` are shares, 0 to 1, of the most that a
+/// client shows, so that the client's limits can change and every package stays as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Effects {
+    /// How far colours turn: 1 is once around.
+    pub hue: f32,
+    /// How often the turn swings to and fro per second, as a share of the client's fastest; 0: it stands still.
+    pub hue_speed: f32,
+    /// How much colour goes.
+    pub grey: f32,
+    /// How far the view waves.
+    pub wobble: f32,
+    /// How blurred it is.
+    pub blur: f32,
+    /// How large its blocks are.
+    pub blocks: f32,
+    /// How dark its rim is.
+    pub edges: f32,
+    /// Waves of the wobble per unit of tangent of the angle off the eye's axis, 1 to 10.
+    pub waves: f32,
+    /// How fast the waves move, as a share of the client's fastest.
+    pub wobble_speed: f32,
 }
 
 /// The part of a body that an item is made for.

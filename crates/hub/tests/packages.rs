@@ -192,7 +192,11 @@ fn hostile_packages_are_refused_and_the_hub_goes_on() {
             with(&|_, d| {
                 let (position, rotation) = ([0.0; 3], [0.0, 0.0, 0.0, 1.0]);
                 let grip = civbb_format::item::Grip { position, rotation };
-                d.role = civbb_format::Role::Item(civbb_format::Item { grip, wear: None });
+                d.role = civbb_format::Role::Item(civbb_format::Item {
+                    grip,
+                    wear: None,
+                    effects: None,
+                });
             }),
         ),
         ("invalid avatar", with(&|_, d| d.meshes[0].node = 1 << 20)),
