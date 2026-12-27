@@ -1,5 +1,5 @@
-//! What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, and
-//! the menu that sets it all.
+//! What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
+//! personal space (ADR 0248), and the menu that sets it all.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,23 +9,29 @@ use civbb_audio::capture::frames;
 use civbb_audio::device::prioritise;
 use civbb_audio::mixer::mixer;
 use civbb_audio::{CHANNELS, RATE};
+use civbb_client::extract::Snapshot;
 use civbb_client::frame::Runtime;
 use civbb_client::hearing::Hearing;
+use civbb_client::island::Island;
 use civbb_client::menu::{ExpressionMenu, Overlay};
-use civbb_client::net::remote::Library;
+use civbb_client::net::remote::{Library, RemotePlayer};
 use civbb_client::net::{Connect, Event, Link, Network, Remote};
 use civbb_client::package::{self, Handle, Package};
 use civbb_client::player::{Player, View};
 use civbb_client::safety::{Safety, Who};
-use civbb_client::toys::Toys;
+use civbb_client::toys::{Toy, Toys};
 use civbb_client::voice::{Talk, Voice};
-use civbb_core::math::{Pose as Origin, add, scale};
+use civbb_core::math::{Pose as Origin, add, length, scale, sub};
 use civbb_format::expressions::ControlKind;
+use civbb_node::Node;
 use civbb_protocol::pose::Pose;
+use civbb_protocol::thing::ThingId;
 use civbb_protocol::{AvatarId, Identity, InstanceId, PlayerId};
+use civbb_ui::radial::{Pointer, Ring};
 
 use crate::remote::{lean, node, online, online_with, remotes};
-use crate::voice_controls::{listed, player, point, vowel, walk, with_menu};
+use crate::toys;
+use crate::voice_controls::{SCREEN, listed, player, point, vowel, walk, with_menu};
 
 const DT: f32 = 1.0 / 90.0;
 const WAIT: Duration = Duration::from_secs(20);
@@ -258,15 +264,10 @@ fn friends_only_leaves_friends_alone() {
     devices.join().expect("the devices");
 }
 
-#[test]
-fn what_a_stranger_holds_is_not_drawn() {
-    use crate::toys;
-
-    let rt = tokio::runtime::Runtime::new().expect("tokio");
-    let dir = toys::Dir::new("safety", &[toys::item("Low", 0.0)]);
-    let node = toys::node(&rt, &dir.0);
-    let mut a = toys::runtime(Some(&dir.0), Some(toys::link(&node)), false);
-    let mut c = toys::runtime(Some(&dir.0), Some(toys::link(&node)), false);
+/// Two runtimes at `node` with the items of `dir`, the second holding a thing that it made: both, the thing and who holds it.
+fn holding(node: &Node, dir: &toys::Dir) -> (Runtime, Runtime, ThingId, PlayerId) {
+    let mut a = toys::runtime(Some(&dir.0), Some(toys::link(node)), false);
+    let mut c = toys::runtime(Some(&dir.0), Some(toys::link(node)), false);
     toys::until(&mut [&mut a, &mut c], "both see each other and the items", |r| {
         r.iter_mut()
             .all(|r| toys::offered(r) == 1 && !remotes(r).is_empty() && r.world.resource::<Network>().sent > 0)
@@ -290,6 +291,15 @@ fn what_a_stranger_holds_is_not_drawn() {
     toys::until(&mut [&mut a, &mut c], "C holds it for both", |r| {
         r.iter_mut().all(|r| toys::in_hand_of(r, thing, pc))
     });
+    (a, c, thing, pc)
+}
+
+#[test]
+fn what_a_stranger_holds_is_not_drawn() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let dir = toys::Dir::new("safety", &[toys::item("Low", 0.0)]);
+    let node = toys::node(&rt, &dir.0);
+    let (mut a, mut c, thing, pc) = holding(&node, &dir);
     assert_eq!(toys::islands(&mut a), 1);
     a.world.resource_mut::<Safety>().friends_only = true;
     // C's island goes after one frame, and after the next the thing has no hand to be in.
@@ -300,6 +310,73 @@ fn what_a_stranger_holds_is_not_drawn() {
     toys::until(&mut [&mut a, &mut c], "drawn again", |r| {
         toys::in_hand_of(r[0], thing, pc)
     });
+}
+
+/// How much `runtime`'s snapshot leaves out of the island at `at`.
+fn left_out(runtime: &Runtime, at: [f32; 3]) -> f32 {
+    let snapshot = runtime.world.resource::<Snapshot>();
+    let entry = snapshot.islands.iter().find(|i| i.origin == at);
+    entry.expect("in the snapshot").faded
+}
+
+/// How far the other one is from one's own root as `runtime` shows them, and what is left out of it, of its thing and of
+/// the own avatar.
+fn seen(runtime: &mut Runtime) -> (f32, [f32; 3]) {
+    let own = runtime.world.resource::<Player>().island.expect("an island");
+    let own = runtime.world.get::<Island>(own).expect("it is there").origin.pos;
+    let mut others = runtime.world.query::<(&RemotePlayer, &Island)>();
+    let other = others
+        .iter(&runtime.world)
+        .map(|(_, i)| i.origin.pos)
+        .next()
+        .expect("the other");
+    let mut things = runtime.world.query::<(&Toy, &Island)>();
+    let thing = things
+        .iter(&runtime.world)
+        .map(|(_, i)| i.origin.pos)
+        .next()
+        .expect("the thing");
+    let all = [other, thing, own].map(|at| left_out(runtime, at));
+    (length(sub(other, own)), all)
+}
+
+/// Walks `walker` towards `to`, a little with every step of all, until `done` with what the first one sees.
+fn walk_to(all: [&mut Runtime; 2], to: [f32; 3], what: &str, done: impl Fn(f32, [f32; 3]) -> bool) {
+    let [a, c] = all;
+    toys::until(&mut [a, c], what, |r| {
+        let pos = &mut r[1].world.resource_mut::<Player>().pos;
+        let way = sub(to, *pos);
+        *pos = add(*pos, scale(way, (0.02 / length(way).max(0.02)).min(1.0)));
+        let (distance, faded) = seen(r[0]);
+        assert_eq!(faded[2], 0.0, "one's own avatar");
+        done(distance, faded)
+    });
+}
+
+#[test]
+fn who_comes_too_close_fades_out_with_what_is_held() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let dir = toys::Dir::new("space", &[toys::item("Low", 0.0)]);
+    let node = toys::node(&rt, &dir.0);
+    let (mut a, mut c, ..) = holding(&node, &dir);
+    let own = a.world.resource::<Player>().pos;
+    let (far, near) = (add(own, [3.0, 0.0, 0.0]), add(own, [0.1, 0.0, 0.0]));
+    walk_to([&mut a, &mut c], far, "C is away", |distance, _| distance > 2.9);
+    a.world.resource_mut::<Safety>().space = 1.0;
+    a.step(DT);
+    assert_eq!(seen(&mut a).1, [0.0; 3]);
+    walk_to([&mut a, &mut c], near, "C and its thing are gone", |_, f| {
+        f[0] == 1.0 && f[1] == 1.0
+    });
+    walk_to([&mut a, &mut c], far, "both are back", |distance, f| {
+        distance > 2.9 && f == [0.0; 3]
+    });
+    // Switched off, whoever is near is drawn whole.
+    walk_to([&mut a, &mut c], near, "gone again", |_, f| f[0] == 1.0);
+    a.world.resource_mut::<Safety>().space = 0.0;
+    a.step(DT);
+    a.step(DT);
+    assert_eq!(seen(&mut a).1, [0.0; 3]);
 }
 
 /// The names of the controls of the page that `way` leads to from the root, by how their names begin.
@@ -386,8 +463,8 @@ fn the_safety_page_sets_it_all_and_the_unseen_stay_listed() {
     }
     runtime.step(0.01);
     let safety = (root, root - 1);
-    walk(&mut runtime, &[safety, (3, 0)]);
-    walk(&mut runtime, &[safety, (3, 1), (3, 1)]);
+    walk(&mut runtime, &[safety, (4, 0)]);
+    walk(&mut runtime, &[safety, (4, 1), (3, 1)]);
     // Pressing the marked one again keeps it.
     point(&mut runtime, 3, 1, true);
     point(&mut runtime, 3, 1, false);
@@ -403,7 +480,7 @@ fn the_safety_page_sets_it_all_and_the_unseen_stay_listed() {
         "Player 7, 20 m, hidden",
     ];
     assert_eq!(listed(&runtime), all);
-    walk(&mut runtime, &[safety, (3, 0)]);
+    walk(&mut runtime, &[safety, (4, 0)]);
     assert!(!runtime.world.resource::<Safety>().friends_only);
     walk(&mut runtime, &[voice, (7, 0), (2, 0), (3, 2)]);
     let set = runtime.world.resource::<Safety>();
@@ -412,6 +489,21 @@ fn the_safety_page_sets_it_all_and_the_unseen_stay_listed() {
     assert_eq!(listed(&runtime), ["Player 5, 2 m, hidden", "Player 3, 9 m"]);
     walk(&mut runtime, &[voice, (7, 0), (2, 0), (3, 2)]);
     assert!(!runtime.world.resource::<Safety>().hides(who(5)));
+
+    // The personal space: its dial, straight down half of the way, and "Friends too".
+    walk(&mut runtime, &[safety, (4, 3), (2, 0)]);
+    let ring = Ring::new(SCREEN);
+    runtime.world.resource_mut::<ExpressionMenu>().pointer = Pointer {
+        pos: ring.at((ring.inner + ring.outer) / 2.0, std::f32::consts::PI),
+        ..Pointer::default()
+    };
+    runtime.step(DT);
+    let space = runtime.world.resource::<Safety>().space;
+    assert!((space - 1.0).abs() < 0.02, "{space}");
+    walk(&mut runtime, &[safety, (4, 3), (2, 1)]);
+    let set = runtime.world.resource::<Safety>();
+    assert!(set.friends_too);
+    assert_eq!(set.space, space, "the dial keeps it");
 
     // Without a network there is nobody to be safe from.
     let mut alone = Runtime::default();

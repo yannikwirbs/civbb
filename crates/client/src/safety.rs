@@ -1,5 +1,5 @@
-//! What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", and who may touch the contacts of
-//! the own avatar. Neither the node nor the hub has to agree; the hub only says who the friends are.
+//! What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
+//! the own avatar, and the personal space (ADR 0248). Neither the node nor the hub has to agree; the hub only says who the friends are.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -7,16 +7,28 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
+use civbb_core::math::{add, dot, length, scale, sub};
+use civbb_format::math::Vec3;
 use civbb_hub_client::{Hub, State};
 use civbb_protocol::{AccountId, Identity, PlayerId};
 use serde::{Deserialize, Serialize};
 
+use crate::extract::Camera;
+use crate::frame::Shows;
+use crate::island::Island;
+use crate::net::remote::RemotePlayer;
 use crate::net::{Network, Remote, names};
+use crate::player::Player;
+use crate::voice::mouth;
 
 /// How long an answer about the friends holds.
 const AGAIN: Duration = Duration::from_secs(60);
 /// After a question that failed, the next one comes this much later.
 const REST: Duration = Duration::from_secs(30);
+/// The widest personal space that can be set, in metres.
+pub const SPACE_MAX: f32 = 2.0;
+/// At this share of the space and nearer, an avatar is gone altogether.
+const GONE: f32 = 0.7;
 
 /// Whose senders may affect the own avatar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -68,6 +80,10 @@ pub struct Safety {
     pub friends_only: bool,
     /// Whose senders may affect the own avatar.
     pub contacts: Who,
+    /// The personal space in metres (ADR 0248): who comes closer to the own head fades out; 0: off.
+    pub space: f32,
+    /// Whether friends fade out too.
+    pub friends_too: bool,
     hidden: HashSet<Identity>,
     /// Nobody until an answer is here.
     friends: HashSet<Identity>,
@@ -150,6 +166,17 @@ impl Safety {
         }
     }
 
+    /// How much of `player`, who is `distance` metres away, is left out: 0 whole, 1 not drawn (ADR 0248).
+    pub fn faded(&self, player: PlayerId, distance: f32) -> f32 {
+        let spared = !self.friends_too && !self.strangers.contains(&player);
+        // Not so that NaN is off.
+        if self.space.is_nan() || self.space <= 0.0 || spared {
+            return 0.0;
+        }
+        let faded = (self.space - distance) / ((1.0 - GONE) * self.space);
+        if faded.is_finite() { faded.clamp(0.0, 1.0) } else { 0.0 }
+    }
+
     /// Takes in the answer that has come, asks again when it is time, and notes who of `players` is a stranger. Never waits.
     fn look_at(&mut self, players: &BTreeMap<PlayerId, Remote>, now: Instant) {
         if let Some(thread) = self.asked.take_if(|thread| thread.is_finished()) {
@@ -191,6 +218,43 @@ impl Safety {
 /// The system of `NetworkApply` after the network's.
 pub(crate) fn safety_system(net: Res<Network>, mut safety: ResMut<Safety>) {
     safety.look_at(&net.players, Instant::now());
+}
+
+/// How far `own` is from who stands at `root` with the head at `head`: from the line between them, less a tenth of its
+/// length for the body's width. Infinity when that cannot be said.
+fn distance(own: Vec3, root: Vec3, head: Vec3) -> f32 {
+    let body = sub(head, root);
+    let squared = dot(body, body);
+    let along = if squared > 0.0 {
+        (dot(sub(own, root), body) / squared).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let near = length(sub(own, add(root, scale(body, along))));
+    let distance = near - 0.1 * length(body);
+    // `max` alone would make 0 of NaN.
+    if distance.is_finite() {
+        distance.max(0.0)
+    } else {
+        f32::INFINITY
+    }
+}
+
+/// The system of `Avatars` after the islands': fades the others who are in the personal space.
+pub(crate) fn space_system(
+    safety: Res<Safety>,
+    (player, camera): (Option<Res<Player>>, Option<Res<Camera>>),
+    mut others: Query<(&mut Island, &Shows, &RemotePlayer)>,
+    islands: Query<&Island, Without<RemotePlayer>>,
+) {
+    let head = (player.and_then(|p| p.island)).and_then(|e| islands.get(e).ok()?.head());
+    let own = head.or_else(|| camera.map(|c| c.eye));
+    for (mut island, shows, remote) in &mut others {
+        island.faded = own.map_or(0.0, |own| {
+            let distance = distance(own, island.origin.pos, mouth(&island, shows));
+            safety.faded(remote.player, distance)
+        });
+    }
 }
 
 /// Flips "Friends only", where there are others.
@@ -299,6 +363,56 @@ mod tests {
         answered(&mut safety, &players, start + s(90));
         assert_eq!(unseen(&safety), [true, false]);
         assert!(left.lock().expect("free").is_empty());
+    }
+
+    #[test]
+    fn who_comes_closer_than_my_space_fades() {
+        let (friend, stranger) = (PlayerId(5), PlayerId(7));
+        let mut safety = Safety {
+            strangers: HashSet::from([stranger]),
+            ..Safety::default()
+        };
+        assert_eq!(safety.faded(stranger, 0.0), 0.0, "off");
+        safety.space = 1.0;
+        assert_eq!(safety.faded(stranger, 1.0), 0.0);
+        assert_eq!(safety.faded(stranger, 3.0), 0.0);
+        assert!((safety.faded(stranger, 0.85) - 0.5).abs() < 1e-5);
+        assert!((safety.faded(stranger, 0.7) - 1.0).abs() < 1e-5);
+        assert_eq!(safety.faded(stranger, 0.0), 1.0);
+        assert_eq!(safety.faded(stranger, f32::NAN), 0.0);
+        assert_eq!(safety.faded(friend, 0.0), 0.0);
+        safety.friends_too = true;
+        assert_eq!(safety.faded(friend, 0.0), 1.0);
+        assert!((safety.faded(friend, 0.85) - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_space_is_measured_to_the_body() {
+        let eye = [0.0, 1.6, 0.0];
+        let to = |root, head| distance(eye, root, head);
+        // Of normal size, 1 m away: less a tenth of 1.6 m.
+        assert!((to([1.0, 0.0, 0.0], [1.0, 1.6, 0.0]) - 0.84).abs() < 1e-5);
+        // A giant is nearer than its root or its head.
+        assert!((to([2.0, 0.0, 0.0], [2.0, 10.0, 0.0]) - 1.0).abs() < 1e-5);
+        // A tiny one at one's face.
+        assert_eq!(to([0.0, 1.55, 0.0], [0.0, 1.65, 0.0]), 0.0);
+        let point = [0.0, 1.6, 3.0];
+        assert!((to(point, point) - 3.0).abs() < 1e-5);
+        let safety = Safety {
+            space: 2.0,
+            friends_too: true,
+            ..Safety::default()
+        };
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let (near, wrong) = ([0.0, 0.0, 0.0], [0.0, bad, 0.0]);
+            for distance in [
+                distance(wrong, near, eye),
+                distance(eye, wrong, eye),
+                distance(eye, near, wrong),
+            ] {
+                assert_eq!(safety.faded(PlayerId(1), distance), 0.0, "{bad}");
+            }
+        }
     }
 
     #[test]

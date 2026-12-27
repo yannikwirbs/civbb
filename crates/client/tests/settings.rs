@@ -277,6 +277,31 @@ fn who_may_touch_is_kept_and_the_rest_of_safety_is_not() {
 }
 
 #[test]
+fn the_personal_space_is_kept() {
+    let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
+    let start = || {
+        let mut runtime = client(folder.open(), &package);
+        runtime.world.insert_resource(Safety::default());
+        runtime.step(DT);
+        runtime
+    };
+    let mut runtime = start();
+    let mut safety = runtime.world.resource_mut::<Safety>();
+    (safety.space, safety.friends_too) = (1.5, true);
+    runtime.step(DT);
+    drop(runtime);
+    let runtime = start();
+    let safety = runtime.world.resource::<Safety>();
+    assert_eq!((safety.space, safety.friends_too), (1.5, true));
+    drop(runtime);
+    // Outside what the dial goes to: nobody set that.
+    for bad in ["2.5", "-1.0"] {
+        folder.put(format!(r#"{{"version": 1, "space": {bad}}}"#).as_bytes());
+        assert_eq!(start().world.resource::<Safety>().space, 0.0, "{bad}");
+    }
+}
+
+#[test]
 fn names_switched_off_stay_off() {
     let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
     let start = || {

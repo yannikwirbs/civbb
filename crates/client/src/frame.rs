@@ -29,7 +29,7 @@ use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::{self, Handle, Package};
 use crate::player::{Input, Player, WorldRules, player_system};
-use crate::safety::{self, Safety, safety_system};
+use crate::safety::{self, Safety, safety_system, space_system};
 use crate::settings::{Kept, give_system, notice_system};
 use crate::sounds::{AvatarSounds, sounds_system};
 use crate::spawn::return_system;
@@ -318,6 +318,8 @@ impl Runtime {
         self.world.init_resource::<Safety>();
         let apply = (network_system, safety_system.after(network_system));
         self.schedule.add_systems(apply.in_set(Step::NetworkApply));
+        let space = space_system.after(islands_system).before(things_system);
+        self.schedule.add_systems(space.in_set(Step::Avatars));
         let place = place_system.after(vr_system).before(player_system);
         self.schedule.add_systems(place.in_set(Step::PosesIn));
     }

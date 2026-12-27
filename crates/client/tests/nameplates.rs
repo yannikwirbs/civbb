@@ -64,8 +64,8 @@ fn names_over_heads_follow_what_is_shown() {
     named(&mut runtime);
     assert_eq!(named(&mut runtime), ["Player 3", "Ben"], "a stand-in keeps its name");
 
-    // "Names", the last on the safety page.
-    let names = [(root, root - 1), (3, 2)];
+    // "Names", the third on the safety page.
+    let names = [(root, root - 1), (4, 2)];
     walk(&mut runtime, &names);
     assert!(!runtime.world.resource::<Nameplates>().on);
     assert!(named(&mut runtime).is_empty(), "switched off");

@@ -116,7 +116,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/main.rs`: `civbb-client`: the client binary: the client itself with its start screen (without a command), a headless benchmark of N avatar islands (`bench`), a desktop
 - `src/menu/dressing.rs`: The menu's pages of dressing others (ADR 0244): one per player, to put on it what a hand holds, to ask it, and to let it or not.
 - `src/menu/items.rs`: The menu's page of the toy box (ADRs 0222, 0225): what the hands hold goes away or onto the body, what is worn comes off or is moved a
-- `src/menu/safety.rs`: The menu's safety page (ADR 0246): "Friends only", who may touch the contacts of the own avatar, and whether names are
+- `src/menu/safety.rs`: The menu's safety page (ADR 0246): "Friends only", who may touch the contacts of the own avatar, whether names are
 - `src/menu/voice.rs`: The menu's voice page (ADR 0172): talking and muting without a button for it, the volumes, earmuffs, every other
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/microphone.rs`: Whether the microphone is on, shown fixed to the view, low on the left, in the headset and in the window (ADR
@@ -137,7 +137,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
-- `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", and who may touch the contacts of
+- `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
 - `src/settings/avatars.rs`: The `saved` parameters of the avatars the player wore (ADR 0230) and the calibration of the body trackers for each (ADR
 - `src/settings/file.rs`: The settings' file (ADR 0230): read once at the start, then written by a thread of its own, which gathers changes and puts
 - `src/settings/items.rs`: How the worn items sit (ADR 0235): what the player dialled is kept by the item's content id and the part, and given to the
@@ -196,7 +196,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
 - `tests/reconnect.rs`: A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
-- `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, and
+- `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening

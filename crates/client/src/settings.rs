@@ -28,7 +28,7 @@ use crate::island::Island;
 use crate::nameplates::Nameplates;
 use crate::net::remote::hex;
 use crate::player::{EYE_MAX, EYE_MIN, Player};
-use crate::safety::{Safety, Who};
+use crate::safety::{SPACE_MAX, Safety, Who};
 use crate::sounds::AvatarSounds;
 use crate::toys::Toys;
 use crate::tracking::{Scripted, Trackers};
@@ -75,6 +75,10 @@ pub struct Settings {
     pub contacts: Option<Who>,
     /// Whether names are shown over the others (ADR 0247).
     pub nameplates: Option<bool>,
+    /// The personal space in metres (ADR 0248).
+    pub space: Option<f32>,
+    /// Whether friends fade out in it too.
+    pub space_friends: Option<bool>,
     /// How worn items sit, by content id in hex.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, Item>,
@@ -192,6 +196,7 @@ impl Settings {
         }
         self.eye_height = self.eye_height.filter(|v| (EYE_MIN..=EYE_MAX).contains(v));
         self.headset.height = self.headset.height.filter(|v| HEIGHTS.contains(v));
+        self.space = self.space.filter(|v| (0.0..=SPACE_MAX).contains(v));
         self
     }
 }
@@ -260,6 +265,8 @@ struct Seen {
     pad_turning: Option<Turn>,
     contacts: Option<Who>,
     nameplates: Option<bool>,
+    space: Option<f32>,
+    space_friends: Option<bool>,
     /// Whether the world's toys have what is kept for them.
     toys: bool,
 }
@@ -339,6 +346,12 @@ impl Kept {
         }
         if let (None, Some(who), Some(safety)) = (seen.contacts, now.contacts, &mut live.safety) {
             safety.contacts = who;
+        }
+        if let (None, Some(space), Some(safety)) = (seen.space, now.space, &mut live.safety) {
+            safety.space = space;
+        }
+        if let (None, Some(too), Some(safety)) = (seen.space_friends, now.space_friends, &mut live.safety) {
+            safety.friends_too = too;
         }
         if let (None, Some(on), Some(plates)) = (seen.nameplates, now.nameplates, &mut live.nameplates) {
             plates.on = on;
@@ -432,6 +445,14 @@ impl Kept {
         let contacts = live.safety.as_ref().map(|s| s.contacts);
         if changed(&mut self.seen.contacts, contacts) {
             self.set(|s| s.contacts = contacts);
+        }
+        let space = live.safety.as_ref().map(|s| s.space);
+        if changed(&mut self.seen.space, space) {
+            self.set(|s| s.space = space);
+        }
+        let friends_too = live.safety.as_ref().map(|s| s.friends_too);
+        if changed(&mut self.seen.space_friends, friends_too) {
+            self.set(|s| s.space_friends = friends_too);
         }
         let nameplates = live.nameplates.as_ref().map(|p| p.on);
         if changed(&mut self.seen.nameplates, nameplates) {

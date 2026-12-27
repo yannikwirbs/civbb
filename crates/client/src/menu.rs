@@ -491,6 +491,8 @@ pub(crate) fn menu_system(
             Some(SAFETY) => controls.safety.iter_mut().for_each(|s| s.friends_only = v != 0.0),
             Some(TOUCH) => controls.safety.iter_mut().for_each(|s| safety::touch(s, v)),
             Some(NAMES) => plates.iter_mut().for_each(|p| p.on = v != 0.0),
+            Some(SPACE) => controls.safety.iter_mut().for_each(|s| safety::space(s, v)),
+            Some(FRIENDS_TOO) => controls.safety.iter_mut().for_each(|s| s.friends_too = v != 0.0),
             Some(ITEMS) => {
                 let net = controls.net.as_deref();
                 toys.iter_mut().for_each(|toys| m.items.apply(v, toys, net));
@@ -525,15 +527,18 @@ pub(crate) fn menu_system(
 }
 
 /// Entries after the island's own: the locomotion page's floor pose, flight, vignette, seated, one-handed, buttons (sizes,
-/// mirror, instance, resetting the avatar), snap turning and steering by hand, then the safety page's three,
+/// mirror, instance, resetting the avatar), snap turning and steering by hand, then the safety page's five,
 /// [`ITEMS`] and what belongs to that.
-pub const LOCOMOTION: usize = 12 + items::SITS;
-/// Of them, the safety page's: "Friends only", who touches and whether names are shown.
+pub const LOCOMOTION: usize = 14 + items::SITS;
+/// Of them, the safety page's: "Friends only", who touches, whether names are shown, the personal space's distance and
+/// whether it is for friends too.
 const SAFETY: EntryIndex = 8;
 const TOUCH: EntryIndex = 9;
 const NAMES: EntryIndex = 10;
+const SPACE: EntryIndex = 11;
+const FRIENDS_TOO: EntryIndex = 12;
 /// The items page's; those after it are its dials.
-const ITEMS: EntryIndex = 11;
+const ITEMS: EntryIndex = 13;
 
 /// The parameters the menu reads: the island's, then [`LOCOMOTION`] entries.
 fn fill(

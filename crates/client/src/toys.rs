@@ -387,7 +387,12 @@ pub(crate) fn things_system(
         if let (Some(at), Some((e, _))) = (s.at, s.island)
             && let Ok(mut island) = islands.get_mut(e)
         {
-            (island.origin, island.hide_all) = (at, hidden);
+            // It fades with its holder (ADR 0248).
+            let faded = match s.spot {
+                Spot::Held { by, .. } | Spot::Worn { by, .. } => holder(by).map_or(0.0, |i| i.faded),
+                Spot::Lying(_) => 0.0,
+            };
+            (island.origin, island.hide_all, island.faded) = (at, hidden, faded);
         }
     }
     let mut all: Vec<&mut Island> = recycle(std::mem::take(&mut *buffer));
