@@ -42,3 +42,5 @@ Read by the coordinator of a sprint.
 - A limit in metres per frame measures speed, not jumps: a brief that asks for "nothing jumps" says to play the clip in much finer steps (600 Hz) under a speed limit.
   Asked for the wrong way it cost a worker its three tries on a backflip (#151).
 - The skill `update-config` prints Claude Code's whole settings schema, about 100 k tokens: change a hook in `.claude/settings.json` by hand (session 78).
+- A brief that adds a field to a role or a control to a menu page names every test that builds or counts them (`grep` for the literal in all
+  crates, `hub` too, and for loops over sector numbers, not only `press(`) (#300).

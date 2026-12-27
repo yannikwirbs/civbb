@@ -69,3 +69,5 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
 - Windows looks at a job's processor-time limit only every few seconds: never assert how soon it acts (#275).
 - Linux-only code can be tried here: unpack `rust-std-<version>-x86_64-unknown-linux-musl`, pass `--sysroot`, link with the toolchain's
   `rust-lld`, run it in WSL. Outside the repo set `RUSTUP_TOOLCHAIN` (#275).
+- A `Document` does not come back from a `serde_json` value (blob ids), so `from_value::<Document>(v).is_err()` proves nothing about the
+  field under test: read the part alone and check first that the unchanged one reads, or use CBOR (#300).
