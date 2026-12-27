@@ -421,7 +421,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   thread per frame and "systems" includes extract. Parity draws synchronously (extract, then `draw`, same thread).
   Release, reference PC, 100 bloated, vsync: serial before 2.13 ms CPU (systems 1.19 ms); pipelined 1.57 to 1.89 ms
   (simulation 1.57 to 1.82 ms with extract ~0.4 ms of it, render thread 0.69 to 0.80 ms), GPU ~0.7 ms. Since #137
-  the runtime's extract is one job per island on the `Workers` pool (`Snapshot::extract_on`; the plain `extract`
+  the runtime's extract is one job per island on the `Workers` pool (the plain `Snapshot::extract`
   parity uses stays serial, both through `IslandSnapshot::fill`; `System::Extract` counts once per island): extract
   wall 0.35 to 0.12 ms (0.40 ms summed CPU; the gap to ~0.03 ms is #140), simulation 1.69 to 1.52 ms.
 - GPU resources by island (#134, #138, ADRs 0104, 0163, `civbb_client::gpu`): each `IslandSnapshot` carries its key
@@ -750,13 +750,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   and keeps its scratch per island (#66): lean 0.97 to 0.49 µs, bloated 12.7 to 9.45 µs per avatar on one worker.
   `Island::step` allocates nothing after warm-up (#135, `tests/alloc.rs`, a counting global allocator): the
   dynamics solver keeps its world poses, collider placements and grab path in `State`'s scratch. Bloated 100
-  avatars, 1 worker: 7.21 to 6.96 ms/frame. Whole frames too since #139 (`frame::step_on` and `Runtime::step`
-  without extract, one worker): `contact::step_with` keeps its buffers in a `contact::Scratch` (broadphase grid a
+  avatars, 1 worker: 7.21 to 6.96 ms/frame. Whole frames too since #139 (`frame::step_on` and `Runtime::step`,
+  since #310 with extract, one worker): `contact::step_with` keeps its buffers in a `contact::Scratch` (broadphase grid a
   sorted (cell, sender) list instead of a `HashMap`; receivers placed in the second loop; `touching` lists reused),
   frame.rs keeps the participant and `&mut Island` buffers (`frame::recycle`, the standard in-place collect
   reusing a `Vec`'s allocation for borrows; a thread-local scratch for plain `step`, `Local`s in the systems), and
-  `jobs::islands` allocates nothing with threads either (#140; `tests/alloc.rs` counts only the calling thread). Still
-  allocating: the extract step's per-frame `Vec`s. Contact pass 100 bloated: 0.042 to 0.024 ms/frame. Viewer (vsync, 100 bloated, 13 workers, #140): simulation
+  `jobs::islands` allocates nothing with threads either (#140; `tests/alloc.rs` counts only the calling thread).
+  Contact pass 100 bloated: 0.042 to 0.024 ms/frame. Viewer (vsync, 100 bloated, 13 workers, #140): simulation
   1.52 to 1.00 ms/frame, island step wall 1.35 to ~0.85 ms, extract 0.126 to ~0.087 ms; render thread 0.69 to
   0.74-0.84 ms (the spin competes). Without the spin only ~5 of 13 threads start a step promptly: Windows wakes
   threads on idle cores late (the owner's plan parks cores down to 4 %, `powercfg /qh scheme_current sub_processor

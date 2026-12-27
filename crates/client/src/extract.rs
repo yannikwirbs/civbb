@@ -11,7 +11,7 @@ use civbb_format::math::{Mat4, Vec3};
 use civbb_format::mesh::Mesh;
 use civbb_render::Surface;
 
-use crate::frame::{Shows, Spawned, Workers};
+use crate::frame::{Shows, Spawned, Workers, recycle};
 use crate::island::Island;
 use crate::menu::Overlay;
 use crate::mirror::Mirror;
@@ -65,6 +65,8 @@ pub struct IslandSnapshot {
     pub materials: Vec<Material>,
     /// Per mesh, the material of each submesh when the animator swaps any; empty otherwise.
     pub slots: Vec<Vec<u32>>,
+    /// Per mesh, the buffer of its matrices while its node is inactive.
+    spare: Vec<Vec<Mat4>>,
 }
 
 /// A frame as the renderer reads it. Reused across frames: extracting overwrites everything without freeing.
@@ -83,48 +85,46 @@ pub struct Snapshot {
 
 /// One island to copy: its key, the package it shows, the island.
 type Source<'a> = (u64, &'a Handle, &'a Island);
+/// An entry of the snapshot with what it shows.
+type Entry<'s, 'a> = (&'s mut IslandSnapshot, Source<'a>, Seen);
+
+/// What the extract step gathers each frame, kept so that it allocates nothing.
+#[derive(Default)]
+pub(crate) struct Buffers {
+    sources: Vec<(Spawned, Source<'static>, Seen)>,
+    entries: Vec<Entry<'static, 'static>>,
+}
 
 impl Snapshot {
-    /// Copies `islands`, each with its key and the package it shows, and `camera` into the snapshot.
-    pub fn extract<'a>(&mut self, islands: impl ExactSizeIterator<Item = Source<'a>>, camera: Camera) {
-        for (s, source, seen) in self.entries(islands, camera) {
+    /// Makes `island` with its key and the package it shows the whole snapshot.
+    pub fn extract(&mut self, island: Source, camera: Camera) {
+        let mut entries = Vec::new();
+        self.entries(&mut vec![(Spawned(0), island, Seen::Everywhere)], camera, &mut entries);
+        for (s, source, seen) in entries {
             s.fill(source, seen);
         }
     }
 
-    /// [`Snapshot::extract`] with one job per island on `pool`; returns the jobs' counters, [`System::Extract`] once
-    /// per island.
-    pub fn extract_on<'a>(
-        &mut self,
-        pool: &jobs::Pool,
-        islands: impl ExactSizeIterator<Item = Source<'a>>,
-        camera: Camera,
-    ) -> Counters {
-        let mut entries = self.entries(islands, camera);
-        jobs::islands(pool, &mut entries, |(s, source, seen), c| {
-            c.time(System::Extract, || s.fill(*source, *seen));
-        })
-    }
-
-    /// Sets the camera and the entries, keeping existing ones' buffers; pairs each with its island.
+    /// Sets the camera and the entries, keeping existing ones' buffers; pairs each with its island of `all`, to which it adds those
+    /// that a mirror shows in another way.
     fn entries<'s, 'a>(
         &'s mut self,
-        islands: impl ExactSizeIterator<Item = Source<'a>>,
+        all: &mut Vec<(Spawned, Source<'a>, Seen)>,
         camera: Camera,
-    ) -> Vec<(&'s mut IslandSnapshot, Source<'a>, Seen)> {
+        entries: &mut Vec<Entry<'s, 'a>>,
+    ) {
         self.camera = camera;
-        let mut all: Vec<_> = islands.map(|i| (i, Seen::Everywhere)).collect();
         if self.mirror.is_some() {
             for k in 0..all.len() {
-                let (key, package, island) = all[k].0;
+                let (spawned, (key, package, island), _) = all[k];
                 if island.hide_all || island.hidden().is_some() {
-                    all[k].1 = Seen::Directly;
-                    all.push(((!key, package, island), Seen::InMirror));
+                    all[k].2 = Seen::Directly;
+                    all.push((spawned, (!key, package, island), Seen::InMirror));
                 }
             }
         }
         self.islands.truncate(all.len());
-        for &((key, package, _), seen) in &all[self.islands.len()..] {
+        for &(_, (key, package, _), seen) in &all[self.islands.len()..] {
             self.islands.push(IslandSnapshot {
                 key,
                 package: Arc::clone(package),
@@ -134,11 +134,11 @@ impl Snapshot {
                 weights: Vec::new(),
                 materials: Vec::new(),
                 slots: Vec::new(),
+                spare: Vec::new(),
             });
         }
-        (self.islands.iter_mut().zip(all))
-            .map(|(s, (source, seen))| (s, source, seen))
-            .collect()
+        let pairs = self.islands.iter_mut().zip(all.iter());
+        entries.extend(pairs.map(|(s, &(_, source, seen))| (s, source, seen)));
     }
 }
 
@@ -155,17 +155,18 @@ impl IslandSnapshot {
         island.materials(&mut self.materials);
         self.joints.resize(avatar.meshes.len(), None);
         self.slots.resize_with(avatar.meshes.len(), Vec::new);
+        self.spare.resize_with(avatar.meshes.len(), Vec::new);
         let drawn = island.drawn();
         let hidden = island.hidden().filter(|_| seen != Seen::InMirror);
         for (m, mesh) in avatar.meshes.iter().enumerate() {
             if drawn[m] && (!island.hide_all || seen == Seen::InMirror) {
-                let joints = self.joints[m].get_or_insert_with(Vec::new);
+                let joints = self.joints[m].get_or_insert_with(|| std::mem::take(&mut self.spare[m]));
                 skin_matrices(mesh, island, joints);
                 if let Some((under, head)) = hidden {
                     shrink(mesh, under, head.pos, joints);
                 }
-            } else {
-                self.joints[m] = None;
+            } else if let Some(joints) = self.joints[m].take() {
+                self.spare[m] = joints;
             }
             island.submesh_materials(avatar, m as u32, &mut self.slots[m]);
         }
@@ -197,6 +198,7 @@ pub(crate) fn extract_system(
     (overlay, mirror): (Option<Res<Overlay>>, Option<Res<Mirror>>),
     mut snapshot: ResMut<Snapshot>,
     mut counters: ResMut<Counters>,
+    mut buffers: Local<Buffers>,
 ) {
     let s = &mut snapshot.overlay;
     match overlay {
@@ -211,10 +213,15 @@ pub(crate) fn extract_system(
         None => *s = Overlay::default(),
     }
     snapshot.mirror = mirror.filter(|m| m.on).map(|m| m.surface);
-    let mut all: Vec<_> = q.iter().collect();
-    all.sort_unstable_by_key(|(_, spawned, ..)| **spawned);
-    let islands = all
-        .into_iter()
-        .map(|(e, _, shows, island)| (e.to_bits(), &shows.0, island));
-    counters.merge(&snapshot.extract_on(&workers.0, islands, *camera));
+    let mut all: Vec<(Spawned, Source, Seen)> = recycle(std::mem::take(&mut buffers.sources));
+    let shown = q.iter();
+    all.extend(shown.map(|(e, spawned, shows, island)| (*spawned, (e.to_bits(), &shows.0, island), Seen::Everywhere)));
+    all.sort_unstable_by_key(|(spawned, ..)| *spawned);
+    let mut entries = recycle(std::mem::take(&mut buffers.entries));
+    snapshot.entries(&mut all, *camera, &mut entries);
+    counters.merge(&jobs::islands(&workers.0, &mut entries, |(s, source, seen), c| {
+        c.time(System::Extract, || s.fill(*source, *seen));
+    }));
+    buffers.entries = recycle(entries);
+    buffers.sources = recycle(all);
 }

@@ -9,8 +9,10 @@ use civbb_anim::ik::{Goal, Targets};
 use civbb_audio::clip::Clip;
 use civbb_audio::mixer::mixer;
 use civbb_client::comfort::Comfort;
+use civbb_client::extract::{Seen, Snapshot};
 use civbb_client::frame::{self, Runtime};
 use civbb_client::hearing::{Devices, Hearing};
+use civbb_client::mirror::Mirror;
 use civbb_client::package::Package;
 use civbb_client::player::{Input, Player};
 use civbb_client::settings::Kept;
@@ -230,6 +232,7 @@ fn sounds_do_not_allocate_after_warm_up() {
     let (control, _mixer) = mixer();
     let (sounds, _band) = AvatarSounds::new(control, 1.0);
     runtime.add_sounds(sounds);
+    runtime.extract_to_snapshot();
     for id in 0..6 {
         let pos = [id as f32, 0.0, 0.0];
         runtime.spawn_package(&package, id, false, Pose { pos, ..Pose::IDENTITY });
@@ -250,6 +253,7 @@ fn sounds_do_not_allocate_after_warm_up() {
 fn things_do_not_allocate_after_warm_up() {
     let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
     let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
+    runtime.extract_to_snapshot();
     runtime.add_player();
     runtime.add_menu();
     runtime.add_toys(None);
@@ -288,7 +292,7 @@ fn things_do_not_allocate_after_warm_up() {
     assert_eq!(held(&runtime), 1);
 }
 
-/// A hat worn in first person (ADR 0225).
+/// A hat worn in first person (ADR 0225), before a mirror, which shows both in another way.
 #[test]
 fn a_worn_thing_does_not_allocate_after_warm_up() {
     let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
@@ -303,6 +307,7 @@ fn a_worn_thing_does_not_allocate_after_warm_up() {
     }
     let hat = Package::named(hat, Vec::new(), Some(civbb_protocol::AvatarId([1; 32])));
     let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
+    runtime.extract_to_snapshot();
     runtime.add_player();
     runtime.add_menu();
     runtime.add_toys(None);
@@ -328,12 +333,20 @@ fn a_worn_thing_does_not_allocate_after_warm_up() {
     };
     assert!(worn(&runtime));
     runtime.world.resource_mut::<Player>().view = civbb_client::player::View::First;
+    let [center, right, up] = civbb_corpus::world::MIRROR;
+    runtime.world.insert_resource(Mirror {
+        surface: civbb_render::Surface { center, right, up },
+        on: true,
+        faced: None,
+    });
     runtime.world.resource_mut::<Input>().forward = 0.1;
     frames(&mut runtime, 30);
     let before = allocations();
     frames(&mut runtime, 200);
     assert_eq!(allocations() - before, 0, "heap allocations in 200 frames");
     assert!(worn(&runtime));
+    let shown = &runtime.world.resource::<Snapshot>().islands;
+    assert_eq!(shown.iter().filter(|s| s.seen == Seen::InMirror).count(), 2);
 }
 
 /// Looking for changed settings (ADR 0230), here of an avatar whose parameters are all saved, and with a speaker chosen; dials
@@ -345,6 +358,7 @@ fn noticing_what_is_set_does_not_allocate_after_warm_up() {
     let package = Package::named(avatar, Vec::new(), Some(civbb_protocol::AvatarId([1; 32])));
     let folder = std::env::temp_dir().join(format!("civbb-alloc-{}", std::process::id()));
     let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
+    runtime.extract_to_snapshot();
     runtime.add_player();
     let (control, _mixer) = mixer();
     runtime.world.insert_resource(Hearing::new(control));

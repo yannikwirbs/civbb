@@ -375,7 +375,7 @@ pub fn run(reference: Reference, test: Side, images: Option<&Path>) -> Result<Pa
         }
         // Synchronous: each state is extracted and drawn on this thread (ADR 0103).
         for (k, package) in packages.iter().enumerate() {
-            snapshots[k].extract(std::iter::once((0, package, &islands[k])), Camera::default());
+            snapshots[k].extract((0, package, &islands[k]), Camera::default());
         }
         let mut shots = Vec::with_capacity(rig.views.len());
         let mut views = Vec::with_capacity(rig.views.len());
