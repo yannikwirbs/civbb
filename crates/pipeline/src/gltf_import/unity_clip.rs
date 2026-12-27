@@ -5,9 +5,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use civbb_format::animator::{
-    Animator, Clip, Curve, EulerOrder, HumanoidProperty, Key, Mask, MeshProperty, Motion, NodeProperty, RootSettings,
-    Target, Unwritten,
+    Animator, AudioProperty, Clip, Curve, EulerOrder, HumanoidProperty, Key, Mask, MeshProperty, Motion, NodeProperty,
+    RootSettings, Target, Unwritten,
 };
+use civbb_format::audio::AudioSource;
 use civbb_format::constraint::{Constraint, ConstraintField, ConstraintType};
 use civbb_format::hierarchy::{Node, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
@@ -72,7 +73,6 @@ enum XProperty {
         kind: ConstraintType,
         field: ConstraintField,
     },
-    #[allow(dead_code)]
     Component {
         component: String,
         property: String,
@@ -86,6 +86,7 @@ pub(super) struct Scope<'a> {
     pub meshes: &'a [Mesh],
     pub state: &'a StateTable,
     pub constraints: &'a [Constraint],
+    pub audio: &'a [AudioSource],
     pub materials: &'a [Material],
     /// Each material's shader family, where it came from Unity.
     pub families: &'a [Option<Family>],
@@ -235,7 +236,10 @@ fn resolve(b: XBinding, s: &Scope, by_path: &HashMap<String, NodeIndex>) -> Resu
                 property: HumanoidProperty::Body { component: i },
             });
         }
-        XProperty::Component { .. } => return Err("unsupported component property"),
+        XProperty::Component {
+            ref component,
+            ref property,
+        } if audio_property(component, property).is_none() => return Err("unsupported component property"),
         _ => {}
     }
     let node = *by_path.get(&b.path).ok_or("no node at path")?;
@@ -272,9 +276,26 @@ fn resolve(b: XBinding, s: &Scope, by_path: &HashMap<String, NodeIndex>) -> Resu
                 field,
             })
         }
-        XProperty::Parameter(_) | XProperty::Muscle(_) | XProperty::RootMotion(_) | XProperty::Component { .. } => {
-            unreachable!("handled above")
+        XProperty::Component { component, property } => {
+            // Curves name the object, not the component: the first source on it, as the exporter's actions do.
+            let i = (s.audio.iter())
+                .position(|a| a.node == node)
+                .ok_or("no audio source at path")?;
+            Ok(Target::Audio {
+                source: i as u32,
+                property: audio_property(&component, &property).expect("checked above"),
+            })
         }
+        XProperty::Parameter(_) | XProperty::Muscle(_) | XProperty::RootMotion(_) => unreachable!("handled above"),
+    }
+}
+
+fn audio_property(component: &str, property: &str) -> Option<AudioProperty> {
+    match (component, property) {
+        ("AudioSource", "m_Volume") => Some(AudioProperty::Volume),
+        ("AudioSource", "m_Pitch") => Some(AudioProperty::Pitch),
+        ("AudioSource", "m_Enabled") => Some(AudioProperty::Enabled),
+        _ => None,
     }
 }
 

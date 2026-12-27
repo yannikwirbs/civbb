@@ -46,7 +46,9 @@ Root-level. The document's behaviour: a layered state machine (ADR 0085 point 4)
   - `mesh`: a morph target weight, visibility, a material field or a material slot of the mesh on a node;
   - `humanoid`: a muscle (`bone`, `axis`) or a body position and rotation component;
   - `entry`: a state entry;
-  - `constraint`: a field of a constraint (weight, active, a source's weight, freeze).
+  - `constraint`: a field of a constraint (weight, active, a source's weight, freeze);
+  - `audio`: the `volume`, `pitch` or `enabled` flag of a `CIVBB_audio` source. An animated property takes the curve's
+    value in every step, over what an audio action set.
 
 ## Rules
 
@@ -60,7 +62,7 @@ Root-level. The document's behaviour: a layered state machine (ADR 0085 point 4)
   nodes exist.
 - Blend trees nest at most 16 deep.
 - Clips: `length` is finite and 0 or more. Keys have finite times and values in strictly ascending time. A curve's
-  target resolves (node, mesh carried by a node, morph target on that mesh, entry, constraint) and its component
+  target resolves (node, mesh carried by a node, morph target on that mesh, entry, constraint, audio source) and its component
   index fits the property (3 for translation, Euler rotation and scale, 4 for rotation, 3 muscle axes, 7 body
   components, a material field's components; `srgb` only on colour fields). Entry curves do not write platform values.
 - Caps: 512 layers, 16,384 states, 65,536 transitions (branches and junctions included) and 4,096 audio actions over all layers, 16,384 clips,

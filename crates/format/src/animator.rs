@@ -585,6 +585,26 @@ pub enum Target {
         /// Animated field.
         field: crate::constraint::ConstraintField,
     },
+    /// A property of a source in [`Audio::sources`](crate::audio::Audio::sources) (ADR 0263).
+    Audio {
+        /// Source index.
+        source: crate::audio::AudioSourceIndex,
+        /// Animated property.
+        property: AudioProperty,
+    },
+}
+
+/// Animatable audio source properties. An animated one holds the curve's value in every step, whatever an audio
+/// action set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AudioProperty {
+    /// Gain, clamped to 0 to 1.
+    Volume,
+    /// Playback speed, clamped to -3 to 3.
+    Pitch,
+    /// 0/1 flag: whether the source sounds at all.
+    Enabled,
 }
 
 /// Animatable node properties.

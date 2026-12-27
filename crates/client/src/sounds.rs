@@ -272,6 +272,7 @@ mod tests {
     #[test]
     fn a_source_fades_as_it_says_but_never_above_a_voice() {
         let mut source = AudioSource {
+            enabled: true,
             node: 0,
             clip: None,
             play_on_active: false,
@@ -334,6 +335,7 @@ mod tests {
         humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
         let nodes = [HumanBone::Hips, HumanBone::Head, HumanBone::RightHand].map(|b| humanoid.node(b).expect("bone"));
         let source = |node| AudioSource {
+            enabled: true,
             node,
             clip: Some(0),
             play_on_active: true,

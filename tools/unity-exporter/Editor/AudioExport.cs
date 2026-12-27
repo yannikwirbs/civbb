@@ -36,9 +36,9 @@ namespace Civbb.Exporter
             (this.root, this.view, this.skip) = (root, view, skip);
             foreach (var s in root.GetComponentsInChildren<AudioSource>(true).Where(s => node(s.transform) >= 0))
             {
-                if (!s.enabled || s.mute)
+                if (s.mute)
                 {
-                    skip(s.mute ? "AudioSource (muted)" : "AudioSource (disabled)");
+                    skip("AudioSource (muted)");
                     continue;
                 }
                 if (!sourceIndex.ContainsKey(s.transform))
@@ -66,7 +66,8 @@ namespace Civbb.Exporter
         {
             var clip = s.clip != null ? $"\"clip\":{Clip(s.clip)}," : "";
             float min = Mathf.Max(s.minDistance, 0);
-            return $"{{\"node\":{node},{clip}\"play_on_active\":{Bool(s.playOnAwake)},\"looping\":{Bool(s.loop)}," +
+            var off = s.enabled ? "" : "\"enabled\":false,";
+            return $"{{\"node\":{node},{off}{clip}\"play_on_active\":{Bool(s.playOnAwake)},\"looping\":{Bool(s.loop)}," +
                 $"\"volume\":{Num(Mathf.Clamp01(s.volume))},\"pitch\":{Num(Mathf.Clamp(s.pitch, -3, 3))}," +
                 $"\"spatial_blend\":{Num(Mathf.Clamp01(s.spatialBlend))},\"rolloff\":{Rolloff(s)}," +
                 $"\"min_distance\":{Num(min)},\"max_distance\":{Num(Mathf.Max(s.maxDistance, min))}," +

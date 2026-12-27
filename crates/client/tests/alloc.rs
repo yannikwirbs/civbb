@@ -220,6 +220,7 @@ fn frames_do_not_allocate_after_warm_up() {
 fn sounds_do_not_allocate_after_warm_up() {
     let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
     let source = AudioSource {
+        enabled: true,
         node: 0,
         clip: Some(0),
         play_on_active: true,

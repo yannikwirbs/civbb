@@ -5,9 +5,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use civbb_anim::action::AudioEvent;
+use civbb_anim::on;
 use civbb_audio::RATE;
 use civbb_audio::clip::{Clip, SPEEDS};
-use civbb_format::audio::{AudioClipIndex, AudioSource};
+use civbb_format::animator::AudioProperty;
+use civbb_format::audio::{AudioClipIndex, AudioSource, AudioSourceIndex};
 
 use super::doppler::Doppler;
 
@@ -23,7 +25,8 @@ struct State {
     volume: f32,
     pitch: f32,
     looping: bool,
-    /// Its node was active in the last step.
+    enabled: bool,
+    /// It was enabled and its node active in the last step.
     active: bool,
     play: Option<Play>,
     /// Followed whether it plays or not, so that a sound of something that moves starts at the right pitch.
@@ -91,7 +94,8 @@ impl State {
         play.at += f64::from(late) * f64::from(RATE) * pitch;
         if self.looping && samples > 0.0 {
             play.at = play.at.rem_euclid(samples);
-        } else if play.at < 0.0 || play.at > samples + (TAIL + play.behind.max(0.0)) * f64::from(RATE) * pitch {
+        } else if play.at < 0.0 || play.at > samples + (TAIL + play.behind.max(0.0)) * f64::from(RATE) * pitch.max(0.0)
+        {
             self.play = None;
         }
     }
@@ -121,6 +125,18 @@ impl State {
             self.start(wait);
         }
     }
+
+    /// Takes a curve's value, within what the property may be.
+    fn drive(&mut self, property: AudioProperty, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
+        match property {
+            AudioProperty::Volume => self.volume = value.clamp(0.0, 1.0),
+            AudioProperty::Pitch => self.pitch = value.clamp(-3.0, 3.0),
+            AudioProperty::Enabled => self.enabled = on(value),
+        }
+    }
 }
 
 impl Sources {
@@ -130,6 +146,7 @@ impl Sources {
             volume: s.volume,
             pitch: s.pitch,
             looping: s.looping,
+            enabled: s.enabled,
             active: false,
             play: None,
             doppler: Doppler::default(),
@@ -137,12 +154,14 @@ impl Sources {
         Sources(sources.iter().map(state).collect())
     }
 
-    /// One island step: `dt` seconds pass, then the animator's `events` happen, then nodes are `active` or not.
+    /// One island step: `dt` seconds pass, then the animator's `events` happen, then the values its curves hold for
+    /// `driven` properties apply over them (ADR 0263), then nodes are `active` or not.
     pub(crate) fn step(
         &mut self,
         sources: &[AudioSource],
         clips: &[Arc<Clip>],
         events: &[AudioEvent],
+        driven: impl Iterator<Item = (AudioSourceIndex, AudioProperty, f32)>,
         active: &[bool],
         dt: f32,
     ) {
@@ -152,8 +171,12 @@ impl Sources {
         for e in events {
             self.0[e.source as usize].apply(e, clips);
         }
+        for (source, property, value) in driven {
+            self.0[source as usize].drive(property, value);
+        }
         for (state, source) in self.0.iter_mut().zip(sources) {
-            let was = std::mem::replace(&mut state.active, active[source.node as usize]);
+            let now = state.enabled && active[source.node as usize];
+            let was = std::mem::replace(&mut state.active, now);
             if !state.active {
                 state.play = None;
             } else if !was && source.play_on_active {
@@ -207,6 +230,7 @@ mod tests {
     use civbb_format::audio::Rolloff;
 
     const SOURCE: AudioSource = AudioSource {
+        enabled: true,
         node: 0,
         clip: Some(0),
         play_on_active: false,
@@ -238,6 +262,8 @@ mod tests {
         source: [AudioSource; 1],
         clips: [Arc<Clip>; 2],
         state: Sources,
+        /// What curves hold, in every step.
+        driven: Vec<(AudioProperty, f32)>,
     }
 
     impl Rig {
@@ -247,12 +273,14 @@ mod tests {
                 state: Sources::new(std::slice::from_ref(&source)),
                 source: [source],
                 clips: [clip(1), clip(2)],
+                driven: Vec::new(),
             }
         }
 
         /// The sound's id, clip length and place in it in tenths of a second.
         fn step(&mut self, events: &[AudioEvent], active: bool) -> Option<(u64, usize, i32)> {
-            (self.state).step(&self.source, &self.clips, events, &[active], 0.1);
+            let driven = self.driven.iter().map(|&(p, v)| (0, p, v));
+            (self.state).step(&self.source, &self.clips, events, driven, &[active], 0.1);
             let p = self.state.playing(&self.source, &self.clips).next()?;
             let tenths = (p.at as f32 / RATE as f32 * 10.0).round() as i32;
             Some((p.id, p.clip.samples() / RATE as usize, tenths))
@@ -364,9 +392,75 @@ mod tests {
     }
 
     #[test]
+    fn driven_values_hold_over_events_and_are_clamped() {
+        use AudioProperty::{Pitch, Volume};
+        let mut rig = Rig::new(AudioSource {
+            looping: true,
+            ..SOURCE
+        });
+        rig.driven = vec![(Volume, 0.25), (Pitch, 2.0)];
+        rig.place(&[PLAY]);
+        let louder = AudioEvent {
+            volume: set(1.0, false),
+            pitch: set(0.5, false),
+            ..NOTHING
+        };
+        assert_eq!(rig.place(&[louder]), Some(2));
+        assert_eq!((rig.state.0[0].volume, rig.state.0[0].pitch), (0.25, 2.0));
+        for (given, volume, pitch) in [(-9.0, 0.0, -3.0), (9.0, 1.0, 3.0)] {
+            rig.driven = vec![(Volume, given), (Pitch, given)];
+            rig.place(&[]);
+            assert_eq!((rig.state.0[0].volume, rig.state.0[0].pitch), (volume, pitch));
+        }
+        // What is no number is ignored.
+        rig.driven = vec![(Volume, f32::NAN), (Pitch, f32::INFINITY)];
+        rig.place(&[]);
+        assert_eq!((rig.state.0[0].volume, rig.state.0[0].pitch), (1.0, 3.0));
+        // Standing still and backwards are silent, and a listener moving does not mind.
+        for pitch in [0.0, -1.0] {
+            rig.driven = vec![(Pitch, pitch)];
+            assert_eq!([(); 30].map(|()| rig.place(&[])), [None; 30]);
+            rig.state.listen(&rig.source, [3.0].into_iter(), 0.1);
+            assert!(
+                rig.state.0[0]
+                    .play
+                    .is_some_and(|p| p.at.is_finite() && p.behind.is_finite())
+            );
+        }
+        rig.driven = vec![(Pitch, 1.0)];
+        assert!(rig.place(&[]).is_some());
+    }
+
+    #[test]
+    fn a_source_sounds_only_while_enabled() {
+        use AudioProperty::Enabled;
+        let mut rig = Rig::new(AudioSource {
+            enabled: false,
+            play_on_active: true,
+            looping: true,
+            ..SOURCE
+        });
+        assert_eq!(rig.step(&[], true), None);
+        assert_eq!(rig.step(&[PLAY], true), None);
+        assert!(rig.state.0[0].play.is_none());
+        // Becoming enabled below an inactive node starts nothing; with its node, it does.
+        rig.driven = vec![(Enabled, 1.0)];
+        assert_eq!(rig.step(&[], false), None);
+        assert!(rig.state.0[0].play.is_none());
+        let (first, _, at) = rig.step(&[], true).expect("starts with its node");
+        assert_eq!(at, 0);
+        rig.driven = vec![(Enabled, 0.0)];
+        assert_eq!(rig.step(&[], true), None);
+        assert!(rig.state.0[0].play.is_none());
+        rig.driven = vec![(Enabled, 1.0)];
+        let (second, _, at) = rig.step(&[], true).expect("starts again");
+        assert!(second != first && at == 0);
+    }
+
+    #[test]
     fn sources_without_clips_are_silent() {
         let mut state = Sources::new(&[SOURCE]);
-        state.step(&[SOURCE], &[], &[PLAY], &[true], 0.1);
+        state.step(&[SOURCE], &[], &[PLAY], std::iter::empty(), &[true], 0.1);
         assert_eq!(state.playing(&[SOURCE], &[]).count(), 0);
     }
 }

@@ -68,6 +68,7 @@ fn on(param: u32, to: u32, duration: f32, interruption: InterruptionSource) -> T
 /// One layer of `states`, five sources and five clips.
 fn controller(entries: Vec<Entry>, states: Vec<State>) -> Controller {
     let source = AudioSource {
+        enabled: true,
         node: 0,
         clip: Some(0),
         play_on_active: false,

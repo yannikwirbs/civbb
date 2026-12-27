@@ -244,6 +244,7 @@ impl Importer<'_> {
             meshes: &self.meshes,
             state: &s.state,
             constraints: &s.constraints,
+            audio: &s.audio.sources,
             materials: &self.materials,
             families: &self.families,
             emitted: &self.emitted,

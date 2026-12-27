@@ -11,7 +11,7 @@ use civbb_anim::action::coerce;
 use civbb_anim::curve::eval;
 use civbb_anim::material::to_linear;
 use civbb_format::Document;
-use civbb_format::animator::{Action, EntryOp, Key, MeshProperty, NodeProperty, Target};
+use civbb_format::animator::{Action, AudioProperty, EntryOp, Key, MeshProperty, NodeProperty, Target};
 use civbb_format::constraint::ConstraintField;
 use civbb_format::material::{MaterialField, MaterialModel};
 use civbb_format::math::Vec3;
@@ -271,12 +271,13 @@ fn unity_bindings_resolve_by_path_or_are_dropped() {
     assert_eq!(
         dropped,
         [
+            // The fixture's own curve, on a node without a source.
+            "1 curves dropped: no audio source at path",
             "1 curves dropped: no mesh at path",
             "1 curves dropped: no node at path",
             "1 curves dropped: no such blendshape",
             "1 curves dropped: no such constraint on the node",
             "1 curves dropped: no such parameter",
-            "1 curves dropped: unsupported component property",
             "1 curves dropped: writes a platform value",
         ]
     );
@@ -330,9 +331,9 @@ fn unity_material_curves_lower_to_native_fields() {
     assert_eq!(
         dropped,
         [
+            "1 curves dropped: no audio source at path", // another clip's
             "2 curves dropped: no such material field component",
             "1 curves dropped: unknown material property",
-            "1 curves dropped: unsupported component property", // another clip's
         ]
     );
     // `_Color.g` here and `_Color.r` in the other clip: Unity writes blue and alpha as 0.
@@ -841,6 +842,70 @@ fn a_swapped_in_normal_map_gets_tangents() {
     for other in [0.0, 0.5, -1.0, 2.0, 1e30] {
         assert_eq!(tangents(other), [[0.0; 4]; 0], "material {other}");
     }
+}
+
+/// Curves on an AudioSource's fields drive the first source on their node (ADR 0263).
+#[test]
+fn curves_on_audio_sources_become_typed() {
+    let mut doc: Value = serde_json::from_slice(&fixture("unity-dialect-1.gltf")).unwrap();
+    let body = (doc["nodes"].as_array().unwrap().iter())
+        .position(|n| n["name"] == "Body")
+        .unwrap();
+    let source = json!({
+        "node": body, "play_on_active": true, "looping": false, "volume": 0.5, "pitch": 1.0, "spatial_blend": 1.0,
+        "rolloff": {"type": "logarithmic"}, "min_distance": 1.0, "max_distance": 5.0, "doppler": 0.0
+    });
+    doc["extensions"]["X_audio"] = json!({"clips": [], "sources": [source, source]});
+    let key = json!([{"time": 0.0, "value": 0.25, "in_tangent": 2.0, "out_tangent": 3.0}]);
+    let curves = doc["extensions"]["X_animator"]["clips"][1]["curves"]
+        .as_array_mut()
+        .unwrap();
+    curves.clear();
+    for (path, property) in [
+        ("Body", "m_Volume"),
+        ("Body", "m_Pitch"),
+        ("Body", "m_Enabled"),
+        ("Hips", "m_Volume"),
+        ("Body", "MinDistance"),
+    ] {
+        let property = json!({"Component": {"component": "AudioSource", "property": property}});
+        curves.push(json!({"binding": {"path": path, "property": property}, "keys": key}));
+    }
+    let imported = import(&serde_json::to_vec(&doc).unwrap(), &Limits::default(), no_files).unwrap();
+    assert!(imported.avatar.audio.sources[0].enabled, "on unless written");
+    let got = &imported.avatar.clips.last().unwrap().curves;
+    let targets: Vec<&Target> = got.iter().map(|c| &c.target).collect();
+    let audio = |property| Target::Audio { source: 0, property };
+    assert_eq!(
+        targets,
+        [
+            &audio(AudioProperty::Volume),
+            &audio(AudioProperty::Pitch),
+            &audio(AudioProperty::Enabled)
+        ]
+    );
+    for c in got {
+        assert_eq!(
+            c.keys,
+            [Key {
+                time: 0.0,
+                value: 0.25,
+                in_tangent: 2.0,
+                out_tangent: 3.0
+            }]
+        );
+    }
+    let dropped: Vec<&str> = (imported.warnings.iter())
+        .filter_map(|w| w.strip_prefix("X_animator: "))
+        .collect();
+    assert_eq!(
+        dropped,
+        [
+            // One is the fixture's own, on `Prop`.
+            "2 curves dropped: no audio source at path",
+            "1 curves dropped: unsupported component property",
+        ]
+    );
 }
 
 /// Audio came after the dialect was frozen (ADR 0162): `X_audio` and the `Audio` behaviour carry the native shapes.

@@ -73,6 +73,10 @@ impl V {
                         self.index(*constraint as usize, a.constraints.len(), cp, "constraint");
                         true
                     }
+                    Target::Audio { source, .. } => {
+                        self.index(*source as usize, a.audio.sources.len(), cp, "audio source");
+                        true
+                    }
                 };
                 self.ensure(component_ok, cp, "component index out of range");
                 // Tangents may be infinite (stepped keys); times and values may not.

@@ -39,6 +39,7 @@ fn packages_hold_opus_clips() {
         });
     }
     avatar.audio.sources.push(AudioSource {
+        enabled: true,
         node: 0,
         clip: Some(1),
         play_on_active: true,

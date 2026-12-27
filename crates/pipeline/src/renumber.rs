@@ -58,7 +58,10 @@ impl Renumber {
                 }
                 remap(&self.meshes, mesh)
             }
-            Target::Humanoid { property: _ } | Target::Entry { entry: _ } | Target::Constraint { .. } => true,
+            Target::Humanoid { property: _ }
+            | Target::Entry { entry: _ }
+            | Target::Constraint { .. }
+            | Target::Audio { .. } => true,
         }
     }
 }

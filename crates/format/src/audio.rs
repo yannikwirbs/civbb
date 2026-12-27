@@ -52,6 +52,9 @@ pub enum ClipFormat {
 pub struct AudioSource {
     /// The node it sits on; it sounds only while that node is active.
     pub node: NodeIndex,
+    /// Sounds only while on; becoming on counts as its node becoming active.
+    #[serde(default = "on")]
+    pub enabled: bool,
     /// The clip it starts with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<AudioClipIndex>,
@@ -73,6 +76,10 @@ pub struct AudioSource {
     pub max_distance: f32,
     /// Doppler strength, 0 (none) to 5.
     pub doppler: f32,
+}
+
+fn on() -> bool {
+    true
 }
 
 /// Gain over the distance `d` from the listener.

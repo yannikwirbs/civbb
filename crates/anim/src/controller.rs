@@ -79,6 +79,7 @@ impl Controller {
             | Target::Material(m, _, _, _)
             | Target::MaterialSlot(m, _) => Some(avatar.meshes[m as usize].node),
             Target::Constraint(i, _) => Some(avatar.constraints[i as usize].target),
+            Target::Audio(i, _) => Some(avatar.audio.sources[i as usize].node),
             Target::Parameter(_) | Target::Muscle(_) | Target::Body(_) => None,
         };
         // Muscles follow the mask's body parts; other targets its nodes, if it lists any.

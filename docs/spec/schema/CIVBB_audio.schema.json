@@ -18,6 +18,11 @@
           "format": "float",
           "type": "number"
         },
+        "enabled": {
+          "default": true,
+          "description": "Sounds only while on; becoming on counts as its node becoming active.",
+          "type": "boolean"
+        },
         "looping": {
           "description": "Starts over at the clip's end.",
           "type": "boolean"

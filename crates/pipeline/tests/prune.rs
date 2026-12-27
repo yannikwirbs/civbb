@@ -160,6 +160,7 @@ fn prunes_what_nothing_references_and_remaps_the_rest() {
     });
     // Gone (10, renumbered to 8) holds an audio source.
     a.audio.sources.push(AudioSource {
+        enabled: true,
         node: 10,
         clip: None,
         play_on_active: true,

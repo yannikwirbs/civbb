@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use civbb_format::Document;
 use civbb_format::animator::{
-    Animator, ClipIndex, Curve, EulerOrder, HumanoidProperty, Key, MeshProperty, Motion, NodeProperty,
+    Animator, AudioProperty, ClipIndex, Curve, EulerOrder, HumanoidProperty, Key, MeshProperty, Motion, NodeProperty,
     Target as CurveTarget,
 };
+use civbb_format::audio::AudioSourceIndex;
 use civbb_format::constraint::ConstraintField;
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::material::MaterialField;
@@ -52,6 +53,8 @@ pub enum Target {
     Constraint(u32, ConstraintField),
     /// Humanoid body pose: position (0..3, `RootT`) or rotation (3..7, `RootQ`) component (ADR 0063).
     Body(u8),
+    /// A property of an audio source, by index into [`Document::audio`]'s sources (ADR 0263).
+    Audio(AudioSourceIndex, AudioProperty),
 }
 
 /// Whether an animated flag is on: Unity switches a node, renderer or constraint off only at values this near 0, so a
@@ -381,6 +384,7 @@ impl<'a> Binder<'a> {
                 }
                 Target::Constraint(constraint, field)
             }
+            &CurveTarget::Audio { source, property } => Target::Audio(source, property),
         };
         Ok(Resolved::Target(t))
     }
@@ -416,6 +420,14 @@ impl<'a> Binder<'a> {
                     ConstraintField::Active => f32::from(u8::from(c.active)),
                     ConstraintField::SourceWeight { source: s } => c.sources[s as usize].weight,
                     ConstraintField::Freeze => f32::from(u8::from(c.options.freeze)),
+                }
+            }
+            Target::Audio(i, property) => {
+                let s = &a.audio.sources[i as usize];
+                match property {
+                    AudioProperty::Volume => s.volume,
+                    AudioProperty::Pitch => s.pitch,
+                    AudioProperty::Enabled => f32::from(u8::from(s.enabled)),
                 }
             }
         };

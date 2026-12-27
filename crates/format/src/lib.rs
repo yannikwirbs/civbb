@@ -32,7 +32,7 @@ pub use validate::{Caps, validate};
 
 /// Version of the runtime package's data model. Bump on any change to the types in this crate; readers refuse
 /// packages of any other version, which are rebuilt from their kept source (ADR 0087).
-pub const FORMAT_VERSION: u32 = 40;
+pub const FORMAT_VERSION: u32 = 41;
 
 #[cfg(test)]
 pub(crate) mod testutil {
@@ -274,6 +274,7 @@ pub(crate) mod testutil {
                     blob: BlobId([1; 32]),
                 }],
                 sources: vec![AudioSource {
+                    enabled: true,
                     node: 1,
                     clip: Some(0),
                     play_on_active: true,

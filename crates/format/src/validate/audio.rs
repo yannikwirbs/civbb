@@ -89,7 +89,7 @@ impl V {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::animator::Action;
+    use crate::animator::{Action, AudioProperty, Target};
     use crate::audio::AudioSource;
     use crate::testutil::sample_avatar;
     use crate::{Caps, Document, validate};
@@ -134,6 +134,13 @@ mod tests {
             let found = errors.iter().any(|e| e.path == path && e.problem.contains(problem));
             assert!(found, "{path}: {problem}: {errors:?}");
         };
+        let mut a = sample_avatar();
+        let curve = &mut a.clips[0].curves[0];
+        curve.target = Target::Audio {
+            source: 9,
+            property: AudioProperty::Volume,
+        };
+        expect(&a, "clips[0].curves[0]", "audio source index 9");
         for (problem, mutate) in sources {
             let mut a = sample_avatar();
             mutate(&mut a.audio.sources[0]);

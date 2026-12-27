@@ -10,7 +10,8 @@ when an `audio` action of `CIVBB_behaviour` says so. Schema:
   bits) or 32-bit float samples, one or two channels, 8,000 to 192,000 samples per second. The compiler resamples to
   48 kHz and encodes them as Opus.
 - `sources`:
-  - `node` it sits on. A source sounds only while that node and its ancestors are active.
+  - `node` it sits on. A source sounds only while that node and its ancestors are active and it is enabled.
+  - optional `enabled`, default true; becoming true counts as the node becoming active.
   - optional `clip` it starts with; `play_on_active`: start it from the beginning whenever the node becomes active;
     `looping`.
   - `volume`, 0 to 1; `pitch`, the playback speed, -3 to 3, negative backwards.

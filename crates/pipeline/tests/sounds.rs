@@ -19,7 +19,7 @@ use civbb_client::net::remote::RemotePlayer;
 use civbb_client::package::{Handle, Package, read_named};
 use civbb_client::sounds::{AvatarSounds, Band, MIXED, PER_AVATAR, TOTAL};
 use civbb_core::math::Pose;
-use civbb_format::animator::Action;
+use civbb_format::animator::{Action, AudioProperty, Curve, Key, Motion, Target};
 use civbb_format::audio::{AudioAction, AudioClip, AudioSource, ClipFormat, Rolloff};
 use civbb_format::package::Platform;
 use civbb_format::{BlobId, Document, SigningKey};
@@ -58,6 +58,7 @@ fn tone(hertz: f32, level: f32, seconds: f32) -> Vec<f32> {
 /// On the root, looping, with no distance falloff of its own.
 fn source(clip: u32) -> AudioSource {
     AudioSource {
+        enabled: true,
         node: 0,
         clip: Some(clip),
         play_on_active: true,
@@ -199,6 +200,7 @@ fn a_packages_sources_play_as_its_toggles_and_states_say() {
         names.extend(a.state.entries[..2].iter().map(|e| e.name.clone()));
         let node = a.hierarchy.nodes.iter().position(|n| n.name == names[0]).expect("node");
         a.audio.sources.push(AudioSource {
+            enabled: true,
             node: node as u32,
             ..source(0)
         });
@@ -292,6 +294,80 @@ fn a_packages_sources_play_as_its_toggles_and_states_say() {
     assert_eq!(power(&off[4800..]), 0.0);
     assert!(sharpest(&[&on[on.len() - 100..], &off].concat()) < 1.5 * steady);
     assert_eq!((scene.band.held(), scene.mixer.sources()), (0, 0));
+}
+
+/// The issue's "done when": a toggle whose clip holds curves fades its sound down and switches it off and on.
+#[test]
+fn a_curve_fades_a_source() {
+    let mut names = Vec::new();
+    let package = packaged("sounds_fade", &[tone(300.0, 0.2, 0.5)], |a| {
+        names.push(a.state.entries[1].name.clone());
+        a.audio.sources.push(AudioSource {
+            spatial_blend: 0.0,
+            ..source(0)
+        });
+        let animator = a.animator.as_ref().expect("animator");
+        // The second toggle's two states: off, then on.
+        let states: Vec<_> = (animator.layers.iter().flat_map(|l| &l.state_machine.states))
+            .filter(|s| s.motion.is_some())
+            .skip(2)
+            .take(2)
+            .map(|s| s.motion.clone())
+            .collect();
+        let clip = |s: &Option<Motion>| match s {
+            Some(Motion::Clip { clip }) => *clip as usize,
+            _ => panic!("a clip"),
+        };
+        let [off, on] = [clip(&states[0]), clip(&states[1])];
+        let key = |time, value| Key {
+            time,
+            value,
+            in_tangent: 0.0,
+            out_tangent: 0.0,
+        };
+        let curve = |property, keys| Curve {
+            target: Target::Audio { source: 0, property },
+            keys,
+        };
+        // Off: full volume and enabled. On: the volume falls over a second, then the source is switched off.
+        let hold = |property| curve(property, vec![key(0.0, 1.0)]);
+        a.clips[off]
+            .curves
+            .extend([hold(AudioProperty::Volume), hold(AudioProperty::Enabled)]);
+        a.clips[on].length = 2.0;
+        a.clips[on].looping = false;
+        a.clips[on].curves.extend([
+            curve(AudioProperty::Volume, vec![key(0.0, 1.0), key(1.0, 0.25)]),
+            curve(
+                AudioProperty::Enabled,
+                vec![key(0.0, 1.0), key(1.5, 1.0), key(1.51, 0.0)],
+            ),
+        ]);
+    });
+    let mut scene = Scene::new();
+    scene.show(&package, [0.0, 0.0, -1.0]);
+    scene.set(0, &names[0], 0.0);
+    let full = scene.hear(100);
+    let level = rms(&full[full.len() - 4800..]);
+    assert!(level > 0.05, "{level}");
+    let steady = sharpest(&full[4800..]);
+
+    scene.set(0, &names[0], 1.0);
+    let fade = scene.hear(140);
+    let at = |block: usize| rms(&fade[block * BLOCK..(block + 10) * BLOCK]) / level;
+    let falling = [at(0), at(25), at(50), at(75), at(110)];
+    assert!(falling.windows(2).all(|w| w[1] < w[0]), "{falling:?}");
+    assert!((at(110) - 0.25).abs() < 0.03, "{falling:?}");
+    let off = scene.hear(100);
+    assert_eq!(power(&off[off.len() - 4800..]), 0.0, "switched off");
+    let bend = sharpest(&[&full[full.len() - 100..], &fade, &off].concat());
+    assert!(bend < 1.5 * steady, "a click: {bend}, {steady}");
+
+    // The other state's clip switches it on again, at full volume.
+    scene.set(0, &names[0], 0.0);
+    let on = scene.hear(50);
+    assert!((rms(&on[on.len() - 4800..]) / level - 1.0).abs() < 0.03);
+    assert!(sharpest(&on) < 1.5 * steady);
 }
 
 /// What the left ear hears of `sound` as a voice from `distance` metres ahead, as remote players' voices are placed.

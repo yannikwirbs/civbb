@@ -255,6 +255,53 @@
       ],
       "type": "object"
     },
+    "AudioProperty": {
+      "description": "Animatable audio source properties. An animated one holds the curve's value in every step, whatever an audio\naction set.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Gain, clamped to 0 to 1.",
+          "properties": {
+            "type": {
+              "const": "volume",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Playback speed, clamped to -3 to 3.",
+          "properties": {
+            "type": {
+              "const": "pitch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "0/1 flag: whether the source sounds at all.",
+          "properties": {
+            "type": {
+              "const": "enabled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "BlendTreeKind": {
       "description": "Blend algorithms.",
       "oneOf": [
@@ -1962,6 +2009,32 @@
             "type",
             "constraint",
             "field"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A property of a source in [`Audio::sources`](crate::audio::Audio::sources) (ADR 0263).",
+          "properties": {
+            "property": {
+              "$ref": "#/$defs/AudioProperty",
+              "description": "Animated property."
+            },
+            "source": {
+              "description": "Source index.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "audio",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source",
+            "property"
           ],
           "type": "object"
         }

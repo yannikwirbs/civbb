@@ -456,7 +456,11 @@ namespace Civbb.Exporter
                     }
                     if (field != null) return ($"{{\"Constraint\":{{\"kind\":\"{constraint}\",\"field\":{field}}}}}", false);
                 }
-                componentCurves++;
+                // The importer types these (ADR 0263); the rest it drops.
+                if (b.type != typeof(AudioSource) || (name != "m_Volume" && name != "m_Pitch" && name != "m_Enabled"))
+                {
+                    componentCurves++;
+                }
                 return ($"{{\"Component\":{{\"component\":{Str(b.type.Name)},\"property\":{Str(name)}}}}}", false);
             }
 

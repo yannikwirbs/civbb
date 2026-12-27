@@ -29,7 +29,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   at hand has contacts, locomotion control, play audio, or Parent, Aim or LookAt constraints.
 - Audio (ADR 0162): `AudioExport.cs` writes AudioSources and every clip they or a play audio behaviour use as `X_audio`,
   16-bit WAV in buffer views. Clips are reimported as PCM for the read, then their `.meta` is put back byte for byte. Missing
-  or unreadable clips share an empty "(none)" clip. Disabled or muted sources are counted in `civbb_dropped`.
+  or unreadable clips share an empty "(none)" clip. Muted sources are counted in `civbb_dropped`; disabled ones carry `enabled: false`.
   `BehaviourExport.PlayAudio` maps the state behaviour (names from public MIT tools, not yet checked against the SDK's
   class; no local avatar has one). KohzieBoi's export has its one source, on the root, played once on spawn.
 - Materials (ADR 0043): `X_toon_material` is the material as Unity saved it plus the shader GUID; the importer
@@ -966,8 +966,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   `sounds.rs` (`sounds_system` in `Extract` picks 4 per avatar and 16 in all by gain at the ear; `Band` plays them on
   thread `civbb-sounds`, tests step it by hand). `AvatarSounds::volume` is the user's, 0 off; `view --avatar-sounds`.
   Mixer sources: 24 for avatars (`MIXED`), 40 for voices. `Control` is cloneable. `Spec::spatial` is 0 to 1.
-  `Package::sounding` and `Model::with_clips` carry the clips; without them an avatar is silent. Not built: curves on AudioSource
-  fields (#238). Doppler (ADR 0195): `sounds/doppler.rs` (median of 5 frames, smoothed over 0.1 s, at most half up or down), one per source in
+  `Package::sounding` and `Model::with_clips` carry the clips; without them an avatar is silent. Curves drive volume, pitch and enabled (ADR 0263,
+  target `Audio`): an animated property takes the slot value in every step, after the audio events (`Model::driven`); the
+  importer types dialect 1's `AudioSource` `Component` curves onto the node's first source. Other fields are dropped. Doppler (ADR 0195): `sounds/doppler.rs` (median of 5 frames, smoothed over 0.1 s, at most half up or down), one per source in
   `Sources`, fed by `Island::listen` from `sounds_system`; the listener is the player's head bone, not the camera. The clip's place stays
   with the clock; `Play::behind` keeps an ended clip until its end is heard. `Player` glides to a new speed over a packet;
   `Resampler::retune` ignores cutoffs within 2 %. A speed that changes all the time costs 149 µs per stereo sound and 10 ms, a steady 1 costs 50, 3 costs 114. Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test

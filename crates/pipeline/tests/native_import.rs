@@ -108,6 +108,7 @@ fn corpus_round_trips_through_native_extensions() {
             }),
         ];
         original.audio.sources.push(AudioSource {
+            enabled: true,
             node: 1,
             clip: None,
             play_on_active: true,

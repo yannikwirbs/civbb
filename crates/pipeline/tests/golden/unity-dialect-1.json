@@ -3788,6 +3788,6 @@
     "textures": []
   },
   "warnings": [
-    "X_animator: 1 curves dropped: unsupported component property"
+    "X_animator: 1 curves dropped: no audio source at path"
   ]
 }

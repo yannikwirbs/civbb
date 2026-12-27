@@ -51,6 +51,7 @@ fn corpus_extensions_validate() {
     for spec in [civbb_corpus::lean(), civbb_corpus::bloated()] {
         let mut avatar = civbb_corpus::generate(&spec);
         avatar.audio.sources.push(AudioSource {
+            enabled: true,
             node: 0,
             clip: None,
             play_on_active: true,

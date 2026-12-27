@@ -20,8 +20,9 @@ use civbb_dynamics::Drawn;
 use civbb_dynamics::contact::{Participant, Receiver};
 use civbb_dynamics::{ContactRig, ContactState, Reach, State};
 use civbb_format::Document;
+use civbb_format::animator::AudioProperty;
 use civbb_format::animator::{PosePart, PoseSource};
-use civbb_format::audio::AudioSource;
+use civbb_format::audio::{AudioSource, AudioSourceIndex};
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
 use civbb_format::math::{Mat4, Quat, Transform, Vec3};
@@ -47,6 +48,8 @@ pub struct Model {
     meshes: Vec<(NodeIndex, bool)>,
     /// The meshes clips show and hide, each with its animator slot.
     switched: Vec<(MeshIndex, Slot)>,
+    /// Audio source properties some clip animates.
+    driven: Vec<(AudioSourceIndex, AudioProperty, Slot)>,
     /// Per mesh, each blendshape's default weight (0 to 1).
     shapes: Vec<Vec<f32>>,
     /// Per contact receiver, the state entry its value goes to; `None` without one or without an animator.
@@ -179,6 +182,7 @@ impl Model {
         renderers.sort_by_key(|r| r.mesh);
         let mut swaps = vec![Vec::new(); avatar.meshes.len()];
         let mut switched = Vec::new();
+        let mut driven = Vec::new();
         for (slot, t) in controller
             .iter()
             .flat_map(|c| c.bound.bindings.targets.iter().enumerate())
@@ -186,6 +190,7 @@ impl Model {
             match *t {
                 Target::MaterialSlot(mesh, submesh) => swaps[mesh as usize].push((submesh, slot as Slot)),
                 Target::RendererEnabled(mesh) => switched.push((mesh, slot as Slot)),
+                Target::Audio(source, property) => driven.push((source, property, slot as Slot)),
                 _ => {}
             }
         }
@@ -219,6 +224,7 @@ impl Model {
             active: nodes.iter().map(|n| n.active).collect(),
             meshes: avatar.meshes.iter().map(|m| (m.node, m.hidden)).collect(),
             switched,
+            driven,
             shapes: avatar
                 .meshes
                 .iter()
@@ -778,7 +784,9 @@ impl Island {
         });
         // In the step itself, so that no event is lost however often an island steps between frames.
         let events = animator.as_ref().map_or(&[][..], |a| &a.audio);
-        sounds.step(&m.audio, &m.clips, events, active, dt);
+        let driven = (animator.as_ref().into_iter())
+            .flat_map(|a| m.driven.iter().map(|&(s, p, i)| (s, p, a.pose()[i as usize])));
+        sounds.step(&m.audio, &m.clips, events, driven, active, dt);
     }
 
     /// This island's part in the contact pass, after [`Island::step`].
