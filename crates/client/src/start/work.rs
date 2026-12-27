@@ -102,7 +102,7 @@ pub struct Ruled {
     pub banned: Vec<Account>,
     /// Who is muted.
     pub muted: Vec<Account>,
-    /// The friends, if the account is the owner.
+    /// The friends, for the owner after [`Deed::Look`].
     pub friends: Option<Vec<Friend>>,
 }
 

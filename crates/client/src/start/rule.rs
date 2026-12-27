@@ -54,11 +54,13 @@ pub(super) fn does(hub: &Arc<Hub>, id: InstanceId, deed: Deed) -> Result<Answer,
         Deed::Name(who) => hub.name_moderator(id, who),
         Deed::Unname(who) => hub.remove_moderator(id, who),
     };
-    done.map_err(|e| match deed {
-        Deed::Name(_) if e.is("not_found") => refused("only a friend can be made a moderator"),
-        _ if e.is("not_found") => refused(NOT_ANY_MORE),
-        _ => e.into(),
-    })?;
+    match (done, deed) {
+        // Somebody else took it back first, or the right to is gone, which shows in what is read below.
+        (Err(e), Deed::LetBack(_) | Deed::Unmute(_) | Deed::Unname(_)) if e.is("not_found") => {}
+        (Err(e), Deed::Name(_)) if e.is("not_found") => return Err(refused("only a friend can be made a moderator")),
+        (Err(e), _) if e.is("not_found") => return Err(refused(NOT_ANY_MORE)),
+        (done, _) => done?,
+    }
     let instance = hub.instances()?.into_iter().find(|i| i.id == id);
     let instance = instance.ok_or_else(|| refused(NOT_ANY_MORE))?;
     let mut ruled = Ruled {
@@ -73,7 +75,8 @@ pub(super) fn does(hub: &Arc<Hub>, id: InstanceId, deed: Deed) -> Result<Answer,
         ruled.banned = hub.banned(id)?;
         ruled.muted = hub.muted(id)?;
     }
-    if ruled.instance.role == Role::Owner {
+    // No deed changes who is a friend.
+    if ruled.instance.role == Role::Owner && deed == Deed::Look {
         ruled.friends = Some(hub.friends()?);
     }
     Ok(Answer::Ruled(Box::new(ruled)))

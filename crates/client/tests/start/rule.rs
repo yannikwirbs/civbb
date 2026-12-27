@@ -64,12 +64,18 @@ fn a_moderator_keeps_order_from_the_pages_of_the_instance() {
     ben.press("Cleo");
     ben.press("Mute for everybody");
     cleo.wait("muted", |p| p.network.as_ref().is_some_and(|n| n.muted));
+    anna.press("Back");
+    anna.press("Back");
+    anna.press("People here");
+    anna.until("Cleo: here, muted", true);
+    anna.press("Cleo");
     ben.press("Let them speak");
     cleo.wait("heard", |p| p.network.as_ref().is_some_and(|n| !n.muted));
+    // Ben was first: it is done all the same.
+    anna.press("Let them speak");
+    anna.says("Cleo can be heard again.");
+    anna.says("Mute for everybody");
 
-    anna.press("Back");
-    anna.until("Cleo: here", true);
-    anna.press("Cleo");
     anna.press("Ban");
     cleo.out("keeps you out");
     anna.press("Let back in");
@@ -85,6 +91,8 @@ fn a_moderator_keeps_order_from_the_pages_of_the_instance() {
     ben.until("Cleo", false);
     ben.says("Anna: here");
 
+    // All three have one address, of which the hub takes 100 requests at once and 10 a second after that.
+    std::thread::sleep(Duration::from_secs(2));
     ben.press("Back");
     ben.press("Lock");
     ben.says("The instance is locked.");

@@ -21,5 +21,5 @@ a history.
 
 ## Consequences
 
-A ban or mute that another moderator lifted meanwhile shows until the lists are read again; lifting it then is refused as `not_found`,
-which is worded as a lost right.
+A ban or mute that another moderator lifted meanwhile shows until the lists are read again. Lifting it then counts as done, though the hub
+answers `not_found`: what is read right after shows how it is, a lost right too.
