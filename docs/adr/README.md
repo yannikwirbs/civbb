@@ -126,3 +126,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0243 adds to 0229, 0231 and 0233 (the buttons for them; the page of an instance asks the hub anew when it opens).
 - 0244: 0225's point 8 (nobody dresses another), and widens its point 5: with leave one may (wire 8).
 - 0245 adds to 0231 (point 6), 0228 and 0223: blocks, kept by the hub and enforced by the node; a separate request to it, not a field of 0233's.
+- 0246 adds to 0172 and 0230: what a player does alone against others (one hidden avatar, "Friends only", who touches the own contacts); in the client only.
