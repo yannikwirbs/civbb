@@ -45,3 +45,4 @@ Read before working in `civbb-client` or `civbb-xr`.
 - A test of the start screen that answers `Ready` has to press `Act::Open` (or join) first: without `going` the answer counts for nothing, and
   pictures silently show the page before (#308).
 - A player who stands on the floor never has exactly the same position twice (y changes by about 1e-8): compare with a tolerance (#308).
+- The menu's voice page is called "Voice (reconnecting)" or "(disconnected)" where a test's link goes nowhere: look for it by the start of its name (#322).

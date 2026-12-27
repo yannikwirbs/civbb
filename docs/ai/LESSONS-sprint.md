@@ -27,3 +27,5 @@ Read by the coordinator of a sprint.
   (session 71). Reading for them and for the next issues filled the coordinator's context to 250 k: read for a third issue only if a worker is to start on it.
 - Git Bash's `tail -2` refuses two files ("option used in invalid context"), and in an `&&` chain nothing after it runs: `tail -n 2`, one file each (session 72).
 - Whoever waits for a cherry-pick looks for its files, not for `#N` in the subject: a worker's subject may lack the number (session 72).
+- Reading three issues before the second worker started filled the context to 263 k tokens, so it never started (session 73): choose the second issue from the
+  queue's titles and STATUS.md, then read for that one only.

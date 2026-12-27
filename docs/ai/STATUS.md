@@ -15,9 +15,9 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 7 and format 39 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #322** (names for the players in an instance: hub, library, voice menu; ADR 0242), **then #318** (buttons for moderators, needs #322). The
-design of #318 is in its comments. Both in one sprint, one after the other; #204 needs #322 too. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may add to wire 7 and format 39 while no zip with them is out.
-Smaller: #316, #310.
+**Then #318** (buttons for moderators) and **#316** (dressing somebody else with their leave; wire 8): the designs are in their comments, and they don't touch each
+other, so both can run in one sprint. #318 gets names from `net::names::Names::of` (#322, ADR 0242), as does #204 (nameplates, block). `client/src/view.rs` is
+at 993 of 1,000 lines. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may add to wire 7 and format 39 while no zip with them is out.
 Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
 98, 87, 126 (beside a parity run) and 91 s (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
 
@@ -48,7 +48,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s72-321` (equal to s71-320 in every view).
+  Last full run: `corpus/local/unity-ref/scores/s73-310` (equal to s72-321 in every view).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -109,6 +109,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - Friends (#308): the paragraph "Friends" in `crates/hub/README.md` with two clients: ask, accept, go there, hide. With `--xr` the same pages on the panel.
   - Choosing the avatar (#308): `civbb upload` two avatars, then the paragraph "Avatars" in `crates/hub/README.md`: choose one, go in, change it inside while
     a second client watches, restart: still worn. How long does the first load take? With `--xr` on the panel.
+  - Names (#322): update the hub too. Two accounts in one instance; menu, Voice, Players: the other's name in place of "Player N".
   - Colour toggles (#321): export a lilToon or Poiyomi avatar with a colour toggle or dial again: the shaded side changes with the lit one. No avatar in
     `corpus/local` shows it, so only tests have seen it.
   - Kept things (#317, #155, #319): wear a hat, turn its dials, take it off, restart, put it on: as before. With a gamepad: menu, Locomotion, "Snap
@@ -135,9 +136,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-26 (70): twelfth sprint, without workers: reviewed and merged what the eleventh left, #307 (start screen, ADR 0229) and #315 (UTS2's and lilToon's shades,
-  ADR 0232; parity equal). Reading for the next issues filled the context, so their designs are comments on #308 and #317. Next: #202 by the owner, those two.
 - 2026-12-26 (71): thirteenth sprint, four issues closed by two workers and the coordinator: #317, #155, #319 (ADR 0235), #320 (parity equal); of #308 the
   friends' half (ADR 0239). Filed #321. No try was lost, no brief lacked anything. Next: #202 by the owner, #308's second half.
 - 2026-12-27 (72): fourteenth sprint, two issues closed by two workers: #308 with the choice of the avatar (ADR 0240), #321 (ADR 0241, parity equal in all 928 views,
   so no recorded state shows it). Filed #322, which #318 needs first. No failed try. Next: #202 by the owner, #322, #318.
+- 2026-12-27 (73): fifteenth sprint, two issues closed: #322 by a worker (names, ADR 0242) and #310 by the coordinator (the extract step allocates nothing; parity
+  equal). The design of #316 is on the issue. No failed try. Next: #202 by the owner, #318 and #316.
