@@ -568,7 +568,11 @@ mod tests {
                     instance: own,
                     moderators: Vec::new(),
                     banned: Vec::new(),
-                    muted: Vec::new(),
+                    // Who is here comes from the network, which there is none of.
+                    muted: vec![Account {
+                        id: AccountId([2; 16]),
+                        name: "Ben".into(),
+                    }],
                     friends: None,
                 }))
             };
@@ -576,7 +580,6 @@ mod tests {
                 s.act(Act::Back);
                 s.act(Act::Back);
                 s.act(Act::People);
-                s.there([(PlayerId(1), AccountId([2; 16]), Some("Ben"))].into_iter());
                 s.answer(ruled());
             });
             picture("11b-person", &|s| s.act(Act::Person(AccountId([2; 16]))));
