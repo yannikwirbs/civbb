@@ -221,7 +221,7 @@ fn a_node_that_is_away_closes_a_deleted_accounts_instances_when_it_is_back() {
     }
     assert_eq!(node.state().open.len(), 3);
     node.state().away = true;
-    // The node stays away until later: who waited for it would get no answer here.
+    // Not that this waits for no node: one that is away refuses at once here (#323).
     assert_eq!(delete_account(&hub, &anna).0, 204);
     // A hub that starts anew in between knows it still.
     let data = hub.data.clone();
