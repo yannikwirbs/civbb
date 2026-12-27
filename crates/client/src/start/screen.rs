@@ -16,7 +16,7 @@ use civbb_ui::text::Text;
 use super::work::{Ready, Worker};
 use super::{Order, Start, files};
 use crate::menu::{ExpressionMenu, HOVER_PULSE, Overlay, PANEL, PRESS_PULSE, Panel};
-use crate::net::{Link, Network, fetch, ticket};
+use crate::net::{Link, Network, fetch, names, ticket};
 use crate::package::{self, Handle};
 use crate::settings::Kept;
 use crate::view::Config;
@@ -128,6 +128,7 @@ impl Screen {
             connect: None,
             sounds: None,
             find: None,
+            names: None,
             items: None,
             ..(self.place)(self.kept.as_mut())
         }
@@ -137,9 +138,11 @@ impl Screen {
     pub(crate) fn instance(&mut self, ready: Ready) -> (Config, std::io::Result<Link>) {
         let Ready { instance, connect, hub } = ready;
         let link = Link::renewing(connect, ticket::renewal(Arc::clone(&hub), instance.id));
+        let names = names::from_hub(Arc::clone(&hub), instance.id);
         let find = fetch::loader(files::avatars(&self.folder), fetch::LIMIT, Vec::new(), hub);
         let mut config = Config {
             find: Some(find),
+            names: Some(names),
             ..(self.place)(self.kept.as_mut())
         };
         // Worn only if nothing else was chosen, so the viewer puts it on.
@@ -340,6 +343,7 @@ mod tests {
             talk: Talk::Off,
             sounds: None,
             find: None,
+            names: None,
             items: None,
             kept: None,
         }

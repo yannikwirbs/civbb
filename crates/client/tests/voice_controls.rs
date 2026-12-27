@@ -5,6 +5,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::f32::consts::TAU;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use civbb_anim::action::part_index;
@@ -18,18 +19,19 @@ use civbb_client::frame::Runtime;
 use civbb_client::hearing::{Devices, Hearing};
 use civbb_client::menu::{ExpressionMenu, Overlay};
 use civbb_client::net::remote::{Library, RemotePlayer};
-use civbb_client::net::{Connect, Event, Link, Network};
+use civbb_client::net::{Connect, Event, Link, Network, Remote};
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{Player, View};
 use civbb_client::sounds::AvatarSounds;
 use civbb_client::voice::{Talk, Voice};
 use civbb_core::math::{Pose as Origin, add, scale};
 use civbb_format::animator::{PosePart, PoseSource};
+use civbb_format::expressions::{ControlKind, Menu};
 use civbb_format::face::Viseme;
 use civbb_format::state::{Entry, EntryKind, Platform};
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::Pose;
-use civbb_protocol::{InstanceId, PlayerId};
+use civbb_protocol::{Identity, InstanceId, PlayerId};
 use civbb_ui::radial::{Pointer, Ring};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -339,6 +341,56 @@ fn with_menu(talk: Talk) -> (Runtime, Framer, usize) {
     }
     runtime.step(0.01);
     (runtime, framer, root)
+}
+
+/// The names of the entries of the page that lists the players.
+fn listed(runtime: &Runtime) -> Vec<String> {
+    let inside = |menu: &Menu, name: &str| {
+        // "Voice" may also say that the connection is gone.
+        let control = menu
+            .controls
+            .iter()
+            .find(|c| c.name.starts_with(name))
+            .expect("that page");
+        match &control.kind {
+            ControlKind::SubMenu(menu) => menu.clone(),
+            _ => panic!("{name} opens nothing"),
+        }
+    };
+    let root = runtime.world.resource::<ExpressionMenu>().shown().expect("a menu");
+    let players = inside(&inside(root, "Voice"), "Players");
+    players.controls.into_iter().map(|c| c.name).collect()
+}
+
+#[test]
+fn the_voice_page_names_the_players_it_knows() {
+    let (mut runtime, _framer, root) = with_menu(Talk::Open);
+    let mut network = runtime.world.resource_mut::<Network>();
+    for (player, who) in [(PlayerId(3), 3), (PlayerId(5), 5)] {
+        let remote = Remote {
+            who: Identity([who; 16]),
+            ..Remote::default()
+        };
+        network.players.insert(player, remote);
+    }
+    // Answers when told to, and knows one of the two.
+    let (tell, told) = std::sync::mpsc::channel::<()>();
+    let told = Mutex::new(told);
+    runtime.add_names(Arc::new(move |_| {
+        told.lock().expect("one question").recv().expect("told to");
+        Ok(vec![(Identity([5; 16]), "Ben".into())])
+    }));
+    runtime.step(0.01);
+    walk(&mut runtime, &[(root, root - 1)]);
+    assert_eq!(listed(&runtime), ["Player 5, 2 m", "Player 3, 9 m"]);
+
+    tell.send(()).expect("it waits");
+    let start = Instant::now();
+    while listed(&runtime) != ["Ben, 2 m", "Player 3, 9 m"] {
+        assert!(start.elapsed() < WAIT, "{:?}", listed(&runtime));
+        std::thread::sleep(Duration::from_millis(1));
+        runtime.step(0.01);
+    }
 }
 
 /// The voice page: players, microphone, speakers, volume, avatar sounds, earmuffs, and the talk control.

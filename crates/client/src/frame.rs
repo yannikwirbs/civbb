@@ -22,6 +22,7 @@ use crate::island::Island;
 use crate::look::look_system;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::microphone::microphone_system;
+use crate::net::names::{self, Names, names_system};
 use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::{self, Handle, Package};
@@ -305,6 +306,14 @@ impl Runtime {
         self.schedule.add_systems(network_system.in_set(Step::NetworkApply));
         let place = place_system.after(vr_system).before(player_system);
         self.schedule.add_systems(place.in_set(Step::PosesIn));
+    }
+
+    /// Names the other players (ADR 0242, after [`Self::add_network`]): the [`Names`] resource, which asks `ask` for those the
+    /// node announces.
+    pub fn add_names(&mut self, ask: names::Ask) {
+        self.world.insert_resource(Names::new(ask));
+        let system = names_system.after(network_system);
+        self.schedule.add_systems(system.in_set(Step::NetworkApply));
     }
 
     /// Lets the player talk and hears the others (ADR 0161, after [`Self::add_network`]), those [`Self::add_remotes`] shows

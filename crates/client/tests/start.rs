@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use civbb_client::comfort::Comfort;
 use civbb_client::frame::Runtime;
 use civbb_client::island::Island;
+use civbb_client::net::names::{self as naming, Names};
 use civbb_client::net::{Link, Network, Status, ticket};
 use civbb_client::package::{self, Package};
 use civbb_client::player as client;
@@ -25,6 +26,7 @@ use crate::hub::server::Server;
 use crate::hub::{Home, start_with};
 
 mod avatars;
+mod names;
 
 const WAIT: Duration = Duration::from_secs(40);
 
@@ -55,6 +57,7 @@ struct Player {
     start: Start,
     worker: Worker,
     network: Option<Network>,
+    names: Option<Names>,
     copied: String,
 }
 
@@ -85,6 +88,7 @@ impl Player {
             start: Start::new(files::hub(folder).as_deref()),
             worker: Worker::new(folder.into()).expect("a thread"),
             network: None,
+            names: None,
             copied: String::new(),
         }
     }
@@ -112,6 +116,9 @@ impl Player {
         if let Some(network) = &mut self.network {
             network.receive();
             self.start.connected(&network.status);
+            if let Some(names) = &mut self.names {
+                names.look(network.players.values().map(|r| r.who));
+            }
         }
         while let Some(answer) = self.worker.answer() {
             self.start.answer(answer);
@@ -121,10 +128,12 @@ impl Player {
                 Order::Ask(job) => self.worker.ask(job),
                 Order::Enter(ready) => {
                     let renew = ticket::renewal(ready.hub.clone(), ready.instance.id);
+                    let ask = naming::from_hub(ready.hub.clone(), ready.instance.id);
+                    self.names = Some(Names::new(ask));
                     let link = Link::renewing(ready.connect, renew).expect("a network thread");
                     self.network = Some(Network::new(link));
                 }
-                Order::Leave => self.network = None,
+                Order::Leave => (self.network, self.names) = (None, None),
                 Order::Copy(text) => self.copied = text,
                 Order::Paste(_) => panic!("nobody pressed it"),
                 // Nothing is worn here.
@@ -433,6 +442,7 @@ fn place(kept: Option<&mut Kept>) -> Config {
         talk: Talk::Off,
         sounds: None,
         find: None,
+        names: None,
         items: None,
         kept: None,
     }

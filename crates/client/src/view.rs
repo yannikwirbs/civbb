@@ -36,7 +36,7 @@ use crate::island::Island;
 use crate::menu::ExpressionMenu;
 use crate::mirror::Mirror;
 use crate::net::remote::{Library, Loader};
-use crate::net::{Connect, INTERVAL, Link, Network};
+use crate::net::{Connect, INTERVAL, Link, Network, names};
 use crate::package::{Handle, Package};
 use crate::player::{Input, Player, RESIZE, View, WorldRules};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
@@ -95,6 +95,8 @@ pub struct Config {
     pub sounds: Option<f32>,
     /// Finds other players' avatars that are not shown here by content id (a cache directory, ADR 0141).
     pub find: Option<Loader>,
+    /// Gives the other players' names (ADR 0242); without it they are numbers.
+    pub names: Option<names::Ask>,
     /// The packages of the things there are to hold (ADR 0222). Without a node there are those; with one, its things that are not
     /// here are plain boxes.
     pub items: Option<toys::Folder>,
@@ -398,6 +400,9 @@ impl Viewer {
                 // Players whose avatar is not here yet show the lean corpus avatar.
                 let placeholder = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
                 runtime.add_remotes(Library::new(placeholder, cfg.find));
+                if let Some(ask) = cfg.names {
+                    runtime.add_names(ask);
+                }
             }
             Some(Err(e)) => eprintln!("civbb-client: network thread not started: {e}"),
             None => {}

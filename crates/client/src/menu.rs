@@ -99,6 +99,11 @@ impl ExpressionMenu {
         self.fonts = Some(std::thread::spawn(Text::new));
     }
 
+    /// The avatar's menu with the client's pages, as last built.
+    pub fn shown(&self) -> Option<&Menu> {
+        self.menu.as_ref()
+    }
+
     /// Where the open menu is in VR.
     pub fn panel(&self) -> Option<Panel> {
         self.panel

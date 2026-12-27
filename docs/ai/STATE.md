@@ -1105,6 +1105,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Player::muted`, checked first at `Event::Voice` (`Reason::Muted`). `ServerControl::Muted` after `Joined` and at a change; client:
   `Network::muted`, `Voice::silence` (an open microphone stays off afterwards), `Overlay::silenced` (red icon), the voice page's name. Tests:
   `node/tests/muted.rs`, `hub/tests/mutes.rs`, `client/tests/hub.rs`, `client/tests/microphone.rs`.
+- Names of the players in an instance (#322, ADR 0242): `api/names.rs`, `POST /v1/instances/{id}/names` (1 to 100 ids, whoever may join, inside
+  or not), `Db::names`; library: `names`. Client `net/names.rs`: the `Names` resource (`view::Config::names`, `Runtime::add_names`) asks on a thread
+  for the ids `Network::players` brings, once each, and rests 30 s after a failure; the voice page shows the name in place of "Player <number>".
+  Tests: `hub/tests/names.rs`, `client/tests/start/names.rs`, `client/tests/voice_controls.rs`.
 - Moderators (#312, ADR 0231): table `moderators` (20 an instance, friends of its owner), `db/moderators.rs`, `api/moderators.rs`:
   `GET …/moderators`, `PUT|DELETE …/moderators/{account}`; library: `moderators`, `name_moderator`, `remove_moderator`, `Instance::role`. In
   `db/instances.rs` `ruled` (owner, or moderator not kicked) is the check for what both may, `ruled_over` the one for what they do to an account

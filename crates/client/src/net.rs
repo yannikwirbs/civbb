@@ -6,6 +6,7 @@ pub mod buffer;
 pub mod clock;
 pub mod fetch;
 pub mod link;
+pub mod names;
 pub mod pose;
 pub mod remote;
 pub mod things;

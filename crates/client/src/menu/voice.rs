@@ -9,10 +9,11 @@ use civbb_audio::device::Device;
 use civbb_audio::process::Parts;
 use civbb_format::expressions::{Control, ControlKind, Menu};
 use civbb_format::state::EntryIndex;
-use civbb_protocol::PlayerId;
+use civbb_protocol::{Identity, PlayerId};
 
 use super::control;
 use crate::hearing::{Devices, Hearing, LOUDEST};
+use crate::net::names::Names;
 use crate::net::{Network, Status};
 use crate::player::Input;
 use crate::sounds::AvatarSounds;
@@ -51,6 +52,7 @@ pub(crate) struct Controls<'w> {
     sounds: Option<ResMut<'w, AvatarSounds>>,
     devices: Option<ResMut<'w, Devices>>,
     pub net: Option<Res<'w, Network>>,
+    names: Option<Res<'w, Names>>,
 }
 
 impl Controls<'_> {
@@ -74,6 +76,10 @@ impl Controls<'_> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Other {
     player: PlayerId,
+    /// Who it is, as it was when the menu opened: it may leave while that is open.
+    who: Option<Identity>,
+    /// Whether its name is known.
+    named: bool,
     /// Metres away when the menu was opened.
     away: f32,
     talking: bool,
@@ -106,6 +112,8 @@ impl Page {
         self.numbering = controls.hearing.as_ref().map_or(0, |h| h.numbering());
         self.others.extend(others.map(|(player, away)| Other {
             player,
+            who: (controls.net.as_ref()).and_then(|n| Some(n.players.get(&player)?.who)),
+            named: false,
             away,
             talking: false,
             muted: false,
@@ -143,6 +151,7 @@ impl Page {
                 let now = Other {
                     talking: voice.speaking(other.player).is_some_and(|s| s.talking),
                     muted: hearing.other(other.player).muted,
+                    named: (controls.names.as_ref()).is_some_and(|n| other.who.is_some_and(|w| n.of(w).is_some())),
                     ..*other
                 };
                 changed |= now != *other;
@@ -180,7 +189,9 @@ impl Page {
             .map(|(o, entry)| {
                 let talking = if o.talking { ", talking" } else { "" };
                 let muted = if o.muted { ", muted" } else { "" };
-                let name = format!("Player {}, {:.0} m{talking}{muted}", o.player.0, o.away);
+                let known = o.who.and_then(|w| controls.names.as_ref()?.of(w));
+                let who = known.map_or_else(|| format!("Player {}", o.player.0), String::from);
+                let name = format!("{who}, {:.0} m{talking}{muted}", o.away);
                 sub(&name, vec![toggle("Mute", entry, 1), dial("Volume", entry + 1)])
             })
             .collect();

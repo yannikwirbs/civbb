@@ -124,6 +124,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/net/fetch/cache.rs`: The packages kept from the hub, up to a size (ADR 0221): the least recently seen goes first, never one in use, and never a file
 - `src/net/fetch.rs`: Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, shown,
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
+- `src/net/names.rs`: The names of the players in an instance (ADR 0242): a node announces accounts' ids only, so the hub is asked, on a thread of its own.
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
 - `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
 - `src/net/things.rs`: The toy box as the node tells it (ADRs 0217, 0222): the items there are to spawn, and every thing made of them. The network
@@ -192,6 +193,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
 - `tests/start/avatars.rs`: Choosing the avatar (#308, ADR 0240): uploaded ones are listed, chosen, worn without leaving and again after a restart. Skips
+- `tests/start/names.rs`: That the names of the others in an instance come from the hub (#322, ADR 0242).
 - `tests/start.rs`: The start screen with a real hub and node (#307, ADR 0229): from an invite code and a link into the instance by what a player
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/toys/wear.rs`: Wearing things (ADR 0225): a hat fits every head for everybody, but isn't in its wearer's view; its wearer adjusts it, takes it off
@@ -802,6 +804,7 @@ Internal deps: none
 - `docs/adr/0239-friends-on-the-start-screen.md`: 0239: Friends on the start screen
 - `docs/adr/0240-choosing-the-avatar.md`: 0240: Choosing the avatar
 - `docs/adr/0241-shade-curves-follow-the-lit-colour.md`: 0241: The importer makes the shade's curves for animated colours
+- `docs/adr/0242-names-for-the-players-in-an-instance.md`: 0242: Names for the players in an instance
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

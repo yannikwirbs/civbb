@@ -278,6 +278,7 @@ fn run_start(args: &[String]) -> ExitCode {
             talk: set.talk.unwrap_or(Talk::Push),
             sounds: Some(set.sounds.unwrap_or(1.0)),
             find: None,
+            names: None,
             items: None,
             kept: None,
         }
@@ -542,6 +543,7 @@ fn run_view(args: &[String]) -> ExitCode {
         // Offscreen frames are not paced, and nobody listens.
         sounds: offscreen.is_none().then_some(set.sounds.unwrap_or(1.0)),
         find,
+        names: None,
         items,
         kept,
     };
@@ -818,6 +820,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         talk: Talk::Off,
         sounds: None,
         find: None,
+        names: None,
         items: None,
         kept: None,
     };
