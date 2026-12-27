@@ -428,7 +428,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/gltf_import/unity_clip/hdr.rs`: `[HDR]` colours of Unity materials under clips: the values they have once a curve binds them (ADR 0173), and emission
 - `src/gltf_import/unity_clip/material.rs`: Unity material curves lowered to native material fields (ADR 0099): property names by the renderer's shader
 - `src/gltf_import/unity_clip/shade.rs`: Shade curves for the clips on `_Color` and `_ShadowColor` of materials whose shade has the lit colour in it (ADR 0241):
-- `src/gltf_import/unity_clip.rs`: Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089): `/`-separated node paths and Unity
+- `src/gltf_import/unity_clip.rs`: Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089), with the mask VRChat gives FX (ADR 0262):
 - `src/gltf_import/unity_material/family.rs`: Which family of shaders a Unity material belongs to, by shader GUID, name or marker properties, with lilToon's variants,
 - `src/gltf_import/unity_material/liltoon.rs`: lilToon materials as the Toon model: the features its shaders have on, and one emission texture made of its map and mask.
 - `src/gltf_import/unity_material.rs`: Unity materials from the source package's `X_toon_material` (ADR 0043): the shader family fingerprinted by shader
@@ -862,6 +862,7 @@ Internal deps: none
 - `docs/adr/0258-stand-ins-for-vrchats-classes.md`: 0258: Stand-ins for VRChat's classes
 - `docs/adr/0259-what-the-sdk-holds.md`: 0259: What the SDK holds itself, without the SDK
 - `docs/adr/0260-materials-that-move.md`: 0260: Materials that move
+- `docs/adr/0262-the-mask-vrchat-gives-fx.md`: 0262: The mask VRChat gives FX, and states that zero all muscles
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

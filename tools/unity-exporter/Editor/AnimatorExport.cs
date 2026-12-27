@@ -202,10 +202,10 @@ namespace Civbb.Exporter
                 }
                 if (body.Count == 0)
                 {
-                    // A layer without states animates nothing; one empty state without Write Defaults keeps it so.
+                    // A layer without states animates nothing, as a motionless state with Write Defaults does (ADR 0262).
                     emptyLayers++;
                     body.Add("{\"name\":\"(empty)\",\"motion\":null,\"speed\":1,\"speed_param\":null,\"cycle_offset\":0," +
-                        "\"cycle_offset_param\":null,\"time_param\":null,\"write_defaults\":false,\"transitions\":[],\"behaviours\":[]}");
+                        "\"cycle_offset_param\":null,\"time_param\":null,\"write_defaults\":true,\"transitions\":[],\"behaviours\":[]}");
                 }
                 // Unity ignores any-state transitions to the exit, and those of sub-state machines (recorded, ADR 0211).
                 var any = root.anyStateTransitions.Where(t => !t.isExit).ToArray();

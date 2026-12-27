@@ -1,11 +1,12 @@
-//! Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089): `/`-separated node paths and Unity
-//! properties resolve to nodes, meshes, blend shapes, state entries and constraints; curves that resolve to nothing
+//! Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089), with the mask VRChat gives FX (ADR 0262):
+//! `/`-separated node paths and Unity properties resolve to nodes, meshes, blend shapes, state entries and constraints; curves that resolve to nothing
 //! are reported and dropped.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use civbb_format::animator::{
-    Clip, Curve, EulerOrder, HumanoidProperty, Key, MeshProperty, NodeProperty, RootSettings, Target,
+    Animator, Clip, Curve, EulerOrder, HumanoidProperty, Key, Mask, MeshProperty, Motion, NodeProperty, RootSettings,
+    Target, Unwritten,
 };
 use civbb_format::constraint::{Constraint, ConstraintField, ConstraintType};
 use civbb_format::hierarchy::{Node, NodeIndex};
@@ -273,6 +274,46 @@ fn resolve(b: XBinding, s: &Scope, by_path: &HashMap<String, NodeIndex>) -> Resu
         }
         XProperty::Parameter(_) | XProperty::Muscle(_) | XProperty::RootMotion(_) | XProperty::Component { .. } => {
             unreachable!("handled above")
+        }
+    }
+}
+
+/// What dialect 1's layers mean in VRChat (ADR 0262). Without a mask on the FX controller or its first layer, FX moves no
+/// muscle; the exporter has put such a mask on every layer, so the first one tells. Only layers that would move some get
+/// ours: a mask keeps toggles from being collapsed. And a layer without states, which older exports write as a state
+/// `(empty)` with Write Defaults off, writes nothing.
+pub(super) fn vrchat_layers(a: &mut Animator, clips: &[XClip]) {
+    fn human(m: &Motion, clips: &[XClip]) -> bool {
+        match m {
+            Motion::Clip { clip } => clips.get(*clip as usize).is_some_and(|c| {
+                let mut properties = c.curves.iter().map(|x| &x.binding.property);
+                properties.any(|p| matches!(p, XProperty::Muscle(_) | XProperty::RootMotion(_)))
+            }),
+            Motion::BlendTree(t) => t.children.iter().any(|c| human(&c.motion, clips)),
+        }
+    }
+    for l in &mut a.layers {
+        if let [s] = l.state_machine.states.as_mut_slice()
+            && s.name == "(empty)"
+            && s.motion.is_none()
+        {
+            s.unwritten = Unwritten::Rest;
+        }
+    }
+    let fx = a.groups.iter().position(|g| g.name == "FX");
+    let mut layers = (a.layers.iter_mut())
+        .filter(|l| Some(l.group as usize) == fx)
+        .peekable();
+    if layers.peek().is_none_or(|first| first.mask.is_some()) {
+        return;
+    }
+    for l in layers {
+        let moves = l.state_machine.states.iter().any(|s| match &s.motion {
+            Some(m) => human(m, clips),
+            None => s.unwritten == Unwritten::Hold,
+        });
+        if moves {
+            l.mask.get_or_insert_with(Mask::default).body_parts.clear();
         }
     }
 }

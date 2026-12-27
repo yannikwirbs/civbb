@@ -1,0 +1,19 @@
+{
+  "source": "Recorded in Unity (Goldens.cs, #264): a motionless Write Defaults off state sets the muscles its mask passes to 0.",
+  "nodes": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}, {"name": "go2", "kind": "bool", "default": 0}],
+  "clips": {
+    "R": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.4]]], ["~Head Nod Down-Up", [[0, -0.3]]], ["~Left Upper Leg Front-Back", [[0, -0.2]]], ["~Jaw Close", [[0, 0.6]]], ["~Left Eye Down-Up", [[0, 0.7]]], ["~Spine Front-Back", [[0, 0.2]]]]},
+    "_h": {"length": 1, "looping": false, "curves": [["~Left Arm Down-Up", [[0, -0.4]]], ["~Head Nod Down-Up", [[0, -0.3]]], ["~Left Upper Leg Front-Back", [[0, -0.2]]], ["~Jaw Close", [[0, 0.6]]], ["~Left Eye Down-Up", [[0, 0.7]]], ["~Spine Front-Back", [[0, 0.2]]]]}
+  },
+  "layers": [
+    {"name": "b", "states": [{"name": "s", "motion": {"clip": "R"}, "wd": true}]},
+    {"name": "u", "states": [{"name": "s", "motion": null, "wd": false}], "mask": ["~LeftArm"]}
+  ],
+  "dt": 0.1,
+  "frames": [
+    {"expect": {"~Left Arm Down-Up": 3.41509363e-08, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986, "~Spine Front-Back": 0.199999914, "A.x": 0, "B.x": 0}},
+    {"expect": {"~Left Arm Down-Up": 3.41509363e-08, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986, "~Spine Front-Back": 0.199999914, "A.x": 0, "B.x": 0}},
+    {"expect": {"~Left Arm Down-Up": 3.41509363e-08, "~Head Nod Down-Up": -0.2999997, "~Left Upper Leg Front-Back": -0.1999998, "~Jaw Close": 0.6000005, "~Left Eye Down-Up": 0.6999986, "~Spine Front-Back": 0.199999914, "A.x": 0, "B.x": 0}}
+  ]
+}

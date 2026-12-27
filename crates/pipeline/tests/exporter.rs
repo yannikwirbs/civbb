@@ -154,6 +154,7 @@ fn a_clip_keeps_the_time_of_its_reference_pose() {
 }
 
 /// Unity lets a controller's only layer write the body pose past its mask, but VRChat masks all of Gesture with that one.
+/// FX has no mask here and gets VRChat's (ADR 0262).
 #[test]
 fn the_mask_of_an_only_layer_passes_the_body_pose() {
     let (Imported { avatar, .. }, _) = exported();
@@ -168,7 +169,8 @@ fn the_mask_of_an_only_layer_passes_the_body_pose() {
     assert_eq!(
         masks,
         [
-            ("Other", &[LeftLeg][..]),
+            ("FX", &[][..]),
+            ("Other", &[LeftLeg]),
             ("Action", &[Root, LeftLeg]),
             ("Gesture", &[LeftLeg])
         ]

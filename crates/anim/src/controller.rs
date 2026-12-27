@@ -54,8 +54,9 @@ pub struct Controller {
     /// Per slot, whether it is part of the human pose, which Write Defaults off never holds: Unity writes the whole
     /// pose each frame, what nothing animates at its default (probed in the SDK host project, ADR 0056).
     pub(crate) human: Vec<bool>,
-    /// Per override layer with a clip that has muscles, the slots of the human pose its mask passes: Unity writes them
-    /// all while such a clip plays, those without a curve at their default (recorded, ADR 0194). Empty for others.
+    /// Per override layer with a clip that has muscles or a state that freezes, the slots of the human pose its mask passes:
+    /// Unity writes them all while such a state plays, those without a value at their default (recorded, ADRs 0194, 0262).
+    /// Empty for others.
     pub(crate) poses: Vec<Vec<Slot>>,
     /// The defaults of additive groups where they differ, see [`Controller::rest`].
     added: Option<Vec<f32>>,
@@ -163,9 +164,11 @@ impl Controller {
             .filter(|&s| matches!(bound.bindings.targets[s as usize], Target::Muscle(_)))
             .collect();
         let poses = (animator.layers.iter().zip(&masks))
-            .map(|(l, mask)| {
+            .zip(&freezes)
+            .map(|((l, mask), freezes)| {
                 let motions = l.state_machine.states.iter().filter_map(|s| s.motion.as_ref());
-                if l.blending == LayerBlending::Additive || !{ motions }.any(|m| writes(m, &bound, &muscles)) {
+                let writes = *freezes || { motions }.any(|m| writes(m, &bound, &muscles));
+                if l.blending == LayerBlending::Additive || !writes {
                     return Vec::new();
                 }
                 (0..bound.bindings.len())

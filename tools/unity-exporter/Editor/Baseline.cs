@@ -312,7 +312,8 @@ namespace Civbb.Exporter
                 c.graph.Connect(playable, 0, mixer, i);
                 mixer.SetInputWeight(i, layers[i].group == "Action" ? 0 : 1);
                 mixer.SetLayerAdditive((uint)i, layers[i].group == "Additive");
-                if (vrc.Masks.TryGetValue(layers[i].group, out var mask) && mask != null)
+                var mask = Reference.LayerMask(vrc, layers[i].group, assets[i]);
+                if (mask != null)
                 {
                     mixer.SetLayerMaskFromAvatarMask((uint)i, mask);
                 }

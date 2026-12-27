@@ -271,7 +271,8 @@ namespace Civbb.Exporter
                 mixer.SetInputWeight(i, layers[i].group == "Action" ? 0 : 1);
                 mixer.SetLayerAdditive((uint)i, layers[i].group == "Additive");
                 bool root = true;
-                if (vrc.Masks.TryGetValue(layers[i].group, out var mask) && mask != null)
+                var mask = LayerMask(vrc, layers[i].group, assets[i]);
+                if (mask != null)
                 {
                     mixer.SetLayerMaskFromAvatarMask((uint)i, mask);
                     masked++;
@@ -287,6 +288,23 @@ namespace Civbb.Exporter
                 SetParameter(p.name, p.value);
             }
             graph.Play();
+        }
+
+        /// The mask VRChat puts on a playable layer: the descriptor's; without one, and without a mask on the controller's first
+        /// layer, FX gets one that lets no muscle through (VRChat's documentation, Playable Layers; ADR 0262).
+        internal static AvatarMask LayerMask(VrcExport vrc, string group, AnimatorController controller)
+        {
+            vrc.Masks.TryGetValue(group, out var mask);
+            if (mask != null || group != "FX" || controller.layers.Length == 0 || controller.layers[0].avatarMask != null)
+            {
+                return mask;
+            }
+            mask = new AvatarMask();
+            for (var part = AvatarMaskBodyPart.Root; part < AvatarMaskBodyPart.LastBodyPart; part++)
+            {
+                mask.SetHumanoidBodyPartActive(part, false);
+            }
+            return mask;
         }
 
         /// Whether clips with body pose curves (`RootT`, `RootQ`) carry the full weight of some weighted layer whose

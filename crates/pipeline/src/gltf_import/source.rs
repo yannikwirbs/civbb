@@ -143,6 +143,7 @@ impl Importer<'_> {
             }
             let x: XAnimator = parse("X_animator", &v)?;
             let mut animator = x.animator;
+            unity_clip::vrchat_layers(&mut animator, &x.clips);
             // VRChat always adds its Additive playable layer; the dialect only names the groups (ADR 0197). Without
             // layers, as in most exports, the group stays as it is, and so does the package.
             for layer in &animator.layers {

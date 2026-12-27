@@ -155,6 +155,7 @@ impl Mixer {
         // Weight of the sources that hold and of those that pass the layers below through; `off` counts the clips' own
         // weights, which the slots they animate feed back.
         let (mut off, mut holding, mut passing, mut rest) = (0.0, 0.0, 0.0, 0.0);
+        let mut frozen = false;
         for (ws, (src, fill)) in sources.into_iter().flatten() {
             if ws <= 0.0 {
                 continue;
@@ -176,6 +177,7 @@ impl Mixer {
                     }
                 }
                 Src::State(_) if fill == Fill::Frozen => {
+                    frozen = true;
                     let m = memory.expect("a layer with such a state has a memory");
                     for &s in &m.slots {
                         self.give(
@@ -204,9 +206,9 @@ impl Mixer {
         }
         self.passing = passing;
         let passing = if additive { 0.0 } else { passing };
-        // A source with muscles writes the whole human pose.
+        // A source with muscles writes the whole human pose, and so does a frozen one, whatever it wrote (ADR 0262).
         let muscle = |s: &Slot| matches!(c.bound.bindings.targets[*s as usize], Target::Muscle(_));
-        if !c.poses[li].is_empty() && self.written.iter().any(muscle) {
+        if !c.poses[li].is_empty() && (frozen || self.written.iter().any(muscle)) {
             for &s in &c.poses[li] {
                 self.add(s, 0.0);
             }

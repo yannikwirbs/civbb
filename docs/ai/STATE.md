@@ -336,6 +336,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 - Against Unity, `parity` starts our avatar at the reference's own start values (`rig.json`, which our `rig` wrote with the rules of its
   day) and names in `parity.log` each that differs from ours (#269: Cokoro's `07_monitor`, default 0.5 of an Int, 1 there and 0 here).
+- The references of Inuinu, Blackbird and Blackbird_Quest are older than FX's default mask (ADR 0262): their FX poses the body, ours must not. Red
+  states there (run `s82-270`) are no regression.
 - FLIP parity (ADR 0033): `civbb-client parity <reference> <test> --key <k>.pub [--images <dir>]` renders both avatars
   with the reference's rig (640x640, front/left/back/right framed from the bind-pose bounds) in every state
   (`civbb_client::parity::states`: rest, then each state entry set away from its start in turn, 60 frames each so
@@ -827,8 +829,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Memory` is a layer's last output, for freezing states and interrupted fades. Entries are written every frame by the groups
   that animate them (`Controller::entries`). Known differences are listed in the ADR.
 - A layer that plays a clip with muscles writes the whole human pose its mask passes, muscles without a curve at 0 and the body
-  pose at rest (ADR 0194, #264; `Controller::poses`, filled in `Mixer::layer`). Additive layers add only their clips' muscles. Not
-  modelled: a motionless Write Defaults off state zeroes all muscles in Unity; it needs VRChat's default FX mask first (#270).
+  pose at rest (ADR 0194, #264; `Controller::poses`, filled in `Mixer::layer`). Additive layers add only their clips' muscles. A
+  motionless Write Defaults off state writes that pose too: what its layer wrote, else 0 (ADR 0262). FX layers with muscles or such a state
+  get an empty body mask from the importer where FX has none, as in VRChat (`unity_clip::vrchat_layers`).
 - Additive layer groups (ADR 0197, #265): `LayerGroup::blending`, set by the importer for a group named `Additive` that has layers. It
   evaluates like any group, then `mix::stack` adds its values as they are (no reference pose). Its body pose starts from zero
   (`Controller::rest`). `Goldens.cs` cases take `groups` (`additive`, `weight`), node `position`, and rotation, scale and `~RootQ` keys.
