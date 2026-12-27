@@ -34,7 +34,7 @@ links no VRChat SDK code.
 Status: runs without the VRChat SDK on Unity 6000.3.28f1 and 2022.3.22f1, and with it (3.10.6) on 2022.3.22f1. All humanoid
 prefabs of the 11 local avatar packages export with the SDK; meshes, triangles, shapes, joints and bind poses match the Blender
 conversions in `corpus/local/glb/` (comparison on #36). Without the SDK, VRChat components export too when the package came in
-through `Batch.Import` (ADR 0258; compared with the SDK's export on one avatar), and what the SDK itself has:
+through `Batch.Import` (ADR 0258; compared with the SDK's export on all 13 avatars), and what the SDK itself has:
 its `proxy_*` clips and masks are there by name, its three blend trees as ours, and automatic standard colliders are sized
 from the skeleton (ADR 0259). Each export logs what it skipped.
 
