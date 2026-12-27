@@ -46,3 +46,5 @@ Read before working in `civbb-client` or `civbb-xr`.
   pictures silently show the page before (#308).
 - A player who stands on the floor never has exactly the same position twice (y changes by about 1e-8): compare with a tolerance (#308).
 - The menu's voice page is called "Voice (reconnecting)" or "(disconnected)" where a test's link goes nowhere: look for it by the start of its name (#322).
+- Tests with a real hub have one address for all their players, of which the hub takes 100 requests at once and 10 a second after that. A deed on
+  the moderators' pages costs five: "Too often: wait a little." in a long test means a pause, not a bug (#318).
