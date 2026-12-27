@@ -16,6 +16,9 @@ public static class StandInCase
 {
     const string Folder = "Assets/StandInCase";
 
+    /// Where the rewriting puts the SDK's assets that it adds.
+    const string Added = "Assets/CivbbStandIns";
+
     /// The guid of a DLL that nobody has.
     const string Dll = "0123456789abcdef0123456789abcdef";
 
@@ -38,6 +41,7 @@ public static class StandInCase
             Pack(package, Assets());
             // The exporter's assembly is not referenced by default, so by reflection.
             Type Exporter(string name) => Type.GetType($"Civbb.Exporter.{name}, Civbb.Exporter.Editor", true);
+            AssetDatabase.DeleteAsset(Added);
             var rewritten = (string)Exporter("StandInPackage").GetMethod("Rewrite").Invoke(null, new object[] { package });
             Unpack(rewritten);
             AssetDatabase.Refresh();
@@ -49,6 +53,7 @@ public static class StandInCase
             File.WriteAllBytes(Path.Combine(output, "standin.glb"), glb);
             Debug.Log($"CIVBB exported: {report}");
             AssetDatabase.DeleteAsset(Folder);
+            AssetDatabase.DeleteAsset(Added);
             exit = 0;
         }
         catch (Exception e)
@@ -81,7 +86,10 @@ public static class StandInCase
             fx.AddParameter(name, type);
         }
         fx.layers[0].stateMachine.AddState("Behaves").motion = clip;
+        var sdk = SdkStates(fx);
         AssetDatabase.SaveAssets();
+        // The placeholders stay out of the package: the controller's text names the SDK's guids in their place.
+        var swaps = sdk.Select(p => (from: AssetDatabase.AssetPathToGUID(p.file), p.to)).ToList();
 
         var assets = new List<(string guid, string path, string text, string meta)>();
         foreach (var file in new[] { "Body.asset", "Body.mat", "Ribbon.anim", "FX.controller" }.Select(f => $"{Folder}/{f}"))
@@ -101,14 +109,51 @@ public static class StandInCase
         // Long references are broken over two lines, as Unity does in clips.
         Edit("Ribbon.anim", text => Swap(Swap(text, "classID: 23\n", "classID: 114\n"), "script: {fileID: 0}",
             $"script: {{fileID: {PhysBone}, guid: {Dll},\n      type: 3}}").Replace("typeID: 23\n", "typeID: 114\n"));
-        Edit("FX.controller", text => Swap(text, "m_StateMachineBehaviours: []\n  m_Position: {x: 50, y: 50, z: 0}",
-            "m_StateMachineBehaviours:\n" + string.Concat(Enumerable.Range(1, 5).Select(i => $"  - {{fileID: {i}}}\n")) +
-            "  m_Position: {x: 50, y: 50, z: 0}") + Behaviours);
+        Edit("FX.controller", text =>
+        {
+            text = swaps.Aggregate(text, (t, p) => Swap(t, p.from, p.to));
+            // Only the state that behaves gets the behaviours.
+            var state = text.Split(new[] { "--- " }, StringSplitOptions.None).Single(part => part.Contains("m_Name: Behaves\n"));
+            return text.Replace(state, Swap(state, "m_StateMachineBehaviours: []", "m_StateMachineBehaviours:" +
+                string.Concat(Enumerable.Range(1, 5).Select(i => $"\n  - {{fileID: {i}}}")))) + Behaviours;
+        });
         Add("a0000000000000000000000000000001", "Parameters.asset", Head + Script(11400000, 0, Parameters) + ParameterFields);
         Add("a0000000000000000000000000000002", "Menu.asset", Head + Script(11400000, 0, Menu) + MenuFields);
         Add("a0000000000000000000000000000003", "Page.asset", Head + Script(11400000, 0, Menu) + PageFields);
         Add("a0000000000000000000000000000004", "Avatar.prefab", Prefab(Guid("Body.asset"), Guid("Body.mat"), Guid("FX.controller")));
         return assets;
+    }
+
+    /// A second layer whose states play what the SDK has: two clips, its prone tree, and behind its left hand's mask. One
+    /// tree also has a clip of a guid that nobody knows. Gives each placeholder's file and the guid to name instead.
+    static List<(string file, string to)> SdkStates(AnimatorController fx)
+    {
+        var swaps = new List<(string, string)>();
+        T Placeholder<T>(T asset, string file, string guid) where T : UnityEngine.Object
+        {
+            AssetDatabase.CreateAsset(asset, $"{Folder}/{file}");
+            swaps.Add(($"{Folder}/{file}", guid));
+            return asset;
+        }
+        var walk = Placeholder(new AnimationClip(), "Walk.anim", "37dab4a2c63deb643bc9de4da0d212ed");
+        var wave = Placeholder(new AnimationClip(), "Wave.anim", "60873c431a64a744d87a5ad1e20bf886");
+        var nobody = Placeholder(new AnimationClip(), "Nobody.anim", "deadbeefdeadbeefdeadbeefdeadbeef");
+        var prone = Placeholder(new BlendTree(), "Prone.asset", "667633d86ecc9c0408e81156d77d9a83");
+        var mask = Placeholder(new AvatarMask(), "Left.mask", "7ff0199655202a04eb175de45a6e078a");
+        fx.AddLayer("Sdk");
+        var layers = fx.layers;
+        layers[1].avatarMask = mask;
+        fx.layers = layers;
+        var machine = layers[1].stateMachine;
+        machine.AddState("Walk").motion = walk;
+        machine.AddState("Wave").motion = wave;
+        machine.AddState("Prone").motion = prone;
+        var tree = new BlendTree { name = "Unknown", blendParameter = "Wave", hideFlags = HideFlags.HideInHierarchy };
+        AssetDatabase.AddObjectToAsset(tree, fx);
+        tree.AddChild(nobody);
+        tree.AddChild(walk);
+        machine.AddState("Unknown").motion = tree;
+        return swaps;
     }
 
     static string Swap(string text, string from, string to) =>
@@ -447,10 +492,10 @@ public static class StandInCase
             entries[Text(at, 100)] = tar.Skip(at + 512).Take(size).ToArray();
             at += 512 + (size + 511) / 512 * 512;
         }
-        Directory.CreateDirectory(Folder);
         foreach (var guid in entries.Keys.Select(k => k.Split('/')[0]).Distinct())
         {
             var file = Encoding.UTF8.GetString(entries[guid + "/pathname"]);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
             File.WriteAllBytes(file, entries[guid + "/asset"]);
             File.WriteAllBytes(file + ".meta", entries[guid + "/asset.meta"]);
         }

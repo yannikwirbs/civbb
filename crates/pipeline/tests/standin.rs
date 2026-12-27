@@ -4,7 +4,9 @@
 use std::path::Path;
 
 use civbb_format::Document;
-use civbb_format::animator::{Action, EntryOp, PartSource, PosePart, PoseSource, Remap};
+use civbb_format::animator::{
+    Action, BlendTreeKind, BodyPart, EntryOp, Layer, Motion, PartSource, PosePart, PoseSource, Remap,
+};
 use civbb_format::constraint::{ConstraintKind, ConstraintOptions};
 use civbb_format::dynamics::{
     ContactShape, Graded, ImmobileType, Integration, Limit, MultiChild, ReceiverKind, Shape, Touch, Version,
@@ -117,9 +119,7 @@ fn the_menu_has_every_type_of_control() {
 fn state_behaviours_become_actions() {
     let a = exported().avatar;
     let animator = a.animator.as_ref().expect("an animator");
-    let [layer] = &animator.layers[..] else {
-        panic!("{} layers", animator.layers.len());
-    };
+    let layer = animator.layers.iter().find(|l| l.name == "Base Layer").expect("the layer");
     assert_eq!(animator.groups[layer.group as usize].name, "FX");
     let action = animator
         .groups
@@ -177,6 +177,69 @@ fn state_behaviours_become_actions() {
         },
     ];
     assert_eq!(layer.state_machine.states[0].actions, expected);
+}
+
+/// The layer whose states play the SDK's own assets.
+fn sdk_layer(a: &Document) -> &Layer {
+    let layers = &a.animator.as_ref().expect("an animator").layers;
+    layers.iter().find(|l| l.name == "Sdk").expect("the layer")
+}
+
+fn motion<'a>(a: &'a Document, state: &str) -> &'a Motion {
+    let states = &sdk_layer(a).state_machine.states;
+    let state = states.iter().find(|s| s.name == state).expect("the state");
+    state.motion.as_ref().expect("a motion")
+}
+
+/// The name of a motion's clip, which has no keys.
+fn empty_clip<'a>(a: &'a Document, motion: &Motion) -> &'a str {
+    let Motion::Clip { clip } = motion else {
+        panic!("{motion:?}");
+    };
+    let clip = &a.clips[*clip as usize];
+    assert!(clip.curves.is_empty(), "{}", clip.name);
+    &clip.name
+}
+
+#[test]
+fn sdk_clips_keep_their_names() {
+    let a = exported().avatar;
+    assert_eq!(empty_clip(&a, motion(&a, "Walk")), "proxy_walk_forward");
+    assert_eq!(empty_clip(&a, motion(&a, "Wave")), "proxy_stand_wave");
+    let Motion::BlendTree(tree) = motion(&a, "Unknown") else {
+        panic!("a tree");
+    };
+    let names: Vec<_> = tree.children.iter().map(|c| empty_clip(&a, &c.motion)).collect();
+    assert_eq!(names, ["(none)", "proxy_walk_forward"]);
+}
+
+#[test]
+fn an_sdk_blend_tree_becomes_ours() {
+    let a = exported().avatar;
+    let Motion::BlendTree(tree) = motion(&a, "Prone") else {
+        panic!("a tree");
+    };
+    assert!(matches!(tree.kind, BlendTreeKind::FreeformDirectional2D { .. }), "{:?}", tree.kind);
+    let got: Vec<_> = (tree.children.iter())
+        .map(|c| (empty_clip(&a, &c.motion), c.position, c.time_scale, c.mirror))
+        .collect();
+    // The exporter mirrors X in the avatar's space, not in a tree's.
+    let [still, forward, right] = ["still", "forward", "right"].map(|n| format!("proxy_low_crawl_{n}"));
+    let expected = [
+        (&*still, [0.0, 0.0], 1.0, false),
+        (&*forward, [0.0, 0.5], 1.0, false),
+        (&*forward, [0.0, -0.5], -1.0, false),
+        (&*right, [0.5, 0.0], 1.0, false),
+        (&*right, [-0.5, 0.0], 1.0, true),
+    ];
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn sdk_masks_name_their_fingers() {
+    let a = exported().avatar;
+    let mask = sdk_layer(&a).mask.as_ref().expect("a mask");
+    assert_eq!(mask.body_parts, [BodyPart::LeftFingers]);
 }
 
 #[test]

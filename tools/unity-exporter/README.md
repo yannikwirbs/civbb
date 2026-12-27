@@ -8,6 +8,7 @@ links no VRChat SDK code.
 - `Editor/UnityPackage.cs`: lists a `.unitypackage`'s asset paths so the import step can refuse packages with code.
 - `Editor/StandInPackage.cs`: without the VRChat SDK, the import takes a copy of the package whose VRChat components are our
   stand-ins (ADR 0258).
+- `Editor/SdkAssets.cs`: the SDK's clips (empty), blend trees (ours) and masks that such a copy gets added (ADR 0259).
 - `Runtime/`: the stand-ins, classes with VRChat's serialized field names and no behaviour, each marked with the name of the
   class it stands for.
 - `Editor/Glb.cs`: the GLB writer: nodes, meshes, skins, morph targets, materials with their saved properties as
@@ -32,8 +33,8 @@ links no VRChat SDK code.
 Status: runs without the VRChat SDK on Unity 6000.3.28f1 and 2022.3.22f1, and with it (3.10.6) on 2022.3.22f1. All humanoid
 prefabs of the 11 local avatar packages export with the SDK; meshes, triangles, shapes, joints and bind poses match the Blender
 conversions in `corpus/local/glb/` (comparison on #36). Without the SDK, VRChat components export too when the package came in
-through `Batch.Import` (ADR 0258; compared with the SDK's export on one avatar), except what the SDK itself has: its
-`proxy_*` clips, blend trees and masks are empty, and there are no standard colliders. Each export logs what it skipped.
+through `Batch.Import` (ADR 0258; compared with the SDK's export on one avatar), except that there are no standard
+colliders. Its `proxy_*` clips and masks are there by name, its three blend trees as ours (ADR 0259). Each export logs what it skipped.
 
 ## Install
 

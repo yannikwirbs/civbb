@@ -19,8 +19,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   restored); normal maps in those formats are still skipped.
 - Without the SDK (#217, ADR 0258): `Batch.Import` imports a rewritten copy of the package (`Editor/StandInPackage.cs`: script references whose fileID is
   the MD4 rule's for a class we know now name ours), and `Runtime/` has those classes with VRChat's simple and field names; `VrcExport.TypeName` gives
-  the name each stands for. Compared on Yumeka: the same `X_*` but for what the SDK itself holds, its `proxy_*` clips, blend trees and masks (empty), and
-  the standard colliders (none). Test: `StandInCase.Record` (`tools/unity-truth`) makes `standin.glb`, `crates/pipeline/tests/standin.rs` checks it. No avatar
+  the name each stands for. The rewriting also adds the SDK's `proxy_*` clips (empty), three blend trees (ours) and three masks that the package refers to
+  (`Editor/SdkAssets.cs`, ADR 0259). The standard colliders are none yet. Test: `StandInCase.Record` (`tools/unity-truth`) makes `standin.glb`, `crates/pipeline/tests/standin.rs` checks it. No avatar
   at hand has contacts, locomotion control, play audio, or Parent, Aim or LookAt constraints.
 - Audio (ADR 0162): `AudioExport.cs` writes AudioSources and every clip they or a play audio behaviour use as `X_audio`,
   16-bit WAV in buffer views. Clips are reimported as PCM for the read, then their `.meta` is put back byte for byte. Missing

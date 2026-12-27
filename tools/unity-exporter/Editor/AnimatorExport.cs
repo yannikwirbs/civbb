@@ -14,9 +14,14 @@ namespace Civbb.Exporter
 {
     static class AnimatorExport
     {
-        /// Assets of the VRChat SDK (its default controllers and proxy clips) are referenced, never copied (ADR 0042).
-        public static bool SdkAsset(UnityEngine.Object o) =>
-            o != null && AssetDatabase.GetAssetPath(o).StartsWith("Packages/com.vrchat.", StringComparison.Ordinal);
+        /// Assets of the VRChat SDK (its default controllers and proxy clips) are referenced, never copied (ADR 0042), and so
+        /// are those that stand in for them without it (ADR 0259).
+        public static bool SdkAsset(UnityEngine.Object o)
+        {
+            var path = o != null ? AssetDatabase.GetAssetPath(o) : "";
+            return path.StartsWith("Packages/com.vrchat.", StringComparison.Ordinal) ||
+                path.StartsWith(SdkAssets.Folder, StringComparison.Ordinal);
+        }
 
         /// The extension JSON (null without layers), a report fragment and the components clips switch on, by path and type.
         /// A null path leaves its group empty. `skip` counts what is left out.

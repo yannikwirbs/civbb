@@ -1,6 +1,7 @@
 // Writes a copy of a .unitypackage whose references to VRChat's script classes point to our stand-ins (ADR 0258), so
 // that a project without the SDK reads the components. The classes are found by Unity's public rule for the fileID of a
-// class in a DLL, whatever DLL guid the package names.
+// class in a DLL, whatever DLL guid the package names. The SDK's own assets that the package refers to are added to it
+// (`SdkAssets`, ADR 0259).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -22,6 +23,8 @@ namespace Civbb.Exporter
         /// A reference to a class in a DLL. Unity breaks long flow mappings over lines after a comma.
         static readonly Regex Script = new Regex(@"\{fileID:\s+(-?\d+),\s+guid:\s+[0-9a-fA-F]{32},\s+type:\s+3\}", RegexOptions.CultureInvariant);
 
+        static readonly Regex Reference = new Regex(@"guid:\s+([0-9a-f]{32})", RegexOptions.CultureInvariant);
+
         /// Whether the project has the SDK, so that its own classes read the components.
         public static bool HasSdk()
         {
@@ -40,7 +43,21 @@ namespace Civbb.Exporter
         {
             var guids = Guids();
             var copy = Path.GetFullPath(FileUtil.GetUniqueTempPathInProject() + ".unitypackage");
-            int references = 0;
+            int references = 0, added = 0;
+            var own = new HashSet<string>();
+            var needed = new SortedSet<string>(StringComparer.Ordinal);
+            // A tree refers to clips in turn.
+            void Want(string text)
+            {
+                foreach (Match m in Reference.Matches(text))
+                {
+                    var guid = m.Groups[1].Value;
+                    if (SdkAssets.Knows(guid) && needed.Add(guid))
+                    {
+                        Want(SdkAssets.Asset(guid).text);
+                    }
+                }
+            }
             using (var from = new GZipStream(File.OpenRead(path), CompressionMode.Decompress))
             using (var to = new GZipStream(File.Create(copy), System.IO.Compression.CompressionLevel.Fastest))
             {
@@ -54,7 +71,9 @@ namespace Civbb.Exporter
                     {
                         throw new InvalidDataException("truncated package");
                     }
-                    if ((type != '0' && type != '\0') || !UnityPackage.Field(header, 0, 100).EndsWith("/asset") || !IsYaml(start))
+                    var name = UnityPackage.Field(header, 0, 100);
+                    own.Add((name.StartsWith("./") ? name.Substring(2) : name).Split('/')[0]);
+                    if ((type != '0' && type != '\0') || !name.EndsWith("/asset") || !IsYaml(start))
                     {
                         to.Write(header, 0, 512);
                         to.Write(start, 0, start.Length);
@@ -79,15 +98,24 @@ namespace Civbb.Exporter
                         references++;
                         return $"{{fileID: 11500000, guid: {guid}, type: 3}}";
                     });
-                    var bytes = latin.GetBytes(text);
-                    Resize(header, bytes.Length);
-                    to.Write(header, 0, 512);
-                    to.Write(bytes, 0, bytes.Length);
-                    to.Write(new byte[511], 0, (512 - bytes.Length % 512) % 512);
+                    Want(text);
+                    Entry(to, header, latin.GetBytes(text));
+                }
+                foreach (var guid in needed)
+                {
+                    if (own.Contains(guid))
+                    {
+                        continue;
+                    }
+                    var (file, text, meta) = SdkAssets.Asset(guid);
+                    Add(to, guid + "/asset", text);
+                    Add(to, guid + "/asset.meta", meta);
+                    Add(to, guid + "/pathname", file);
+                    added++;
                 }
                 to.Write(new byte[1024], 0, 1024);
             }
-            Debug.Log($"CIVBB rewrote {references} script references of {path} to stand-ins");
+            Debug.Log($"CIVBB rewrote {references} script references of {path} to stand-ins and added {added} SDK assets");
             return copy;
         }
 
@@ -95,6 +123,23 @@ namespace Civbb.Exporter
         {
             int at = start.Length > 2 && start[0] == 0xef && start[1] == 0xbb && start[2] == 0xbf ? 3 : 0;
             return start.Length >= at + 5 && Encoding.ASCII.GetString(start, at, 5) == "%YAML";
+        }
+
+        /// A file of a tar archive: its header, given the size, and its bytes.
+        static void Entry(Stream to, byte[] header, byte[] body)
+        {
+            Resize(header, body.Length);
+            to.Write(header, 0, 512);
+            to.Write(body, 0, body.Length);
+            to.Write(new byte[511], 0, (512 - body.Length % 512) % 512);
+        }
+
+        static void Add(Stream to, string name, string text)
+        {
+            var header = new byte[512];
+            Encoding.ASCII.GetBytes(name).CopyTo(header, 0);
+            header[156] = (byte)'0';
+            Entry(to, header, Encoding.UTF8.GetBytes(text));
         }
 
         /// Puts a new size and the checksum that goes with it into a tar header.
