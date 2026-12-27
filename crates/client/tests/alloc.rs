@@ -401,10 +401,9 @@ fn noticing_what_is_set_does_not_allocate_after_warm_up() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
-/// Names over players that stand and walk (ADR 0247). The islands of remote players are looked after between frames at the
-/// cost of some allocations whatever is shown, so frames with names are held against frames without.
+/// Players of a network that stand and walk (#331), with names over them (ADR 0247) and without.
 #[test]
-fn nameplates_do_not_allocate_after_warm_up() {
+fn remote_players_and_their_names_do_not_allocate_after_warm_up() {
     let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
     let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
     runtime.extract_to_snapshot();
@@ -456,6 +455,6 @@ fn nameplates_do_not_allocate_after_warm_up() {
         counts[counts.len() / 2]
     };
     frames(true);
-    let without = frames(false);
-    assert_eq!(frames(true), without, "heap allocations in a frame with names");
+    assert_eq!(frames(false), 0, "heap allocations in a frame without names");
+    assert_eq!(frames(true), 0, "heap allocations in a frame with names");
 }

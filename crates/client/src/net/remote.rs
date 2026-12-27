@@ -51,7 +51,20 @@ pub struct Library {
     pub(crate) wished: Option<AvatarId>,
     load: Option<Loader>,
     placeholder: Handle,
+    scratch: Scratch,
 }
+
+/// What [`sync`] gathers each frame, kept so that it allocates nothing.
+#[derive(Default)]
+struct Scratch {
+    /// Who is to have an island, by number: which avatar it shows, where it starts, and the island there is with what it shows.
+    players: Vec<(PlayerId, Option<AvatarId>, Origin, Option<Existing>)>,
+    gone: Vec<Entity>,
+    query: Option<QueryState<(Entity, &'static RemotePlayer)>>,
+}
+
+/// An island and the avatar that it shows.
+type Existing = (Entity, Option<AvatarId>);
 
 impl Library {
     /// A library showing `placeholder` for avatars it cannot find, finding others with `load`.
@@ -64,6 +77,7 @@ impl Library {
             wished: None,
             load,
             placeholder,
+            scratch: Scratch::default(),
         }
     }
 
@@ -165,32 +179,31 @@ pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
     };
     // Who is unseen has no island, so nothing of theirs loads; a hidden avatar is the placeholder's.
     let safety = runtime.world.get_resource::<Safety>();
-    let players: Vec<(PlayerId, Option<AvatarId>, Origin)> = (net.players.iter())
+    let mut scratch = std::mem::take(&mut library.scratch);
+    let Scratch { players, gone, query } = &mut scratch;
+    players.clear();
+    let wanted = (net.players.iter())
         .filter(|&(&p, _)| !safety.is_some_and(|s| s.unseen(p)))
         .filter_map(|(&p, r)| {
             let avatar = r.avatar.filter(|_| !safety.is_some_and(|s| s.hides(r.who)));
-            Some((p, avatar, origin(r.buffer.newest()?, 0.0)))
-        })
-        .collect();
+            Some((p, avatar, origin(r.buffer.newest()?, 0.0), None))
+        });
+    players.extend(wanted);
     library.tidy();
-    library.forget(players.len(), |id| players.iter().any(|(_, a, _)| *a == Some(id)));
-    let mut have: HashMap<PlayerId, (Entity, Option<AvatarId>)> = HashMap::new();
-    let mut gone = Vec::new();
-    let mut query = runtime.world.query::<(Entity, &RemotePlayer)>();
+    library.forget(players.len(), |id| players.iter().any(|(_, a, ..)| *a == Some(id)));
+    let query = query.get_or_insert_with(|| runtime.world.query());
     for (e, r) in query.iter(&runtime.world) {
-        if players.binary_search_by_key(&r.player, |(p, ..)| *p).is_ok() {
-            have.insert(r.player, (e, r.avatar));
-        } else {
-            gone.push(e);
+        match players.binary_search_by_key(&r.player, |(p, ..)| *p) {
+            Ok(i) => players[i].3 = Some((e, r.avatar)),
+            Err(_) => gone.push(e),
         }
     }
-    for e in gone {
+    for e in gone.drain(..) {
         runtime.despawn(e);
     }
-    for (player, avatar, origin) in players {
+    for (player, avatar, origin, existing) in players.drain(..) {
         let found = avatar.and_then(|a| library.get(a).map(|p| (a, p)));
         let shown = found.as_ref().map(|(a, _)| *a);
-        let existing = have.get(&player).copied();
         if existing.is_some_and(|(_, a)| a == shown) {
             continue;
         }
@@ -202,6 +215,7 @@ pub(crate) fn sync(runtime: &mut Runtime, library: &mut Library) {
         let e = runtime.spawn_package(&package, id, false, origin);
         (runtime.world.entity_mut(e)).insert(RemotePlayer { player, avatar: shown });
     }
+    library.scratch = scratch;
 }
 
 /// The system of `NetworkApply` after the network's: drives every remote island from its player's jitter buffer at
