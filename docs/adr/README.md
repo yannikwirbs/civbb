@@ -134,3 +134,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0250 adds to 0108 (point 4): emotes for the SDK's empty clips, generated from key poses.
 - 0251 adds to 0178: a node also limits the connections of one address, after every address was validated by a Retry.
 - 0253 adds to 0217 and 0131: view effects of toy-box items are one pass between the scene and the UI.
+- 0252 adds to 0221 and 0029: textures are unpacked in parallel, and what was transcoded is kept in the cache folder.

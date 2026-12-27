@@ -48,3 +48,5 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   zip with the last one is out (#313, ADR 0181).
 - A test that opens more than 32 connections at once from 127.0.0.1, or more than one a second after that, sets `Limits::connections_per_address` (ADR 0251); otherwise
   it fails with `handshake: ConnectionClosed(CONNECTION_REFUSED)`.
+- A test that makes a `Link` without a certificate gets `Event::Ended` some time later, which clears `Network::players`: wait for `Status::Ended` before adding any, as
+  `with_menu` in `client/tests/voice_controls.rs` does (failed only on a busy PC, session 78).
