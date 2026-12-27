@@ -9,6 +9,7 @@ mod congestion;
 mod connection;
 pub mod dev;
 mod door;
+mod dressing;
 mod instance;
 mod interest;
 pub mod items;

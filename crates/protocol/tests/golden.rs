@@ -112,6 +112,22 @@ fn client_controls() -> Vec<(ClientControl, &'static str)> {
             }),
             "07 06 0201 06 01fe03 fc0580 7f",
         ),
+        (asks(Request::AskToDress { who: PlayerId(0x0304) }), "07 07 0403"),
+        (
+            asks(Request::MayDress {
+                who: PlayerId(0x0304),
+                may: true,
+            }),
+            "07 08 0403 01",
+        ),
+        (
+            asks(Request::Dress {
+                thing: THING,
+                who: PlayerId(0x0304),
+                part: Part::Hips,
+            }),
+            "07 09 0201 0403 06",
+        ),
     ]
 }
 
@@ -271,6 +287,15 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
         ),
         (ServerControl::Muted { muted: true }, "0b 01"),
         (ServerControl::Muted { muted: false }, "0b 00"),
+        (
+            ServerControl::Dressing {
+                who: PlayerId(0x0304),
+                asks: true,
+                lets: false,
+                may: true,
+            },
+            "0c 0403 01 00 01",
+        ),
     ]
 }
 
@@ -440,6 +465,7 @@ const WIRE: &[(u16, u64)] = &[
     (5, 0x8476_cd05_3edd_6ea6),
     (6, 0x77a3_0529_6f3a_2487),
     (7, 0xb047_331c_d297_4dc3),
+    (8, 0x9e5b_dfab_672c_f79e),
 ];
 
 /// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
@@ -630,6 +656,15 @@ fn non_canonical_and_unknown_bytes_fail() {
     );
     assert_eq!(ServerControl::decode(&hex("08 02 00")), Err(Error::Invalid("host")));
     assert_eq!(ServerControl::decode(&hex("0b 02")), Err(Error::Invalid("muted")));
+    assert_eq!(ClientControl::decode(&hex("07 08 0403 02")), Err(Error::Invalid("may")));
+    for (flags, what) in [("02 00 00", "asks"), ("00 02 00", "lets"), ("00 00 02", "may")] {
+        let bytes = [hex("0c 0403"), hex(flags)].concat();
+        assert_eq!(ServerControl::decode(&bytes), Err(Error::Invalid(what)));
+    }
+    assert_eq!(
+        ClientControl::decode(&hex("07 09 0201 0403 07")),
+        Err(Error::UnknownTag { what: "part", tag: 7 })
+    );
     assert_eq!(
         ServerControl::decode(&hex("09 01 0201 03 0500 04")),
         Err(Error::UnknownTag { what: "spot", tag: 4 })

@@ -183,17 +183,25 @@ impl Table {
             self.changed.extend(changed);
             return Ok(());
         }
-        Err(match *request {
+        Err(self.truth(request))
+    }
+
+    /// What who asked for something refused is told.
+    pub fn truth(&self, request: &Request) -> Change {
+        match *request {
             Request::Take { thing, .. }
             | Request::PutDown { thing, .. }
             | Request::PutAway { thing }
-            | Request::Wear { thing, .. } => {
+            | Request::Wear { thing, .. }
+            | Request::Dress { thing, .. } => {
                 let mut ids = self.changed.clone();
                 ids.insert(thing);
                 self.about(ids)
             }
-            Request::Spawn { .. } | Request::Clear => Change::default(),
-        })
+            Request::Spawn { .. } | Request::Clear | Request::AskToDress { .. } | Request::MayDress { .. } => {
+                Change::default()
+            }
+        }
     }
 
     /// [`Table::ask`]: what changed, `None` if refused. Every check comes before the first change.
@@ -299,7 +307,7 @@ impl Table {
             }
             Request::Clear if host => Some(std::mem::take(&mut self.things).into_keys().collect()),
             Request::Clear => None,
-            // What one has already, so nobody dresses another.
+            // What one has already: only [`Request::Dress`] puts anything onto another.
             Request::Wear { thing, part, adjust } => {
                 let taken = |(&id, t): (&ThingId, &Entry)| id != thing && t.at.wears(who, part);
                 if self.things.get(&thing)?.at.with() != Some(who) || self.things.iter().any(taken) {
@@ -308,6 +316,21 @@ impl Table {
                 self.things.get_mut(&thing)?.at = At::Worn { by: who, part, adjust };
                 Some(vec![thing])
             }
+            // Whether `on` lets `who` is for the caller to check (ADR 0244).
+            Request::Dress { thing, who: on, part } => {
+                let At::Held { hold, waits: None } = self.things.get(&thing)?.at else {
+                    return None;
+                };
+                let taken = self.things.values().any(|t| t.at.wears(on, part));
+                if hold.by != who || on == who || !meets(who, on) || taken {
+                    return None;
+                }
+                let adjust = Adjust::default();
+                self.things.get_mut(&thing)?.at = At::Worn { by: on, part, adjust };
+                Some(vec![thing])
+            }
+            // Not about things: the instance's [`crate::dressing`].
+            Request::AskToDress { .. } | Request::MayDress { .. } => None,
         }
     }
 
@@ -624,6 +647,37 @@ mod tests {
     }
 
     #[test]
+    fn a_thing_goes_onto_another_only_from_ones_own_hand_onto_a_free_part() {
+        let mut r = Room::new();
+        let [hat, other] = [r.spawn(A), r.spawn(A)];
+        let dress = |r: &mut Room, who, thing, on| {
+            let part = Part::Head;
+            r.ask(who, Request::Dress { thing, who: on, part })
+        };
+        assert!(dress(&mut r, A, hat, B).is_err(), "it lies there");
+        r.take(A, hat, LEFT).expect("lies there");
+        assert!(dress(&mut r, C, hat, B).is_err(), "it is in A's hand");
+        assert!(dress(&mut r, A, hat, A).is_err(), "that is wearing it");
+        assert!(dress(&mut r, A, hat, NOWHERE).is_err(), "nowhere");
+        r.stands.insert(B, stand(100.0, 1500));
+        assert!(dress(&mut r, A, hat, B).is_err(), "too far");
+        r.stands.insert(B, stand(1.0, 1500));
+        r.take(C, hat, LEFT).expect("waits");
+        assert!(dress(&mut r, A, hat, B).is_err(), "C waits for it");
+        r.put(C, hat).expect("gives up");
+        let change = dress(&mut r, A, hat, B).expect("onto B");
+        let (part, adjust) = (Part::Head, Adjust::default());
+        assert_eq!(change.things[0].spot, Spot::Worn { by: B, part, adjust });
+        r.take(A, other, LEFT).expect("the hand is free");
+        assert!(dress(&mut r, A, other, B).is_err(), "there is a hat");
+
+        // The wearer's to take off and to dial, the owner's to put away.
+        assert!(r.take(A, hat, RIGHT).is_err() && r.put(A, hat).is_err() && r.wear(A, hat, Part::Back).is_err());
+        r.wear(B, hat, Part::Back).expect("B's to wear");
+        r.ask(A, Request::PutAway { thing: hat }).expect("A's own");
+    }
+
+    #[test]
     fn who_leaves_takes_off_what_others_own_and_leaves_them_what_they_wear() {
         let mut r = Room::new();
         let [lent, own, given] = [r.spawn(B), r.spawn(A), r.spawn(A)];
@@ -833,10 +887,15 @@ mod tests {
                 2 => _ = known.insert(who, r.table.all().things.into_iter().map(|t| (t.id, t)).collect()),
                 3..20 => _ = stands.insert(who, stand(roll(8) as f32, 1500)),
                 n => {
-                    let request = match n % 9 {
+                    let request = match n % 10 {
                         0 => Request::Spawn { item: 1, place },
                         1 => Request::PutAway { thing },
                         2 | 3 => Request::PutDown { thing, place },
+                        9 => Request::Dress {
+                            thing,
+                            who: PlayerId(1 + roll(4) as u16),
+                            part: Part::ALL[roll(3) as usize],
+                        },
                         4 => Request::Wear {
                             thing,
                             part: Part::ALL[roll(3) as usize],

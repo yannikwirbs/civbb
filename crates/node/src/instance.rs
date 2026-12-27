@@ -16,6 +16,7 @@ use civbb_protocol::{
 };
 use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
+use crate::dressing::Leaves;
 use crate::interest::{Rate, TICK};
 use crate::manager::Seats;
 use crate::metrics::Metrics;
@@ -361,7 +362,14 @@ fn stand(players: &BTreeMap<PlayerId, Player>, id: PlayerId) -> Option<Stand> {
 }
 
 /// Takes a player out and tells the others; `None` if it is not there.
-fn remove(players: &mut BTreeMap<PlayerId, Player>, table: &mut Table, player: PlayerId) -> Option<Player> {
+fn remove(
+    players: &mut BTreeMap<PlayerId, Player>,
+    table: &mut Table,
+    leaves: &mut Leaves,
+    player: PlayerId,
+) -> Option<Player> {
+    // First: the table knows nothing of who has sent no pose.
+    leaves.leave(player);
     table.leave(player, |id| stand(players, id));
     let gone = players.remove(&player)?;
     let news = table.news();
@@ -385,6 +393,7 @@ pub async fn run(
 ) {
     let counters = &metrics.dropped;
     let mut table = Table::new(rules.items.len());
+    let mut leaves = Leaves::default();
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let (mut next, mut joins) = (0u16, 0u64);
     let start = tokio::time::Instant::now();
@@ -536,6 +545,12 @@ pub async fn run(
                     });
                 }
                 player.tell_change(&table.all());
+                // A seat that comes back knows again what it and the others let each other do.
+                for &other in players.keys() {
+                    if let Some(m) = leaves.between(you, other) {
+                        player.tell(m);
+                    }
+                }
                 players.insert(you, player);
                 count.store(players.len(), Relaxed);
                 let _ = reply.send(Ok(Seat {
@@ -642,8 +657,28 @@ pub async fn run(
                 let Some(host) = sits(&mut players, seat).map(|p| p.hosts()) else {
                     continue;
                 };
-                if let Err(truth) = table.ask(seat.player, host, &request, |id| stand(&players, id)) {
-                    players[&seat.player].tell_change(&truth);
+                let me = seat.player;
+                match request {
+                    Request::AskToDress { who } | Request::MayDress { who, .. } => {
+                        let changed = who != me
+                            && players.contains_key(&who)
+                            && match request {
+                                Request::MayDress { may, .. } => leaves.let_(who, me, may),
+                                _ => leaves.ask(me, who),
+                            };
+                        if changed {
+                            players[&me].tell(leaves.state(me, who));
+                            players[&who].tell(leaves.state(who, me));
+                        }
+                    }
+                    Request::Dress { who, .. } if !leaves.may(me, who) => {
+                        players[&me].tell_change(&table.truth(&request));
+                    }
+                    _ => {
+                        if let Err(truth) = table.ask(me, host, &request, |id| stand(&players, id)) {
+                            players[&me].tell_change(&truth);
+                        }
+                    }
                 }
             }
             Event::Mute { changes, accounts } => {
@@ -673,7 +708,7 @@ pub async fn run(
             }
             Event::Leave { seat } => {
                 if sits(&mut players, seat).is_some() {
-                    remove(&mut players, &mut table, seat.player);
+                    remove(&mut players, &mut table, &mut leaves, seat.player);
                     count.store(players.len(), Relaxed);
                 }
             }
@@ -682,7 +717,7 @@ pub async fn run(
                     .iter()
                     .find(|(_, p)| p.account == Some(account))
                     .map(|(&id, _)| id);
-                if let Some(p) = there.and_then(|id| remove(&mut players, &mut table, id)) {
+                if let Some(p) = there.and_then(|id| remove(&mut players, &mut table, &mut leaves, id)) {
                     count.store(players.len(), Relaxed);
                     // Its connection says so and ends. If that is lost already, nobody comes back to the seat.
                     let _ = p.over.send(Refusal::Token);

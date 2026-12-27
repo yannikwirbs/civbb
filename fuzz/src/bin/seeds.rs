@@ -111,10 +111,14 @@ fn main() {
         asks(Request::PutAway { thing }),
         asks(Request::Clear),
         asks(Request::Wear { thing, part, adjust }),
+        asks(Request::AskToDress { who: PlayerId(2) }),
+        asks(Request::MayDress { who: PlayerId(2), may: true }),
+        asks(Request::Dress { thing, who: PlayerId(2), part }),
         ServerControl::Items { host: true, items: vec![Item { package: [0x5a; 32], name: "Cup".into() }] }.encode(),
         ServerControl::Things { things: vec![lying, held, worn] }.encode(),
         ServerControl::ThingsGone { things: vec![thing] }.encode(),
         ServerControl::Muted { muted: true }.encode(),
+        ServerControl::Dressing { who: PlayerId(2), asks: true, lets: false, may: true }.encode(),
     ];
     for (i, m) in messages.iter().enumerate() {
         write("protocol_decode", &format!("message-{i}.bin"), m);

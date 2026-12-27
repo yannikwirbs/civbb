@@ -78,6 +78,8 @@ impl Alone {
                     t.spot = Spot::Worn { by: ME, part, adjust };
                 }
             }
+            // Nobody else is there to ask or to dress.
+            Request::AskToDress { .. } | Request::MayDress { .. } | Request::Dress { .. } => {}
         }
     }
 }

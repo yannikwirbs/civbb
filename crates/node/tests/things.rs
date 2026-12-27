@@ -27,7 +27,7 @@ fn items(n: usize) -> Vec<Item> {
     (0..n).map(item).collect()
 }
 
-fn node(n: usize) -> Node {
+pub fn node(n: usize) -> Node {
     Node::start(Config {
         listen: "127.0.0.1:0".parse().expect("address"),
         instances: vec![InstanceId(1)],
@@ -37,14 +37,14 @@ fn node(n: usize) -> Node {
     .expect("node starts")
 }
 
-fn place(x: f32) -> Place {
+pub fn place(x: f32) -> Place {
     Place {
         pos: Pose::root_from_metres([x, 0.0, 0.0]),
         rot: 5,
     }
 }
 
-const GRIP: Grip = Grip {
+pub const GRIP: Grip = Grip {
     hand: Hand::Right,
     offset: Goal {
         pos: Point([10, -20, 30]),
@@ -52,16 +52,16 @@ const GRIP: Grip = Grip {
     },
 };
 
-fn held(by: PlayerId, waits: Option<PlayerId>) -> Spot {
+pub fn held(by: PlayerId, waits: Option<PlayerId>) -> Spot {
     Spot::Held { by, grip: GRIP, waits }
 }
 
-async fn ask(c: &mut Client, request: Request) {
+pub async fn ask(c: &mut Client, request: Request) {
     c.send(ClientControl::Thing { request }).await;
 }
 
 /// The next message about things; players may come and go meanwhile.
-async fn things(c: &mut Client) -> Vec<Thing> {
+pub async fn things(c: &mut Client) -> Vec<Thing> {
     loop {
         match c.next().await {
             Some(ServerControl::Things { things }) => return things,
@@ -72,14 +72,14 @@ async fn things(c: &mut Client) -> Vec<Thing> {
 }
 
 /// The next message about things, which is about one.
-async fn thing(c: &mut Client) -> Thing {
+pub async fn thing(c: &mut Client) -> Thing {
     let all = things(c).await;
     assert_eq!(all.len(), 1, "{all:?}");
     all[0]
 }
 
 /// Says where `c` stands, at `x`.
-async fn stands(c: &Client, x: f32) {
+pub async fn stands(c: &Client, x: f32) {
     let pose = Pose {
         root: Pose::root_from_metres([x, 0.0, 0.0]),
         ..Pose::default()
@@ -88,7 +88,7 @@ async fn stands(c: &Client, x: f32) {
 }
 
 /// Reads the join snapshot up to the items.
-async fn snapshot(c: &mut Client, players: usize, n: usize) {
+pub async fn snapshot(c: &mut Client, players: usize, n: usize) {
     for _ in 0..players {
         let m = c.next().await;
         assert!(matches!(m, Some(ServerControl::PlayerJoined { .. })), "{m:?}");

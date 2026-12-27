@@ -186,6 +186,27 @@ pub enum Request {
         /// How.
         adjust: Adjust,
     },
+    /// Ask another player's leave to put things on it (ADR 0244).
+    AskToDress {
+        /// Whom.
+        who: PlayerId,
+    },
+    /// Let another player put things on the sender, or no more; also the answer to its question.
+    MayDress {
+        /// Whom.
+        who: PlayerId,
+        /// Whether it may.
+        may: bool,
+    },
+    /// Put what the sender holds onto another player who lets it, sitting as the item does.
+    Dress {
+        /// Which.
+        thing: ThingId,
+        /// Onto whom.
+        who: PlayerId,
+        /// Where.
+        part: Part,
+    },
 }
 
 /// Reads a yes or no.
@@ -420,6 +441,21 @@ impl Request {
                 put_u16(out, thing.0);
                 write_worn(out, *part, *adjust);
             }
+            Request::AskToDress { who } => {
+                out.push(7);
+                put_u16(out, who.0);
+            }
+            Request::MayDress { who, may } => {
+                out.push(8);
+                put_u16(out, who.0);
+                out.push(u8::from(*may));
+            }
+            Request::Dress { thing, who, part } => {
+                out.push(9);
+                put_u16(out, thing.0);
+                put_u16(out, who.0);
+                out.push(*part as u8 + 1);
+            }
         }
     }
 
@@ -446,6 +482,18 @@ impl Request {
                 let (part, adjust) = read_worn(r)?;
                 Request::Wear { thing, part, adjust }
             }
+            7 => Request::AskToDress {
+                who: PlayerId(r.u16("player")?),
+            },
+            8 => Request::MayDress {
+                who: PlayerId(r.u16("player")?),
+                may: flag(r, "may")?,
+            },
+            9 => Request::Dress {
+                thing: ThingId::read(r)?,
+                who: PlayerId(r.u16("player")?),
+                part: Part::read(r)?,
+            },
             tag => return Err(Error::UnknownTag { what: "request", tag }),
         })
     }

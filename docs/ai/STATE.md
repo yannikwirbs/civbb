@@ -997,6 +997,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   `things.rs`, `node/tests/things.rs`. The client's side: "Things in the client" under Runtime.
   Worn (ADR 0225): `Spot::Worn {by, part, adjust}`, `Request::Wear`, one thing per `Part` and player, only from the wearer's own hand; `Adjust`
   is bounded by its encoding. It stays through a loss with a kept seat; who leaves for good drops others' things.
+  Dressing another (ADR 0244, wire 8): `node/src/dressing.rs` `Leaves` by (dresser, wearer): `AskToDress`, `MayDress`, `Dress` (checked
+  against it in `instance.rs`, the rest in `Table`: own hand, nobody waiting, free part, the two meet). A refusal or withdrawal stays for
+  the stay; `ServerControl::Dressing` tells both on a change and who joins; it ends at `remove()`, not at a lost line.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the

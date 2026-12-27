@@ -341,6 +341,18 @@ pub enum ServerControl {
         /// It is.
         muted: bool,
     },
+    /// All there is about dressing between the client and `who` (ADR 0244), from the client's side. Sent when it changes, and after
+    /// a join for every player with whom something is.
+    Dressing {
+        /// The other player.
+        who: PlayerId,
+        /// `who` asks to dress the client, which has not answered.
+        asks: bool,
+        /// `who` lets the client dress it.
+        lets: bool,
+        /// The client lets `who` dress it.
+        may: bool,
+    },
 }
 
 impl Message for ServerControl {
@@ -407,6 +419,11 @@ impl Message for ServerControl {
                 out.push(11);
                 out.push(u8::from(*muted));
             }
+            ServerControl::Dressing { who, asks, lets, may } => {
+                out.push(12);
+                put_u16(out, who.0);
+                out.extend([*asks, *lets, *may].map(u8::from));
+            }
         }
     }
 
@@ -463,6 +480,12 @@ impl Message for ServerControl {
             },
             11 => ServerControl::Muted {
                 muted: thing::flag(r, "muted")?,
+            },
+            12 => ServerControl::Dressing {
+                who: PlayerId(r.u16("player")?),
+                asks: thing::flag(r, "asks")?,
+                lets: thing::flag(r, "lets")?,
+                may: thing::flag(r, "may")?,
             },
             tag => {
                 return Err(Error::UnknownTag {

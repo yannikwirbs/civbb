@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 7
+# CIVBB network protocol, version 8
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -49,6 +49,7 @@ Every encoding is canonical: a message has exactly one byte form.
 | 9 | `Things` | `things`: varint count (at most 64) of `Thing`, see Things |
 | 10 | `ThingsGone` | `things`: varint count (at most 64) of `thing: u16` |
 | 11 | `Muted` | `muted: flag`, see Muting |
+| 12 | `Dressing` | `who: u16`, `asks: flag`, `lets: flag`, `may: flag`, see Dressing another |
 
 `avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
 bits above bit 1 fail the message.
@@ -189,13 +190,18 @@ shows something in the place of one it lacks.
 | 4 | `PutAway` | `thing: u16` | the player owns, holds or wears it |
 | 5 | `Clear` | | the player is the host |
 | 6 | `Wear` | `thing: u16`, `part`, `adjust` | the player holds or wears it, and wears nothing else on that part |
+| 7 | `AskToDress` | `who: u16` | `who` is another player who is there, and was neither asked, nor refused or allowed this |
+| 8 | `MayDress` | `who: u16`, `may: flag` | `who` is another player who is there |
+| 9 | `Dress` | `thing: u16`, `who: u16`, `part` | `who` lets the player; it holds the thing and nobody waits; `who` wears nothing on that part; one of the two reaches the other |
 
 - `Take` of a lying thing puts it into the hand; of one's own, changes the grip or the hand; of one that another holds, makes the player
   the one who waits, unless somebody else in reach does already. A hand holds one thing or waits for one: a `Take` ends what the
   hand waited for.
 - `Wear` puts on what the player has in a hand, and whoever waited for it waits no more; of what it wears already, changes the part or
-  how it sits. So nobody puts something on another or takes it off them; the owner of a worn thing can only put it away. A hand of the wearer
+  how it sits. Only `Dress` puts something on another, and nobody takes it off them; the owner of a worn thing can only put it away. A hand of the wearer
   takes it off by `Take`.
+- `Dress` puts what the player holds onto `who`, sitting as the item does (an `adjust` of all zeros). From then on it is worn by `who`
+  like anything it put on itself.
 - `PutDown` by the holder gives the thing to who waits, if they are still in reach of each other, else lays it at `place`, which the
   client finds on the ground below. By who waits, it ends the waiting; `place` means nothing then.
 - **Reach** is 6 m from the root of the player's newest pose to the thing, x eye height / 1.6 m for eye heights of 1.6 to 5 m. For a thing in
@@ -209,6 +215,15 @@ shows something in the place of one it lacks.
 - When a player leaves, what it holds goes to who waits or lies where it stood, as what it wears does; then its own things go, but those
   that others hold or wear become theirs. This is told before `PlayerLeft`. Things of a player whose seat is kept (see Seats) stay as they are.
 - The host is who connects from a loopback address.
+
+### Dressing another
+
+Nobody puts anything on another player without that player's leave (ADR 0244). `AskToDress` asks for it, and `MayDress` gives or refuses
+it, asked or not, and withdraws it. A refusal and a withdrawal stay while both players do: asking again reaches nobody. What was put on
+before a withdrawal stays. `Dressing` says all there is between the receiver and `who`: `asks` is that `who` asks to dress the receiver
+and has no answer, `lets` that `who` lets the receiver dress it, `may` that the receiver lets `who`. The node sends it to both when any of it
+changes, and after a join for every player with whom one of the three holds (a kept seat knows it again). Leave ends when either player
+leaves; `PlayerLeft` says so, not `Dressing`. A refused `Dress` is answered like any refused request.
 
 ## Session
 
