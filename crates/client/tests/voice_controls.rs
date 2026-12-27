@@ -20,7 +20,7 @@ use civbb_client::frame::Runtime;
 use civbb_client::hearing::{Devices, Hearing};
 use civbb_client::menu::{ExpressionMenu, Overlay};
 use civbb_client::net::remote::{Library, RemotePlayer};
-use civbb_client::net::{Connect, Event, Link, Network, Remote};
+use civbb_client::net::{Connect, Event, Link, Network, Remote, Status};
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{Player, View};
 use civbb_client::sounds::AvatarSounds;
@@ -346,7 +346,13 @@ pub(crate) fn with_menu(talk: Talk) -> (Runtime, Framer, usize) {
             .entity_mut(e)
             .insert(RemotePlayer { player, avatar: None });
     }
-    runtime.step(0.01);
+    // Without a certificate the connection ends by itself, which clears the players: before a test adds some.
+    let start = Instant::now();
+    while !matches!(runtime.world.resource::<Network>().status, Status::Ended(_)) {
+        assert!(start.elapsed() < WAIT, "the connection ends");
+        std::thread::sleep(Duration::from_millis(1));
+        runtime.step(0.01);
+    }
     (runtime, framer, root)
 }
 
