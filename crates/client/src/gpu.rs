@@ -3,6 +3,7 @@
 //! left out (ADR 0180).
 
 mod draw;
+mod effects;
 
 use std::collections::HashMap;
 
@@ -10,8 +11,8 @@ use civbb_format::material::ColorSpace;
 use civbb_render::material::{MATERIAL_WORDS, NONE};
 use civbb_render::skin::{SkinnedMesh, Skinning};
 use civbb_render::{
-    Buffer, Capacity, Context, Error, Forward, MaterialId, MeshData, Mirror, Output, Overlay, Renderer, Result, Scene,
-    vk,
+    Buffer, Capacity, Context, Error, Forward, LookPass, MaterialId, MeshData, Mirror, Output, Overlay, Renderer,
+    Result, Scene, vk,
 };
 
 use crate::cull::MeshBounds;
@@ -90,6 +91,9 @@ struct Built {
     overlay: Overlay,
     /// While the snapshots have one (ADR 0174).
     mirror: Option<Mirror>,
+    /// While the snapshots have a look (ADR 0253), and whether there was no memory for it.
+    effects: Option<LookPass>,
+    effects_short: bool,
     /// The glyph atlas's bindless slot and the version uploaded into it (ADR 0116).
     atlas: Option<(u32, u64)>,
     /// By package id: those the last snapshot showed.
@@ -120,6 +124,7 @@ enum Retired {
     /// Buffers replaced by larger ones.
     Buffers(Vec<Buffer>),
     Mirror(Mirror),
+    Effects(LookPass),
 }
 
 impl Built {
@@ -153,6 +158,7 @@ impl Built {
                     Retired::Upload(u) => u.free(ctx, scene),
                     Retired::Buffers(b) => b.into_iter().for_each(|b| ctx.destroy_buffer(b)),
                     Retired::Mirror(m) => m.destroy(ctx),
+                    Retired::Effects(p) => p.destroy(ctx),
                 }
             }
         }
@@ -197,6 +203,7 @@ impl Built {
     unsafe fn destroy(mut self, ctx: &Context) {
         self.retire(u64::MAX, u64::MAX);
         (self.retired).extend(self.mirror.take().map(|m| (u64::MAX, Retired::Mirror(m))));
+        (self.retired).extend(self.effects.take().map(|p| (u64::MAX, Retired::Effects(p))));
         // SAFETY: per the contract.
         unsafe {
             self.free(ctx, u64::MAX);
@@ -285,6 +292,8 @@ impl Gpu {
                     forward: Forward::new(ctx, &scene, output, 1)?,
                     overlay: Overlay::new(ctx, &scene, color, self.views, MAX_OVERLAY)?,
                     mirror: None,
+                    effects: None,
+                    effects_short: false,
                     atlas: None,
                     scene,
                     uploads: HashMap::new(),
@@ -320,6 +329,7 @@ impl Gpu {
             b.retired.extend(old);
             b.mirror = size.map(|size| Mirror::new(ctx, &b.forward, size)).transpose()?;
         }
+        effects::sync(b, renderer, snapshot)?;
         if !b.retired.is_empty() {
             // Whoever joins takes the room of whoever just left instead of growing the scene. Uploads wait for the
             // frames in flight anyway.
@@ -501,7 +511,7 @@ mod tests {
     use crate::view::TextureImage;
 
     /// A renderer of small images, or `None` without a device.
-    fn renderer() -> Option<Renderer> {
+    pub(super) fn renderer() -> Option<Renderer> {
         match Renderer::headless(cfg!(debug_assertions), 64, 64) {
             Ok(r) => Some(r),
             Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => {
@@ -513,7 +523,7 @@ mod tests {
     }
 
     /// A runtime whose camera sees the origin from 4 m.
-    fn runtime() -> Runtime {
+    pub(super) fn runtime() -> Runtime {
         let mut runtime = Runtime::default();
         runtime.extract_to_snapshot();
         runtime.world.insert_resource(Camera {
@@ -528,7 +538,7 @@ mod tests {
     /// # Panics
     ///
     /// If anything was destroyed or overwritten while a frame used it (with the validation layer).
-    fn end(renderer: &Renderer, gpu: Gpu) {
+    pub(super) fn end(renderer: &Renderer, gpu: Gpu) {
         // SAFETY: after the wait nothing is in flight.
         unsafe {
             renderer.context().device().device_wait_idle().unwrap();
@@ -538,7 +548,7 @@ mod tests {
     }
 
     /// `x` metres to the side of the origin.
-    fn at(x: f32) -> Pose {
+    pub(super) fn at(x: f32) -> Pose {
         Pose {
             pos: [x, 0.0, 0.0],
             ..Pose::IDENTITY
@@ -546,7 +556,7 @@ mod tests {
     }
 
     /// Avatar `i`: its own mesh sizes, and a texture of its own colour on every material.
-    fn package(i: u32) -> Handle {
+    pub(super) fn package(i: u32) -> Handle {
         let mut avatar = generate(&Spec {
             outfits: 1 + i % 3,
             shape_keys: 15 + 7 * (i % 5),

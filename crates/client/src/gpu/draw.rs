@@ -151,9 +151,17 @@ pub(crate) fn draw_views(
         let depth = depth.map(|d| graph.import_depth(d.image, d.view, extent, d.layers, Use::Undefined, d.last));
         // A window whose size just changed shows its mirror again in the next frame.
         let mirror = mirror.filter(|(m, ..)| m.target() == extent);
+        // With a look the scene goes into the effects' image, and from there into the target, under the UI (ADR 0253).
+        let effects = b.effects.as_ref().filter(|p| p.target() == extent);
+        let effects = effects.map(|p| (p, p.import(graph)));
+        let scene = effects.map_or(target, |(_, image)| image);
         b.forward.add(
-            graph, &b.scene, target, depth, skinned, views, batches, updates, clear, mirror,
+            graph, &b.scene, scene, depth, skinned, views, batches, updates, clear, mirror,
         );
+        if let Some((p, image)) = effects {
+            let tangents: Vec<_> = views.iter().map(|v| v.tangents).collect();
+            p.add(graph, image, target, &snapshot.look, &tangents);
+        }
         // The menu's pixels on its panel, else the window (nothing in a headset), then the lens (ADR 0131), the plane
         // ahead of the head (ADR 0170) and the world (ADR 0172).
         let mut matrices = match panel {

@@ -8,6 +8,7 @@ pub mod comfort;
 pub mod controller;
 pub mod cull;
 pub mod data;
+pub mod effects;
 pub mod extract;
 pub mod face;
 pub mod frame;

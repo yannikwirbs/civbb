@@ -104,11 +104,13 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/controller.rs`: The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 - `src/cull.rs`: Frustum culling of mesh instances before skinning (design doc §6, ADR 0077): conservative world bounds from
 - `src/data.rs`: Where this PC keeps what belongs to the player: a folder of the user's own, not the one the client was started from.
+- `src/effects.rs`: The view effects that are on for who sees through this client (ADR 0253), as the extract step takes them.
 - `src/extract.rs`: The render snapshot: what the renderer reads of a frame, copied out of the islands by the `Extract` step so a
 - `src/face.rs`: Face and eye tracking (design doc §7, ADR 0132): the runtime's face weights (XR_FB_face_tracking2 or
 - `src/frame.rs`: One simulation frame's avatar work: every island as its own parallel job, then the cross-avatar contact pass
 - `src/gamepad.rs`: Gamepad input for the desktop player (design doc §18, ADR 0115): gilrs buttons and sticks onto the player's
 - `src/gpu/draw.rs`: Draws a snapshot with what is on the GPU: culls its meshes, packs the changed materials, records skinning, the mirror,
+- `src/gpu/effects.rs`: The view effects' pass (ADR 0253), made for the target's size while the snapshots have a look, and gone with it.
 - `src/gpu.rs`: The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
 - `src/hearing.rs`: What the player wants to hear (design doc §13, ADR 0172): the volume of everything, each other player's volume and mute,
@@ -495,11 +497,13 @@ Renderer: Vulkan 1.3 device and swapchain, a render graph, compute skinning and 
 Internal deps: civbb-core, civbb-format
 
 - `examples/clear.rs`: Opens a window and clears it every frame, following resizes; the real window loop lives in the client (#27).
+- `shaders/effects.slang`: The view effects (ADR 0253): one triangle over the whole target that reads the scene's image and changes what the
 - `shaders/mesh.slang`: Forward uber-shaders: one vertex shader pulling skinned vertices, fragment shaders for PBR, Toon and Unlit
 - `shaders/mirror.slang`: A mirror's surface in the forward pass (ADR 0174): a rectangle showing the image of what is before it, drawn earlier
 - `shaders/overlay.slang`: UI (ADR 0117): triangles in pixels pulled by address, placed by a matrix per view (the window, or a panel in the
 - `shaders/skin.slang`: Compute skinning and sparse blendshapes (design doc §6, ADR 0022). Compiled by `cargo xtask shaders`.
 - `src/context.rs`: The Vulkan instance with validation in debug builds, device selection and the logical device with its one queue;
+- `src/effects.rs`: The view effects (ADR 0253): a [`Look`], and the full-screen pass that applies it to the scene's image on its way
 - `src/forward.rs`: The forward pass: draws sorted into runs by pipeline, one indirect multi-draw per run, vertices pulled from the
 - `src/graph.rs`: Render graph: passes declare the images they draw to and the buffers they read and write; the graph plans the
 - `src/lib.rs`: Renderer: a Vulkan 1.3 bootstrap, a render graph, compute skinning and a GPU-driven forward pass (design doc §6,
@@ -509,6 +513,7 @@ Internal deps: civbb-core, civbb-format
 - `src/overlay.rs`: The overlay pass: UI triangles in pixels drawn over the frame after the forward pass, placed by a matrix per view
 - `src/pool.rs`: Shared buffers handed out in ranges of elements: first fit, freed ranges merge with their free neighbours, and a
 - `src/renderer.rs`: Renders frames to a window: two frames in flight, acquire, record a frame's graph, submit and present,
+- `src/sampled.rs`: An image that one pass draws into and a later one samples, with the descriptor set that shows it to the shader.
 - `src/scene.rs`: The GPU-resident data draws reach: shared rest-vertex, attribute, blendshape, index and skinned-vertex buffers,
 - `src/skin.rs`: Compute skinning and sparse blendshapes: once per mesh per frame, applying only shapes with non-zero weight
 - `src/swapchain.rs`: The window's swapchain: format and size choice, its images and views, and one "rendered" semaphore per image.
@@ -517,6 +522,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/common/mod.rs`: What the draw tests share: a device, quads and materials, and a frame drawn into an image and read back.
 - `tests/device.rs`: On a real device, headless: a two-pass graph clears an image and clears half of it again, the copy back reads
 - `tests/draw.rs`: The GPU-driven forward pass on a real device (ADR 0023): quads through skinning, shared buffers, bindless
+- `tests/effects.rs`: The view effects' pass on a real device (ADR 0253): a known image drawn into its scene image and read back from the
 - `tests/forward.rs`: The forward pass without a device (ADRs 0023, 0034): pipeline keys, material records, outline draws, draw batching
 - `tests/graph.rs`: Render graph planning (ADRs 0021, 0023), no device needed: image transitions before each pass and into each
 - `tests/mirror.rs`: What views see in a mirror (ADR 0174), no device needed: places in its image, the near plane at the mirror, the part
@@ -834,6 +840,7 @@ Internal deps: none
 - `docs/adr/0248-personal-space.md`: 0248: Personal space: who comes too close fades out
 - `docs/adr/0249-everybody-inside-for-who-rules.md`: 0249: Who rules an instance is told everybody inside
 - `docs/adr/0250-generated-emotes.md`: 0250: Emotes for the SDK's empty clips are generated from key poses
+- `docs/adr/0253-view-effects-are-one-pass-under-the-menu.md`: 0253: View effects are one pass, under the menu
 - `docs/adr/0254-the-pc-is-awake-from-the-first-message.md`: 0254: The PC is kept awake from the first message on
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

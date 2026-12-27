@@ -6,8 +6,9 @@ use civbb_core::math::{add, cross, dot, normalize, scale, sub};
 use civbb_format::math::{Mat4, Vec3};
 
 use crate::forward::DEPTH;
-use crate::graph::{Graph, ImageId, Use};
-use crate::memory::{Image, bytes};
+use crate::graph::{Graph, ImageId};
+use crate::memory::bytes;
+use crate::sampled::Sampled;
 use crate::{Context, Forward, Result, View};
 
 const SPIRV: &[u8] = include_bytes!("../shaders/spv/mirror.spv");
@@ -177,18 +178,9 @@ impl View {
 /// A mirror's image and the pipeline of its surface, for a target of one size. The views of a [`Reflection`] are drawn
 /// into the image and shown on the surface by [`Forward::add`].
 pub struct Mirror {
-    image: Image,
-    /// An array view of the image, however many layers it has.
-    layers: vk::ImageView,
-    /// The image's size and layers.
-    size: vk::Extent2D,
-    views: u32,
+    image: Sampled,
     /// The size of the target it was made for.
     target: vk::Extent2D,
-    set_layout: vk::DescriptorSetLayout,
-    pool: vk::DescriptorPool,
-    set: vk::DescriptorSet,
-    sampler: vk::Sampler,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
 }
@@ -199,24 +191,9 @@ impl Mirror {
         let output = forward.output();
         let [width, height] = [target.width, target.height].map(|n| ((n as f32 * SCALE).ceil() as u32).max(1));
         let size = vk::Extent2D { width, height };
-        let info = vk::ImageCreateInfo::default()
-            .image_type(vk::ImageType::TYPE_2D)
-            .format(output.color)
-            .extent(size.into())
-            .mip_levels(1)
-            .array_layers(output.views)
-            .samples(vk::SampleCountFlags::TYPE_1)
-            .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED);
         let mut m = Mirror {
-            image: ctx.create_image("mirror", &info, vk::ImageAspectFlags::COLOR)?,
-            layers: vk::ImageView::null(),
-            size,
-            views: output.views,
+            image: Sampled::new(ctx, "mirror", output.color, size, output.views)?,
             target,
-            set_layout: vk::DescriptorSetLayout::null(),
-            pool: vk::DescriptorPool::null(),
-            set: vk::DescriptorSet::null(),
-            sampler: vk::Sampler::null(),
             layout: vk::PipelineLayout::null(),
             pipeline: vk::Pipeline::null(),
         };
@@ -224,105 +201,30 @@ impl Mirror {
         match unsafe { m.build(ctx, forward) } {
             Ok(()) => Ok(m),
             Err(e) => {
-                // SAFETY: nothing is used on the GPU (`one_shot` waited); null handles are ignored.
+                // SAFETY: nothing of it was used on the GPU; null handles are ignored.
                 unsafe { m.destroy(ctx) };
                 Err(e)
             }
         }
     }
 
-    /// Makes all but the image, and puts that into the use the frames expect it in.
+    /// Makes the surface's pipeline.
     ///
     /// # Safety
     ///
     /// Only the image exists yet.
     unsafe fn build(&mut self, ctx: &Context, forward: &Forward) -> Result<()> {
         let d = ctx.device();
-        let output = forward.output();
-        let range = vk::ImageSubresourceRange {
-            layer_count: output.views,
-            ..crate::graph::COLOR
-        };
         let code: Vec<u32> = SPIRV.as_chunks().0.iter().map(|&c| u32::from_le_bytes(c)).collect();
-        let kind = vk::DescriptorType::COMBINED_IMAGE_SAMPLER;
-        // SAFETY: valid create infos over handles made here; the set is written before any frame uses it.
+        // SAFETY: valid create infos over handles made here.
         unsafe {
-            self.layers = d.create_image_view(
-                &vk::ImageViewCreateInfo::default()
-                    .image(self.image.handle)
-                    .view_type(vk::ImageViewType::TYPE_2D_ARRAY)
-                    .format(output.color)
-                    .subresource_range(range),
-                None,
-            )?;
-            self.sampler = d.create_sampler(
-                &vk::SamplerCreateInfo::default()
-                    .mag_filter(vk::Filter::LINEAR)
-                    .min_filter(vk::Filter::LINEAR)
-                    .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-                    .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE),
-                None,
-            )?;
-            let bindings = [vk::DescriptorSetLayoutBinding::default()
-                .binding(0)
-                .descriptor_type(kind)
-                .descriptor_count(1)
-                .stage_flags(vk::ShaderStageFlags::FRAGMENT)];
-            self.set_layout = d.create_descriptor_set_layout(
-                &vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings),
-                None,
-            )?;
-            let sizes = [vk::DescriptorPoolSize {
-                ty: kind,
-                descriptor_count: 1,
-            }];
-            self.pool = d.create_descriptor_pool(
-                &vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&sizes),
-                None,
-            )?;
-            let set_layouts = [self.set_layout];
-            self.set = d.allocate_descriptor_sets(
-                &vk::DescriptorSetAllocateInfo::default()
-                    .descriptor_pool(self.pool)
-                    .set_layouts(&set_layouts),
-            )?[0];
-            let images = [vk::DescriptorImageInfo {
-                sampler: self.sampler,
-                image_view: self.layers,
-                image_layout: Use::Sampled.layout(),
-            }];
-            let write = vk::WriteDescriptorSet::default()
-                .dst_set(self.set)
-                .descriptor_type(kind)
-                .image_info(&images);
-            d.update_descriptor_sets(&[write], &[]);
-            let push = [vk::PushConstantRange {
-                stage_flags: vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-                offset: 0,
-                size: PUSH_SIZE,
-            }];
-            self.layout = d.create_pipeline_layout(
-                &vk::PipelineLayoutCreateInfo::default()
-                    .set_layouts(&set_layouts)
-                    .push_constant_ranges(&push),
-                None,
-            )?;
+            self.layout = self.image.pipeline_layout(d, PUSH_SIZE)?;
             let module = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)?;
-            let pipeline = create_pipeline(d, self.layout, module, output);
+            let pipeline = create_pipeline(d, self.layout, module, forward.output());
             d.destroy_shader_module(module, None);
             self.pipeline = pipeline?;
         }
-        ctx.one_shot(|d, cmd| {
-            let barrier = [vk::ImageMemoryBarrier2::default()
-                .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                .new_layout(Use::Sampled.layout())
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(self.image.handle)
-                .subresource_range(range)];
-            // SAFETY: the image is new; nothing else uses it.
-            unsafe { d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barrier)) };
-        })
+        Ok(())
     }
 
     /// The size of the target it was made for.
@@ -332,8 +234,7 @@ impl Mirror {
 
     /// Its image in `graph`.
     pub(crate) fn import(&self, graph: &mut Graph) -> ImageId {
-        let (image, view, layers) = (self.image.handle, self.layers, self.views);
-        graph.import_layers(image, view, self.size, layers, Use::Sampled, Use::Sampled)
+        self.image.import(graph)
     }
 
     /// Draws `surface` into the views at address `views`, the image on it.
@@ -360,7 +261,7 @@ impl Mirror {
         // SAFETY: per the contract; the handles live as long as `self`.
         unsafe {
             d.cmd_bind_pipeline(cmd, graphics, self.pipeline);
-            d.cmd_bind_descriptor_sets(cmd, graphics, self.layout, 0, &[self.set], &[]);
+            d.cmd_bind_descriptor_sets(cmd, graphics, self.layout, 0, &[self.image.set], &[]);
             d.cmd_push_constants(cmd, self.layout, stages, 0, &push);
             d.cmd_draw(cmd, 6, 1, 0, 0);
         }
@@ -377,11 +278,7 @@ impl Mirror {
         unsafe {
             d.destroy_pipeline(self.pipeline, None);
             d.destroy_pipeline_layout(self.layout, None);
-            d.destroy_descriptor_pool(self.pool, None);
-            d.destroy_descriptor_set_layout(self.set_layout, None);
-            d.destroy_sampler(self.sampler, None);
-            d.destroy_image_view(self.layers, None);
-            ctx.destroy_image(self.image);
+            self.image.destroy(ctx);
         }
     }
 }

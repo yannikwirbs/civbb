@@ -9,6 +9,7 @@
 //! drives it lives in the client.
 
 mod context;
+pub mod effects;
 pub mod forward;
 pub mod graph;
 pub mod material;
@@ -17,6 +18,7 @@ mod mirror;
 pub mod overlay;
 mod pool;
 mod renderer;
+mod sampled;
 pub mod scene;
 pub mod skin;
 mod swapchain;
@@ -24,6 +26,7 @@ pub mod texture;
 
 pub use ash::{self, vk};
 pub use context::{Candidate, Context, Create, Direct, Window, pick_device};
+pub use effects::{Look, LookPass};
 pub use forward::{Batches, DEPTH, Draw, Forward, Output, View, batch};
 pub use graph::{Access, BufferId, Graph, ImageDesc, ImageId, Load, Pass, Transients, Use};
 pub use memory::{Buffer, Image, MemoryLocation};

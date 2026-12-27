@@ -9,8 +9,9 @@ use civbb_core::{Counters, System, jobs};
 use civbb_format::material::Material;
 use civbb_format::math::{Mat4, Vec3};
 use civbb_format::mesh::Mesh;
-use civbb_render::Surface;
+use civbb_render::{Look, Surface};
 
+use crate::effects::Effects;
 use crate::frame::{Shows, Spawned, Workers, recycle};
 use crate::island::Island;
 use crate::menu::Overlay;
@@ -81,6 +82,8 @@ pub struct Snapshot {
     pub islands: Vec<IslandSnapshot>,
     /// The mirror, while it is on (ADR 0174).
     pub mirror: Option<Surface>,
+    /// What is done to the view of the scene (ADR 0253).
+    pub look: Look,
     /// Screen-space UI over the frame (ADR 0117).
     pub overlay: Overlay,
 }
@@ -192,13 +195,20 @@ fn shrink(mesh: &Mesh, under: &[bool], at: Vec3, joints: &mut [Mat4]) {
     }
 }
 
+/// What of the frame besides the islands a world may have.
+type Extras<'w> = (
+    Option<Res<'w, Overlay>>,
+    Option<Res<'w, Mirror>>,
+    Option<Res<'w, Effects>>,
+);
+
 /// The extract system of [`civbb_core::schedule::Step::Extract`]: every island showing a package into the
 /// [`Snapshot`] resource, in spawn order, one job per island on the [`Workers`] pool (#137).
 pub(crate) fn extract_system(
     q: Query<(Entity, &Spawned, &Shows, &Island)>,
     camera: Res<Camera>,
     workers: Res<Workers>,
-    (overlay, mirror): (Option<Res<Overlay>>, Option<Res<Mirror>>),
+    (overlay, mirror, effects): Extras,
     mut snapshot: ResMut<Snapshot>,
     mut counters: ResMut<Counters>,
     mut buffers: Local<Buffers>,
@@ -217,6 +227,7 @@ pub(crate) fn extract_system(
         None => *s = Overlay::default(),
     }
     snapshot.mirror = mirror.filter(|m| m.on).map(|m| m.surface);
+    snapshot.look = effects.map(|e| e.0).unwrap_or_default();
     let mut all: Vec<(Spawned, Source, Seen)> = recycle(std::mem::take(&mut buffers.sources));
     let shown = q.iter();
     all.extend(shown.map(|(e, spawned, shows, island)| (*spawned, (e.to_bits(), &shows.0, island), Seen::Everywhere)));

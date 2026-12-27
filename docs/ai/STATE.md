@@ -534,6 +534,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   ring of 48 segments drawn first by `gpu::overlay`. `view --vignette` (default 1 with `--xr`, else 0), `--seated`,
   `--one-handed left|right`; locomotion page entries `first + 2..=4` (`menu::LOCOMOTION`). Seen in a desktop capture
   (`view --avatar lean --world --vignette 1`, W held: edges darken); not in a headset (#174).
+- View effects (#300, ADR 0253): `civbb_render::Look` (hue, grey, wobble, waves, phase, blur, blocks, edges; sizes in
+  tangents) and `LookPass`, which shows the scene's image in the target through it, under the UI. Client: resource
+  `effects::Effects`, `Snapshot::look`; `Gpu` holds the image only while a look is on. Nothing sets a look yet: item
+  settings, limits against strobing, easing and the button that ends all are the next part. Cost not measured.
 - Mirror (#206, ADR 0174): `civbb_render::Surface::reflect(views)` gives a `Reflection` (views from behind with the mirror as
   near plane, crop matrices for culling, area for the scissor), or `None` when unseen; `Mirror` holds the half-size image
   (`SCALE`) and the surface's pipeline; `Forward::add(.., mirror)` draws a "mirror" pass, then the surface first in the forward
