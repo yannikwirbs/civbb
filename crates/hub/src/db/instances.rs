@@ -287,6 +287,17 @@ impl Db {
         Ok(instance)
     }
 
+    /// The accounts among `who` that there are, for whoever may join the instance `id`. Not who is inside: the hub knows that only roughly.
+    pub fn names(&self, me: &str, id: &str, who: &[String], now: i64) -> Result<Vec<Account>, Error> {
+        self.instance(me, id, now)?;
+        let mut query = self.0.prepare("SELECT id, name FROM accounts WHERE id = ?1")?;
+        let mut found = Vec::with_capacity(who.len());
+        for one in who {
+            found.extend(query.query_row([one], super::account).optional()?);
+        }
+        Ok(found)
+    }
+
     /// The instance `id`, if `me` opened it.
     pub fn own_instance(&self, me: &str, id: &str) -> Result<Instance, Error> {
         owned(&self.0, me, id)

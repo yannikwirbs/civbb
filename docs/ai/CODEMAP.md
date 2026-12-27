@@ -283,6 +283,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/api/instances.rs`: The routes of instances: opening and closing them, links that invite, and tokens to join (ADR 0204).
 - `src/api/moderators.rs`: The routes by which an instance's owner names moderators and removes them (ADR 0231).
 - `src/api/mutes.rs`: The routes by which an instance's owner and moderators mute somebody for everybody in it (ADR 0233). The hub keeps it; the node drops
+- `src/api/names.rs`: The route that gives the names of the players in an instance (ADR 0242): a node announces only their ids.
 - `src/api/packages.rs`: The routes of packages: uploading, listing, downloading and removing them (ADR 0210).
 - `src/api.rs`: The routes under `/v1` and what they do. `openapi.json` describes them for others; the tests hold the two together.
 - `src/check.rs`: Checks an uploaded package in a process of its own (ADRs 0152, 0210). `run` starts it, `answer` is what it does: it limits
@@ -314,6 +315,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/library.rs`: The hub's client library against a hub (#305): from invite codes to a token each for the same instance, and to being friends.
 - `tests/moderators.rs`: What a moderator does to others in an instance, and the owner to a moderator (#312, ADR 0231), over HTTP and with a real node.
 - `tests/mutes.rs`: That a node hears whom the hub has muted (#313, ADR 0233): with each token, when it was away, and when a mute comes while it is being
+- `tests/names.rs`: Who gets the names of the players in an instance (#322, ADR 0242).
 - `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/owners.rs`: What an instance's type lets in, and how its owner kicks, bans and locks (#191, ADR 0226): refused by the hub, and out of the node, with
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which

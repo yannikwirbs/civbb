@@ -20,7 +20,7 @@ mod friends;
 mod instances;
 
 pub use friends::{Account, Friend, InviteCode, Presence, State};
-pub use instances::{Instance, Kind, Link, Role, Ticket};
+pub use instances::{Instance, Kind, Link, NAMES, Role, Ticket};
 
 /// Bytes of a package at most.
 pub const PACKAGE: u64 = 256 << 20;

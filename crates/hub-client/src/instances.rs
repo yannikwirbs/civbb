@@ -15,6 +15,8 @@ use crate::{Account, Error, Hub, address, few, is_code, plain, read, refused};
 
 /// Bytes of a node's certificate at most.
 const CERTIFICATE: usize = 16 << 10;
+/// Ids that [`Hub::names`] takes at most.
+pub const NAMES: usize = 100;
 
 /// Who may join an instance, besides its owner and who came by a link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,6 +254,22 @@ impl Hub {
         let path = format!("{}/mutes", path(id));
         let all: Mutes = self.signed_in(|token| read(self.ask("GET", &path, token)?))?;
         few(all.accounts)
+    }
+
+    /// The accounts among `who`, at most [`NAMES`] ids (the hub refuses more), for players met in the instance `id`. Ids of no account
+    /// are left out; no order.
+    pub fn names(&self, id: InstanceId, who: &[AccountId]) -> Result<Vec<Account>, Error> {
+        #[derive(Deserialize)]
+        struct Names {
+            accounts: Vec<Account>,
+        }
+        let path = format!("{}/names", path(id));
+        let ids: Vec<_> = who.iter().map(|who| hex::encode(&who.0)).collect();
+        let ask = json!({ "accounts": ids });
+        let all: Names = self.signed_in(|token| read(self.post(&path, Some(&ask), token)?))?;
+        let mut all = few(all.accounts)?;
+        all.retain(|account| who.contains(&account.id));
+        Ok(all)
     }
 
     /// Who moderates the instance `id`, by name.

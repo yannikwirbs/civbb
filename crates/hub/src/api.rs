@@ -26,6 +26,7 @@ mod devices;
 mod instances;
 mod moderators;
 mod mutes;
+mod names;
 mod packages;
 
 /// The description of the API (OpenAPI 3.1), served as `/openapi.json`.
@@ -77,6 +78,7 @@ fn routes() -> Vec<Route> {
         ("get", "/v1/instances/{id}/mutes", get(mutes::list)),
         ("put", "/v1/instances/{id}/mutes/{account}", put(mutes::mute)),
         ("delete", "/v1/instances/{id}/mutes/{account}", delete(mutes::unmute)),
+        ("post", "/v1/instances/{id}/names", post(names::names)),
         ("post", "/v1/instances/{id}/links", post(instances::link)),
         ("post", "/v1/instances/{id}/tokens", post(instances::token)),
         ("post", "/v1/guests", post(instances::enter)),

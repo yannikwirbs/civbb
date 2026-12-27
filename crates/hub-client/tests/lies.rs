@@ -201,6 +201,20 @@ fn only_a_role_that_is_known_gives_a_right_and_moderators_are_accounts() {
     assert!(no_hub(muted(vec![json!({ "id": ID, "name": "Anna" }); 10_001])).contains("entries"));
     let named = no_hub(muted(vec![json!({ "id": ID, "name": "A\u{1b}[2J" })]));
     assert!(named.contains("name of an account"), "{named}");
+    let names = |accounts: Vec<Value>, who: civbb_protocol::AccountId| {
+        says(json!({ "accounts": accounts })).names(InstanceId(7), &[who])
+    };
+    let asked = civbb_protocol::AccountId(std::array::from_fn(|i| i as u8));
+    let anna = json!({ "id": ID, "name": "Anna" });
+    assert_eq!(names(vec![anna.clone()], asked).unwrap()[0].name, "Anna");
+    // Nobody who was not asked for.
+    assert!(
+        names(vec![anna], civbb_protocol::AccountId([9; 16]))
+            .unwrap()
+            .is_empty()
+    );
+    let named = no_hub(names(vec![json!({ "id": ID, "name": "A\u{1b}[2J" })], asked));
+    assert!(named.contains("name of an account"), "{named}");
     let refusal = hub("403 X", r#"{"error":"protected"}"#.into());
     let error = refusal
         .unmute(InstanceId(7), civbb_protocol::AccountId([0; 16]))

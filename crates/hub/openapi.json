@@ -348,6 +348,19 @@
         }
       }
     },
+    "/v1/instances/{id}/names": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "post": {
+        "summary": "Get the names of accounts met in an instance",
+        "description": "For whoever may join the instance, locked or not; it changes nothing. A node announces its players by their accounts' ids only. Ids of no account are left out, the answer comes in no order, and whether an account is in the instance is not checked. Errors: `not_found` (none that the caller may join), `banned`, `kicked`, `body` (no id, or more than 100).",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AskNames" } } } },
+        "responses": {
+          "200": { "description": "Those there are", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Names" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/v1/instances/{id}/links": {
       "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
       "post": {
@@ -632,6 +645,18 @@
         "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
       },
       "Mutes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accounts"],
+        "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
+      },
+      "AskNames": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accounts"],
+        "properties": { "accounts": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "type": "string" } } }
+      },
+      "Names": {
         "type": "object",
         "additionalProperties": false,
         "required": ["accounts"],

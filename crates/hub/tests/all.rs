@@ -7,6 +7,7 @@ mod fetch;
 mod library;
 mod moderators;
 mod mutes;
+mod names;
 mod node;
 mod owners;
 mod packages;

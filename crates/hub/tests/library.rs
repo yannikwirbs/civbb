@@ -229,6 +229,8 @@ fn a_friend_moderates_for_an_owner() {
         assert_eq!(hub.moderators(id).unwrap(), std::slice::from_ref(&his));
     }
     assert_eq!(refused(cem.moderators(id)), "not_found");
+    let asked = [his.id, civbb_protocol::AccountId([0; 16])];
+    assert_eq!(anna.names(id, &asked).unwrap(), std::slice::from_ref(&his));
 
     let locked = ben.lock(id, true).unwrap();
     assert_eq!((locked.locked, locked.role), (true, Role::Moderator));
