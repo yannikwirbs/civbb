@@ -11,7 +11,7 @@ use civbb_client::frame::{self, Runtime};
 use civbb_client::net::remote::{Library, RemotePlayer, drive, unpack};
 use civbb_client::net::{Connect, Link, Network, Status, pose};
 use civbb_client::package::{self, Handle, Package};
-use civbb_client::player::{Input, Player};
+use civbb_client::player::{EYE_MAX, EYE_MIN, Input, Player};
 use civbb_client::tracking::Scripted;
 use civbb_client::{Island, Model};
 use civbb_core::math::Pose as Origin;
@@ -19,7 +19,7 @@ use civbb_format::animator::{Action, EntryOp};
 use civbb_format::dynamics::{ContactShape, ReceiverKind};
 use civbb_format::state::{Entry, EntryKind, Platform, Range, SyncMode};
 use civbb_node::{Config, Node};
-use civbb_protocol::pose::{Receiver, Sender, Update};
+use civbb_protocol::pose::{self as wire, Receiver, Sender, Update};
 use civbb_protocol::wire::Reader;
 use civbb_protocol::{AvatarId, InstanceId};
 
@@ -236,6 +236,62 @@ fn a_remote_island_follows_recorded_pose_messages() {
         );
         assert_eq!(param(Platform::Grounded), Some(1.0));
         assert_eq!(island.params()[toggle], on, "frame {frame}");
+    }
+}
+
+/// What passes the node, which doesn't know the avatar, is held to it where it is shown (#200): nobody is a giant or reaches
+/// further than their avatar.
+#[test]
+fn a_remote_island_is_no_larger_and_reaches_no_further_than_its_avatar_can() {
+    let package = lean();
+    let shown = |pose: &wire::Pose, own: f32| {
+        let mut runtime = walking(&package);
+        let remote = runtime.spawn_package(&package, 1, false, Origin::IDENTITY);
+        let mut island = runtime.world.get_mut::<Island>(remote).expect("remote island");
+        drive(&mut island, pose, own, None);
+        (island.origin.scale * own, island.targets)
+    };
+    let sent = |eye_height: u16, at: [f32; 3]| {
+        let mut p = wire::Pose::default();
+        p.platform.eye_height = eye_height;
+        let goal = wire::Goal {
+            pos: wire::Point::from_metres(at),
+            ..wire::Goal::default()
+        };
+        p.goals = [Some(goal); 7];
+        p.bends = [Some(goal.pos); 4];
+        p
+    };
+    // The avatar's own eye height, the one sent and the one shown.
+    for (own, eye, seen) in [
+        (1.5, 1500, 1.5),
+        (1.5, 65_000, EYE_MAX),
+        (1.5, 1, EYE_MIN),
+        // One that is out of the range by itself may stay as it is.
+        (8.0, 8000, 8.0),
+        (0.1, 100, 0.1),
+    ] {
+        let (got, _) = shown(&sent(eye, [0.0; 3]), own);
+        assert!((got - seen).abs() < 1e-3, "{own} {eye}: {got}");
+    }
+    // The same hand, 3 m away: past a small avatar's reach, but not past a large one's.
+    let far = [0.0, 1.8, 2.4];
+    let (_, large) = shown(&sent(1500, far), 1.5);
+    let (_, small) = shown(&sent(300, far), 0.3);
+    for (targets, at) in [(large, far), (small, [0.0, 0.54, 0.72])] {
+        let goals = [targets.head, targets.hips, targets.chest].into_iter();
+        let goals = goals
+            .chain(targets.hands)
+            .chain(targets.feet)
+            .map(|g| g.expect("a goal").pos);
+        let bends = targets
+            .elbows
+            .into_iter()
+            .chain(targets.knees)
+            .map(|p| p.expect("a point"));
+        let all: Vec<_> = goals.chain(bends).collect();
+        assert_eq!(all.len(), 11);
+        assert!(all.iter().all(|&p| close(p, at, 2e-3)), "{all:?}");
     }
 }
 

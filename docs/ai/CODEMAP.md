@@ -866,6 +866,7 @@ Internal deps: none
 - `docs/adr/0261-export-window-copy-and-compiler.md`: 0261: The export menu entry writes a copy at the origin and runs `civbb` as a program
 - `docs/adr/0262-the-mask-vrchat-gives-fx.md`: 0262: The mask VRChat gives FX, and states that zero all muscles
 - `docs/adr/0263-curves-on-audio-sources.md`: 0263: Curves on audio sources
+- `docs/adr/0265-receivers-hold-poses-to-the-avatar.md`: 0265: Receivers hold a pose to the avatar, the node does not
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

@@ -11,7 +11,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
 use civbb_anim::eyes::Gaze;
 use civbb_anim::ik::Goal;
-use civbb_core::math::Pose as Origin;
+use civbb_core::math::{Pose as Origin, length, scale};
 use civbb_format::state::{Entry, EntryIndex, EntryKind, Platform as Value, Range, SyncMode};
 use civbb_protocol::pose::{self, ANGULAR_STEP, GAZE_STEP, Platform, Pose, VELOCITY_STEP, rotation};
 use civbb_protocol::{AvatarId, PlayerId};
@@ -243,11 +243,36 @@ pub(crate) fn remote_system(
     }
 }
 
+/// The eye height a player of the wire's `p` is shown with, in metres: as far as an honest client scales an avatar whose own is
+/// `own` metres, which it may also leave as it is.
+fn eye_height(p: &Platform, own: f32) -> f32 {
+    let eye = f32::from(p.eye_height) / 1000.0;
+    if own > 0.0 && eye > 0.0 {
+        eye.clamp(EYE_MIN.min(own), EYE_MAX.max(own))
+    } else {
+        eye
+    }
+}
+
+/// How far from the island's origin a goal or bend point is followed, in the avatar's own eye heights: the origin goes with the
+/// head, so an honest one is much nearer. The node, which doesn't know the avatar, lets 8 m pass (ADR 0265).
+const REACH: f32 = 3.0;
+
+/// `p` within `reach` of the origin, on its line there; without a `reach` (an avatar without eyes) as it is.
+fn within(p: [f32; 3], reach: f32) -> [f32; 3] {
+    let far = length(p);
+    if reach > 0.0 && far > reach {
+        scale(p, reach / far)
+    } else {
+        p
+    }
+}
+
 /// The island origin of `pose` for an avatar whose own eye height is `own` metres (scale 1 without one).
 fn origin(pose: &Pose, own: f32) -> Origin {
     let yaw = f32::from(pose.heading) / 65536.0 * TAU;
     let (s, c) = (yaw / 2.0).sin_cos();
-    let eye = f32::from(pose.platform.eye_height) / 1000.0;
+    let eye = eye_height(&pose.platform, own);
     Origin {
         pos: pose.root_metres(),
         rot: [0.0, s, 0.0, c],
@@ -257,15 +282,16 @@ fn origin(pose: &Pose, own: f32) -> Origin {
 
 /// Sets `island` to `pose`, the inverse of [`super::pose::of`] for an avatar whose own eye height is `own` metres:
 /// origin, IK targets, tracked eyes, platform values and, given the state table `entries` of the player's avatar, its
-/// synced parameters.
+/// synced parameters. Size and reach are held to what this avatar can have (ADR 0265).
 pub fn drive(island: &mut Island, pose: &Pose, own: f32, entries: Option<&[Entry]>) {
+    let reach = REACH * own;
     let goal = |g: Option<pose::Goal>| {
         g.map(|g| Goal {
-            pos: g.pos.metres(),
+            pos: within(g.pos.metres(), reach),
             rot: rotation::decode(g.rot),
         })
     };
-    let point = |p: Option<pose::Point>| p.map(pose::Point::metres);
+    let point = |p: Option<pose::Point>| p.map(|p| within(p.metres(), reach));
     let fingers = |f: Option<[i8; pose::FINGERS]>| f.map(|f| f.map(|m| f32::from(m) / 127.0));
     let [head, left, right, hips, chest, left_foot, right_foot] = pose.goals;
     let t = &mut island.targets;
@@ -282,7 +308,7 @@ pub fn drive(island: &mut Island, pose: &Pose, own: f32, entries: Option<&[Entry
         });
     }
     island.origin = origin(pose, own);
-    for (name, v) in platform_values(&pose.platform, island.origin.scale) {
+    for (name, v) in platform_values(&pose.platform, island.origin.scale, own) {
         island.set_platform(name, v);
     }
     if let Some(entries) = entries {
@@ -290,14 +316,14 @@ pub fn drive(island: &mut Island, pose: &Pose, own: f32, entries: Option<&[Entry
     }
 }
 
-/// The platform values of the wire's `p` for an avatar at `scale` (ADR 0107's, as [`crate::player::Player`] gives
+/// The platform values of the wire's `p` for an avatar at `scale` with its own eye height `own` (ADR 0107's, as [`crate::player::Player`] gives
 /// them).
-fn platform_values(p: &Platform, scale: f32) -> [(Value, f32); 22] {
+fn platform_values(p: &Platform, scale: f32, own: f32) -> [(Value, f32); 22] {
     use Value::*;
     let flag = |bit: u8| f32::from(u8::from(p.flags & bit != 0));
     let unit = |v: u8| f32::from(v) / 255.0;
     let v = p.velocity.map(|v| f32::from(v) * VELOCITY_STEP);
-    let eye = f32::from(p.eye_height) / 1000.0;
+    let eye = eye_height(p, own);
     [
         (VelocityX, v[0]),
         (VelocityY, v[1]),

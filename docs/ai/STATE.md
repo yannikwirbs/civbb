@@ -1015,7 +1015,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   their process priority (`tests/client/mod.rs`, `prioritise`); a new test file with a client of its own must call it.
   Validation (ADR 0146, `validate.rs`): token buckets per connection (poses 40/s burst 60, ack entries 40/s per
   max player, avatar changes burst 5 then 1/s, held with the newest winning); `in_range` per update (goals and bends
-  within 8 m of the origin in avatar space, #200 makes it avatar-relative; fingers, pitch, gestures, tracking type,
+  within 8 m of the origin in avatar space; who shows the avatar holds them and the eye height to it, `remote::drive`, ADR 0265; fingers, pitch, gestures, tracking type,
   viseme, flags); the instance `peek`s a pose, drops root jumps over 50 m/s + 2 m unless a teleport is left (3, one
   per 2 s), then `keep`s it; acks of unknown players or never-sent updates are spoofed. Drops are unacknowledged
   and never relayed; malformed and out-of-range ones and times ahead of the clock are strikes (20, one forgiven per second, then
