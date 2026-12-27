@@ -139,3 +139,5 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
   copied transitions' `interruption` to `None` (an unordered `Source` restarts the fade in every frame its conditions hold) (#293).
 - A rule that compares two animated values must not decide by their current values: they can meet for one frame and stay together. Decide by
   something no curve changes (#293).
+- The body rotation of a humanoid clip is the hips-to-shoulders axis: bending the spine at a fixed body rotation swings hips and legs instead of the torso. A pose
+  that leans needs the body's pitch (#151).
