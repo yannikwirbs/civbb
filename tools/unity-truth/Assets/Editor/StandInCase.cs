@@ -2,6 +2,7 @@
 //! 0258). The components are written here as text, as VRChat's files have them: field names, and script references by fileID
 //! to a DLL. The package goes through the exporter's rewriting before it is unpacked, so what the export has was read by the
 //! stand-ins. No SDK and no third-party data; `crates/pipeline/tests/standin.rs` imports the export and checks each part.
+//! Two more exports are of a humanoid with a descriptor and nothing else, whose standard colliders are sized (ADR 0259).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -28,8 +29,8 @@ public static class StandInCase
         PhysBone = 1661641543, PhysBoneCollider = -1631200402, Sender = -802764141, Receiver = -1450912254,
         ParentConstraint = 575728033;
 
-    /// Entry point: `-executeMethod StandInCase.Record -civbbOut <abs path>/crates/pipeline/tests/unity`; writes `standin.glb`
-    /// there.
+    /// Entry point: `-executeMethod StandInCase.Record -civbbOut <abs path>/crates/pipeline/tests/unity`; writes `standin.glb`,
+    /// `standin-body.glb` and `standin-stored.glb` there.
     public static void Record()
     {
         int exit = 1;
@@ -46,12 +47,22 @@ public static class StandInCase
             Unpack(rewritten);
             AssetDatabase.Refresh();
 
+            void Export(GameObject avatar, string file)
+            {
+                var (glb, report) = ((byte[], string))Exporter("Glb").GetMethod("Write")
+                    .Invoke(null, new object[] { avatar, new List<(string, string)>() });
+                File.WriteAllBytes(Path.Combine(output, file), glb);
+                Debug.Log($"CIVBB exported: {report}");
+            }
             var root = PrefabUtility.LoadPrefabContents(Folder + "/Avatar.prefab");
-            var (glb, report) = ((byte[], string))Exporter("Glb").GetMethod("Write")
-                .Invoke(null, new object[] { root, new List<(string, string)>() });
+            Export(root, "standin.glb");
             PrefabUtility.UnloadPrefabContents(root);
-            File.WriteAllBytes(Path.Combine(output, "standin.glb"), glb);
-            Debug.Log($"CIVBB exported: {report}");
+            foreach (var partly in new[] { false, true })
+            {
+                var body = Body(partly);
+                Export(body, partly ? "standin-stored.glb" : "standin-body.glb");
+                UnityEngine.Object.DestroyImmediate(body);
+            }
             AssetDatabase.DeleteAsset(Folder);
             AssetDatabase.DeleteAsset(Added);
             exit = 0;
@@ -61,6 +72,35 @@ public static class StandInCase
             Debug.LogError($"CIVBB failed: {e}");
         }
         EditorApplication.Exit(exit);
+    }
+
+    /// A humanoid, scaled, whose bones point anywhere, with a descriptor that stores no collider. `partly`: the left hand
+    /// stores one, the torso's is disabled, and the eyes, toes and right middle finger are not mapped.
+    static GameObject Body(bool partly)
+    {
+        var root = new GameObject("Avatar");
+        var animator = root.AddComponent<Animator>();
+        var unmapped = !partly ? null : new[] { "LeftEye", "RightEye", "LeftToes", "RightToes", "RightMiddleProximal",
+            "RightMiddleIntermediate", "RightMiddleDistal" };
+        animator.avatar = Muscles.BuildAvatar(root, true, new[] { 0.5f, 0.5f, 0.5f, 0.5f }, out _, out var bones, unmapped);
+        root.transform.localScale = Vector3.one * 1.5f;
+        var descriptor = new SerializedObject(root.AddComponent(
+            Type.GetType("Civbb.Exporter.StandIns.VRCAvatarDescriptor, Civbb.Exporter.StandIns", true)));
+        // Above the eyes, which are used when they are mapped.
+        descriptor.FindProperty("ViewPosition").vector3Value = new Vector3(0, 1.85f, 0.1f);
+        if (partly)
+        {
+            var hand = descriptor.FindProperty("collider_handL");
+            hand.FindPropertyRelative("state").enumValueIndex = 1;
+            hand.FindPropertyRelative("transform").objectReferenceValue = bones["LeftHand"];
+            hand.FindPropertyRelative("radius").floatValue = 0.123f;
+            hand.FindPropertyRelative("height").floatValue = 0.5f;
+            hand.FindPropertyRelative("position").vector3Value = new Vector3(0.1f, 0.2f, 0.3f);
+            hand.FindPropertyRelative("rotation").quaternionValue = Quaternion.identity;
+            descriptor.FindProperty("collider_torso").FindPropertyRelative("state").enumValueIndex = 2;
+        }
+        descriptor.ApplyModifiedPropertiesWithoutUndo();
+        return root;
     }
 
     /// The package's assets: Unity writes those without VRChat's parts, which are then put into their text.

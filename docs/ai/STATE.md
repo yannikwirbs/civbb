@@ -10,7 +10,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   components are read by type and field name, no SDK reference (ADR 0042): descriptor playable layers (groups
   Base, Additive, Gesture, Action, FX; Action starts at 0; SDK default layers and proxy clips referenced, not
   copied; each layer's mask intersected with its group's descriptor mask, #80), behaviours, viewpoint, visemes, blink, eye look, expressions, PhysBones and colliders, contacts, VRChat
-  constraints. The descriptor's 14 standard colliders (computed by the SDK's `UpdateAutoColliders`) export as
+  constraints. The descriptor's 14 standard colliders (computed by the SDK's `UpdateAutoColliders`, without it sized by us) export as
   `X_contacts` senders with VRChat's body-part tags (ADR 0061), its hands and fingers also as `X_dynamics.global` with each PhysBone's `touch` from `allowCollision` (ADR 0256). Material-slot curves (`m_Materials.Array.data[n]`) export as `Property::MaterialSlot` keyed by glTF
   material index (ADR 0059, format v20); other object-reference curves are skipped and counted. State and blend
   tree child mirror flags and the mirror parameter export too (ADR 0060, v21). `X_avatar` carries muscle frames and the face. Unity constraints export the target's local
@@ -20,7 +20,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Without the SDK (#217, ADR 0258): `Batch.Import` imports a rewritten copy of the package (`Editor/StandInPackage.cs`: script references whose fileID is
   the MD4 rule's for a class we know now name ours), and `Runtime/` has those classes with VRChat's simple and field names; `VrcExport.TypeName` gives
   the name each stands for. The rewriting also adds the SDK's `proxy_*` clips (empty), three blend trees (ours) and three masks that the package refers to
-  (`Editor/SdkAssets.cs`, ADR 0259). The standard colliders are none yet. Test: `StandInCase.Record` (`tools/unity-truth`) makes `standin.glb`, `crates/pipeline/tests/standin.rs` checks it. No avatar
+  (`Editor/SdkAssets.cs`, ADR 0259). Standard colliders are the file's, else sized from the skeleton (`Editor/StandardCollider.cs`). Test: `StandInCase.Record` (`tools/unity-truth`) makes `standin.glb`, `crates/pipeline/tests/standin.rs` checks it. No avatar
   at hand has contacts, locomotion control, play audio, or Parent, Aim or LookAt constraints.
 - Audio (ADR 0162): `AudioExport.cs` writes AudioSources and every clip they or a play audio behaviour use as `X_audio`,
   16-bit WAV in buffer views. Clips are reimported as PCM for the read, then their `.meta` is put back byte for byte. Missing

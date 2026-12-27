@@ -9,7 +9,8 @@ use civbb_format::animator::{
 };
 use civbb_format::constraint::{ConstraintKind, ConstraintOptions};
 use civbb_format::dynamics::{
-    ContactShape, Graded, ImmobileType, Integration, Limit, MultiChild, ReceiverKind, Shape, Touch, Version,
+    ContactSender, ContactShape, Graded, ImmobileType, Integration, Limit, MultiChild, ReceiverKind, Shape, Touch,
+    Version,
 };
 use civbb_format::expressions::{Control, ControlKind};
 use civbb_format::face::{EyeDriver, Viseme};
@@ -19,7 +20,11 @@ use civbb_pipeline::{Imported, Limits, import};
 const HALF: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
 fn exported() -> Imported {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/unity/standin.glb");
+    read("standin")
+}
+
+fn read(name: &str) -> Imported {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/unity/{name}.glb"));
     let bytes = std::fs::read(path).expect("committed");
     import(&bytes, &Limits::default(), |_| None).expect("imports")
 }
@@ -119,7 +124,11 @@ fn the_menu_has_every_type_of_control() {
 fn state_behaviours_become_actions() {
     let a = exported().avatar;
     let animator = a.animator.as_ref().expect("an animator");
-    let layer = animator.layers.iter().find(|l| l.name == "Base Layer").expect("the layer");
+    let layer = animator
+        .layers
+        .iter()
+        .find(|l| l.name == "Base Layer")
+        .expect("the layer");
     assert_eq!(animator.groups[layer.group as usize].name, "FX");
     let action = animator
         .groups
@@ -219,7 +228,11 @@ fn an_sdk_blend_tree_becomes_ours() {
     let Motion::BlendTree(tree) = motion(&a, "Prone") else {
         panic!("a tree");
     };
-    assert!(matches!(tree.kind, BlendTreeKind::FreeformDirectional2D { .. }), "{:?}", tree.kind);
+    assert!(
+        matches!(tree.kind, BlendTreeKind::FreeformDirectional2D { .. }),
+        "{:?}",
+        tree.kind
+    );
     let got: Vec<_> = (tree.children.iter())
         .map(|c| (empty_clip(&a, &c.motion), c.position, c.time_scale, c.mirror))
         .collect();
@@ -393,4 +406,130 @@ fn a_parent_constraint_has_its_sources_and_offsets() {
     assert_eq!(sources, [(node(&a, "Hand"), 1.0), (node(&a, "Tail"), 0.5)]);
     near(&c.sources[0].offset.translation, &[-0.1, 0.2, 0.3]);
     near(&c.sources[0].offset.rotation, &[0.0, -HALF, 0.0, HALF]);
+}
+
+fn rotate([x, y, z, w]: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let cross =
+        |a: [f32; 3], b: [f32; 3]| [0, 1, 2].map(|i| a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3]);
+    let t = cross([x, y, z], v).map(|c| 2.0 * c);
+    let u = cross([x, y, z], t);
+    [0, 1, 2].map(|i| v[i] + w * t[i] + u[i])
+}
+
+/// A point of a node's space in the avatar's.
+fn placed(a: &Document, node: u32, mut point: [f32; 3]) -> [f32; 3] {
+    let mut at = Some(node);
+    while let Some(n) = at {
+        let n = &a.hierarchy.nodes[n as usize];
+        let scaled = [0, 1, 2].map(|i| n.rest.scale[i] * point[i]);
+        let turned = rotate(n.rest.rotation, scaled);
+        point = [0, 1, 2].map(|i| n.rest.translation[i] + turned[i]);
+        at = n.parent;
+    }
+    point
+}
+
+/// The standard collider whose most specific tag is `tag`.
+fn standard<'a>(a: &'a Document, tag: &str) -> Option<&'a ContactSender> {
+    a.contacts
+        .senders
+        .iter()
+        .find(|s| s.tags.last().is_some_and(|t| t == tag))
+}
+
+/// The scale of the test's humanoid.
+const SCALE: f32 = 1.5;
+
+/// Checks a collider against numbers in the unscaled space of the Unity skeleton (`Muscles.cs`: the left is at -X).
+#[track_caller]
+fn sized(a: &Document, tag: &str, bone: &str, radius: f32, height: f32, centre: [f32; 3], axis: [f32; 3]) {
+    let volume = &standard(a, tag).unwrap_or_else(|| panic!("no {tag}")).volume;
+    assert_eq!(volume.node, node(a, bone), "{tag}");
+    let (r, h) = match volume.shape {
+        ContactShape::Sphere { radius } => (radius, 0.0),
+        ContactShape::Capsule { radius, height } => (radius, height),
+        ContactShape::Box { .. } => panic!("{tag} is a box"),
+    };
+    near(&[r, h], &[radius, height]);
+    // The exporter mirrors X.
+    let got = placed(a, volume.node, volume.position);
+    near(&got, &[-centre[0] * SCALE, centre[1] * SCALE, centre[2] * SCALE]);
+    if h > 0.0 {
+        let along = rotate(volume.rotation, [0.0, 1.0, 0.0]);
+        let tip = placed(a, volume.node, [0, 1, 2].map(|i| volume.position[i] + along[i]));
+        let dot = (tip[0] - got[0]) * -axis[0] + (tip[1] - got[1]) * axis[1] + (tip[2] - got[2]) * axis[2];
+        // A capsule's two ends are alike.
+        near(&[dot.abs() / SCALE], &[1.0]);
+    }
+}
+
+#[test]
+fn standard_colliders_are_sized_from_the_skeleton() {
+    let a = read("standin-body").avatar;
+    assert_eq!(a.contacts.senders.len(), 14);
+    let (x, y) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    // The eyes are 0.06 above the head bone, the upper arms 0.3 apart.
+    sized(&a, "Head", "Head", 0.1, 0.0, [0.0, 1.71, 0.0], y);
+    // From the hips at 1 to the neck at 1.55.
+    sized(&a, "Torso", "Chest", 0.15, 0.55, [0.0, 1.275, 0.0], y);
+    for (side, sign) in [("L", -1.0_f32), ("R", 1.0)] {
+        let name = |bone: &str| format!("{}{bone}", if side == "L" { "Left" } else { "Right" });
+        // The middle finger starts (0.085, 0, 0.01) from the hand; the capsule lies across that.
+        let across = [-0.11677, 0.0, sign * 0.99316];
+        let centre = [sign * 0.738, 1.5, 0.018];
+        sized(
+            &a,
+            &format!("Hand{side}"),
+            &name("Hand"),
+            0.020327,
+            0.081307,
+            centre,
+            across,
+        );
+        // The lower leg's length is 0.420476; the toes are bones.
+        let toes = [sign * 0.09, 0.05, 0.11];
+        sized(&a, &format!("Foot{side}"), &name("Toes"), 0.07989, 0.0, toes, y);
+        // Each as long as two of its last segment, around the last joint.
+        for (finger, tip, z, last) in [
+            ("Index", 0.815, 0.04, 0.025),
+            ("Middle", 0.828, 0.02, 0.028),
+            ("Ring", 0.815, 0.0, 0.025),
+            ("Little", 0.795, -0.02, 0.02),
+        ] {
+            let bone = name(&format!("{finger}Distal"));
+            let tag = format!("Finger{finger}{side}");
+            sized(&a, &tag, &bone, 0.4 * last, 2.0 * last, [sign * tip, 1.5, z], x);
+        }
+    }
+
+    // Without eyes the viewpoint's height counts, 0.2 above the head; without toes the foot's child; without a middle
+    // finger the hand is a sphere on the forearm's line, and that finger has no collider.
+    let Imported {
+        avatar: a, warnings, ..
+    } = read("standin-stored");
+    sized(&a, "Head", "Head", 0.16, 0.0, [0.0, 1.85, 0.0], y);
+    sized(&a, "HandR", "RightHand", 0.25 / 6.0, 0.0, [0.72, 1.5, 0.01], y);
+    sized(&a, "FootL", "LeftToes", 0.07989, 0.0, [-0.09, 0.05, 0.11], y);
+    assert!(standard(&a, "FingerMiddleR").is_none());
+    let lost = "not exported: standard collider (no bone) (1)";
+    assert!(warnings.iter().any(|w| w == lost), "{warnings:?}");
+}
+
+#[test]
+fn a_stored_collider_is_taken_as_it_is() {
+    let a = read("standin-stored").avatar;
+    let volume = &standard(&a, "HandL").expect("the hand").volume;
+    assert_eq!(volume.node, node(&a, "LeftHand"));
+    assert_eq!(
+        volume.shape,
+        ContactShape::Capsule {
+            radius: 0.123,
+            height: 0.5
+        }
+    );
+    near(&volume.position, &[-0.1, 0.2, 0.3]);
+    near(&volume.rotation, &[0.0, 0.0, 0.0, 1.0]);
+    // The torso's is disabled.
+    assert!(standard(&a, "Torso").is_none());
+    assert_eq!(a.contacts.senders.len(), 12);
 }

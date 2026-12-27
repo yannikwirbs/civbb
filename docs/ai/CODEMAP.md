@@ -859,6 +859,7 @@ Internal deps: none
 - `docs/adr/0256-hands-push-physbones.md`: 0256: Hands push PhysBones
 - `docs/adr/0257-item-image.md`: 0257: An item's own image over the view
 - `docs/adr/0258-stand-ins-for-vrchats-classes.md`: 0258: Stand-ins for VRChat's classes
+- `docs/adr/0259-what-the-sdk-holds.md`: 0259: What the SDK holds itself, without the SDK
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

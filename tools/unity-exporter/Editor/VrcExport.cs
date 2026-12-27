@@ -479,8 +479,9 @@ namespace Civbb.Exporter
 
         List<(string field, string[] tags, int node, float radius, float height, Vector3 position, Quaternion rotation)> standard;
 
-        /// The descriptor's standard colliders that are not disabled. Automatic ones are computed by the SDK's own
-        /// `UpdateAutoColliders` (by reflection), once.
+        /// The descriptor's standard colliders that are not disabled, once. Automatic ones are computed by the SDK's own
+        /// `UpdateAutoColliders` (by reflection). Without it, one the file stores is taken as it is, and any other is sized
+        /// from the skeleton (ADR 0259).
         List<(string field, string[] tags, int node, float radius, float height, Vector3 position, Quaternion rotation)> StandardColliders()
         {
             if (standard != null)
@@ -493,13 +494,13 @@ namespace Civbb.Exporter
                 return standard;
             }
             var update = descriptor.targetObject.GetType().GetMethod("UpdateAutoColliders", Type.EmptyTypes);
-            if (update == null)
+            if (update != null)
             {
-                Skip("standard colliders (no UpdateAutoColliders)");
-                return standard;
+                update.Invoke(descriptor.targetObject, null);
+                descriptor.Update();
             }
-            update.Invoke(descriptor.targetObject, null);
-            descriptor.Update();
+            var animator = root.GetComponent<Animator>();
+            var view = root.TransformPoint(P(descriptor, "ViewPosition").vector3Value);
             var fields = new List<(string field, string[] tags)> { ("head", new[] { "Head" }), ("torso", new[] { "Torso" }) };
             foreach (var side in new[] { "L", "R" })
             {
@@ -517,8 +518,15 @@ namespace Civbb.Exporter
                 {
                     continue;
                 }
-                standard.Add((field, tags, node(P(c, "transform").objectReferenceValue as Transform),
-                    P(c, "radius").floatValue, P(c, "height").floatValue, P(c, "position").vector3Value,
+                var bone = P(c, "transform").objectReferenceValue as Transform;
+                float radius = P(c, "radius").floatValue;
+                if (update == null && (bone == null || radius <= 0))
+                {
+                    var sized = StandardCollider.Size(animator, field, view);
+                    standard.Add((field, tags, node(sized.bone), sized.radius, sized.height, sized.position, sized.rotation));
+                    continue;
+                }
+                standard.Add((field, tags, node(bone), radius, P(c, "height").floatValue, P(c, "position").vector3Value,
                     P(c, "rotation").quaternionValue));
             }
             return standard;

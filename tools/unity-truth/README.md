@@ -43,7 +43,7 @@ A minimal Unity project that records Unity's behaviour as JSON test data (ADR 00
   records what Unity shows of it (#256, ADR 0198): `tools/unity-batch.sh tools/unity-truth ExporterCase.Record -civbbOut
   <abs path>/crates/pipeline/tests/unity`; `crates/pipeline/tests/exporter.rs` compares them. Run it after exporter changes.
 - `Assets/Editor/StandInCase.cs`: exports a generated `.unitypackage` with VRChat components, written as text, through the
-  exporter's stand-ins (#217, ADR 0258): `tools/unity-batch.sh tools/unity-truth StandInCase.Record -civbbOut
+  exporter's stand-ins (#217, ADRs 0258 and 0259), and a humanoid whose standard colliders are sized: `tools/unity-batch.sh tools/unity-truth StandInCase.Record -civbbOut
   <abs path>/crates/pipeline/tests/unity`; `crates/pipeline/tests/standin.rs` checks each part. Run it after exporter changes.
 - `Assets/Editor/Machines.cs`: which state each layer is in after every update, for controllers written as text (#278, ADR 0211;
   the format is at its top): `tools/unity-batch.sh tools/unity-truth Machines.Record -civbbCases <abs path>/<name>.txt -civbbOut

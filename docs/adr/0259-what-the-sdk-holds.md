@@ -21,8 +21,17 @@ Clips, trees and masks:
   has no clip backward, the forward one runs with time scale -1. What is needed is a tree that works, not the SDK's numbers.
 - No controllers of the SDK, no clips with keys, no guids added at run time.
 
+Standard colliders, where the descriptor has no `UpdateAutoColliders`:
+
+- One with a transform and a radius in the file is taken as stored; Disabled ones are absent.
+- Any other is sized from the humanoid's bones (`Editor/StandardCollider.cs`); without the bones it needs it is counted
+  as left out. Custom ones export as stored; `isMirrored` stays ignored (ADR 0061).
+- The proportions are plain ones fitted to the values four avatar files store, not the SDK's rule. Against 13 exports made
+  with the SDK they are within a third, except Ostgaroa's head (0.46 of the radius) and Inuinu's foot (whose file stores it).
+
 ## Consequences
 
 - Exports with and without the SDK differ in these three trees' children.
+- Contacts and PhysBones touched by these colliders may behave a little differently from an export with the SDK.
 - A guid we don't know stays a missing motion.
 - A project that imported a package gets `Assets/CivbbStandIns/`; a later import of another avatar reuses it.
