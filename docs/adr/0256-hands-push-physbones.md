@@ -12,7 +12,7 @@ the setting is (#92).
 ## Decision
 
 - Format, all optional, so no version bump: `Chain.touch {own, others}` and `Dynamics.global` (spheres and capsules
-  that push outwards, at most 16). The exporter writes them from `allowCollision`/`collisionFilter` and the
+  that push outwards, at most 16, none on an item: "Who touches me" is about players). The exporter writes them from `allowCollision`/`collisionFilter` and the
   descriptor's hand and finger colliders, and always reads a PhysBone's `colliders` list.
 - Own hands join the chain's colliders, except those at or above the chain's root or on a bone it drives: such a hand
   moves with the chain and would push it for ever. This is our choice; what the SDK does there is not known.

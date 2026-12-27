@@ -46,6 +46,8 @@ impl Caps {
             chain_ignored: 64,
             chain_colliders: 64,
             colliders: 16,
+            // Hands are an avatar's: who may touch whom is asked of players, not of things (ADR 0256).
+            global_colliders: 0,
             contacts: 16,
             constraints: 32,
             constraint_sources: 64,
@@ -302,6 +304,10 @@ mod tests {
         let mut synced = sample();
         synced.state = sample_avatar().state;
         assert!(errors(&synced).contains("synced bits"), "{}", errors(&synced));
+        let mut pushing = sample();
+        pushing.dynamics.global = sample_avatar().dynamics.colliders;
+        assert!(!pushing.dynamics.global.is_empty());
+        assert!(errors(&pushing).contains("dynamics.global"), "{}", errors(&pushing));
         let (item, avatar) = (ReadLimits::of(ContentKind::Item), ReadLimits::of(ContentKind::Avatar));
         assert!(item.max_total_bytes < avatar.max_total_bytes && item.max_decoded_bytes < avatar.max_decoded_bytes);
     }
