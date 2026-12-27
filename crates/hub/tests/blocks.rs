@@ -5,6 +5,8 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
+use civbb_client::net::{Event, Link};
+use civbb_protocol::{Identity, hex};
 use serde_json::{Value, json};
 
 use crate::client::{Request, Server};
@@ -12,7 +14,7 @@ use crate::fetch::{device, refused, start};
 use crate::node::Node;
 use crate::owners::open;
 use crate::presence::befriend;
-use crate::removal::{ask, error, until};
+use crate::removal::{Home, ask, error, joined, ticket, until, wait_for};
 
 fn change(hub: &Server, token: &str, method: &str, account: &str) -> (u16, Value) {
     hub.send(Request::new(method, "/v1/blocks/{id}").token(token).id(account))
@@ -113,4 +115,51 @@ fn the_library_blocks_lists_and_lifts() {
     anna.unblock(his.id).unwrap();
     assert_eq!(anna.blocked().unwrap(), []);
     ben.ask_friend("Anna").unwrap();
+}
+
+#[test]
+fn a_real_node_keeps_the_two_apart_until_the_block_is_lifted() {
+    let mut home = None;
+    let hub = Server::start(|c| {
+        let (node, settings) = Home::start(&civbb_hub::key(&c.data).unwrap());
+        home = Some(node);
+        c.nodes.push(settings);
+    });
+    let (own, anna) = hub.signed_in("Anna");
+    let (his, ben) = hub.signed_in("Ben");
+    let (_, cem) = hub.signed_in("Cem");
+    let id = open(&hub, &cem, "public");
+    let who = |id: &str| Identity(hex::array(id).unwrap());
+    let meets = |link: &mut Link, other: &str| {
+        let is = |e: &Event| matches!(e, Event::PlayerJoined { who: w, .. } if *w == who(other));
+        wait_for(link, is);
+    };
+    let left = |e: &Event| matches!(e, Event::PlayerLeft(_));
+
+    let mut a = joined(ticket(&hub, &anna, &id));
+    let mut b = joined(ticket(&hub, &ben, &id));
+    meets(&mut a, &his);
+    meets(&mut b, &own);
+    assert_eq!(change(&hub, &anna, "PUT", &his).0, 204);
+    wait_for(&mut a, left);
+    wait_for(&mut b, left);
+
+    // He comes anew, then she does: the third player meets each of them, and they don't meet.
+    drop(b);
+    let mut b = joined(ticket(&hub, &ben, &id));
+    drop(a);
+    let mut a = joined(ticket(&hub, &anna, &id));
+    let mut c = joined(ticket(&hub, &cem, &id));
+    meets(&mut c, &his);
+    meets(&mut c, &own);
+    for (link, other) in [(&mut a, &his), (&mut b, &own)] {
+        std::thread::sleep(Duration::from_millis(300));
+        let met = std::iter::from_fn(|| link.poll())
+            .find(|e| matches!(e, Event::PlayerJoined { who: w, .. } if *w == who(other)));
+        assert!(met.is_none(), "{met:?}");
+    }
+
+    assert_eq!(change(&hub, &anna, "DELETE", &his).0, 204);
+    meets(&mut a, &his);
+    meets(&mut b, &own);
 }
