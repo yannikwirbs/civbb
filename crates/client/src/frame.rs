@@ -30,6 +30,7 @@ use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::{self, Handle, Package};
 use crate::player::{Input, Player, WorldRules, player_system};
+use crate::reaching::Reaching;
 use crate::safety::{self, Safety, safety_system, space_system};
 use crate::settings::{Kept, give_system, notice_system};
 use crate::sounds::{AvatarSounds, sounds_system};
@@ -86,9 +87,10 @@ struct ContactScratch {
     /// Empty between passes; only its allocation is kept.
     participants: Vec<Participant<'static>>,
     pass: contact::Scratch,
+    hands: Reaching,
 }
 
-/// The contact pass over `islands` after they stepped, timed as [`System::Contacts`].
+/// The contact pass over `islands` after they stepped, then the hands that push others' chains, both timed as [`System::Contacts`].
 fn contacts<I: BorrowMut<Island>>(
     scratch: &mut ContactScratch,
     islands: &mut [I],
@@ -99,8 +101,9 @@ fn contacts<I: BorrowMut<Island>>(
     counters.time(System::Contacts, || {
         let mut all = recycle(std::mem::take(&mut scratch.participants));
         all.extend(islands.iter_mut().map(|i| i.borrow_mut().participant()));
-        contact::step_with(&mut scratch.pass, &mut all, permits, dt);
+        contact::step_with(&mut scratch.pass, &mut all, &permits, dt);
         scratch.participants = recycle(all);
+        scratch.hands.pass(islands, &permits);
     });
 }
 

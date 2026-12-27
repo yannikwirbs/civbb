@@ -7,6 +7,7 @@ mod cull;
 mod face;
 mod frame;
 mod hands;
+mod hands_touch;
 mod hostile;
 mod hub;
 mod jitter;

@@ -140,6 +140,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
+- `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
 - `src/settings/avatars.rs`: The `saved` parameters of the avatars the player wore (ADR 0230) and the calibration of the body trackers for each (ADR
@@ -186,6 +187,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
+- `tests/hands_touch.rs`: Hands push other avatars' bones (ADR 0256): who is let, the palm of an avatar without hand colliders, bounds against
 - `tests/hostile/avatar.rs`: Avatars that try to stall or crash who shows them: one with some of everything, changes to it read from bytes, and a
 - `tests/hostile.rs`: Avatars from strangers: what passes validation runs without a panic (ADR 0179). The fuzz target `avatar_run` does the
 - `tests/hub.rs`: Hub, node and clients together (#274, ADR 0204): an instance opened over the hub's API, an account let in by a link, joins
@@ -249,10 +251,12 @@ Internal deps: civbb-core, civbb-format
 - `src/lib.rs`: Bone dynamics: PhysBone chains as the VRChat SDK steps them, with grab and pose, and contacts (design doc §7,
 - `src/rig.rs`: Compiles an avatar's chains into one flat particle list, parents first, with per-particle parameters (ADR 0049).
 - `src/solver.rs`: Steps an avatar's chains against the animated pose and writes the simulated rotations back into the local pose:
+- `src/visitors.rs`: Hands as capsules in the world: an avatar's global colliders placed for others, and the ones of others that visit
 - `src/world.rs`: Where the solver sees an avatar's nodes: a [`Pose`] each, and below mirrored or uneven scales the shape it lacks, so
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/contact.rs`: Contact conformance, hand-derived from ADR 0017: receiver types, tags, self and others, permits, local-only,
 - `tests/solver.rs`: Chain solver behaviour in closed form or by property (ADR 0049; the SDK replay is `vrc_physbone.rs`): rest,
+- `tests/touch.rs`: Hands on chains (ADR 0256): the avatar's own global colliders and other avatars' visitors.
 - `tests/vrc_contact.rs`: Contacts (ADR 0017, 0047): every case recorded from the VRChat SDK's own contact runtime
 - `tests/vrc_physbone.rs`: PhysBone chains (ADR 0049) against the VRChat SDK's own PhysBone runtime (`tests/unity/vrc_physbones*.json`,
 
@@ -850,6 +854,7 @@ Internal deps: none
 - `docs/adr/0253-view-effects-are-one-pass-under-the-menu.md`: 0253: View effects are one pass, under the menu
 - `docs/adr/0254-the-pc-is-awake-from-the-first-message.md`: 0254: The PC is kept awake from the first message on
 - `docs/adr/0255-item-effects.md`: 0255: Items that change the view of who uses them
+- `docs/adr/0256-hands-push-physbones.md`: 0256: Hands push PhysBones
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

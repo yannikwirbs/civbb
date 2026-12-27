@@ -12,12 +12,13 @@ use civbb_anim::{Constraints, Controller, Instance, Slot, Target, on};
 use civbb_audio::clip::Clip;
 use civbb_audio::lips::Mouth;
 use civbb_core::math::{
-    Pose, conj, evenly_scaled, length, mul, qnormalize, sub, transform_point, world_matrices_into, world_poses_into,
+    Pose, add, conj, evenly_scaled, length, mul, qnormalize, rotate, sub, transform_point, world_matrices_into,
+    world_poses_into,
 };
 use civbb_core::{Counters, System};
 use civbb_dynamics::Drawn;
 use civbb_dynamics::contact::{Participant, Receiver};
-use civbb_dynamics::{ContactRig, ContactState, State};
+use civbb_dynamics::{ContactRig, ContactState, Reach, State};
 use civbb_format::Document;
 use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::audio::AudioSource;
@@ -623,6 +624,57 @@ impl Island {
             return None;
         };
         Some([*l > 0.0, *r > 0.0])
+    }
+
+    /// Each hand that pushes others' chains, after a step, with its number (ADR 0256): the avatar's global colliders,
+    /// and for a humanoid without any a capsule along each palm.
+    pub(crate) fn hands(&self, mut hand: impl FnMut(u32, Reach)) {
+        if self.world.is_empty() {
+            return;
+        }
+        let global = &self.model.chains.global;
+        if !global.is_empty() {
+            let hands = civbb_dynamics::placed(global, &self.world, self.drawn_nodes());
+            (0..).zip(hands).for_each(|(k, r)| hand(k, r));
+        } else if self.model.hands.is_some() {
+            for (k, part) in [Part::LeftHand, Part::RightHand].into_iter().enumerate() {
+                // From the wrist, past the knuckles; its scale is the width of the palm.
+                let at = self.part(part);
+                let along = rotate(at.rot, [0.0, 0.0, 1.6 * at.scale]);
+                let (a, radius) = (at.pos, 0.35 * at.scale);
+                hand(
+                    k as u32,
+                    Reach {
+                        a,
+                        b: add(a, along),
+                        radius,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Whether a chain of this avatar lets others' hands push it.
+    pub(crate) fn takes_hands(&self) -> bool {
+        self.model.chains.chains.iter().any(|c| c.others)
+    }
+
+    /// The box around those chains after the last step.
+    pub(crate) fn extent(&self) -> Option<(Vec3, Vec3)> {
+        self.chains.extent(&self.model.chains, &self.world)
+    }
+
+    /// Others' hands for the next step ([`State::visit`]).
+    pub(crate) fn visit(&mut self, hands: impl IntoIterator<Item = ((u64, u32), Reach)>) {
+        self.chains.visit(hands);
+    }
+
+    fn drawn_nodes(&self) -> Option<Drawn<'_>> {
+        (!self.matrices.is_empty()).then_some(Drawn {
+            parents: &self.model.parents,
+            locals: &self.locals,
+            matrices: &self.matrices,
+        })
     }
 
     /// Runs the avatar's systems for `dt` seconds in pipeline order, reporting each one's time to `counters`:
