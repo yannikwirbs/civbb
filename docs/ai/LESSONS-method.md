@@ -155,3 +155,5 @@ run that takes minutes.
 - `tasklist` and every other process start take up to a minute beside two full builds: keep them out of loops that measure (#286).
 - A test for lost updates between writers has each writer change something else every round. With the same key every round the next write
   repairs the loss, and the test passes without the lock (#306).
+- A script that breaks a check and restores the file in `finally` must not run under `timeout`: the kill skips the restore and leaves the source broken. Run it
+  in the background, and compare with `git diff` afterwards (#324).
