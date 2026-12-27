@@ -213,12 +213,7 @@ mod tests {
         // Only the role: a whole document's blob ids don't come back from JSON.
         let whole = serde_json::to_value(worn([0.0; 3], unit, 0.2).role).unwrap();
         assert!(serde_json::from_value::<Role>(whole.clone()).is_ok());
-        for (at, field) in [
-            ("", "worn"),
-            ("/grip", "scale"),
-            ("/wear", "part"),
-            ("/wear", "of"),
-        ] {
+        for (at, field) in [("", "worn"), ("/grip", "scale"), ("/wear", "part"), ("/wear", "of")] {
             let mut v = whole.clone();
             v.pointer_mut(at).unwrap()[field] = 1.into();
             assert!(serde_json::from_value::<Role>(v).is_err(), "{at} {field}");
