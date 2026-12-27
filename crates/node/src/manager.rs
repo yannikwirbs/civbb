@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use civbb_protocol::{AccountId, ClientControl, InstanceId, Refusal};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
+use crate::blocks::{Blocks, List};
 use crate::door::Door;
 use crate::instance::{self, Event, Guest, PlayerInfo, Rules};
 use crate::metrics::Metrics;
@@ -70,6 +71,8 @@ struct Instance {
 pub(crate) struct Seats {
     /// Whom the hub had removed.
     pub removed: Arc<Removed>,
+    /// Whom accounts have blocked.
+    pub blocks: Arc<Blocks>,
     /// One permit for each.
     free: Arc<Semaphore>,
     egress: Option<u64>,
@@ -110,6 +113,7 @@ impl Manager {
             instances: Mutex::default(),
             seats: Seats {
                 removed: Arc::default(),
+                blocks: Arc::default(),
                 free: Arc::new(Semaphore::new(limits.players)),
                 egress: limits.egress,
                 metrics: metrics.clone(),
@@ -189,6 +193,21 @@ impl Manager {
             .collect();
         for events in there {
             let _ = events.send(Event::Remove { account }).await;
+        }
+    }
+
+    /// `account` has blocked `accounts` and nobody else, unless a later state is known: `changes` is the hub's count of its changes.
+    /// From now on its player and theirs get nothing of each other, in any instance, nor when they come later (ADR 0245). On a
+    /// node without a hub nobody has an account.
+    pub async fn block(&self, account: AccountId, changes: u64, accounts: BTreeSet<AccountId>) {
+        let Some(door) = &self.door else { return };
+        // First: who joins meanwhile either finds this or is there already when its instance hears of it.
+        let list = List { changes, accounts };
+        let list = self.seats.blocks.tell(account, list, door.clock.now());
+        let all: Vec<_> = self.lock().values().map(|i| i.events.clone()).collect();
+        for events in all {
+            let list = list.clone();
+            let _ = events.send(Event::Blocks { account, list }).await;
         }
     }
 

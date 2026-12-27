@@ -54,7 +54,7 @@ impl Someone {
     }
 
     /// Everything received until 300 ms pass without anything.
-    async fn received(&self) -> Vec<ServerDatagram> {
+    pub async fn received(&self) -> Vec<ServerDatagram> {
         let mut all = Vec::new();
         while let Ok(Ok(d)) = timeout(Duration::from_millis(300), self.c.conn.read_datagram()).await {
             all.push(ServerDatagram::decode(&d).expect("valid datagram"));

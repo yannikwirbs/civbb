@@ -352,6 +352,7 @@ Internal deps: civbb-format, civbb-protocol
 
 - `benches/load.rs`: Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
 - `src/admin.rs`: The admin API (ADR 0157): HTTP with JSON on a local address, every request carrying the node's token. The CLI
+- `src/blocks.rs`: Whom accounts have blocked, as the hub told it, and what of the things players who are apart may see (ADR 0245).
 - `src/congestion.rs`: How much may be on the way to a client (ADR 0175): Cubic's window, and a trickle beyond it while nothing is acknowledged,
 - `src/connection.rs`: One client connection: the control stream's hello, join and leave in order, its datagrams to its instance.
 - `src/dev.rs`: Development TLS: the node's self-signed certificate, kept in a file or fresh, and the client config that trusts one.
@@ -371,6 +372,7 @@ Internal deps: civbb-format, civbb-protocol
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
 - `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
+- `tests/apart.rs`: Two accounts of which one has blocked the other get nothing of each other from a node, and everybody else gets everything
 - `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.
 - `tests/dressing.rs`: Putting things on another player over the network (ADR 0244): nothing lands without its leave, what was let is known again after
 - `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to

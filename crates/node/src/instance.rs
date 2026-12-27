@@ -16,6 +16,7 @@ use civbb_protocol::{
 };
 use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
+use crate::blocks::{self, List};
 use crate::dressing::Leaves;
 use crate::interest::{Rate, TICK};
 use crate::manager::Seats;
@@ -136,6 +137,13 @@ pub enum Event {
         /// Who.
         account: AccountId,
     },
+    /// The hub says whom an account has blocked (ADR 0245), here now or not.
+    Blocks {
+        /// Who.
+        account: AccountId,
+        /// Whom: the newest the node knows.
+        list: Arc<List>,
+    },
     /// Who is here?
     List {
         /// Gets the answer.
@@ -209,6 +217,10 @@ struct Player {
     hears: Vec<PlayerId>,
     /// Nobody hears it: the hub has its account muted.
     muted: bool,
+    /// Whom its account has blocked, as far as the node was told.
+    blocks: Option<Arc<List>>,
+    /// Who it is apart from (ADR 0245): it gets nothing of them, and they nothing of it. Nearly always empty.
+    apart: BTreeSet<PlayerId>,
     /// When its last pose came, applied or not.
     heard: Instant,
     /// Jumps past the speed limit it may still make.
@@ -228,9 +240,9 @@ impl Player {
         }
     }
 
-    /// Tells what became of things.
+    /// Tells what became of things, as far as it may see them.
     fn tell_change(&self, change: &Change) {
-        for m in change.messages() {
+        for m in change.seen_by(&self.apart).messages() {
             self.tell(m);
         }
     }
@@ -246,6 +258,27 @@ impl Player {
             Some(account) => self.account == Some(account),
             None => self.key == guest.key,
         }
+    }
+
+    /// Its account and whom that has blocked.
+    fn party(&self) -> blocks::Party<'_> {
+        (self.account, self.blocks.as_deref())
+    }
+
+    /// Tells it that `p`, who is `other`, is here, with the avatar and the newest pose: the pose as the first update of the
+    /// relay, so later deltas build on it.
+    fn meet(&mut self, other: PlayerId, p: &Player) {
+        let pose = p.newest.as_ref().map(|n| {
+            let relay = self.relays.entry(other).or_default();
+            relay.sent = Some(n.index);
+            (n.time, Box::new(relay.poses.share(&n.pose)))
+        });
+        self.tell(ServerControl::PlayerJoined {
+            player: other,
+            who: p.who(),
+            avatar: p.avatar,
+            pose,
+        });
     }
 
     /// Whether it talks at `now`.
@@ -286,7 +319,7 @@ fn listen(players: &mut BTreeMap<PlayerId, Player>, now: Instant) {
         let Some(ears) = p.place() else {
             continue;
         };
-        let others = talking.iter().filter(|(speaker, _)| *speaker != id);
+        let others = (talking.iter()).filter(|(speaker, _)| *speaker != id && !p.apart.contains(speaker));
         voice::choose(
             &mut p.hears,
             others.map(|&(speaker, place)| (speaker, distance(ears, place))),
@@ -318,7 +351,7 @@ fn relay(players: &mut BTreeMap<PlayerId, Player>, tick: u64) -> bool {
         let ears = p.place();
         let mut room = p.conn.datagram_send_buffer_space().saturating_sub(voice::ROOM);
         for (sender, root, n, talking) in first.iter().chain(last) {
-            if *sender == receiver {
+            if *sender == receiver || p.apart.contains(sender) {
                 continue;
             }
             let relay = p.relays.entry(*sender).or_default();
@@ -377,9 +410,69 @@ fn remove(
         p.relays.remove(&player);
         // First, so that no thing is ever in the hand of nobody.
         p.tell_change(&news);
-        p.tell(ServerControl::PlayerLeft { player });
+        // Who it was apart from knows that it left, and its id will be somebody else's.
+        if !p.apart.remove(&player) {
+            p.tell(ServerControl::PlayerLeft { player });
+        }
     }
     Some(gone)
+}
+
+/// `account` has blocked those in `list` and nobody else: its player, if it is here, and each player that it is apart from
+/// now leave each other, and who no longer is joins (ADR 0245). A list that is not newer than the player's does nothing.
+fn block(
+    players: &mut BTreeMap<PlayerId, Player>,
+    table: &mut Table,
+    leaves: &mut Leaves,
+    account: AccountId,
+    list: Arc<List>,
+) {
+    let Some((&me, p)) = players.iter_mut().find(|(_, p)| p.account == Some(account)) else {
+        return;
+    };
+    if p.blocks.as_ref().is_some_and(|b| b.changes >= list.changes) {
+        return;
+    }
+    p.blocks = Some(list);
+    // What is yet to be told goes first, so that nobody misses a change or hears an old one afterwards.
+    let news = table.news();
+    players.values().for_each(|p| p.tell_change(&news));
+    let mine = players[&me].party();
+    let turned: Vec<_> = (players.iter())
+        .filter(|&(&id, _)| id != me)
+        .filter_map(|(&id, p)| {
+            let apart = blocks::apart(mine, p.party());
+            (apart != p.apart.contains(&me)).then_some((id, apart))
+        })
+        .collect();
+    for (other, apart) in turned {
+        if apart {
+            table.part(me, other);
+            leaves.part(me, other);
+        }
+        turn(players, table, me, other, apart);
+        turn(players, table, other, me, apart);
+    }
+}
+
+/// Player `me` and `other` are apart from now on, or no longer: what that means for `me`.
+fn turn(players: &mut BTreeMap<PlayerId, Player>, table: &Table, me: PlayerId, other: PlayerId, apart: bool) {
+    let Some(mut p) = players.remove(&me) else {
+        return;
+    };
+    if apart {
+        // First, so that no thing is ever in the hand of nobody.
+        p.tell_change(&table.all().gone_with(other));
+        p.tell(ServerControl::PlayerLeft { player: other });
+        p.relays.remove(&other);
+        p.hears.retain(|&heard| heard != other);
+        p.apart.insert(other);
+    } else if let Some(o) = players.get(&other) {
+        p.apart.remove(&other);
+        p.meet(other, o);
+        p.tell_change(&table.all().of(other));
+    }
+    players.insert(me, p);
 }
 
 /// Runs the instance until [`Event::Close`]; `count` is kept at the number of players, each of whom has one of the node's `seats`.
@@ -442,6 +535,12 @@ pub async fn run(
                 }
                 joins += 1;
                 let known = players.iter().find(|(_, p)| p.is(&guest)).map(|(&id, _)| id);
+                // Who comes back may have a newer list than its player: its account is its player's, with a token or without.
+                let account = known.and_then(|id| players[&id].account).or(guest.account);
+                let list = account.and_then(|a| seats.blocks.of(a));
+                if let (Some(_), Some(account), Some(list)) = (known, account, list.clone()) {
+                    block(&mut players, &mut table, &mut leaves, account, list);
+                }
                 let known = known.and_then(|id| Some((id, players.remove(&id)?)));
                 let back = known.is_some();
                 let (you, mut player) = match known {
@@ -502,6 +601,8 @@ pub async fn run(
                             spoke: None,
                             hears: Vec::new(),
                             muted: guest.account.is_some_and(|a| muted.1.contains(&a)),
+                            blocks: list,
+                            apart: BTreeSet::new(),
                             teleports: Bucket::new(validate::TELEPORTS, validate::TELEPORTS_PER_SECOND),
                             climb: Climb::default(),
                             unseen: false,
@@ -510,24 +611,21 @@ pub async fn run(
                     }
                 };
                 let who = player.who();
-                // The join snapshot (ADR 0141): every player's avatar and newest pose, the pose as the first update
-                // of the newcomer's relay, so later deltas build on it. Queued before any datagram is relayed.
+                // The join snapshot (ADR 0141): every player's avatar and newest pose, but for those it is apart from. Queued
+                // before any datagram is relayed.
                 player.tell(ServerControl::Joined { instance: id, you });
                 if player.muted {
                     player.tell(ServerControl::Muted { muted: true });
                 }
-                for (&other, p) in &players {
-                    let pose = p.newest.as_ref().map(|n| {
-                        let relay = player.relays.entry(other).or_default();
-                        relay.sent = Some(n.index);
-                        (n.time, Box::new(relay.poses.share(&n.pose)))
-                    });
-                    player.tell(ServerControl::PlayerJoined {
-                        player: other,
-                        who: p.who(),
-                        avatar: p.avatar,
-                        pose,
-                    });
+                for (&other, p) in &mut players {
+                    if !back && blocks::apart(player.party(), p.party()) {
+                        player.apart.insert(other);
+                        p.apart.insert(you);
+                    }
+                    if player.apart.contains(&other) {
+                        continue;
+                    }
+                    player.meet(other, p);
                     if !back {
                         p.tell(ServerControl::PlayerJoined {
                             player: you,
@@ -647,7 +745,7 @@ pub async fn run(
                     && p.avatar.replace(avatar) != Some(avatar)
                 {
                     for (&other, p) in &players {
-                        if other != player {
+                        if other != player && !p.apart.contains(&player) {
                             p.tell(ServerControl::Avatar { player, avatar });
                         }
                     }
@@ -658,10 +756,19 @@ pub async fn run(
                     continue;
                 };
                 let me = seat.player;
+                // A thing that it may not see is not there for it.
+                if let Some(thing) = blocks::named(&request)
+                    && table.about([thing]).hidden(&players[&me].apart)
+                {
+                    let gone = vec![thing];
+                    players[&me].tell(ServerControl::ThingsGone { things: gone });
+                    continue;
+                }
                 match request {
                     Request::AskToDress { who } | Request::MayDress { who, .. } => {
                         let changed = who != me
                             && players.contains_key(&who)
+                            && !players[&me].apart.contains(&who)
                             && match request {
                                 Request::MayDress { may, .. } => leaves.let_(who, me, may),
                                 _ => leaves.ask(me, who),
@@ -695,6 +802,7 @@ pub async fn run(
                     }
                 }
             }
+            Event::Blocks { account, list } => block(&mut players, &mut table, &mut leaves, account, list),
             Event::Close => return,
             Event::List { reply } => {
                 let list = players.iter().map(|(&player, p)| PlayerInfo {

@@ -19,7 +19,7 @@ use tokio::time::timeout;
 use crate::client::{Client, WAIT, key, send_until_acked};
 use crate::seats::{frail, lost, steady};
 
-fn items(n: usize) -> Vec<Item> {
+pub fn items(n: usize) -> Vec<Item> {
     let item = |i| Item {
         package: [i as u8; 32],
         name: "x".repeat(MAX_ITEM_NAME),

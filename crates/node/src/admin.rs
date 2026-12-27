@@ -10,8 +10,10 @@
 //! | `GET /instances/{id}/players` | 200, `[Player]`; 404 |
 //! | `DELETE /instances/{id}/players/{account}` | 204, whether or not it was there: it leaves, and needs a new token to come back |
 //! | `DELETE /players/{account}` | 204: the same for every instance |
+//! | `PUT /accounts/{account}/blocks` with [`Blocks`] | 204, whether or not it is here: who it is apart from; 400 `account` |
 //! | `GET /metrics` | 200, Prometheus text |
 
+use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
@@ -22,7 +24,7 @@ use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, put};
 use axum::{Json, Router};
 use civbb_protocol::{AccountId, InstanceId, hex};
 use serde::{Deserialize, Serialize};
@@ -67,6 +69,16 @@ pub struct Muted {
     /// The hub's count of the changes, from 1 on. An older state than the instance has does nothing, so requests may overtake each other.
     pub changes: u64,
     /// Their accounts, as hex.
+    pub accounts: Vec<String>,
+}
+
+/// Whom an account has blocked: it and each of them get nothing of each other (ADR 0245).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blocks {
+    /// The hub's count of the changes. A state that is not newer than one the node has does nothing.
+    pub changes: u64,
+    /// Their accounts, as hex, all of them.
     pub accounts: Vec<String>,
 }
 
@@ -151,6 +163,7 @@ pub async fn serve(
         .route("/instances/{id}/players", get(players))
         .route("/instances/{id}/players/{account}", delete(remove))
         .route("/players/{account}", delete(remove_everywhere))
+        .route("/accounts/{account}/blocks", put(block))
         .route("/metrics", get(metrics))
         // Around the fallback too: without the token nothing tells which paths exist.
         .layer(middleware::from_fn_with_state(api.clone(), authorise))
@@ -276,6 +289,17 @@ async fn take_out(api: &Api, account: &str, from: Option<InstanceId>) -> StatusC
         None => eprintln!("civbb-node: removed account {account}"),
     }
     StatusCode::NO_CONTENT
+}
+
+/// Logs nothing: whom somebody blocks is nobody's business.
+async fn block(State(api): State<Arc<Api>>, Path(account): Path<String>, Json(blocks): Json<Blocks>) -> Response {
+    let id = |a: &str| hex::array(a).map(AccountId);
+    let accounts: Option<BTreeSet<_>> = blocks.accounts.iter().map(|a| id(a)).collect();
+    let (Some(account), Some(accounts)) = (id(&account), accounts) else {
+        return (StatusCode::BAD_REQUEST, "account").into_response();
+    };
+    api.manager.block(account, blocks.changes, accounts).await;
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn metrics(State(api): State<Arc<Api>>) -> String {

@@ -992,6 +992,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   client is `tests/client/mod.rs`.
   Load test (#190): `benches/load.rs`, numbers in `docs/load-test.md` (80 players: 10.5 MB/s, 0.38 cores; one crowd
   16.6 MB/s, #219).
+- Blocks on the node (#324, ADR 0245): `PUT /accounts/{account}/blocks {changes, accounts}` (that account's own list). `Manager::block`
+  first keeps it in `Seats::blocks` (`blocks.rs`, for who joins; forgotten after 2 x `LIFE`), then tells every instance (`Event::Blocks`).
+  `instance.rs`: `Player::apart` (symmetric) filters joins, leaves, avatars, poses, voice and, in `tell_change`, things
+  (`Change::seen_by`); requests about a hidden thing or a player apart do nothing. Tests: `tests/apart.rs`, `blocks.rs`.
 - Things (#297, #299, ADRs 0217, 0225): `protocol::thing` (`Item`, `Thing`, `Spot`, `Grip`: the wrist frame is in its doc, `Request`),
   `ClientControl::Thing`, `ServerControl::{Items, Things, ThingsGone}`; rules and limits in the spec's section Things. Node:
   `items::read` (heads of the `.civpkg` in `items` / `--items`, at start; by `Package::peek`, items only) fills

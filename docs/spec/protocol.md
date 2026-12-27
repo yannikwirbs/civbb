@@ -241,6 +241,9 @@ leaves; `PlayerLeft` says so, not `Dressing`. A refused `Dress` is answered like
    all there are, if there are any (see Things); a client that joined before forgets the things it knew.
 5. The node announces later joins (without a pose) and leaves with `PlayerJoined` and `PlayerLeft`, and relays each
    player's poses to the others as `ServerDatagram::Pose` with the sender's id (see Pose updates).
+   A node of a hub keeps two players apart while the account of one has blocked the other's (ADR 0245): neither is told of the other's
+   joining, avatar or leaving, or is sent its poses or voice. A block during a stay shows as `PlayerLeft`, its end as `PlayerJoined` with avatar
+   and pose, as in the join snapshot. What the other holds, wears or, lying there, owns is `ThingsGone`, as is the answer to a request about it.
 6. After the join a client sends `ClientControl::Avatar` whenever it names or changes its avatar; the node keeps
    the newest and announces it to the others as `ServerControl::Avatar`.
 7. When an instance is closed, its players are sent `Refused(Closed)` and the connection closes.

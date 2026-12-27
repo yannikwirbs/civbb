@@ -110,10 +110,10 @@ struct Entry {
 }
 
 /// What clients are to be told.
-#[derive(Default, Debug, PartialEq)]
+#[derive(Default, Debug, Clone, PartialEq)]
 pub struct Change {
-    things: Vec<Thing>,
-    gone: Vec<ThingId>,
+    pub(crate) things: Vec<Thing>,
+    pub(crate) gone: Vec<ThingId>,
 }
 
 impl Change {
@@ -371,8 +371,20 @@ impl Table {
         self.things.retain(|_, t| t.owner != who);
     }
 
+    /// Players `a` and `b` are apart from now on: neither waits any more for what the other holds.
+    pub fn part(&mut self, a: PlayerId, b: PlayerId) {
+        for (&id, t) in &mut self.things {
+            if let At::Held { hold, waits } = &mut t.at
+                && waits.is_some_and(|w| (hold.by, w.by) == (a, b) || (hold.by, w.by) == (b, a))
+            {
+                *waits = None;
+                self.changed.insert(id);
+            }
+        }
+    }
+
     /// How it is with these things now.
-    fn about(&self, ids: impl IntoIterator<Item = ThingId>) -> Change {
+    pub(crate) fn about(&self, ids: impl IntoIterator<Item = ThingId>) -> Change {
         let mut change = Change::default();
         for id in ids {
             match self.things.get(&id) {

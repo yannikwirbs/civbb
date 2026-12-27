@@ -5,6 +5,7 @@
 //! (`instance`), which relays them to the other players.
 
 pub mod admin;
+mod blocks;
 mod congestion;
 mod connection;
 pub mod dev;

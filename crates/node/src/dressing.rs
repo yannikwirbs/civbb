@@ -44,6 +44,12 @@ impl Leaves {
         self.0.retain(|&(a, b), _| a != player && b != player);
     }
 
+    /// `a` and `b` are apart from now on: what they let each other do ends.
+    pub fn part(&mut self, a: PlayerId, b: PlayerId) {
+        self.0.remove(&(a, b));
+        self.0.remove(&(b, a));
+    }
+
     /// All there is between `me` and `who`, as `me` is told it.
     pub fn state(&self, me: PlayerId, who: PlayerId) -> ServerControl {
         ServerControl::Dressing {
