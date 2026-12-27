@@ -163,15 +163,15 @@ and 0032. Nothing is removed.
 
 Done on `health/phase-0` (each commit gated by `cargo xtask ci`):
 
-- `4301fdd`, `c5a8e41`: three bugs in `lod` reachable from hostile input, found by a mutation probe and the new
+- `29aa4ab`, `f23a4e2`: three bugs in `lod` reachable from hostile input, found by a mutation probe and the new
   fuzz target. (1) A level's target could exceed its input (the level above overshot): meshoptimizer's C++
   assertion aborted debug builds, and release builds broke its precondition. (2) An all-degenerate mesh repeated
   its empty level. (3) A few vertices near 2e37 made the error infinite. (2) and (3) produced packages that
   validation, and so every client, rejects. Regression tests in `pipeline/tests/lod.rs`.
-- `848ff7d`: fuzz target `compile` (import, then prune, atlas, merge, lod, collapse; the result must validate), in
+- `af73347`: fuzz target `compile` (import, then prune, atlas, merge, lod, collapse; the result must validate), in
   the CI matrix. Locally 78,362 runs clean after the fixes. The digit-mutation probe: 10,000 cases, 4,029 through
   the stages, no failure left.
-- `ce31bda`: `civbb-client parity` could not score a *compiled* package against Unity at all: collapsing adds
+- `050d4e6`: `civbb-client parity` could not score a *compiled* package against Unity at all: collapsing adds
   `civbb/One`, and the states came from the test avatar. Every Unity number so far was for the uncompiled import.
   Parity now skips `COMPILER_PARAMETER_PREFIX` parameters.
 - ADR 0078, milestone M0.11 (#38 with a plan, new #101), epic #39 commented; empty milestones M0.1, M0.2, M0.3 and
@@ -190,24 +190,24 @@ Done on `health/phase-0` (each commit gated by `cargo xtask ci`):
 
 Done on `health/phase-0`, one logical change per commit, each gated by `cargo xtask ci`:
 
-- `0507e40`: the scorecard ran in full (40 minutes, nothing else compiling). Its CPU column turned out to be noise:
+- `72fe443`: the scorecard ran in full (40 minutes, nothing else compiling). Its CPU column turned out to be noise:
   one `measure` worker lands on a performance or an efficiency core at random on the hybrid i5-12600K (Yumeka's
   import 196 µs pinned to a P-core, 364 µs on an E-core; unpinned runs 185, 316, 358). The script now pins
   `measure` to logical CPU 2; pinned runs repeat within about 5 %. The same holds for `civbb-client measure` itself
   and every `--measure` report: #103.
-- `f6f92cc`: cosmetics (the raw newline; civbb-dynamics' description).
-- `6b3c1f1`, `6786981`: `validate::V::avatar` (406 lines) became one method per avatar part, called in the old
+- `01f1366`: cosmetics (the raw newline; civbb-dynamics' description).
+- `4e7aa4d`, `81cc4d9`: `validate::V::avatar` (406 lines) became one method per avatar part, called in the old
   order; the animator checks moved to `validate/animator.rs` when the file passed 1,000 lines.
-- `76ce31a`, `4f4d0ad`: `mat4_mul` in `civbb_core::math` replaces the copies in `render::forward` and
+- `0467aa4`, `7f6149a`: `mat4_mul` in `civbb_core::math` replaces the copies in `render::forward` and
   `client::view`; `client::cull` and `vrm.rs` take `sub`, `length`, `add`, `dot`, `cross`, `conj` from core. vrm's
   `qmul`, `rotate` and `from_to` stay (commented): core's round differently (439 of the pin's results changed in the
   last bit) and core's `from_to` maps a non-finite input to the identity where vrm's yields NaN and validation
   rejects the collider.
-- `33df448`, `bc0f88a`: `vrm.rs` split into `vrm/{springs,mtoon,expressions,meta}.rs`, `gltf_import.rs` into
+- `9a2db42`, `103727d`: `vrm.rs` split into `vrm/{springs,mtoon,expressions,meta}.rs`, `gltf_import.rs` into
   `gltf_import/{material,mesh,animation}.rs`, code moved unchanged.
-- `7a69245`: found while pinning: validation checked contact volumes' sizes but not PhysBone collider shapes, so a
+- `788abbd`: found while pinning: validation checked contact volumes' sizes but not PhysBone collider shapes, so a
   hostile package could hand the solver a NaN or infinite radius or height. Now rejected (test added).
-- `d4a870d`, `00c5eda`: guardrails (below), ADR 0079.
+- `7f75d65`, `5ca9548`: guardrails (below), ADR 0079.
 
 Behaviour pin, a scratch harness kept out of the repository: the import result (CBOR hash of avatar and blobs,
 warnings, validation) of all 52 files in `corpus/local/{vrm,glb,unity-glb,khronos}`; 3,200 digit-mutated JSON

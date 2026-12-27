@@ -1,6 +1,6 @@
 # Full review, December 2026
 
-Date: 2026-12-23, at `1b8a55a`. Five reviewers, each with one area read in full: data from strangers, renderer and XR,
+Date: 2026-12-23, at `f7d3c64`. Five reviewers, each with one area read in full: data from strangers, renderer and XR,
 client runtime and audio, animation to exporter, plan and tests. They proved most findings with a test that fails.
 
 Checked on 2026-12-24: the proofs of all high code findings (U1 to U8, R1, scale, negative speeds, MToon 0.x) were run again
