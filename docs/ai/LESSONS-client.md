@@ -55,3 +55,5 @@ Read before working in `civbb-client` or `civbb-xr`.
   the owner (#326).
 - Tests that fill in remote players by hand over a link that goes nowhere: step until the link has given up (that clears `net.players`) before
   inserting them, and push poses at `Network::server_time()`, or they are extrapolated far away (#328).
+- Start screen tests: `Player::wait_inside` returns only while the start page is closed (`start.open(false)`), and all players share one address at the hub: one
+  more request per page can make a long test fail with "too often" (`breathe()` in `tests/start/rule.rs`) (#330).

@@ -129,3 +129,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0246 adds to 0172 and 0230: what a player does alone against others (one hidden avatar, "Friends only", who touches the own contacts); in the client only.
 - 0247 adds to 0172 and 0242: names over the other players' heads, drawn with the menu's glyphs in the world.
 - 0248 adds to 0246 and 0023: personal space; a draw can be faded by leaving out pixels.
+- 0249 adds to 0245, 0243 and 0228: who rules an instance is told by the hub who is inside, also those whom a block hides; kept-out accounts are left out.

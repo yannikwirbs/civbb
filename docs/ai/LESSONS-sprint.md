@@ -39,3 +39,5 @@ Read by the coordinator of a sprint.
   the functions first, then ranges (session 76).
 - `cargo nextest run --workspace --test <file>` builds only the test programs of that name with the gate's features; without `--test` every test program is linked first.
   Before reading for an issue of the performance kind, look for the number that asks for it (ADR 0150): #61 has none (session 77).
+- A limit in metres per frame measures speed, not jumps: a brief that asks for "nothing jumps" says to play the clip in much finer steps (600 Hz) under a speed limit.
+  Asked for the wrong way it cost a worker its three tries on a backflip (#151).
