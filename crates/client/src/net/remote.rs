@@ -2,7 +2,7 @@
 //! its avatar once the [`Library`] has the package (a placeholder until then), driven by its poses through the jitter
 //! buffer (ADR 0148): IK targets, platform values and synced parameters; animator, IK and dynamics run locally.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,7 +39,10 @@ pub struct Library {
     /// Each with the last time something else held it.
     known: HashMap<AvatarId, (Handle, Instant)>,
     loading: HashMap<AvatarId, Task<Result<Handle, String>>>,
-    missing: HashSet<AvatarId>,
+    /// With why it is not here.
+    missing: HashMap<AvatarId, String>,
+    /// What the local player wishes to wear, whose reason is kept until [`Library::lost`] takes it.
+    pub(crate) wished: Option<AvatarId>,
     load: Option<Loader>,
     placeholder: Handle,
 }
@@ -51,7 +54,8 @@ impl Library {
             keep: KEEP,
             known: HashMap::new(),
             loading: HashMap::new(),
-            missing: HashSet::new(),
+            missing: HashMap::new(),
+            wished: None,
             load,
             placeholder,
         }
@@ -69,15 +73,16 @@ impl Library {
     pub(crate) fn tidy(&mut self) {
         let now = Instant::now();
         for (id, task) in self.loading.extract_if(|_, task| task.is_finished()) {
-            match bevy_tasks::block_on(task) {
+            let why = match bevy_tasks::block_on(task) {
                 Ok(p) if p.content == Some(id) => {
                     self.known.insert(id, (p, now));
                     continue;
                 }
-                Ok(_) => eprintln!("civbb-client: package {}: the one found has another id", hex(id)),
-                Err(e) => eprintln!("civbb-client: package {}: {e}", hex(id)),
-            }
-            self.missing.insert(id);
+                Ok(_) => "the one found has another id".into(),
+                Err(e) => e,
+            };
+            eprintln!("civbb-client: package {}: {why}", hex(id));
+            self.missing.insert(id, why);
         }
         let keep = self.keep;
         let unused = self.known.extract_if(|_, (p, held)| {
@@ -93,8 +98,14 @@ impl Library {
     /// for ever.
     pub(crate) fn forget(&mut self, most: usize, wanted: impl Fn(AvatarId) -> bool) {
         if self.missing.len() > most {
-            self.missing.retain(|id| wanted(*id));
+            let own = self.wished;
+            self.missing.retain(|id, _| wanted(*id) || own == Some(*id));
         }
+    }
+
+    /// Why `id` was not found, if it was looked for and not; forgets that, so that the next [`Library::get`] looks again.
+    pub(crate) fn lost(&mut self, id: AvatarId) -> Option<String> {
+        self.missing.remove(&id)
     }
 
     /// Whether `id` is loading.
@@ -112,13 +123,13 @@ impl Library {
         if let Some((p, _)) = self.known.get(&id) {
             return Some(Handle::clone(p));
         }
-        if !self.loading.contains_key(&id) && !self.missing.contains(&id) {
+        if !self.loading.contains_key(&id) && !self.missing.contains_key(&id) {
             match self.load.as_ref().and_then(|load| load(id)) {
                 Some(task) => {
                     self.loading.insert(id, task);
                 }
                 None => {
-                    self.missing.insert(id);
+                    self.missing.insert(id, "it is not here".into());
                 }
             }
         }
