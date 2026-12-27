@@ -482,6 +482,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/texture.rs`: Texture atlasing and KTX2 compression (ADR 0029): every vertex samples the same texel through the atlas as
 - `tests/unity_dialect.rs`: Unity dialect 1 (ADR 0085): the exporter's `X_*` extensions as format v25 wrote them, frozen in
 - `tests/unity_export.rs`: The Unity exporter's output against Unity itself (#36): clips sampled by civbb-anim on an exported GLB match
+- `tests/unity_layers.rs`: What dialect 1's animator layers mean in VRChat: the group that adds (ADR 0197) and the mask FX gets (ADR 0262).
 - `tests/unity_material.rs`: Unity materials from `X_toon_material` (ADR 0043): shader families fingerprinted by GUID, name and markers, and
 
 ## `crates/protocol` (civbb-protocol)
