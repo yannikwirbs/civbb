@@ -52,6 +52,7 @@ async fn instances_and_players_past_the_limits_are_refused() {
         instances: 3,
         players: 2,
         egress: None,
+        ..Limits::default()
     });
     let m = &node.manager;
     assert_eq!(m.open(InstanceId(1), None), Err(OpenError::Exists));

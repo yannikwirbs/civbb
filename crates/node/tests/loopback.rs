@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use civbb_node::manager::Limits;
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
@@ -19,6 +20,11 @@ fn node(max_players: usize) -> Node {
         instances: vec![InstanceId(1)],
         max_players,
         flight: false,
+        // They all come from this address, up to 60 of them.
+        limits: Limits {
+            connections_per_address: 80,
+            ..Limits::default()
+        },
         ..Config::default()
     })
     .expect("node starts")

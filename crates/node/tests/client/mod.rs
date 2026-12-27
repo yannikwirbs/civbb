@@ -54,25 +54,30 @@ impl Client {
     }
 
     pub async fn connect_with(node: &Node, addr: std::net::SocketAddr, transport: quinn::TransportConfig) -> Client {
+        Client::try_connect(node, addr, transport).await.expect("handshake")
+    }
+
+    /// [`Client::connect_with`] of a node that may refuse it.
+    pub async fn try_connect(
+        node: &Node,
+        addr: std::net::SocketAddr,
+        transport: quinn::TransportConfig,
+    ) -> Result<Client, quinn::ConnectionError> {
         prioritise();
         let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
         let mut config = dev::client_config(node.certificate.clone()).expect("client config");
         config.transport_config(Arc::new(transport));
         endpoint.set_default_client_config(config);
-        let conn = endpoint
-            .connect(addr, dev::SERVER_NAME)
-            .expect("connect")
-            .await
-            .expect("handshake");
+        let conn = endpoint.connect(addr, dev::SERVER_NAME).expect("connect").await?;
         let (send, recv) = conn.open_bi().await.expect("control stream");
-        Client {
+        Ok(Client {
             conn,
             send,
             recv,
             buf: Vec::new(),
             clock: node.clock(),
             key: key(),
-        }
+        })
     }
 
     /// Sends a pose update stamped with the node's clock.

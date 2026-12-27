@@ -17,13 +17,17 @@ const JOIN: ClientControl = ClientControl::Join {
 };
 
 fn node(players: usize) -> Node {
+    limited(Limits {
+        players,
+        ..Limits::default()
+    })
+}
+
+fn limited(limits: Limits) -> Node {
     Node::start(Config {
         listen: "127.0.0.1:0".parse().expect("address"),
         instances: vec![InstanceId(1)],
-        limits: Limits {
-            players,
-            ..Limits::default()
-        },
+        limits,
         ..Config::default()
     })
     .expect("node starts")
@@ -166,4 +170,72 @@ async fn a_seat_is_free_once_its_player_is_thrown_out_even_if_it_does_not_read()
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+fn sharing(connections_per_address: usize) -> Node {
+    limited(Limits {
+        connections_per_address,
+        ..Limits::default()
+    })
+}
+
+async fn dial(node: &Node) -> Result<Client, quinn::ConnectionError> {
+    Client::try_connect(node, node.addr, quinn::TransportConfig::default()).await
+}
+
+#[tokio::test]
+async fn one_address_gets_only_its_share_of_connections() {
+    let node = sharing(3);
+    let mut inside = Vec::new();
+    for _ in 0..3 {
+        inside.push(Client::join(&node).await.0);
+    }
+    match dial(&node).await.err() {
+        Some(quinn::ConnectionError::ConnectionClosed(why)) => {
+            assert_eq!(why.error_code, quinn::TransportErrorCode::CONNECTION_REFUSED);
+        }
+        other => panic!("not refused: {other:?}"),
+    }
+    for c in &mut inside {
+        c.send(ClientControl::Ping { time: 7 }).await;
+        loop {
+            match c.next().await {
+                Some(ServerControl::Pong { time: 7, .. }) => break,
+                Some(_) => continue,
+                None => panic!("disconnected"),
+            }
+        }
+    }
+    inside.pop().expect("three").conn.close(0u32.into(), b"");
+    let start = Instant::now();
+    let newcomer = loop {
+        match dial(&node).await {
+            Ok(c) => break c,
+            Err(e) => assert!(start.elapsed() < WAIT, "{e:?}"),
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    newcomer.enter().await;
+}
+
+#[tokio::test]
+async fn connecting_anew_for_every_join_is_held_back() {
+    const MOST: usize = 4;
+    let node = sharing(MOST);
+    let start = Instant::now();
+    let (mut witness, _) = Client::join(&node).await;
+    for _ in 0..40 {
+        if let Ok(c) = dial(&node).await {
+            let (c, _) = c.enter().await;
+            c.conn.close(0u32.into(), b"");
+        }
+    }
+    // The witness took one of the burst, and one more came with every second that passed.
+    let most = MOST - 1 + start.elapsed().as_secs() as usize;
+    let mut joins = 0;
+    while let Ok(m) = timeout(Duration::from_millis(500), witness.next()).await {
+        assert!(m.is_some(), "disconnected");
+        joins += usize::from(matches!(m, Some(ServerControl::PlayerJoined { .. })));
+    }
+    assert!(joins >= 1 && joins <= most, "{joins} joins, {most} at most");
 }

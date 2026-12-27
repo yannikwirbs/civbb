@@ -26,6 +26,9 @@ flight = false
 instances = 8
 players = 640
 players_per_instance = 80
+# Connections from one address (an IPv6 /64) at once, and new ones at once; after those, one a second. It counts together
+# everybody behind one home router or carrier: raise it for an event in one building.
+connections_per_address = 32
 # While more than this many Mbit/s go out, nobody joins (default: no limit). Set it below what the uplink carries.
 # egress_mbit = 800
 # Processor cores to use (default: all).

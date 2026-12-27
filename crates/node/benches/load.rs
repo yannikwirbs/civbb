@@ -46,8 +46,21 @@ struct Server {
 impl Server {
     fn start(players: usize, things: bool) -> Result<Server, Error> {
         let cert = concat!(env!("CARGO_TARGET_TMPDIR"), "/load.der");
+        // All players come from this address, more than a node takes from one unless told (ADR 0251).
+        let config = concat!(env!("CARGO_TARGET_TMPDIR"), "/load.toml");
+        let limits = format!("[limits]\nconnections_per_address = {}\n", players + 8);
+        std::fs::write(config, limits)?;
         let mut process = Command::new(env!("CARGO_BIN_EXE_civbb-node"))
-            .args(["serve", "--listen", "127.0.0.1:0", "--cert", cert, "--max-players"])
+            .args([
+                "serve",
+                "--config",
+                config,
+                "--instance",
+                "1",
+                "--listen",
+                "127.0.0.1:0",
+            ])
+            .args(["--cert", cert, "--max-players"])
             .arg(players.to_string())
             .args(things.then(items).transpose()?.iter().flat_map(|dir| ["--items", dir]))
             .stderr(Stdio::piped())

@@ -77,7 +77,12 @@ impl Bucket {
 
     /// Takes `n` tokens if the bucket holds them.
     pub fn take(&mut self, n: f64) -> bool {
-        self.refill();
+        self.take_at(n, Instant::now())
+    }
+
+    /// [`Bucket::take`] at the time `now`.
+    pub fn take_at(&mut self, n: f64, now: Instant) -> bool {
+        self.refill(now);
         let ok = self.tokens >= n;
         if ok {
             self.tokens -= n;
@@ -87,13 +92,21 @@ impl Bucket {
 
     /// When the bucket will hold a token.
     pub fn ready(&mut self) -> Instant {
-        self.refill();
+        self.refill(Instant::now());
         self.at + Duration::from_secs_f64((1.0 - self.tokens).max(0.0) / self.rate)
     }
 
-    fn refill(&mut self) {
-        let now = Instant::now();
-        self.tokens = (self.tokens + now.duration_since(self.at).as_secs_f64() * self.rate).min(self.burst);
+    /// Whether it will be full at `now`.
+    pub fn full_at(&self, now: Instant) -> bool {
+        self.held(now) >= self.burst
+    }
+
+    fn held(&self, now: Instant) -> f64 {
+        (self.tokens + now.duration_since(self.at).as_secs_f64() * self.rate).min(self.burst)
+    }
+
+    fn refill(&mut self, now: Instant) {
+        self.tokens = self.held(now);
         self.at = now;
     }
 }

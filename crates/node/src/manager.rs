@@ -27,6 +27,8 @@ pub struct Limits {
     /// Bytes per second sent, headers included: while more goes out, nobody joins and no instance opens. Those
     /// already in stay, so set it below what the uplink carries.
     pub egress: Option<u64>,
+    /// Connections of one address open at once, and new ones at once before they come at a rate (ADR 0251).
+    pub connections_per_address: usize,
 }
 
 impl Default for Limits {
@@ -36,6 +38,7 @@ impl Default for Limits {
             instances: 8,
             players: 8 * crate::MAX_PLAYERS,
             egress: None,
+            connections_per_address: 32,
         }
     }
 }

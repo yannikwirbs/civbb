@@ -1000,7 +1000,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   Hostile clients (ADR 0178): joins 3 at once then one per 4 s per connection (`validate::JOIN_BURST`, only successful ones
   count; past it `Refused(Denied)`, the connection stays); a control message that waits `connection::UNREAD` (10 s) for room on
   the stream closes the connection (code 2); goodbye at most `LINGER` (2 s), the seat is freed before it; `instance::listen`:
-  no pose, hears nobody (poses still come as if near). Tests: `tests/hostile.rs`. No limit per address yet (#262).
+  no pose, hears nobody (poses still come as if near). Tests: `tests/hostile.rs`.
+  Per address (ADR 0251, `addresses.rs`): every address is validated by a Retry first; an IPv4 address or IPv6 /64 holds
+  `Limits::connections_per_address` (32, also as many new at once, then 1/s), else QUIC's CONNECTION_REFUSED. No exemption
+  for loopback: who joins more from one PC (tests, `benches/load.rs`) sets it.
   Congestion (ADR 0175): `congestion::Trickle`: Cubic plus two packets per 200 ms without an acknowledgement, 50 steps at
   most, so a line that lost everything is noticed to work again.
   Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,

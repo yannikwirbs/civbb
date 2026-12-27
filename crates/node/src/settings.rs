@@ -52,6 +52,8 @@ pub struct NodeLimits {
     pub egress_mbit: Option<u64>,
     /// Processor cores the node uses at most; all by default.
     pub cores: Option<NonZeroUsize>,
+    /// Connections from one address at once.
+    pub connections_per_address: NonZeroUsize,
 }
 
 /// The `[admin]` section; without it a node has no admin API.
@@ -102,6 +104,7 @@ impl Default for NodeLimits {
             players_per_instance: MAX_PLAYERS,
             egress_mbit: None,
             cores: None,
+            connections_per_address: NonZeroUsize::new(limits.connections_per_address).expect("the default is not 0"),
         }
     }
 }
@@ -139,6 +142,7 @@ impl Settings {
                 instances: self.limits.instances,
                 players: self.limits.players,
                 egress: self.limits.egress_mbit.map(|m| m.saturating_mul(1_000_000 / 8)),
+                connections_per_address: self.limits.connections_per_address.get(),
             },
         })
     }
@@ -230,6 +234,7 @@ mod tests {
             (s.limits.instances, s.limits.players, s.limits.players_per_instance),
             (d.limits.instances, d.limits.players, d.limits.players_per_instance)
         );
+        assert_eq!(s.limits.connections_per_address, d.limits.connections_per_address);
         assert!(s.admin.expect("the example has an admin API").listen.ip().is_loopback());
 
         let flags = format!("--listen 127.0.0.1:1 --instance 5 --config {example} --max-players 7 --flight");
@@ -250,6 +255,9 @@ mod tests {
             toml::from_str::<Settings>("[limits]\nplayer = 3").is_err(),
             "an unknown key"
         );
+        assert!(toml::from_str::<Settings>("[limits]\nconnections_per_address = 0").is_err());
+        let limits = toml::from_str::<Settings>("[limits]\nconnections_per_address = 100").expect("valid");
+        assert!(limits.config().is_ok_and(|c| c.limits.connections_per_address == 100));
         let hub = |key: &str| {
             toml::from_str::<Settings>(&format!("hub_key = \"{key}\""))
                 .expect("valid")

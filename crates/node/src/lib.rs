@@ -4,6 +4,7 @@
 //! gets a task (`connection`) that speaks the control stream and forwards its datagrams to its instance's actor
 //! (`instance`), which relays them to the other players.
 
+mod addresses;
 pub mod admin;
 mod blocks;
 mod congestion;
@@ -28,6 +29,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use addresses::Addresses;
 use civbb_protocol::InstanceId;
 use civbb_protocol::thing::{Item, MAX_ITEM_NAME, MAX_ITEMS};
 use civbb_protocol::token::VerifyingKey;
@@ -121,6 +123,7 @@ impl Node {
             flight: config.flight,
             items: config.items.into(),
         };
+        let addresses = Addresses::new(config.limits.connections_per_address);
         let manager = Arc::new(Manager::new(config.limits, rules, door));
         for id in config.instances {
             (manager.open(id, None)).map_err(|e| io::Error::other(format!("instance {}: {e:?}", id.0)))?;
@@ -129,15 +132,25 @@ impl Node {
         let (accept, shared) = (endpoint.clone(), manager.clone());
         tokio::spawn(async move {
             while let Some(incoming) = accept.accept().await {
+                // A forged source address must not use up somebody else's share (ADR 0251).
+                if !incoming.remote_address_validated() {
+                    let _ = incoming.retry();
+                    continue;
+                }
                 if accept.open_connections() >= shared.connections() {
                     incoming.refuse();
                     continue;
                 }
+                let Some(held) = addresses.admit(incoming.remote_address().ip(), Instant::now()) else {
+                    incoming.refuse();
+                    continue;
+                };
                 let manager = shared.clone();
                 tokio::spawn(async move {
                     if let Ok(conn) = incoming.await {
                         connection::serve(conn, manager, clock).await;
                     }
+                    drop(held);
                 });
             }
         });

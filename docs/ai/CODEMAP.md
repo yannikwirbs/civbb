@@ -363,6 +363,7 @@ The node: one process hosting many instances, relaying their players' traffic ov
 Internal deps: civbb-format, civbb-protocol
 
 - `benches/load.rs`: Load test of one full instance (#190): simulated players against a `civbb-node` process on loopback, and what the
+- `src/addresses.rs`: What each address may have of the node (ADR 0251): so many connections at once, and new ones at a rate.
 - `src/admin.rs`: The admin API (ADR 0157): HTTP with JSON on a local address, every request carrying the node's token. The CLI
 - `src/blocks.rs`: Whom accounts have blocked, as the hub told it, and what of the things players who are apart may see (ADR 0245).
 - `src/congestion.rs`: How much may be on the way to a client (ADR 0175): Cubic's window, and a trickle beyond it while nothing is acknowledged,
@@ -840,6 +841,7 @@ Internal deps: none
 - `docs/adr/0248-personal-space.md`: 0248: Personal space: who comes too close fades out
 - `docs/adr/0249-everybody-inside-for-who-rules.md`: 0249: Who rules an instance is told everybody inside
 - `docs/adr/0250-generated-emotes.md`: 0250: Emotes for the SDK's empty clips are generated from key poses
+- `docs/adr/0251-connections-per-address.md`: 0251: A node limits the connections of one address
 - `docs/adr/0253-view-effects-are-one-pass-under-the-menu.md`: 0253: View effects are one pass, under the menu
 - `docs/adr/0254-the-pc-is-awake-from-the-first-message.md`: 0254: The PC is kept awake from the first message on
 - `docs/adr/README.md`: Architecture decision records

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use civbb_node::manager::Limits;
 use civbb_node::{Config, Node};
 use civbb_protocol::pose::{self, Goal, Point, Pose};
 use civbb_protocol::thing::{
@@ -32,6 +33,11 @@ pub fn node(n: usize) -> Node {
         listen: "127.0.0.1:0".parse().expect("address"),
         instances: vec![InstanceId(1)],
         items: items(n),
+        // One test has 33 clients at this address.
+        limits: Limits {
+            connections_per_address: 64,
+            ..Limits::default()
+        },
         ..Config::default()
     })
     .expect("node starts")
