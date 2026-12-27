@@ -12,12 +12,12 @@ The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-ful
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
 
 **For the owner: #202**, the first meeting over the internet, now with the toy box: people make, take, hand over and wear things (#298, #299).
-`cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 7 and format 39 are new: everybody needs the
+`cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 8 and format 39 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #318** (buttons for moderators) and **#316** (dressing somebody else with their leave; wire 8): the designs are in their comments, and they don't touch each
-other, so both can run in one sprint. #318 gets names from `net::names::Names::of` (#322, ADR 0242), as does #204 (nameplates, block). `client/src/view.rs` is
-at 993 of 1,000 lines. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may add to wire 7 and format 39 while no zip with them is out.
+**Then #204** (block, hide an avatar, nameplates; the mute is there): names come from `net::names::Names::of` (#322, ADR 0242); a block has to end the
+friendship and with it a moderator's right (ADR 0231 point 6). Split it before a sprint. `client/src/view.rs` is at 993 of 1,000 lines,
+`node/src/things.rs` at about 962. Look whether #276 has anything left; if not, close it. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may need wire 9, as 8 is pushed.
 Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
 98, 87, 126 (beside a parity run) and 91 s (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
 
@@ -40,7 +40,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 - The hub has instance types, kick, ban, lock (ADR 0226), friends' presence (ADR 0228) and removes accounts from nodes (ADR 0223). The client's
   start screen signs in, opens, enters and leaves instances (ADR 0229); friends have their pages there (ADR 0239), and so has the choice of
-  the avatar (ADR 0240); moderation has no interface yet (#318). Update nodes together with the hub.
+  the avatar (ADR 0240); owners and moderators have theirs (ADR 0243). Update nodes together with the hub.
 - M1.1 to M1.3 code done (#195 open in M1.3). M1.4 code done, waiting for the owner. M1.5 done.
 - The December review (`docs/ai/reviews/2026-12-review.md`) reordered Phase 1: ADRs 0149 to 0151, issues #201 to #212.
 - Direction (ADRs 0152, 0153): creators compile, the hub checks and signs; spikes #213 (UdonSharp) and #214 (Quest) come
@@ -110,6 +110,10 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - Choosing the avatar (#308): `civbb upload` two avatars, then the paragraph "Avatars" in `crates/hub/README.md`: choose one, go in, change it inside while
     a second client watches, restart: still worn. How long does the first load take? With `--xr` on the panel.
   - Names (#322): update the hub too. Two accounts in one instance; menu, Voice, Players: the other's name in place of "Player N".
+  - Moderators (#318), two or three accounts in an instance: Escape, "People here": make a friend a moderator; the friend opens the page and mutes, kicks, bans,
+    lets back in, locks. With `--xr`: do the rows of buttons fit on the panel?
+  - Dressing others (#316, new zip, node too): hold a hat, menu, Items, Wear, Others, the other player: ask, let the other allow it, put it on, withdraw.
+    Do the labels read well on the ring, is a page of eight still easy to hit?
   - Colour toggles (#321): export a lilToon or Poiyomi avatar with a colour toggle or dial again: the shaded side changes with the lit one. No avatar in
     `corpus/local` shows it, so only tests have seen it.
   - Kept things (#317, #155, #319): wear a hat, turn its dials, take it off, restart, put it on: as before. With a gamepad: menu, Locomotion, "Snap
@@ -136,9 +140,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-26 (71): thirteenth sprint, four issues closed by two workers and the coordinator: #317, #155, #319 (ADR 0235), #320 (parity equal); of #308 the
-  friends' half (ADR 0239). Filed #321. No try was lost, no brief lacked anything. Next: #202 by the owner, #308's second half.
 - 2026-12-27 (72): fourteenth sprint, two issues closed by two workers: #308 with the choice of the avatar (ADR 0240), #321 (ADR 0241, parity equal in all 928 views,
   so no recorded state shows it). Filed #322, which #318 needs first. No failed try. Next: #202 by the owner, #322, #318.
 - 2026-12-27 (73): fifteenth sprint, two issues closed: #322 by a worker (names, ADR 0242) and #310 by the coordinator (the extract step allocates nothing; parity
   equal). The design of #316 is on the issue. No failed try. Next: #202 by the owner, #318 and #316.
+- 2026-12-27 (74): sixteenth sprint, two issues closed: #318 (owners' and moderators' pages, ADR 0243) and #316 (dressing others with their leave, ADR 0244,
+  wire 8), by two workers. #323: the clock that failed on GitHub is out, the proof it asks for is still missing. No failed try. Next: #202 by the owner, #204.

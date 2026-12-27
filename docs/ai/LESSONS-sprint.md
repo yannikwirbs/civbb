@@ -29,3 +29,5 @@ Read by the coordinator of a sprint.
 - Whoever waits for a cherry-pick looks for its files, not for `#N` in the subject: a worker's subject may lack the number (session 72).
 - Reading three issues before the second worker started filled the context to 263 k tokens, so it never started (session 73): choose the second issue from the
   queue's titles and STATUS.md, then read for that one only.
+- A change of the wire also changes `docs/spec/protocol.md` (version and message tables): name it in the brief (#316).
+- Look for an open issue before fixing a flaky test found in CI: #323 was filed already, but `issue.sh queue` lists only the current milestone (session 74).
