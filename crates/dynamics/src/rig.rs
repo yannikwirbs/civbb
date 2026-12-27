@@ -47,8 +47,10 @@ pub struct ChainRig {
     pub allow_grab: bool,
     /// Posing allowed.
     pub allow_posing: bool,
-    /// Indices into [`Rig::colliders`].
+    /// Indices into [`Rig::colliders`], the avatar's own hands among them where they push this chain.
     pub colliders: Vec<u32>,
+    /// Other avatars' hands push it ([`crate::State::visit`]).
+    pub others: bool,
     /// Limit shape.
     pub limit: LimitKind,
     /// Limit frame relative to the parent node's rotation.
@@ -75,8 +77,10 @@ pub struct Rig {
     pub chains: Vec<ChainRig>,
     /// Every node's parent node, to place the animated pose in the world.
     pub parents: Vec<Option<NodeIndex>>,
-    /// The avatar's colliders.
+    /// The avatar's colliders, and after them its hands if a chain of its own takes them.
     pub colliders: Vec<Collider>,
+    /// The avatar's hands and fingers, for others' chains.
+    pub global: Vec<Collider>,
     /// The node a particle drives; `None` for endpoint tips.
     pub node: Vec<Option<NodeIndex>>,
     /// Parent particle, or [`NO_PARENT`].
@@ -122,8 +126,12 @@ impl Rig {
         let mut rig = Self {
             parents: nodes.iter().map(|n| n.parent).collect(),
             colliders: avatar.dynamics.colliders.clone(),
+            global: avatar.dynamics.global.clone(),
             ..Self::default()
         };
+        if avatar.dynamics.chains.iter().any(|c| c.touch.own) {
+            rig.colliders.extend_from_slice(&avatar.dynamics.global);
+        }
         for chain in &avatar.dynamics.chains {
             rig.add(chain, &children, nodes[chain.root as usize].parent);
         }
@@ -201,6 +209,18 @@ impl Rig {
             self.limit_a.push(angle(a));
             self.limit_b.push(angle(b));
         }
+        let mut colliders = c.colliders.clone();
+        if c.touch.own {
+            // Not the hands that move with the chain, which would push it for ever (ADR 0256): those at or above its
+            // root, and those on a bone it drives.
+            let carries = |n| {
+                let mut up = std::iter::successors(Some(c.root), |&n| self.parents[n as usize]);
+                up.any(|u| u == n) || order.iter().any(|o| o.0 == Some(n))
+            };
+            let first_hand = (self.colliders.len() - self.global.len()) as u32;
+            let free = (first_hand..).zip(&self.global).filter(|(_, g)| !carries(g.node));
+            colliders.extend(free.map(|(i, _)| i));
+        }
         self.chains.push(ChainRig {
             root: c.root,
             frame,
@@ -217,7 +237,8 @@ impl Rig {
             },
             allow_grab: c.allow_grab,
             allow_posing: c.allow_posing,
-            colliders: c.colliders.clone(),
+            colliders,
+            others: c.touch.others,
             limit,
             limit_rotation: limit_rotation(rotation),
         });

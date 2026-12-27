@@ -4,7 +4,8 @@
 use civbb_format::dynamics::{MultiChild, Shape};
 use civbb_format::math::{Quat, Transform, Vec3};
 
-use crate::rig::{LimitKind, NO_PARENT, Rig};
+use crate::rig::{ChainRig, LimitKind, NO_PARENT, Rig};
+use crate::visitors::{Reach, Visitors};
 use crate::world::{Place, Shape as NodeShape, World, shape_into};
 use civbb_core::math::{
     IDENTITY, Pose, add, conj, cross, dot, from_to, length, mul, nlerp, normalize, qnormalize, rotate, scale, sub,
@@ -115,6 +116,8 @@ pub struct State {
     previous: Vec<Pose>,
     /// Seconds since the last full step.
     time: f32,
+    /// Other avatars' hands in this frame.
+    visitors: Visitors,
     /// Buffers each step refills, kept so stepping does not allocate (#135).
     scratch: Scratch,
 }
@@ -133,6 +136,8 @@ struct Scratch {
     placed: Vec<(Placed, bool)>,
     /// A grabbed particle's free ancestors.
     path: Vec<usize>,
+    /// The visitors near the chain at hand.
+    near: Vec<Reach>,
 }
 
 impl State {
@@ -149,6 +154,7 @@ impl State {
             last: Vec::new(),
             previous: Vec::new(),
             time: 0.0,
+            visitors: Visitors::default(),
             scratch: Scratch::default(),
         }
     }
@@ -216,6 +222,7 @@ impl State {
                 };
                 let frame = frame_of(rig, c, origin, world);
                 let last = self.frame[c].replace(frame);
+                near(&self.visitors, rig, c, world, &self.p, t, &mut s.near);
                 let ctx = Ctx {
                     world,
                     placed: &s.placed,
@@ -224,6 +231,7 @@ impl State {
                     posed: self.posed[c].as_deref(),
                     grab: self.grab[c],
                     r: 1.0,
+                    visitors: &s.near,
                 };
                 advance(rig, c, &ctx, &mut self.p, &mut self.turn, &mut s.path);
             }
@@ -241,6 +249,7 @@ impl State {
             let range = ch.first as usize..(ch.first + ch.count) as usize;
             self.out.copy_range(&self.p, range.clone());
             if r > 1e-4 {
+                near(&self.visitors, rig, c, world, &self.out, 1.0, &mut s.near);
                 let ctx = Ctx {
                     world,
                     placed: &s.placed,
@@ -249,6 +258,7 @@ impl State {
                     posed: self.posed[c].as_deref(),
                     grab: self.grab[c],
                     r,
+                    visitors: &s.near,
                 };
                 advance(rig, c, &ctx, &mut self.out, &mut self.turn, &mut s.path);
             }
@@ -262,7 +272,32 @@ impl State {
         if steps > 0 {
             std::mem::swap(&mut self.last, &mut s.between);
         }
+        self.visitors.settle();
         self.scratch = s;
+    }
+
+    /// What other avatars' hands do in the next step, each under a key that names it from frame to frame (ADR 0256): a
+    /// hand sweeps from where its key last was, unless it jumped. They push the chains that let others' hands.
+    pub fn visit(&mut self, hands: impl IntoIterator<Item = ((u64, u32), Reach)>) {
+        self.visitors.set(hands);
+    }
+
+    /// The box around the chains that others' hands push, their radii included, as last shown; `None` without any.
+    /// `world` is the avatar's nodes after that step.
+    pub fn extent(&self, rig: &Rig, world: &[Pose]) -> Option<(Vec3, Vec3)> {
+        let world = World {
+            poses: world,
+            shapes: &[],
+        };
+        let boxes = rig.chains.iter().filter(|ch| ch.others);
+        boxes
+            .map(|ch| around(rig, ch, world, &self.out.pos))
+            .reduce(|(a, b), (c, d)| {
+                (
+                    std::array::from_fn(|k| a[k].min(c[k])),
+                    std::array::from_fn(|k| b[k].max(d[k])),
+                )
+            })
     }
 
     /// Puts chain `c` at the animated pose, at rest.
@@ -460,6 +495,8 @@ struct Ctx<'a> {
     grab: Option<(u32, Vec3)>,
     /// The step's length as a fraction of [`STEP`] (below 1 for the partial output step).
     r: f32,
+    /// Others' hands near the chain.
+    visitors: &'a [Reach],
 }
 
 /// The node whose motion `immobile` cancels, placed: the chain root's parent, or the avatar origin.
@@ -469,6 +506,35 @@ fn frame_of(rig: &Rig, c: usize, origin: Pose, world: World) -> Place {
         shape: None,
     };
     rig.chains[c].frame.map_or(origin, |f| world.place(f))
+}
+
+/// A chain's particle radius in the world: it scales with its node (an endpoint's with its leaf), as recorded (#90).
+fn world_radius(rig: &Rig, world: World, k: usize) -> f32 {
+    let parent = || rig.node[rig.parent[k] as usize];
+    let sized = rig.node[k].or_else(parent).expect("tips hang off nodes");
+    rig.radius[k] * world.poses[sized as usize].scale.abs()
+}
+
+/// The box around a chain's particles at `pos`, grown by the largest radius.
+fn around(rig: &Rig, ch: &ChainRig, world: World, pos: &[Vec3]) -> (Vec3, Vec3) {
+    let range = ch.first as usize..(ch.first + ch.count) as usize;
+    let (mut lo, mut hi, mut radius) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3], 0.0f32);
+    for k in range {
+        lo = std::array::from_fn(|i| lo[i].min(pos[k][i]));
+        hi = std::array::from_fn(|i| hi[i].max(pos[k][i]));
+        radius = radius.max(world_radius(rig, world, k));
+    }
+    (lo.map(|x| x - radius), hi.map(|x| x + radius))
+}
+
+/// The visitors that may touch chain `c` in a step, into `out`; empty for a chain that takes none.
+fn near(visitors: &Visitors, rig: &Rig, c: usize, world: World, ps: &Particles, t: f32, out: &mut Vec<Reach>) {
+    let ch = &rig.chains[c];
+    if ch.others && !visitors.is_empty() {
+        visitors.near(t, around(rig, ch, world, &ps.pos), out);
+    } else {
+        out.clear();
+    }
 }
 
 /// Every pose of `out` a fraction `t` of the way from `a` to `b`.
@@ -634,13 +700,16 @@ fn advance(rig: &Rig, c: usize, ctx: &Ctx, ps: &mut Particles, turn: &mut [Quat]
         };
         let mut vel = sub(x, pos);
         // Colliders push the bone (the segment from its parent) out, then the bone keeps its length; true if they
-        // moved it. The bone's radius scales with its node (an endpoint's with its leaf), as recorded (#90).
-        let sized = rig.node[k].or(rig.node[p]).expect("tips hang off nodes");
-        let radius = rig.radius[k] * world.poses[sized as usize].scale.abs();
+        // moved it.
+        let radius = world_radius(rig, world, k);
         let push = |x: &mut Vec3| {
             let mut hit = false;
-            for &ci in &ch.colliders {
-                let (shape, inside) = ctx.placed[ci as usize];
+            let listed = ch.colliders.iter().map(|&ci| ctx.placed[ci as usize]);
+            let visiting = ctx
+                .visitors
+                .iter()
+                .map(|&Reach { a, b, radius }| (Placed::Capsule { a, b, radius }, false));
+            for (shape, inside) in listed.chain(visiting) {
                 let pushed = collide(shape, inside, radius, parent, *x);
                 if pushed != *x {
                     hit = true;

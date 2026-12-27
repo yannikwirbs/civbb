@@ -4,9 +4,11 @@
 pub mod contact;
 pub mod rig;
 pub mod solver;
+mod visitors;
 mod world;
 
 pub use contact::{ContactRig, ContactState};
 pub use rig::Rig;
 pub use solver::{ChainParams, State};
+pub use visitors::{Reach, placed};
 pub use world::Drawn;

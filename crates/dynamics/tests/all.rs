@@ -2,5 +2,6 @@
 
 mod contact;
 mod solver;
+mod touch;
 mod vrc_contact;
 mod vrc_physbone;
