@@ -53,3 +53,5 @@ Read before working in `civbb-client` or `civbb-xr`.
 - `Runtime::step` runs `remote::sync` after the schedule: what a system decides about islands holds from the same frame's end (#327).
 - A block in an instance that the blocker opened puts the other one out of it: a test of two who both stay joined needs a third account as
   the owner (#326).
+- Tests that fill in remote players by hand over a link that goes nowhere: step until the link has given up (that clears `net.players`) before
+  inserting them, and push poses at `Network::server_time()`, or they are extrapolated far away (#328).

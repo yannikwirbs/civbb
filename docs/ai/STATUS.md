@@ -15,12 +15,11 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 8 and format 39 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #326**, blocking from the client: the hub (#325) and the node (#324) do it already (ADR 0245), nobody can press it yet. The design is in a comment on the
-issue; the player's page in `menu/voice.rs` has "Hide avatar" to copy from, the start screen's friends page the rest. Then #328 (nameplates) and #329
-(personal space), which close #204; #330 is what a block leaves open for owners. `client/src/view.rs` is at 996 of 1,000 lines, `node/src/things.rs` at 974:
-split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may need wire 9, as 8 is pushed.
+**Then #329**, personal space, which closes #204: ADR 0248 decides it and the renderer can fade an avatar already (`Island::faded`, `Draw::faded`; parity equal in
+every view); nothing sets it yet. The setting, the distance, the system, the menu and the tests are designed in a comment on the issue. #330 is what a block leaves
+open for owners. `client/src/view.rs` is at 995 of 1,000 lines, `node/src/things.rs` at 974: split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may need wire 9, as 8 is pushed.
 Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
-98, 87, 126 (beside a parity run), 91, 95, 99, 59 and 101 s (these four partly beside workers' builds) (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
+98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers) and 104 s (these partly beside workers' builds) (before: 150 s). #205 needs `corpus/local`: not for a sprint worker.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
@@ -49,7 +48,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s73-310` (equal to s72-321 in every view).
+  Last full run: `corpus/local/unity-ref/scores/s76-329` (equal to s73-310 in every view).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -117,6 +116,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     Do the labels read well on the ring, is a page of eight still easy to hit?
   - Safety (#327; two accounts, a friend and a stranger in an instance): P: the stranger vanishes and goes silent, P again: back. Menu, Voice, Players, a
     player, "Hide avatar": a stand-in that still moves. Menu, Safety, "Who touches me", restart: kept. With `--xr`: is Safety quick enough to reach?
+  - Blocking (#326; three accounts, two of them in the third one's instance): menu, Voice, Players, a name, "Block", "Yes, block": each loses the other.
+    Start screen, Friends, "Blocked", the name, "Lift the block": both are back. With `--xr`: do the button "Yes, block NAME" and its text fit on the panel?
+  - Names over heads (#328): readable close by, at 10 m and in the headset, single and steady there? They fade out from 15 to 20 m. Menu, Safety, "Names" off, restart: still off.
   - Colour toggles (#321): export a lilToon or Poiyomi avatar with a colour toggle or dial again: the shaded side changes with the lit one. No avatar in
     `corpus/local` shows it, so only tests have seen it.
   - Kept things (#317, #155, #319): wear a hat, turn its dials, take it off, restart, put it on: as before. With a gamepad: menu, Locomotion, "Snap
@@ -143,9 +145,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-27 (73): fifteenth sprint, two issues closed: #322 by a worker (names, ADR 0242) and #310 by the coordinator (the extract step allocates nothing; parity
-  equal). The design of #316 is on the issue. No failed try. Next: #202 by the owner, #318 and #316.
 - 2026-12-27 (74): sixteenth sprint, two issues closed: #318 (owners' and moderators' pages, ADR 0243) and #316 (dressing others with their leave, ADR 0244,
   wire 8), by two workers. #323: the clock that failed on GitHub is out, the proof it asks for is still missing. No failed try. Next: #202 by the owner, #204.
 - 2026-12-27 (75): seventeenth sprint, three issues closed by three workers: #324 and #325 (blocks at the node and the hub, ADR 0245), #327 (hide an avatar, friends only,
   who touches my contacts, ADR 0246). #204 split into #324 to #329; #330 filed. Load test: no difference. No failed try. Next: #202 by the owner, #326.
+- 2026-12-27 (76): eighteenth sprint, two issues closed by two workers: #326 (block and unblock from the client) and #328 (names over heads, ADR 0247). The coordinator made
+  the renderer's half of #329 (ADR 0248). No failed try. Next: #202 by the owner, #329.

@@ -35,3 +35,5 @@ Read by the coordinator of a sprint.
 - Two halves of one feature go to two workers at once when the ADR and the request between them are fixed first; afterwards the coordinator adds the test that runs both
   together: each worker had tested against its own picture of the other (#324, #325).
 - Compare the load test with the commit before in the same minute, runs alternating: single runs of the same binary differ by 0.3 cores (session 75).
+- Printing whole files while reading for the first brief (menus, start screen, their tests) took over 100 k tokens and left no room for a third worker: `grep -n` for
+  the functions first, then ranges (session 76).
