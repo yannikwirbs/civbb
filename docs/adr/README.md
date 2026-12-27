@@ -140,3 +140,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0257 adds to 0255: an item lays one image of its own over its user's view, sampled so coarsely while it moves that it can't flicker.
 - 0258 adds to 0037, 0042 and 0155: without the SDK the exporter reads VRChat's components through stand-in classes, from a rewritten copy of the package.
 - 0259 adds to 0258 and 0061: the SDK's own clips, blend trees and masks are made anew by name, and standard colliders are the file's or sized from the skeleton.
+- 0260 supersedes point 2 of 0052: materials have a time, for lilToon's emission gradient and blink and for scrolling textures.
