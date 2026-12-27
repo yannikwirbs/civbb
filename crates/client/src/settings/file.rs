@@ -32,8 +32,9 @@ const QUIET: Duration = Duration::from_secs(1);
 const LONGEST: Duration = Duration::from_secs(10);
 /// How long after a write that failed the next one comes.
 const RETRY: Duration = Duration::from_secs(5);
-/// How long to wait for another client that is writing. Without the lock the file stays whole, but its change may be lost.
-const PATIENCE: Duration = Duration::from_secs(3);
+/// How long to wait for another client that is writing: a busy disk can take seconds for one write (CI, 2026-12-27). Without the
+/// lock the file stays whole, but its change may be lost.
+const PATIENCE: Duration = Duration::from_secs(15);
 
 /// What is in the file.
 enum Found {
