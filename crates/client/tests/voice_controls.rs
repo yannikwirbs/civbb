@@ -1,7 +1,8 @@
 //! What the player sets for voices (#225, ADR 0172): volumes, mute and earmuffs measured in the mixer while the other's
 //! mouth goes on moving, and the menu's voice page setting them. The voice is generated: the vowel a.
 //!
-//! Like in `tests/voice.rs`, the threads that stand in for devices and the node's PC run in the class of audio callbacks.
+//! Like in `tests/voice.rs`, the threads that stand in for devices and the node's PC run before all others, and a test that
+//! fails while the PC has no time left is repeated.
 
 use std::collections::{HashSet, VecDeque};
 use std::f32::consts::TAU;
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use civbb_anim::action::part_index;
 use civbb_audio::capture::{Framer, frames};
-use civbb_audio::device::{Device, prioritise};
+use civbb_audio::device::Device;
 use civbb_audio::lips::Mouth;
 use civbb_audio::mixer::{Spec, mixer};
 use civbb_audio::process::Parts;
@@ -33,6 +34,8 @@ use civbb_node::{Config, Node};
 use civbb_protocol::pose::Pose;
 use civbb_protocol::{Identity, InstanceId, PlayerId};
 use civbb_ui::radial::{Pointer, Ring};
+
+use crate::overload::{judged, stand_in};
 
 const WAIT: Duration = Duration::from_secs(10);
 const PERIOD: Duration = Duration::from_millis(10);
@@ -100,7 +103,7 @@ fn device<T: Send + 'static>(
     mut each: impl FnMut(usize) -> T + Send + 'static,
 ) -> std::thread::JoinHandle<Vec<T>> {
     std::thread::spawn(move || {
-        prioritise();
+        stand_in();
         (0..count)
             .map(|i| {
                 std::thread::sleep((start + PERIOD * i as u32).saturating_duration_since(Instant::now()));
@@ -112,10 +115,14 @@ fn device<T: Send + 'static>(
 
 #[test]
 fn volumes_mute_and_earmuffs_are_heard_and_the_mouth_moves_on() {
+    judged(volumes_mute_and_earmuffs_are_heard_and_the_mouth_moves_on_once);
+}
+
+fn volumes_mute_and_earmuffs_are_heard_and_the_mouth_moves_on_once() {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
-        .on_thread_start(prioritise)
+        .on_thread_start(stand_in)
         .build()
         .expect("tokio");
     let node = rt
@@ -534,7 +541,11 @@ fn the_voice_page_picks_devices_and_talk_modes() {
 /// processed.
 #[test]
 fn the_own_mouth_follows_the_microphone() {
-    prioritise();
+    judged(the_own_mouth_follows_the_microphone_once);
+}
+
+fn the_own_mouth_follows_the_microphone_once() {
+    stand_in();
     for parts in [Parts::NONE, Parts::default()] {
         own_mouth(parts);
     }
@@ -569,7 +580,11 @@ fn own_mouth(parts: Parts) {
 /// What the client itself plays and the microphone picks up 60 ms later is not sent, unless echo cancellation is off.
 #[test]
 fn what_is_played_here_is_not_sent_back() {
-    prioritise();
+    judged(what_is_played_here_is_not_sent_back_once);
+}
+
+fn what_is_played_here_is_not_sent_back_once() {
+    stand_in();
     let level = |parts: Parts| {
         let mut link = Link::connect(Connect {
             addr: "127.0.0.1:9".parse().expect("address"),

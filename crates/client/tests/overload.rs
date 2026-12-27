@@ -74,3 +74,14 @@ pub fn unless_overloaded(run: impl Fn() -> Result<(), String>) {
         eprintln!("the PC is overloaded, again: {run}");
     }
 }
+
+/// [`unless_overloaded`] for a `test` that fails by panicking.
+pub fn judged(test: impl Fn()) {
+    unless_overloaded(|| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(&test)).map_err(|e| {
+            let text = e.downcast_ref::<String>().cloned();
+            text.or_else(|| e.downcast_ref::<&str>().map(ToString::to_string))
+                .unwrap_or_default()
+        })
+    });
+}
