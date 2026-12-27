@@ -12,13 +12,14 @@ The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-ful
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
 
 **For the owner: #202**, the first meeting over the internet, now with the toy box: people make, take, hand over and wear things (#298, #299), and some of them change what one sees or lay an image over it (#300).
-`cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 8 and format 40 are new: everybody needs the
+`cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 8 and format 41 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #270** (VRChat's default FX mask, layers without states, zeroed muscles; check first what runs without the SDK) or **#260** (a menu entry that exports the
-selected avatar; small, and with #217 closed a creator needs no SDK for it). #217 is closed (ADRs 0258, 0259): all 13 avatars export without the VRChat SDK as with it. A project
-for that is `scratch/217/nosdk` in the worktree `slot-b`, with all packages imported; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
-#94 is closed (ADR 0260): lilToon's gradient and blink and scrolling textures move. `render/tests/draw.rs` is at 980 of 1,000 lines: split it before the next test.
+**Then #333** (references of Inuinu and Blackbird are older than FX's default mask; decide first what images without the SDK are worth), **#332** (an author's own global
+PhysBone colliders, small) or **#242** (a tracked mouth; check first whether such avatars exist). #200 waits: the node reads no avatar manifests yet. #270, #260 and #238
+are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
+all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
+`render/tests/draw.rs` is at 980 of 1,000 lines and `pipeline/tests/unity_dialect.rs` at 954: split them before the next test.
 #300 is closed with all three parts (ADRs 0253, 0255, 0257). The effects' pass is still to be measured at headset resolution (no flag of the viewer switches it on).
 #205 (loading) is closed: 13 avatars show in 0.7 s from a warm cache (ADR 0252).
 #204 (safety) is closed with all its parts. `client/src/view.rs` is at 995 of 1,000 lines, `node/src/things.rs`
@@ -29,7 +30,7 @@ at 974: split them before adding there. #200 needs a decision first: the node re
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 81, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 82, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -52,7 +53,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s81` (equal to s79-92 but for Ostgaroa's four, by 0.00003).
+  Last full run: `corpus/local/unity-ref/scores/s82-270` (equal to s81 but for Inuinu and the two Blackbirds, whose references are too old, #333).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -154,6 +155,10 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - Materials that move (#94, ADR 0260; new zip): an avatar with a lilToon emission gradient or blink, or a scrolling texture (Ostgaroa has a gradient): build it again and
     compare direction and speed with Unity in play mode.
   - Without the SDK (#217, ADR 0259): export an avatar from a project without the VRChat SDK (`tools/unity-exporter/README.md`), then crouch, lie down and walk with it.
+  - The export window (#260, ADR 0261): in an avatar project with the exporter select a bone of the avatar, *Tools > CIVBB > Export avatar*: is the avatar filled in? Check, then
+    Export with `civbb.exe`, then load the `.civpkg`. Nobody has seen the window yet: layout, progress, closing it while it compiles.
+  - Animated sounds (#238, ADR 0263): export an avatar with a sound toggle or a volume dial again; the toggle, fade and dial are heard in the viewer.
+  - Inuinu and Blackbird (#270, ADR 0262), built again: they stand and walk with their locomotion, no longer with FX's pose.
   - Loading (#205): start the viewer twice with several real avatars and `--cache <dir>`, a few seconds the first time: the second start shows them at once, and
     `<dir>/unpacked` holds files. Joining from another PC also tries the node's new address check (#262).
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
@@ -168,9 +173,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-27 (79): twenty-first sprint, two workers: #300 part 2 (items change their user's view, with one button that ends it, ADR 0255) and #92 (hands and fingers push
-  PhysBones, one's own and others', ADR 0256), closed. #332 filed (authors' own global colliders). No failed try. Next: #202 by the owner, #300 part 3.
 - 2026-12-27 (80): twenty-second sprint, one issue closed, one half done: #300 part 3 (an item's own image over its user's view, ADR 0257) and the first half of #217 (the
   exporter reads VRChat components without the SDK, ADR 0258). One handoff (#217: too much for one brief, no failed try). Next: #202 by the owner, #217's second half.
 - 2026-12-27 (81): twenty-third sprint, two issues closed by workers: #217 (the exporter needs no VRChat SDK any more, ADR 0259, compared on all 13 avatars) and #94 (materials
   that move with time, format 40, ADR 0260). No failed try. Next: #202 by the owner, #270 or #260.
+- 2026-12-27 (82): twenty-fourth sprint, three issues closed: #270 (VRChat's default FX mask and Unity's zeroing of muscles, ADR 0262; 226 more of 844 recordings agree) by the
+  coordinator, #260 (export window in Unity, ADR 0261) and #238 (curves on audio sources, format 41, ADR 0263) by workers. No failed try. #333 filed. Next: #202 by the owner, #333.
