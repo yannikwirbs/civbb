@@ -68,6 +68,7 @@ fn routes() -> Vec<Route> {
         ("post", "/v1/instances", post(instances::open)),
         ("delete", "/v1/instances/{id}", delete(instances::close)),
         ("patch", "/v1/instances/{id}", patch(bans::lock)),
+        ("get", "/v1/instances/{id}/players", get(bans::players)),
         ("delete", "/v1/instances/{id}/players/{account}", delete(bans::kick)),
         ("get", "/v1/instances/{id}/bans", get(bans::list)),
         ("put", "/v1/instances/{id}/bans/{account}", put(bans::ban)),

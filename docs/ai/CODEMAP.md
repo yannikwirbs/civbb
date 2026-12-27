@@ -321,7 +321,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `src/server.rs`: Accepts connections and speaks HTTP/1.1 on them, within limits on their number, age and slowness. `axum::serve` has none.
 - `src/settings.rs`: The binary's settings: the config file (`hub.example.toml` lists every key) and the command line's flags over it.
 - `src/tidy.rs`: What the hub does without being asked: it asks nodes who is where (ADR 0228), closes instances that nobody is in (ADR 0216), and has
-- `src/whereabouts.rs`: Who is where on the nodes, for their friends (ADR 0228): from what nodes answer to `tidy` and the tokens that were given since. In
+- `src/whereabouts.rs`: Who is where on the nodes, for their friends (ADR 0228) and those who rule an instance (ADR 0249): from what nodes answer to `tidy` and the tokens that were given since. In
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/api.rs`: The hub over HTTP on loopback: accounts, sign-in and friends as clients see them, and what it refuses (#273).
 - `tests/blocks.rs`: That a node hears whom an account has blocked (#325, ADR 0245), and the client library's part of it. What the hub does with a
@@ -335,6 +335,7 @@ Internal deps: civbb-format, civbb-protocol, civbb-texture
 - `tests/node.rs`: A stand-in for a node's admin API, which does what a test tells it: what the hub asks, and when a node does not answer. The real
 - `tests/owners.rs`: What an instance's type lets in, and how its owner kicks, bans and locks (#191, ADR 0226): refused by the hub, and out of the node, with
 - `tests/packages.rs`: Packages over HTTP (#275, ADR 0210): what the hub signs and serves, what it refuses, and that it goes on after an upload which
+- `tests/players.rs`: That those who rule an instance are told who is in it, also whom a block keeps apart from them (#330, ADR 0249).
 - `tests/presence.rs`: Which friends are online and where one can join them (#311, ADR 0228): with a real node and the game's network thread, and with nodes
 - `tests/removal.rs`: Who loses a device or deletes the account is out of others' instances too (#295, ADR 0223): at once, with whatever tokens there still
 - `tests/tidy.rs`: Instances that nobody is in (#279, ADR 0216): the hub closes them after a while, unless their node does not say who is there. With
@@ -829,6 +830,7 @@ Internal deps: none
 - `docs/adr/0246-safety-on-the-client.md`: 0246: What a player does alone against others
 - `docs/adr/0247-nameplates.md`: 0247: Nameplates
 - `docs/adr/0248-personal-space.md`: 0248: Personal space: who comes too close fades out
+- `docs/adr/0249-everybody-inside-for-who-rules.md`: 0249: Who rules an instance is told everybody inside
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

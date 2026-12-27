@@ -244,6 +244,10 @@ fn a_friend_moderates_for_an_owner() {
     assert_eq!(ben.banned(id).unwrap(), std::slice::from_ref(&other));
     ben.unban(id, other.id).unwrap();
     cem.ticket(id).unwrap();
+    // The token just given counts.
+    let names: Vec<_> = ben.inside(id).unwrap().into_iter().map(|a| a.name).collect();
+    assert_eq!(names, ["Ben", "Cem"]);
+    assert_eq!(refused(cem.inside(id)), "not_found");
     ben.mute(id, other.id).unwrap();
     for hub in [&anna, &ben] {
         assert_eq!(hub.muted(id).unwrap(), std::slice::from_ref(&other));

@@ -1,7 +1,7 @@
-//! Who is where on the nodes, for their friends (ADR 0228): from what nodes answer to `tidy` and the tokens that were given since. In
+//! Who is where on the nodes, for their friends (ADR 0228) and those who rule an instance (ADR 0249): from what nodes answer to `tidy` and the tokens that were given since. In
 //! memory only, so nothing keeps where somebody has been.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -94,6 +94,23 @@ impl Whereabouts {
         }
     }
 
+    /// The accounts in `instance`, each once, by what was last heard: whether its node answers now does not matter.
+    pub fn inside(&self, instance: &str) -> Vec<String> {
+        let all = self.lock();
+        let mut found = BTreeSet::new();
+        for node in all.values() {
+            let coming = node.coming.iter().filter(|(_, i)| i.contains_key(instance));
+            found.extend(coming.map(|(who, _)| who));
+            let there = node
+                .there
+                .iter()
+                .flatten()
+                .filter(|(_, i)| i.iter().any(|i| i == instance));
+            found.extend(there.map(|(who, _)| who));
+        }
+        found.into_iter().cloned().collect()
+    }
+
     /// Where `who` is.
     pub fn of(&self, who: &str) -> Place {
         let (mut places, mut unknown) = (Vec::new(), false);
@@ -173,6 +190,23 @@ mod tests {
         assert_eq!(all.of("ben"), Place::Nowhere);
         all.heard("a", Said::Numbers, now);
         assert_eq!((all.of("anna"), all.of("ben")), (within(&["j"]), Place::Unknown));
+    }
+
+    #[test]
+    fn who_is_in_an_instance() {
+        let (all, now) = (Whereabouts::new(["a", "b"].into_iter()), Instant::now());
+        all.heard("a", who(&[("anna", "i"), ("ben", "j")]), now);
+        all.heard("b", who(&[("cem", "i")]), now);
+        all.coming("a", "anna", "i", now);
+        all.coming("b", "dora", "i", now);
+        all.coming("b", "emil", "j", now);
+        assert_eq!(all.inside("i"), ["anna", "cem", "dora"]);
+        assert_eq!(all.inside("k"), [""; 0]);
+        // What a node said last counts while it is away.
+        all.heard("a", Said::Nothing, now);
+        all.removed("a", "anna", Some("i"));
+        all.removed("b", "dora", None);
+        assert_eq!(all.inside("i"), ["cem"]);
     }
 
     #[test]

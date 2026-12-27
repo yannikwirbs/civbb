@@ -12,6 +12,7 @@ mod names;
 mod node;
 mod owners;
 mod packages;
+mod players;
 mod presence;
 mod removal;
 mod tidy;

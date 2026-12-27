@@ -343,6 +343,18 @@
         }
       }
     },
+    "/v1/instances/{id}/players": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
+      "get": {
+        "summary": "Who is in an instance, by name",
+        "description": "For its owner and moderators, also of those who keep apart from them by a block. As the hub knows it: at most a minute old, so somebody on it may have left or not arrived. Who is kept out of the instance is not on it; who hides their presence is. Errors: `not_found` (also for an instance where the caller is neither), `kicked`.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "All of them, the caller too if inside", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Players" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/v1/instances/{id}/mutes": {
       "parameters": [{ "name": "id", "in": "path", "required": true, "description": "The instance's id", "schema": { "$ref": "#/components/schemas/InstanceId" } }],
       "get": {
@@ -682,6 +694,12 @@
         "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
       },
       "Mutes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accounts"],
+        "properties": { "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } }
+      },
+      "Players": {
         "type": "object",
         "additionalProperties": false,
         "required": ["accounts"],

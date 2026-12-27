@@ -256,6 +256,18 @@ impl Hub {
         few(all.accounts)
     }
 
+    /// Who is in the instance `id`, by name, for its owner and moderators, also those whom a block keeps apart from them. Only roughly:
+    /// somebody on it may have left a moment ago or not arrived.
+    pub fn inside(&self, id: InstanceId) -> Result<Vec<Account>, Error> {
+        #[derive(Deserialize)]
+        struct Players {
+            accounts: Vec<Account>,
+        }
+        let path = format!("{}/players", path(id));
+        let all: Players = self.signed_in(|token| read(self.ask("GET", &path, token)?))?;
+        few(all.accounts)
+    }
+
     /// The accounts among `who`, at most [`NAMES`] ids (the hub refuses more), for players met in the instance `id`. Ids of no account
     /// are left out; no order.
     pub fn names(&self, id: InstanceId, who: &[AccountId]) -> Result<Vec<Account>, Error> {

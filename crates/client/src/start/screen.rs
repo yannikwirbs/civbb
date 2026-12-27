@@ -570,6 +570,7 @@ mod tests {
                 let mut own = instance(1, 1, "Anna", "friends_only");
                 own.role = Role::Owner;
                 Answer::Ruled(Box::new(Ruled {
+                    inside: Vec::new(),
                     instance: own,
                     moderators: Vec::new(),
                     banned: Vec::new(),

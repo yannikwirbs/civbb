@@ -61,6 +61,13 @@ pub struct Accounts {
     pub accounts: Vec<Account>,
 }
 
+/// Who is in the instance, as far as the hub knows (ADR 0249).
+pub async fn players(State(hub): State<Arc<Hub>>, me: Me, Path(id): Path<String>) -> Result<Json<Accounts>, Error> {
+    let who = hub.whereabouts.inside(&id);
+    let accounts = hub.db(move |db| db.inside(&me.account.id, &id, &who, now())).await?;
+    Ok(Json(Accounts { accounts }))
+}
+
 pub async fn list(State(hub): State<Arc<Hub>>, me: Me, Path(id): Path<String>) -> Result<Json<Accounts>, Error> {
     let accounts = hub.db(move |db| db.banned(&me.account.id, &id, now())).await?;
     Ok(Json(Accounts { accounts }))

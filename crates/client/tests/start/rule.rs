@@ -16,6 +16,54 @@ impl Player {
     }
 }
 
+/// All players here have one address, of which the hub takes 100 requests at once and 10 a second after that.
+fn breathe() {
+    std::thread::sleep(Duration::from_secs(2));
+}
+
+#[test]
+fn an_owner_finds_and_kicks_a_visitor_who_has_blocked_her() {
+    let (hub, _homes) = hub("start-rule-blocked");
+    let address = format!("http://{}", hub.address);
+    let folders = ["blocked-anna", "blocked-cleo"].map(Folder::new);
+    let [mut anna, mut cleo] = folders.each_ref().map(|f| Player::new(&f.0));
+    anna.register(&address, "Anna", &hub.invite());
+    anna.press("Let in who is invited");
+    anna.press("Open an instance");
+    anna.wait_inside(0);
+    anna.start.open(true);
+    anna.press("Make an invite link");
+    anna.press("Copy the link");
+    let link = anna.copied.clone();
+    anna.start.open(false);
+    cleo.register(&link, "Cleo", &hub.invite());
+    cleo.wait_inside(1);
+    anna.wait_inside(1);
+    anna.start.open(true);
+    anna.press("People here");
+    anna.until("Cleo: here", true);
+    anna.press("Back");
+
+    let key = files::key(&folders[1].0)
+        .and_then(|path| device_key(&path))
+        .expect("a key");
+    let hers = Hub::new(&address, key).expect("a hub");
+    let anna_id = hers.instances().expect("listed")[0].owner.id;
+    hers.block(anna_id).expect("blocked");
+    // The node takes each from the other: the page is shown, so this is not `wait_inside`.
+    anna.wait("alone", |p| p.network.as_ref().is_some_and(|n| n.players.is_empty()));
+    anna.press("People here");
+    anna.says("Cleo: here a moment ago");
+    anna.press("Cleo");
+    anna.says("Cleo was here a moment ago.");
+    // Her own block keeps her in, until the kick. Then, as who has blocked the owner, she is told no more than that.
+    cleo.wait("still inside", Player::joined);
+    anna.press("Kick");
+    cleo.out("not open to you any more");
+    anna.press("Back");
+    anna.until("Cleo", false);
+}
+
 #[test]
 fn a_moderator_keeps_order_from_the_pages_of_the_instance() {
     let (hub, _homes) = hub("start-rule");
@@ -85,14 +133,14 @@ fn a_moderator_keeps_order_from_the_pages_of_the_instance() {
     cleo.wait_inside(2);
 
     ben.until("Cleo is here.", true);
+    breathe();
     ben.press("Kick");
     cleo.out("had you leave");
     ben.press("Back");
     ben.until("Cleo", false);
     ben.says("Anna: here");
 
-    // All three have one address, of which the hub takes 100 requests at once and 10 a second after that.
-    std::thread::sleep(Duration::from_secs(2));
+    breathe();
     ben.press("Back");
     ben.press("Lock");
     ben.says("The instance is locked.");

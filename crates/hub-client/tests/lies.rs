@@ -201,6 +201,14 @@ fn only_a_role_that_is_known_gives_a_right_and_moderators_are_accounts() {
     assert!(no_hub(muted(vec![json!({ "id": ID, "name": "Anna" }); 10_001])).contains("entries"));
     let named = no_hub(muted(vec![json!({ "id": ID, "name": "A\u{1b}[2J" })]));
     assert!(named.contains("name of an account"), "{named}");
+    let inside = |accounts: Vec<Value>| says(json!({ "accounts": accounts })).inside(InstanceId(7));
+    assert_eq!(
+        inside(vec![json!({ "id": ID, "name": "Anna" })]).unwrap()[0].name,
+        "Anna"
+    );
+    assert!(no_hub(inside(vec![json!({ "id": ID, "name": "Anna" }); 10_001])).contains("entries"));
+    let named = no_hub(inside(vec![json!({ "id": ID, "name": "A\u{1b}[2J" })]));
+    assert!(named.contains("name of an account"), "{named}");
     let names = |accounts: Vec<Value>, who: civbb_protocol::AccountId| {
         says(json!({ "accounts": accounts })).names(InstanceId(7), &[who])
     };

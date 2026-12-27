@@ -61,6 +61,19 @@ impl Db {
         Ok(tx.commit()?)
     }
 
+    /// The accounts among `who` that the instance `id` doesn't keep out, by name, for those who rule there.
+    pub fn inside(&self, me: &str, id: &str, who: &[String], now: i64) -> Result<Vec<Account>, Error> {
+        ruled(&self.0, me, id, now)?;
+        let sql = "SELECT a.id, a.name FROM json_each(?1) j JOIN accounts a ON a.id = j.value
+            WHERE NOT EXISTS (SELECT 1 FROM bans b WHERE b.instance = ?2 AND b.account = a.id
+                AND (b.until IS NULL OR b.until > ?3))
+            ORDER BY a.name_key";
+        let mut query = self.0.prepare(sql)?;
+        let who = serde_json::Value::from(who).to_string();
+        let rows = query.query_map(params![who, id, now], account)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Whom the instance `id` keeps out for good, by name, for those who rule there.
     pub fn banned(&self, me: &str, id: &str, now: i64) -> Result<Vec<Account>, Error> {
         ruled(&self.0, me, id, now)?;

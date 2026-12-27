@@ -858,6 +858,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   is `Start::inside`, not the page; a join's `Ready` counts only while `going`.
   Blocking (#326, ADR 0245): "Block" on a friend's page (two presses); page `Blocked` (`start/blocked.rs`), from `Friends`, lifts.
   Owner and moderators (#318, ADR 0243; `start/rule.rs`): pages `People` and `Person`, told who is there by `Start::there` each frame.
+  Whom only the hub names (ADR 0249, `Ruled::inside`) is "here a moment ago", with "Kick".
   Opening an instance's page reads it anew (`Job::LookInside`), so `Start::inside` follows a role or lock given since the join.
   Avatars (ADR 0240; `start/avatars.rs`): page `Avatars`; the choice is `Settings::avatar`. `Screen::wear` holds what is wished and not
   worn yet, `Screen::plain` the plain avatar (`Screen::instance` takes it out of the `Config`); `Viewer::dress` (`view/start.rs`) puts it
@@ -1147,13 +1148,14 @@ What exists, by area. Read the section for the area you touch; update it when th
   for the ids `Network::players` brings, once each, and rests 30 s after a failure; the voice page shows the name in place of "Player <number>".
   Tests: `hub/tests/names.rs`, `client/tests/start/names.rs`, `client/tests/voice_controls.rs`.
 - Moderators (#312, ADR 0231): table `moderators` (20 an instance, friends of its owner), `db/moderators.rs`, `api/moderators.rs`:
-  `GET …/moderators`, `PUT|DELETE …/moderators/{account}`; library: `moderators`, `name_moderator`, `remove_moderator`, `Instance::role`. In
+  `GET …/moderators`, `PUT|DELETE …/moderators/{account}`; `GET …/players` (ADR 0249, `Db::inside`; library: `inside`): everybody inside, by
+  `Whereabouts::inside`, but who is kept out; test: `hub/tests/players.rs`. Library: `moderators`, `name_moderator`, `remove_moderator`, `Instance::role`. In
   `db/instances.rs` `ruled` (owner, or moderator not kicked) is the check for what both may, `ruled_over` the one for what they do to an account
   (`Error::Protected`: the owner, other moderators). They come in whatever the type or lock. `Db::remove` (friendship) and a ban by the owner
   delete the row, and so does a block. Tests: `db/moderators.rs`, `hub/tests/moderators.rs`.
 - Who is online (#311, ADR 0228): `GET /v1/friends` has `presence` and, if the viewer may join it, `instance` (`db/presence.rs`,
   `Db::friends`; library: `Presence`). `whereabouts.rs`, in memory: `heard` what `tidy.rs` got from `Node::inside` (`accounts` in the node's
-  `GET /instances`), `coming` for each token given, `removed`. `accounts.hidden` (`PATCH /v1/account`; `Hub::hide`): looked up as nobody, so
+  `GET /instances`), `coming` for each token given, `removed`; `inside` is the lookup by instance (ADR 0249). `accounts.hidden` (`PATCH /v1/account`; `Hub::hide`): looked up as nobody, so
   like an offline friend in everything. A block ends the friendship, and with it presence. Tests: `hub/tests/presence.rs` (a real node; the stub's
   `who`).
 - Empty instances (#279, ADR 0216): each round of `tidy.rs` asks every node for `GET /instances` (`Node::inside`); `Db::close_empty` keeps

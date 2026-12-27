@@ -25,6 +25,8 @@ pub(super) struct Rule {
     moderators: Vec<Account>,
     banned: Vec<Account>,
     muted: Vec<Account>,
+    /// Who the hub says is inside, of whom `here` may lack some.
+    inside: Vec<Account>,
     /// Whose page [`Page::Person`] is, and their name, as they may leave.
     who: Option<(AccountId, String)>,
     /// The first one on the page of the list.
@@ -65,6 +67,7 @@ pub(super) fn does(hub: &Arc<Hub>, id: InstanceId, deed: Deed) -> Result<Answer,
     let instance = instance.ok_or_else(|| refused(NOT_ANY_MORE))?;
     let mut ruled = Ruled {
         moderators: Vec::new(),
+        inside: Vec::new(),
         banned: Vec::new(),
         muted: Vec::new(),
         friends: None,
@@ -74,6 +77,7 @@ pub(super) fn does(hub: &Arc<Hub>, id: InstanceId, deed: Deed) -> Result<Answer,
         ruled.moderators = hub.moderators(id)?;
         ruled.banned = hub.banned(id)?;
         ruled.muted = hub.muted(id)?;
+        ruled.inside = hub.inside(id)?;
     }
     // No deed changes who is a friend.
     if ruled.instance.role == Role::Owner && deed == Deed::Look {
@@ -93,7 +97,7 @@ impl Rule {
 
     fn name(&self, who: AccountId) -> String {
         let here = self.here(who);
-        let lists = [&self.moderators, &self.banned, &self.muted];
+        let lists = [&self.inside, &self.moderators, &self.banned, &self.muted];
         let listed = || lists.into_iter().flatten().find(|a| a.id == who);
         (here.and_then(|h| h.name.clone()))
             .or_else(|| listed().map(|a| a.name.clone()))
@@ -102,9 +106,9 @@ impl Rule {
             .unwrap_or_default()
     }
 
-    /// Everybody there is something to say of, once, but for `me`: those here first.
+    /// Everybody there is something to say of, once, but for `me`: those here first, then whom only the hub has there.
     fn people(&self, me: Option<AccountId>) -> Vec<AccountId> {
-        let lists = [&self.moderators, &self.banned, &self.muted];
+        let lists = [&self.inside, &self.moderators, &self.banned, &self.muted];
         let here = self.here.iter().map(|h| h.who);
         let mut all = Vec::new();
         for who in here.chain(lists.into_iter().flatten().map(|a| a.id)) {
@@ -121,6 +125,8 @@ impl Rule {
             Some(_) if has(&self.muted, who) => "here, muted",
             Some(_) => "here",
             None if has(&self.banned, who) => "banned",
+            None if has(&self.inside, who) && has(&self.muted, who) => "here a moment ago, muted",
+            None if has(&self.inside, who) => "here a moment ago",
             None if has(&self.moderators, who) => "a moderator, not here",
             None => "muted, not here",
         }
@@ -229,6 +235,7 @@ impl Start {
                 let Ruled {
                     instance,
                     moderators,
+                    inside,
                     banned,
                     muted,
                     friends,
@@ -237,6 +244,7 @@ impl Start {
                     return;
                 }
                 (self.rule.moderators, self.rule.banned, self.rule.muted) = (moderators, banned, muted);
+                self.rule.inside = inside;
                 if let Some(friends) = friends {
                     self.listed(friends);
                 }
@@ -322,7 +330,13 @@ impl Start {
             has(&rule.banned, who),
             has(&rule.muted, who),
         ];
-        let mut told = format!("{name} is {}here.", if here { "" } else { "not " });
+        // Only the hub has them there.
+        let lately = !here && !banned && has(&rule.inside, who);
+        let mut told = match (here, lately) {
+            (true, _) => format!("{name} is here."),
+            (false, true) => format!("{name} was here a moment ago."),
+            (false, false) => format!("{name} is not here."),
+        };
         for (is, what) in [
             (moderator, " They moderate this instance."),
             (banned, " They are banned."),
@@ -345,7 +359,7 @@ impl Start {
             return page.push(Item::Buttons(vec![back]));
         }
         let mut buttons = Vec::new();
-        if here {
+        if here || lately {
             page.push(Item::Text(
                 "A kick puts them out for five minutes; they can come back then.".into(),
             ));
@@ -447,9 +461,23 @@ mod tests {
         start.answer(Answer::Ruled(Box::new(Ruled {
             instance: instance(7, role),
             moderators: list(moderators),
+            inside: Vec::new(),
             banned: list(banned),
             muted: list(muted),
             friends: (role == "owner").then(|| vec![friend(2, "Ben"), friend(3, "Cleo")]),
+        })));
+    }
+
+    /// The hub says that these are inside; said after [`ruled`], which leaves nobody there.
+    fn hub_has(start: &mut Start, role: &str, muted: &[(u8, &str)], inside: &[(u8, &str)]) {
+        let list = |l: &[(u8, &str)]| l.iter().map(|&(n, name)| account(n, name)).collect();
+        start.answer(Answer::Ruled(Box::new(Ruled {
+            instance: instance(7, role),
+            moderators: Vec::new(),
+            inside: list(inside),
+            banned: Vec::new(),
+            muted: list(muted),
+            friends: None,
         })));
     }
 
@@ -550,6 +578,37 @@ mod tests {
         start.act(Act::Person(AccountId([3; 16])));
         there(&mut start, &[]);
         assert!(read(&start).starts_with("Cleo\nCleo is not here."), "{}", read(&start));
+    }
+
+    #[test]
+    fn whom_only_the_hub_has_there_was_here_a_moment_ago() {
+        let mut start = inside(1, "owner");
+        start.act(Act::People);
+        there(&mut start, &[(1, 2, Some("Ben"))]);
+        let has = [(1, "Me"), (2, "Ben"), (3, "Cleo"), (4, "Dan")];
+        hub_has(&mut start, "owner", &[(4, "Dan"), (5, "Eve")], &has);
+        let page = read(&start);
+        let lines: Vec<_> = page.lines().skip(1).take(4).collect();
+        assert_eq!(
+            lines,
+            [
+                "Ben: here",
+                "Cleo: here a moment ago",
+                "Dan: here a moment ago, muted",
+                "Eve: muted, not here",
+            ]
+        );
+        let cleo = person(&mut start, 3);
+        assert!(cleo.starts_with("Cleo\nCleo was here a moment ago."), "{cleo}");
+        assert!(
+            cleo.contains("Kick | Ban") && !cleo.contains("Make a moderator"),
+            "{cleo}"
+        );
+        // Announced by the node, she is on the list once.
+        there(&mut start, &[(1, 2, Some("Ben")), (2, 3, Some("Cleo"))]);
+        let page = read(&start);
+        assert_eq!(page.matches("Cleo").count(), 1, "{page}");
+        assert!(page.contains("Cleo: here\n"), "{page}");
     }
 
     #[test]

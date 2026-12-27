@@ -104,6 +104,8 @@ pub struct Ruled {
     pub instance: Instance,
     /// Its moderators.
     pub moderators: Vec<Account>,
+    /// Who the hub says is in it: only roughly, but also those whom a block keeps from being announced (ADR 0249).
+    pub inside: Vec<Account>,
     /// Who is banned.
     pub banned: Vec<Account>,
     /// Who is muted.
