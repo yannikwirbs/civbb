@@ -493,6 +493,11 @@ mod tests {
                 }
                 Err(e) => panic!("{e}"),
             };
+            // Mesa's software device ends the process there (#334).
+            if msaa == 1 && ctx.device_name().starts_with("llvmpipe") {
+                eprintln!("skipped: lavapipe crashes without multisampling");
+                return None;
+            }
             let renderer = Renderer::external(ctx, HEADLESS_FORMAT, SIZE, SIZE).unwrap();
             let gpu = Gpu::new(&renderer, msaa, 2);
             let info = vk::ImageCreateInfo::default()

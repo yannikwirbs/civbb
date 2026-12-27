@@ -28,7 +28,11 @@ jobs:
         with:
           tool: cargo-nextest
       - uses: Swatinem/rust-cache@v2
-      # gilrs (gamepads, ADR 0115) links libudev on Linux, cpal (audio, ADR 0158) alsa.
+      # gilrs (gamepads, ADR 0115) links libudev on Linux, cpal (audio, ADR 0158) alsa. Mesa's lavapipe is a Vulkan device in software: with
+      # CIVBB_NEEDS_DEVICE a test fails if it is not there, where the others would only skip (#210).
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev libasound2-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libudev-dev libasound2-dev mesa-vulkan-drivers vulkan-validationlayers
+          echo CIVBB_NEEDS_DEVICE=1 >> "$GITHUB_ENV"
       - run: cargo xtask ci

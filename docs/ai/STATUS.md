@@ -15,22 +15,22 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 8 and format 41 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #333** (references of Inuinu and Blackbird are older than FX's default mask; decide first what images without the SDK are worth), **#332** (an author's own global
-PhysBone colliders, small) or **#242** (a tracked mouth; check first whether such avatars exist). #200 waits: the node reads no avatar manifests yet. #270, #260 and #238
+**Then #107** (Blackbird's feathers: two PhysBone chains hang further than in Unity; its last comment has what is ruled out and the next step) or **#110** and **#109**
+(Cokoro's and Yumeka's states; first see how much of their red is only the pose). #242 waits for an avatar that needs it. #270, #260 and #238
 are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
 all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
 `render/tests/draw.rs` is at 980 of 1,000 lines and `pipeline/tests/unity_dialect.rs` at 954: split them before the next test.
 #300 is closed with all three parts (ADRs 0253, 0255, 0257). The effects' pass is still to be measured at headset resolution (no flag of the viewer switches it on).
 #205 (loading) is closed: 13 avatars show in 0.7 s from a warm cache (ADR 0252).
 #204 (safety) is closed with all its parts. `client/src/view.rs` is at 995 of 1,000 lines, `node/src/things.rs`
-at 974: split them before adding there. #200 needs a decision first: the node reads no manifests yet. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
+at 974: split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
 98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s); session 78: 67, 74 and 178 s (beside release builds); session 79: 158 s (beside a worker) and 176 s (beside parity); session 80: 200 s (beside a worker) and 58 s; session 81: 92 and 141 s (beside a worker, after a format change). #61 (pipeline cache) has no number that asks for it.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 82, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 83, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -53,7 +53,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s82-270` (equal to s81 but for Inuinu and the two Blackbirds, whose references are too old, #333).
+  Last full run: `corpus/local/unity-ref/scores/s82-270`; Inuinu and Blackbird have new references since (#333).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -157,6 +157,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - Without the SDK (#217, ADR 0259): export an avatar from a project without the VRChat SDK (`tools/unity-exporter/README.md`), then crouch, lie down and walk with it.
   - The export window (#260, ADR 0261): in an avatar project with the exporter select a bone of the avatar, *Tools > CIVBB > Export avatar*: is the avatar filled in? Check, then
     Export with `civbb.exe`, then load the `.civpkg`. Nobody has seen the window yet: layout, progress, closing it while it compiles.
+  - Global colliders (#332, ADR 0264), only with an avatar that has a PhysBone collider set to global: export it again; its export note counts "global colliders", and it
+    pushes another avatar's hair or tail.
   - Animated sounds (#238, ADR 0263): export an avatar with a sound toggle or a volume dial again; the toggle, fade and dial are heard in the viewer.
   - Inuinu and Blackbird (#270, ADR 0262), built again: they stand and walk with their locomotion, no longer with FX's pose.
   - Loading (#205): start the viewer twice with several real avatars and `--cache <dir>`, a few seconds the first time: the second start shows them at once, and
@@ -173,9 +175,10 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-27 (80): twenty-second sprint, one issue closed, one half done: #300 part 3 (an item's own image over its user's view, ADR 0257) and the first half of #217 (the
-  exporter reads VRChat components without the SDK, ADR 0258). One handoff (#217: too much for one brief, no failed try). Next: #202 by the owner, #217's second half.
 - 2026-12-27 (81): twenty-third sprint, two issues closed by workers: #217 (the exporter needs no VRChat SDK any more, ADR 0259, compared on all 13 avatars) and #94 (materials
   that move with time, format 40, ADR 0260). No failed try. Next: #202 by the owner, #270 or #260.
 - 2026-12-27 (82): twenty-fourth sprint, three issues closed: #270 (VRChat's default FX mask and Unity's zeroing of muscles, ADR 0262; 226 more of 844 recordings agree) by the
   coordinator, #260 (export window in Unity, ADR 0261) and #238 (curves on audio sources, format 41, ADR 0263) by workers. No failed try. #333 filed. Next: #202 by the owner, #333.
+- 2026-12-28 (83): twenty-fifth sprint, five issues closed: #332 (authors' global colliders, ADR 0264) by a worker; #200 (receivers hold a stranger's size and reach
+  to the avatar, ADR 0265), #333 (new references for Inuinu and Blackbird without the SDK), #303 (voice threads are never more than 3 ms late, whatever the load), #210 (CI runs the device tests on lavapipe) by the
+  coordinator. CI was red from a settings test on a slow disk: fixed. No failed try. #334 filed. Next: #202 by the owner, #107.

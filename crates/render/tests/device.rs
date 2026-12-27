@@ -16,6 +16,16 @@ fn memory_type(ctx: &Context, bits: u32, flags: vk::MemoryPropertyFlags) -> u32 
         .expect("a matching memory type")
 }
 
+/// Tests without a device pass as skipped, which nobody sees. Where `CIVBB_NEEDS_DEVICE` is set (CI's Linux job, #210) there has to
+/// be one, so that none of them skips.
+#[test]
+fn a_device_is_there_where_one_is_needed() {
+    if std::env::var_os("CIVBB_NEEDS_DEVICE").is_some() {
+        let ctx = Context::headless(cfg!(debug_assertions)).expect("a device with all the renderer needs");
+        println!("{}", ctx.device_name());
+    }
+}
+
 #[test]
 fn clears_and_reads_back() {
     let ctx = match Context::headless(cfg!(debug_assertions)) {

@@ -340,8 +340,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 - Against Unity, `parity` starts our avatar at the reference's own start values (`rig.json`, which our `rig` wrote with the rules of its
   day) and names in `parity.log` each that differs from ours (#269: Cokoro's `07_monitor`, default 0.5 of an Int, 1 there and 0 here).
-- The references of Inuinu, Blackbird and Blackbird_Quest are older than FX's default mask (ADR 0262): their FX poses the body, ours must not. Red
-  states there (run `s82-270`) are no regression.
+- Inuinu's and Blackbird's references are of 2026-12-28 with FX's default mask, rendered in `corpus/local/unity-nosdk` (no SDK, so no PhysBones; the old ones
+  are in `unity-ref/before-mask`, #333): no red state in Inuinu, 5 of 17 in Blackbird (3 its wings, #107). Blackbird_Quest's is older than the mask (ADR 0262)
+  and can't be made anew without the SDK's shader: its red moving states are no regression.
 - FLIP parity (ADR 0033): `civbb-client parity <reference> <test> --key <k>.pub [--images <dir>]` renders both avatars
   with the reference's rig (640x640, front/left/back/right framed from the bind-pose bounds) in every state
   (`civbb_client::parity::states`: rest, then each state entry set away from its start in turn, 60 frames each so
@@ -916,6 +917,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Audio (`civbb-audio`)
 
+- `benches/late.rs` (#303): how late threads like the callback and the client's voice thread end their rounds, per scheduling class, on an idle and a full
+  PC. In the audio class at most 3 ms, also beside two builds and a GPU at 100 %.
 - ADR 0158, 48 kHz stereo f32. `mixer::mixer() -> (Control, Mixer)`: `Control::add(Spec { stereo, normalise, spatial,
   capacity }, gain) -> Option<Source>`; `Source::push` (whole frames that fit), `room`, `queued`, `set_gain` (atomic, 0 to 4, ramped
   over a 480-frame block); a dropped source plays out. `Mixer::render(&mut [f32])` is the callback: no allocation, frees

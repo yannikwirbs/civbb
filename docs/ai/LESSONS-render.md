@@ -136,3 +136,5 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   (`LIL_LITE`) and property block for every property read, curves included (#294).
 - lilToon in the Editor and after an upload are different shaders: the upload compiles out features that no material uses (`LIL_FEATURE_*`),
   which can change texture coordinates (#294).
+- CI's Linux job draws with Mesa's lavapipe (#210): device tests run there, slowly. A test that ends with SIGSEGV only there is #334's kind: a trial
+  workflow on a branch of its own (`on: push: branches`) finds out without a red `main`.
