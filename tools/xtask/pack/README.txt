@@ -46,7 +46,7 @@ To hand something over, the other one takes it while you hold it: an orange ring
 A hat you hold you can wear: menu, "Items", "Wear", "Put on what I hold". It fits your avatar's head, whatever its size. The same
 page has a part of the body each, where you take it off or move it a little; choose a dial, turn it, and click to keep it. In
 first person you don't see your own hat, but the others do, and so does the mirror. In VR you can also take it off your head by
-hand. Nobody can put something on you.
+hand. Somebody else can put something on you only after you allow it: "Items", "Wear", "Others", their name.
 
 Some things change what you see while you hold or wear them, and only you see that. To end it: O, or in VR a click on the
 right stick (one hand only: that stick), or the menu: "Items", "Effects", "Stop effects". "Strength" on that page says how
