@@ -48,7 +48,7 @@ Read before working in `civbb-client` or `civbb-xr`.
 - The menu's voice page is called "Voice (reconnecting)" or "(disconnected)" where a test's link goes nowhere: look for it by the start of its name (#322).
 - Tests with a real hub have one address for all their players, of which the hub takes 100 requests at once and 10 a second after that. A deed on
   the moderators' pages costs five: "Too often: wait a little." in a long test means a pause, not a bug (#318).
-- A root entry of the menu that needs a network shifts the sectors of tests with a network only (toys, voice_controls) (#327).
+- A root entry of the menu that needs a network shifts the sectors of tests with a network only (toys, voice_controls) (#327). One on the Safety page also shifts `tests/nameplates.rs` (#329): `grep "root - 1"`.
 - A speaker keeps the last gain it was given: to silence somebody, pass gain 0 to `Voice::place`, don't leave them out (#327).
 - `Runtime::step` runs `remote::sync` after the schedule: what a system decides about islands holds from the same frame's end (#327).
 - A block in an instance that the blocker opened puts the other one out of it: a test of two who both stay joined needs a third account as

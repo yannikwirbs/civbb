@@ -37,3 +37,5 @@ Read by the coordinator of a sprint.
 - Compare the load test with the commit before in the same minute, runs alternating: single runs of the same binary differ by 0.3 cores (session 75).
 - Printing whole files while reading for the first brief (menus, start screen, their tests) took over 100 k tokens and left no room for a third worker: `grep -n` for
   the functions first, then ranges (session 76).
+- `cargo nextest run --workspace --test <file>` builds only the test programs of that name with the gate's features; without `--test` every test program is linked first.
+  Before reading for an issue of the performance kind, look for the number that asks for it (ADR 0150): #61 has none (session 77).
