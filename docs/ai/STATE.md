@@ -399,6 +399,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   buffer one record per view, picked by `SV_ViewID` and passed to fragments as a flat `view` varying. Device
   selection requires `multiview`. `Context::samples(n)`. Viewer `--msaa N` (default 4, `view::MSAA`; `measure` 4),
   parity 1 (Unity's references have none). 100 bloated, release, 1280x720 window: GPU 0.595 ms at 1x, 0.666 at 4x.
+  A draw's record holds how much of it is left out (`Draw::faded`, from `Island::faded`; ADR 0248): the shader discards that part of the
+  pixels by a fixed noise; 0 draws as before, an island at 1 isn't drawn.
   No alpha to coverage; the overlay is single-sampled (multiview since #170). Tests: `draw.rs` (980 lines: split it before
   adding more) `msaa_resolves_...`, `multiview_draws_...` (each layer equals its view drawn alone, 1x and 4x).
 - Culling (ADR 0077, #99): `civbb_client::cull` bounds each mesh instance by per-joint bind-space spheres moved by

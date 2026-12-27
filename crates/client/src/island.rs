@@ -273,6 +273,8 @@ pub struct Island {
     pub hide_head: bool,
     /// Not drawn in that view at all, only in a mirror: something worn on such a head (ADR 0225).
     pub hide_all: bool,
+    /// How much of it is left out of every view, from 0 (none) to 1 (all): it is too close to the player (ADR 0248).
+    pub faded: f32,
     /// IK targets in avatar space for the next step (ADR 0111); the default leaves the animated pose.
     pub targets: Targets,
     model: Arc<Model>,
@@ -310,6 +312,7 @@ impl Island {
             origin,
             hide_head: false,
             hide_all: false,
+            faded: 0.0,
             targets: Targets::default(),
             animator: model.controller.as_ref().map(|c| Instance::new(c, local)),
             chains: State::new(&model.chains),

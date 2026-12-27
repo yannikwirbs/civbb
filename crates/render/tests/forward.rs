@@ -220,6 +220,7 @@ fn draw(first_index: u32, material: &Material, index: u32, distance: f32) -> Dra
             outline: PipelineKey::outline(material),
         },
         distance,
+        faded: 0.0,
     }
 }
 

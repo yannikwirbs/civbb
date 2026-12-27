@@ -201,19 +201,22 @@ pub struct Draw {
     pub material: MaterialId,
     /// Distance from the camera, ordering blended draws back to front.
     pub distance: f32,
+    /// How much of it is left out, from 0 (none) to 1 (all), as a pattern of pixels (ADR 0248).
+    pub faded: f32,
 }
 
 impl MeshData {
     /// Adds a draw per submesh of `instance` (an instance of this mesh), and an outline draw after it if its
     /// material has one; `materials` maps the avatar's material indices to the scene's. `slots`, when not empty,
     /// replaces each submesh's own material index (an animated material slot). Submeshes whose material is out of
-    /// range are skipped.
+    /// range are skipped. All are `faded` alike.
     pub fn draws(
         &self,
         instance: &SkinnedMesh,
         materials: &[MaterialId],
         slots: &[u32],
         distance: f32,
+        faded: f32,
         out: &mut Vec<Draw>,
     ) {
         for (i, s) in self.submeshes.iter().enumerate() {
@@ -226,6 +229,7 @@ impl MeshData {
                     attrs: self.vertex_base,
                     material,
                     distance,
+                    faded,
                 };
                 out.push(draw);
                 if let Some(key) = material.outline {
@@ -253,7 +257,7 @@ pub struct Run {
 /// A frame's draws as the GPU reads them: a record and an indirect command per draw, and the runs over them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Batches {
-    /// Per draw: material, first skinned vertex, first attribute vertex, 0.
+    /// Per draw: material, first skinned vertex, first attribute vertex, how much it is faded.
     pub records: Vec<u32>,
     /// Per draw: index count, instance count 1, first index, vertex offset 0, first instance = the draw's index.
     pub commands: Vec<u32>,
@@ -292,7 +296,8 @@ pub fn batch(draws: &mut [Draw], out: &mut Batches) {
     out.runs.clear();
     for (i, d) in draws.iter().enumerate() {
         let i = i as u32;
-        out.records.extend([d.material.index, d.skinned, d.attrs, 0]);
+        out.records
+            .extend([d.material.index, d.skinned, d.attrs, d.faded.to_bits()]);
         out.commands.extend([d.index_count, 1, d.first_index, 0, i]);
         match out.runs.last_mut() {
             Some(run) if run.key == d.material.key => run.count += 1,

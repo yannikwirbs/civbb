@@ -120,10 +120,11 @@ pub(crate) fn draw_views(
             let materials = instance.maps[m].as_deref().unwrap_or(&u.materials);
             let (mesh, own, slots) = (&u.meshes[m], &instance.meshes[m], &island.slots[m]);
             if direct {
-                mesh.draws(own, materials, slots, distance, &mut s.draws);
+                mesh.draws(own, materials, slots, distance, island.faded, &mut s.draws);
             }
             if mirrored {
-                mesh.draws(own, materials, slots, length(sub(o, behind)), &mut s.mirror_draws);
+                let distance = length(sub(o, behind));
+                mesh.draws(own, materials, slots, distance, island.faded, &mut s.mirror_draws);
             }
             jobs.push(Job {
                 mesh: &instance.meshes[m],

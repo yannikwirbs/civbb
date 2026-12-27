@@ -104,6 +104,21 @@ pub fn render_views(
     views: &[View],
     samples: vk::SampleCountFlags,
 ) -> Vec<u8> {
+    render_faded(ctx, scene, meshes, materials, updates, views, samples, 0.0)
+}
+
+/// As [`render_views`], with that much of everything left out.
+#[allow(clippy::too_many_arguments, reason = "as render_views, with one more")]
+pub fn render_faded(
+    ctx: &Context,
+    scene: &mut Scene,
+    meshes: &[Mesh],
+    materials: &[MaterialId],
+    updates: &[(u32, [u32; MATERIAL_WORDS])],
+    views: &[View],
+    samples: vk::SampleCountFlags,
+    faded: f32,
+) -> Vec<u8> {
     let layers = views.len() as u32;
     let data: Vec<_> = meshes.iter().map(|m| scene.add_mesh(ctx, m).unwrap()).collect();
     let instances: Vec<_> = data.iter().map(|d| SkinnedMesh::new(ctx, scene, d).unwrap()).collect();
@@ -117,7 +132,7 @@ pub fn render_views(
         .collect();
     let mut draws = Vec::new();
     for (d, i) in data.iter().zip(&instances) {
-        d.draws(i, materials, &[], 1.0, &mut draws);
+        d.draws(i, materials, &[], 1.0, faded, &mut draws);
     }
     let mut batches = Batches::default();
     batch(&mut draws, &mut batches);

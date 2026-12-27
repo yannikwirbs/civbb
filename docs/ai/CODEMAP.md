@@ -823,6 +823,7 @@ Internal deps: none
 - `docs/adr/0244-leave-to-dress-another.md`: 0244: Dressing another player takes that player's leave
 - `docs/adr/0245-blocks-kept-by-the-hub-enforced-by-the-node.md`: 0245: The hub keeps blocks, and the node keeps the two apart
 - `docs/adr/0246-safety-on-the-client.md`: 0246: What a player does alone against others
+- `docs/adr/0248-personal-space.md`: 0248: Personal space: who comes too close fades out
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

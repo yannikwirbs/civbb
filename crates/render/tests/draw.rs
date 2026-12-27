@@ -3,7 +3,9 @@
 //! outlines around a cube (ADR 0034); and the bloated corpus avatar drawn without validation errors. Skips without a
 //! Vulkan device.
 
-use crate::common::{SIZE, assert_near, context, material, pixel, quad, render, render_views, toon, unlit};
+use crate::common::{
+    SIZE, assert_near, context, material, pixel, quad, render, render_faded, render_views, toon, unlit,
+};
 use civbb_format::Document;
 use civbb_format::material::{
     AlphaMode, ColorAdjust, Emission, LightClamp, Matcap, MatcapBlend, MaterialModel, Outline, Pbr, Rim, RimShade,
@@ -642,6 +644,51 @@ fn draws_toon_outlines_around_the_silhouette() {
     assert_near(pixel(&pixels, 32, 18), [255, 0, 0], 0, "outline above the face");
     assert_near(pixel(&pixels, 56, 32), [0, 0, 0], 0, "background past the outline");
     // SAFETY: `render` waited for the GPU to finish with the scene.
+    unsafe { scene.destroy(&ctx) };
+    assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
+}
+
+/// A faded draw leaves out that part of its pixels, the same ones each time and more of them the more it is faded, and the rest
+/// as they were (ADR 0248).
+#[test]
+fn a_faded_draw_leaves_out_part_of_its_pixels() {
+    let Some(ctx) = context() else { return };
+    let mut scene = Scene::new(
+        &ctx,
+        Capacity {
+            // The cube is added anew for each picture.
+            vertices: 8 * 5,
+            indices: 36 * 5,
+            deltas: 0,
+            skinned: 8 * 5,
+            materials: 1,
+        },
+    )
+    .unwrap();
+    let white = material(unlit([1.0; 4], None), AlphaMode::Opaque);
+    let white = scene.add_material(&ctx, &white, &[]).unwrap();
+    let view = View::look_at([0.0, 0.0, 2.0], [0.0; 3], std::f32::consts::FRAC_PI_2, 1.0, 0.1);
+    let one = vk::SampleCountFlags::TYPE_1;
+    let mut last: Option<Vec<bool>> = None;
+    let mut whole = 0;
+    for faded in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
+        let views = std::slice::from_ref(&view);
+        let pixels = render_faded(&ctx, &mut scene, &[cube(0.5)], &[white], &[], views, one, faded);
+        let drawn: Vec<bool> = pixels.chunks(4).map(|p| p[0] > 0).collect();
+        assert!(pixels.chunks(4).all(|p| p[..3] == [0; 3] || p[..3] == [255; 3]));
+        let count = drawn.iter().filter(|d| **d).count();
+        whole = whole.max(count);
+        let want = (1.0 - faded) * whole as f32;
+        assert!(
+            (count as f32 - want).abs() <= 0.03 * whole as f32,
+            "{faded}: {count} of {whole}"
+        );
+        if let Some(last) = last.replace(drawn.clone()) {
+            assert!(drawn.iter().zip(&last).all(|(now, before)| *before || !now));
+        }
+    }
+    assert!(whole > 300);
+    // SAFETY: `render_faded` waited for the GPU to finish with the scene.
     unsafe { scene.destroy(&ctx) };
     assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
 }

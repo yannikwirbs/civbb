@@ -21,7 +21,7 @@ struct Draw
     uint material;
     uint skinned; // first vertex in the skinned buffer
     uint attrs;   // first vertex in the attribute buffer
-    uint pad;
+    float faded;  // 0: whole, 1: gone
 };
 
 // A texture slot: `st` is (scale u, scale v, offset u, offset v); `tex` is (texture or NONE, uv set, 0, 0).
@@ -97,6 +97,7 @@ struct Varyings
     float4 uv : TEXCOORD;
     nointerpolation uint material : MATERIAL;
     nointerpolation uint view : VIEW;
+    nointerpolation float faded : FADED;
 };
 
 // A skinned vertex of draw `d` at world position `p`, seen from view `view`.
@@ -111,6 +112,7 @@ Varyings place(Draw d, Skinned s, float4 uv, float3 p, uint view)
     o.uv = uv;
     o.material = d.material;
     o.view = view;
+    o.faded = d.faded;
     return o;
 }
 
@@ -169,10 +171,13 @@ float3 toned(Material m, float3 c)
     return hsv.z - hsv.z * hsv.y + hsv.z * hsv.y * saturate(abs(frac(hsv.x + float3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0);
 }
 
-// Base colour times its (tone-corrected) texture; discards below the alpha cutoff.
-float4 base(Material m, float4 uv)
+// Base colour times its (tone-corrected) texture; discards below the alpha cutoff, and of a faded draw that part of the pixels
+// (interleaved gradient noise, ADR 0248).
+float4 base(Material m, Varyings i)
 {
-    float4 t = sample(m.slots[0], uv);
+    if (i.faded > 0 && frac(52.9829189 * frac(dot(floor(i.position.xy), float2(0.06711056, 0.00583715)))) < i.faded)
+        discard;
+    float4 t = sample(m.slots[0], i.uv);
     t.rgb = toned(m, t.rgb);
     float4 c = m.base_color * t;
     if (m.params.w > 0 && c.a < m.params.w)
@@ -203,7 +208,7 @@ float4 pbr(Varyings i, bool front: SV_IsFrontFace) : SV_Target
 {
     Material m = pc.materials[i.material];
     View v = pc.view[i.view];
-    float4 c = base(m, i.uv);
+    float4 c = base(m, i);
     float3 n = normal(m, i, front);
     float3 l = v.light_dir.xyz;
     float3 e = normalize(v.eye.xyz - i.world);
@@ -252,7 +257,7 @@ float4 toon(Varyings i, bool front: SV_IsFrontFace) : SV_Target
 {
     Material m = pc.materials[i.material];
     View v = pc.view[i.view];
-    float4 lit = base(m, i.uv);
+    float4 lit = base(m, i);
     float3 shade_tex = sample(m.slots[2], i.uv).rgb;
     if (m.slots[2].tex.x == m.slots[0].tex.x)
         shade_tex = toned(m, shade_tex); // the shadow takes the main texture as lilToon corrects it
@@ -313,7 +318,7 @@ float4 toon(Varyings i, bool front: SV_IsFrontFace) : SV_Target
 float4 unlit(Varyings i) : SV_Target
 {
     Material m = pc.materials[i.material];
-    return base(m, i.uv);
+    return base(m, i);
 }
 
 // The outline colour times its texture, unlit, with the base colour's alpha and cutoff.
@@ -321,5 +326,5 @@ float4 unlit(Varyings i) : SV_Target
 float4 outline(Varyings i) : SV_Target
 {
     Material m = pc.materials[i.material];
-    return float4(m.outline.xyz * sample(m.outline_tex, i.uv).rgb, base(m, i.uv).a);
+    return float4(m.outline.xyz * sample(m.outline_tex, i.uv).rgb, base(m, i).a);
 }

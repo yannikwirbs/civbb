@@ -57,6 +57,8 @@ pub struct IslandSnapshot {
     pub seen: Seen,
     /// Where the avatar's root parent is in the world.
     pub origin: Vec3,
+    /// How much of it is left out, below 1: nothing is drawn of an island that is all faded.
+    pub faded: f32,
     /// Per mesh, its skinning matrices; `None` for a mesh whose node is inactive.
     pub joints: Vec<Option<Vec<Mat4>>>,
     /// Per mesh, its blendshape weights.
@@ -130,6 +132,7 @@ impl Snapshot {
                 package: Arc::clone(package),
                 seen,
                 origin: [0.0; 3],
+                faded: 0.0,
                 joints: Vec::new(),
                 weights: Vec::new(),
                 materials: Vec::new(),
@@ -150,7 +153,7 @@ impl IslandSnapshot {
             self.package = Arc::clone(package);
         }
         let avatar = &package.avatar;
-        self.origin = island.origin.pos;
+        (self.origin, self.faded) = (island.origin.pos, island.faded);
         island.shape_weights(&mut self.weights);
         island.materials(&mut self.materials);
         self.joints.resize(avatar.meshes.len(), None);
@@ -159,7 +162,7 @@ impl IslandSnapshot {
         let drawn = island.drawn();
         let hidden = island.hidden().filter(|_| seen != Seen::InMirror);
         for (m, mesh) in avatar.meshes.iter().enumerate() {
-            if drawn[m] && (!island.hide_all || seen == Seen::InMirror) {
+            if drawn[m] && self.faded < 1.0 && (!island.hide_all || seen == Seen::InMirror) {
                 let joints = self.joints[m].get_or_insert_with(|| std::mem::take(&mut self.spare[m]));
                 skin_matrices(mesh, island, joints);
                 if let Some((under, head)) = hidden {
