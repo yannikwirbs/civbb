@@ -7,6 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use civbb_hub::NodeConfig;
 use serde_json::{Value, json};
@@ -26,6 +27,8 @@ pub struct State {
     pub blocks: Vec<(String, Value)>,
     /// It takes requests and closes the connection without an answer.
     pub away: bool,
+    /// It takes requests and answers none until this ends.
+    pub holds: bool,
     /// What happens before it opens the next instance.
     pub before: Option<Box<dyn FnOnce() + Send>>,
 }
@@ -108,7 +111,14 @@ fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
     if let Some(before) = before {
         before();
     }
-    let mut state = state.lock().unwrap();
+    let mut state = loop {
+        let now = state.lock().unwrap();
+        if !now.holds {
+            break now;
+        }
+        drop(now);
+        std::thread::sleep(Duration::from_millis(5));
+    };
     if state.away {
         return;
     }

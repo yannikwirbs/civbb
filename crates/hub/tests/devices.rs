@@ -210,6 +210,28 @@ fn a_deleted_account_takes_its_friends_and_packages_along() {
 }
 
 #[test]
+fn deleting_an_account_waits_for_no_node() {
+    let node = Node::start();
+    let hub = Server::start(|c| c.nodes.push(node.config.clone()));
+    let tokens = ["Anna", "Ben", "Cem"].map(|name| hub.signed_in(name).1);
+    for token in &tokens {
+        let open = Request::new("POST", "/v1/instances").token(token);
+        assert_eq!(hub.send(open.body(json!({}))).0, 201);
+    }
+    node.state().holds = true;
+    // The hub gives a node 3 s: if it waited, none of these would be faster. One alone may be slow for other reasons.
+    let took = tokens.each_ref().map(|token| {
+        let start = Instant::now();
+        assert_eq!(delete_account(&hub, token).0, 204);
+        start.elapsed()
+    });
+    assert!(took.iter().any(|t| *t < Duration::from_secs(3)), "{took:?}");
+    assert_eq!(node.state().open.len(), 3, "it has answered nothing");
+    node.state().holds = false;
+    until("all are closed", || node.state().open.is_empty());
+}
+
+#[test]
 fn a_node_that_is_away_closes_a_deleted_accounts_instances_when_it_is_back() {
     let node = Node::start();
     let hub = Server::start(|c| c.nodes.push(node.config.clone()));
@@ -221,7 +243,6 @@ fn a_node_that_is_away_closes_a_deleted_accounts_instances_when_it_is_back() {
     }
     assert_eq!(node.state().open.len(), 3);
     node.state().away = true;
-    // Not that this waits for no node: one that is away refuses at once here (#323).
     assert_eq!(delete_account(&hub, &anna).0, 204);
     // A hub that starts anew in between knows it still.
     let data = hub.data.clone();
