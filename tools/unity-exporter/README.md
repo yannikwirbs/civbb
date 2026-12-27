@@ -6,6 +6,10 @@ links no VRChat SDK code.
 
 - `Editor/Batch.cs`: batch entry points `Civbb.Exporter.Batch.Import` and `Civbb.Exporter.Batch.Export`.
 - `Editor/UnityPackage.cs`: lists a `.unitypackage`'s asset paths so the import step can refuse packages with code.
+- `Editor/StandInPackage.cs`: without the VRChat SDK, the import takes a copy of the package whose VRChat components are our
+  stand-ins (ADR 0258).
+- `Runtime/`: the stand-ins, classes with VRChat's serialized field names and no behaviour, each marked with the name of the
+  class it stands for.
 - `Editor/Glb.cs`: the GLB writer: nodes, meshes, skins, morph targets, materials with their saved properties as
   `X_toon_material` (ADR 0043), textures, `X_avatar` (humanoid, muscle frames, viewpoint, face).
 - `Editor/AnimatorExport.cs`: animator controllers and clips as `X_animator` (ADR 0041; curves per ADR 0039).
@@ -25,10 +29,11 @@ links no VRChat SDK code.
   AvatarOptimizer through NDMF (`-civbbOptimize`), and writes per-marker milliseconds per frame. Runner:
   `corpus/unity_baseline.py`.
 
-Status: runs on Unity 6000.3.28f1 without the VRChat SDK and on 2022.3.22f1 with it (SDK 3.10.6). All humanoid
-prefabs of the 11 local avatar packages export; meshes, triangles, shapes, joints and bind poses match the Blender
-conversions in `corpus/local/glb/` (comparison on #36). With the SDK, VRChat components export too (ADR 0042); each
-export logs what it skipped.
+Status: runs without the VRChat SDK on Unity 6000.3.28f1 and 2022.3.22f1, and with it (3.10.6) on 2022.3.22f1. All humanoid
+prefabs of the 11 local avatar packages export with the SDK; meshes, triangles, shapes, joints and bind poses match the Blender
+conversions in `corpus/local/glb/` (comparison on #36). Without the SDK, VRChat components export too when the package came in
+through `Batch.Import` (ADR 0258; compared with the SDK's export on one avatar), except what the SDK itself has: its
+`proxy_*` clips, blend trees and masks are empty, and there are no standard colliders. Each export logs what it skipped.
 
 ## Install
 
@@ -99,6 +104,8 @@ to 0 (ADR 0062), where our runtime samples time-driven material effects.
 ```
 D="$(unity editors path 6000.3.28f1 --format human)/Editor/Data"
 "$D/NetCoreRuntime/dotnet.exe" "$D/DotNetSdkRoslyn/csc.dll" -nologo -noconfig -nostdlib -target:library \
-  -langversion:9 -out:<scratch>/exporter.dll $(for f in $D/Managed/UnityEngine/*.dll; do echo -r:$f; done) \
-  -r:$D/NetStandard/ref/2.1.0/netstandard.dll tools/unity-exporter/Editor/*.cs
+  -langversion:9 -out:<scratch>/standins.dll $(for f in $D/Managed/UnityEngine/*.dll; do echo -r:$f; done) \
+  -r:$D/NetStandard/ref/2.1.0/netstandard.dll tools/unity-exporter/Runtime/*.cs
 ```
+
+Then the same with `-define:UNITY_EDITOR -r:<scratch>/standins.dll -out:<scratch>/exporter.dll` and `tools/unity-exporter/Editor/*.cs`.

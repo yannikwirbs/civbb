@@ -14,6 +14,7 @@ namespace Civbb.Exporter
         const double ImportTimeout = 600;
 
         /// `-civbbPackage <file>`: refuses packages with code, imports the rest and makes imported models readable.
+        /// Without the VRChat SDK in the project a copy is imported whose VRChat components are our stand-ins (ADR 0258).
         /// `ImportPackage` runs asynchronously and may be followed by a domain reload (the VRChat SDK recompiles after
         /// changing settings), which drops static callbacks. So the editor polls until every asset path the package
         /// lists exists and nothing compiles or imports, and the pending import survives reloads in `SessionState`.
@@ -28,6 +29,10 @@ namespace Civbb.Exporter
                 {
                     throw new InvalidOperationException(
                         $"refused, the package carries code: {string.Join(", ", code.Take(5))}");
+                }
+                if (!StandInPackage.HasSdk())
+                {
+                    path = StandInPackage.Rewrite(path);
                 }
             }
             catch (Exception e)

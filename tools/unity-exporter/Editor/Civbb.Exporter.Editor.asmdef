@@ -1,6 +1,7 @@
 {
   "name": "Civbb.Exporter.Editor",
   "rootNamespace": "Civbb.Exporter",
+  "references": ["Civbb.Exporter.StandIns"],
   "includePlatforms": ["Editor"],
   "autoReferenced": false
 }

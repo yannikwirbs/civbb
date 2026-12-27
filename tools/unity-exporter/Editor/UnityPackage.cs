@@ -61,13 +61,13 @@ namespace Civbb.Exporter
                 }
                 else
                 {
-                    Skip(gz, padded);
+                    Copy(gz, padded, null);
                 }
             }
             return paths;
         }
 
-        static string Field(byte[] h, int at, int len)
+        internal static string Field(byte[] h, int at, int len)
         {
             int end = at;
             while (end < at + len && h[end] != 0)
@@ -77,7 +77,7 @@ namespace Civbb.Exporter
             return Encoding.UTF8.GetString(h, at, end - at);
         }
 
-        static long Octal(byte[] h, int at, int len)
+        internal static long Octal(byte[] h, int at, int len)
         {
             if ((h[at] & 0x80) != 0)
             {
@@ -87,7 +87,7 @@ namespace Civbb.Exporter
             return s.Length == 0 ? 0 : Convert.ToInt64(s, 8);
         }
 
-        static bool ReadFull(Stream s, byte[] buf, int count)
+        internal static bool ReadFull(Stream s, byte[] buf, int count)
         {
             int read = 0;
             while (read < count)
@@ -102,7 +102,8 @@ namespace Civbb.Exporter
             return true;
         }
 
-        static void Skip(Stream s, long count)
+        /// Reads `count` bytes on and writes them to `to`, if given.
+        internal static void Copy(Stream s, long count, Stream to)
         {
             var buf = new byte[81920];
             while (count > 0)
@@ -112,6 +113,7 @@ namespace Civbb.Exporter
                 {
                     throw new InvalidDataException("truncated package");
                 }
+                to?.Write(buf, 0, n);
                 count -= n;
             }
         }

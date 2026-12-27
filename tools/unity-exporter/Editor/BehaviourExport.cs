@@ -54,7 +54,7 @@ namespace Civbb.Exporter
                 Skip("missing script");
                 return null;
             }
-            var type = b.GetType().FullName ?? "";
+            var type = VrcExport.TypeName(b.GetType());
             try
             {
                 var so = new SerializedObject(b);

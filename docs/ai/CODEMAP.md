@@ -476,6 +476,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/shade.rs`: What UTS2 and lilToon shade with (#315): their shade maps and colours beside the main texture's, as their shaders read them.
 - `tests/sounds.rs`: Avatars' sounds from a source document to the mixer (#226, ADR 0169), stepped by hand and heard by nobody: a compiled and
 - `tests/source_memory.rs`: Importing a small hostile source file takes memory in proportion to its size, not to what its parts multiply to
+- `tests/standin.rs`: VRChat components read without the SDK (#217, ADR 0258, `tools/unity-truth/Assets/Editor/StandInCase.cs`): a generated
 - `tests/tangents.rs`: Tangents the importer makes for normal-mapped triangles without them (ADR 0186): their direction and handedness,
 - `tests/texture.rs`: Texture atlasing and KTX2 compression (ADR 0029): every vertex samples the same texel through the atlas as
 - `tests/unity_dialect.rs`: Unity dialect 1 (ADR 0085): the exporter's `X_*` extensions as format v25 wrote them, frozen in
@@ -857,6 +858,7 @@ Internal deps: none
 - `docs/adr/0255-item-effects.md`: 0255: Items that change the view of who uses them
 - `docs/adr/0256-hands-push-physbones.md`: 0256: Hands push PhysBones
 - `docs/adr/0257-item-image.md`: 0257: An item's own image over the view
+- `docs/adr/0258-stand-ins-for-vrchats-classes.md`: 0258: Stand-ins for VRChat's classes
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

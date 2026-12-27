@@ -1,10 +1,12 @@
 // VRChat components (ADR 0042): avatar descriptor (playable layers, viewpoint, visemes, blink, eye look,
 // expressions), PhysBones and their colliders, contacts and VRChat constraints, as format JSON in glTF space. Read
-// by type name and serialized field names through SerializedObject, so the exporter links no VRChat SDK code and
-// compiles without it (the components are then missing scripts and nothing here finds them).
+// by type name and serialized field names through SerializedObject, so the exporter links no VRChat SDK code. In a
+// project without the SDK the components are our stand-ins (ADR 0258), which have the same names.
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using Civbb.Exporter.StandIns;
 using UnityEditor;
 using UnityEngine;
 using static Civbb.Exporter.Json;
@@ -60,8 +62,11 @@ namespace Civbb.Exporter
             }
         }
 
+        /// A type's full name; for a stand-in (ADR 0258) that of the VRChat class it stands for.
+        internal static string TypeName(Type type) => type.GetCustomAttribute<StandsForAttribute>()?.Name ?? type.FullName ?? "";
+
         IEnumerable<Component> Components(string type) => root.GetComponentsInChildren<Component>(true)
-            .Where(c => c != null && c.GetType().FullName == type && node(c.transform) >= 0);
+            .Where(c => c != null && TypeName(c.GetType()) == type && node(c.transform) >= 0);
 
         /// The components of a type that do anything, see `Works`.
         IEnumerable<Component> Working(string type) => Components(type).Where(Works);

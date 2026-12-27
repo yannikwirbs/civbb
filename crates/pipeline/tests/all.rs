@@ -24,6 +24,7 @@ mod scale;
 mod schema;
 mod shade;
 mod sounds;
+mod standin;
 mod tangents;
 mod texture;
 mod unity_dialect;
