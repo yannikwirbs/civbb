@@ -168,6 +168,7 @@ impl Start {
             }
             Page::Friends => self.friends_items(&mut page),
             Page::Friend => self.friend_items(&mut page),
+            Page::Blocked => self.blocked_items(&mut page),
             Page::Avatars => self.avatars_items(&mut page),
             Page::People => self.people_items(&mut page),
             Page::Person => self.person_items(&mut page),

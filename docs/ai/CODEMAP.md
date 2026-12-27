@@ -146,6 +146,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167), and where one who fell off the world comes back (ADR 0182): on
 - `src/start/avatars.rs`: The page of the avatars: the plain one and the account's packages at the hub, and which of them the player chose to wear.
+- `src/start/blocked.rs`: The page of the blocked (ADR 0245): whom the account has blocked, and lifting that. Blocking is done from the pages of
 - `src/start/files.rs`: What the start screen keeps in the client's data folder: the key of this device, by which hubs know the account, and the address of
 - `src/start/friends.rs`: The pages of the friends: who is one, who asks to be, where they are; what is pressed there and what the hub answers.
 - `src/start/page.rs`: What each page of the start screen shows, in the words a player reads.
@@ -198,6 +199,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
 - `tests/start/avatars.rs`: Choosing the avatar (#308, ADR 0240): uploaded ones are listed, chosen, worn without leaving and again after a restart. Skips
+- `tests/start/blocks.rs`: Blocking with a real hub and node (#326, ADR 0245): from the instance menu and a friend's page, and lifting it on the start
 - `tests/start/names.rs`: That the names of the others in an instance come from the hub (#322, ADR 0242).
 - `tests/start/rule.rs`: That the owner and a moderator of an instance do from its pages what the hub lets them (#318, ADR 0243).
 - `tests/start.rs`: The start screen with a real hub and node (#307, ADR 0229): from an invite code and a link into the instance by what a player

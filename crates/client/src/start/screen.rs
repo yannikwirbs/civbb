@@ -142,6 +142,7 @@ impl Screen {
         let people = People {
             names: names::from_hub(Arc::clone(&hub), instance.id),
             friends: safety::from_hub(Arc::clone(&hub)),
+            block: safety::blocker(Arc::clone(&hub)),
         };
         let find = fetch::loader(files::avatars(&self.folder), fetch::LIMIT, Vec::new(), hub);
         let mut config = Config {

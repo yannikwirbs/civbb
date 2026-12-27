@@ -3,6 +3,7 @@
 //! to do. [`screen`] puts it in front of the player, [`work`] asks the hub.
 
 mod avatars;
+mod blocked;
 pub mod files;
 mod friends;
 mod page;
@@ -50,6 +51,8 @@ pub enum Page {
     Friends,
     /// One of them.
     Friend,
+    /// Those the account has blocked.
+    Blocked,
     /// Those in the instance and those kept from something there, for its owner and moderators.
     People,
     /// One of them.
@@ -128,6 +131,16 @@ pub enum Act {
     Accept(AccountId),
     /// End the friendship, refuse what was asked, or take the question back.
     Unfriend(AccountId),
+    /// Block this one (ADR 0245): the first time it is only asked whether.
+    Block(AccountId),
+    /// To the page [`Page::Blocked`].
+    Blocked,
+    /// Mark this one of the blocked.
+    Marked(AccountId),
+    /// Lift the block of this one.
+    Unblock(AccountId),
+    /// The next of the blocked.
+    MoreBlocked,
     /// Hide from the friends, or no more.
     Hide(bool),
     /// To the page [`Page::Avatars`].
@@ -215,6 +228,7 @@ pub struct Start {
     /// The player is on the way into one: what it takes to join it is asked for.
     going: bool,
     friends: friends::Friends,
+    blocked: blocked::Blocked,
     avatars: avatars::Avatars,
     rule: rule::Rule,
     connection: Connection,
@@ -263,6 +277,7 @@ impl Start {
             inside: None,
             going: false,
             friends: Default::default(),
+            blocked: Default::default(),
             avatars: Default::default(),
             rule: Default::default(),
             connection: Connection::Joining,
@@ -357,7 +372,13 @@ impl Start {
             Page::Home => &[Field::Link],
             Page::Add => &[Field::Code],
             Page::Friends => &[Field::Friend],
-            Page::Waiting | Page::Inside | Page::Friend | Page::Avatars | Page::People | Page::Person => &[],
+            Page::Waiting
+            | Page::Inside
+            | Page::Friend
+            | Page::Blocked
+            | Page::Avatars
+            | Page::People
+            | Page::Person => &[],
         }
     }
 
@@ -371,7 +392,13 @@ impl Start {
             Page::Home => Act::Enter,
             Page::Add => Act::Add,
             Page::Friends => Act::AskFriend,
-            Page::Waiting | Page::Inside | Page::Friend | Page::Avatars | Page::People | Page::Person => return,
+            Page::Waiting
+            | Page::Inside
+            | Page::Friend
+            | Page::Blocked
+            | Page::Avatars
+            | Page::People
+            | Page::Person => return,
         };
         self.act(act);
     }
@@ -380,15 +407,21 @@ impl Start {
     pub fn escape(&mut self) {
         match self.page {
             Page::Inside => self.open(false),
-            Page::Waiting | Page::Add | Page::Friends | Page::Friend | Page::Avatars | Page::People | Page::Person => {
-                self.act(Act::Back)
-            }
+            Page::Waiting
+            | Page::Add
+            | Page::Friends
+            | Page::Friend
+            | Page::Blocked
+            | Page::Avatars
+            | Page::People
+            | Page::Person => self.act(Act::Back),
             Page::Hub | Page::New | Page::Home => {}
         }
     }
 
     fn turn(&mut self, page: Page) {
         self.page = page;
+        self.friends.unsure();
         self.focus = self.fields().first().copied();
     }
 
@@ -415,6 +448,7 @@ impl Start {
             }
             Act::Back if self.page == Page::Inside => return self.open(false),
             Act::Back if self.among_friends() => return self.back_from_friends(),
+            Act::Back if self.page == Page::Blocked => return self.back_from_blocked(),
             Act::Back if self.among_people() => return self.back_from_people(),
             Act::Back if self.page == Page::Avatars => return self.back_from_avatars(),
             // One thing after the other: what is asked for may change the page.
@@ -426,6 +460,7 @@ impl Start {
             Act::AnotherHub => {
                 (self.account, self.instances) = (None, Vec::new());
                 self.friends = Default::default();
+                self.blocked = Default::default();
                 let chosen = self.chosen();
                 self.avatars = Default::default();
                 self.wears(chosen);
@@ -496,7 +531,9 @@ impl Start {
             | Act::AskFriend
             | Act::Accept(_)
             | Act::Unfriend(_)
+            | Act::Block(_)
             | Act::Hide(_) => self.friends_act(act),
+            Act::Blocked | Act::Marked(_) | Act::Unblock(_) | Act::MoreBlocked => self.blocked_act(act),
             Act::Avatars | Act::Wear(_) | Act::MoreAvatars => self.avatars_act(act),
             Act::People | Act::Person(_) | Act::MorePeople | Act::Rule(_) => self.rule_act(act),
             Act::Focus(_) | Act::Paste(_) | Act::Copy | Act::Leave => {}
@@ -589,6 +626,7 @@ impl Start {
                 }
             }
             answer @ (Answer::Friends { .. } | Answer::SeenFriends(_)) => self.friends_answer(answer),
+            Answer::Blocked(all) => self.blocked_answer(all),
             Answer::Avatars(packages) => self.avatars_answer(packages),
             answer @ (Answer::Ruled(_) | Answer::SeenInside(_)) => self.rule_answer(answer),
             Answer::Failed { why, no_account } => {

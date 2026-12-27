@@ -20,6 +20,7 @@ use civbb_client::safety::{Safety, Who};
 use civbb_client::toys::Toys;
 use civbb_client::voice::{Talk, Voice};
 use civbb_core::math::{Pose as Origin, add, scale};
+use civbb_format::expressions::ControlKind;
 use civbb_protocol::pose::Pose;
 use civbb_protocol::{AvatarId, Identity, InstanceId, PlayerId};
 
@@ -299,6 +300,70 @@ fn what_a_stranger_holds_is_not_drawn() {
     toys::until(&mut [&mut a, &mut c], "drawn again", |r| {
         toys::in_hand_of(r[0], thing, pc)
     });
+}
+
+/// The names of the controls of the page that `way` leads to from the root, by how their names begin.
+fn page(runtime: &Runtime, way: &[&str]) -> Vec<String> {
+    let mut menu = runtime.world.resource::<ExpressionMenu>().shown().expect("a menu");
+    for name in way {
+        let control = menu.controls.iter().find(|c| c.name.starts_with(name)).expect(name);
+        let ControlKind::SubMenu(next) = &control.kind else {
+            panic!("{name} opens nothing")
+        };
+        menu = next;
+    }
+    menu.controls.iter().map(|c| c.name.clone()).collect()
+}
+
+#[test]
+fn a_players_page_blocks_by_a_second_press_where_there_is_a_hub() {
+    let (mut runtime, _framer, root) = with_menu(Talk::Open);
+    for n in [3, 5] {
+        let remote = Remote {
+            who: Identity([n; 16]),
+            ..Remote::default()
+        };
+        let players = &mut runtime.world.resource_mut::<Network>().players;
+        players.insert(PlayerId(n.into()), remote);
+    }
+    let voice = (root, root - 2);
+    let theirs = ["Voice", "Players", "Player 5"];
+    walk(&mut runtime, &[voice, (7, 0), (2, 0)]);
+    assert_eq!(page(&runtime, &theirs), ["Mute", "Volume", "Hide avatar"]);
+
+    let (answer, answers) = std::sync::mpsc::channel::<Result<(), String>>();
+    let (answers, asked) = (Mutex::new(answers), Arc::new(AtomicBool::new(false)));
+    let sent = Arc::clone(&asked);
+    let block = move |_| {
+        sent.store(true, Ordering::Relaxed);
+        answers.lock().expect("one at a time").recv().expect("an answer")
+    };
+    runtime.world.resource_mut::<Safety>().blocks_with(Arc::new(block));
+    walk(&mut runtime, &[voice, (7, 0), (2, 0), (4, 3)]);
+    assert_eq!(page(&runtime, &theirs), ["Mute", "Volume", "Hide avatar", "Block"]);
+    let who = Identity([5; 16]);
+    assert!(
+        !runtime.world.resource::<Safety>().blocking(who),
+        "one press asks nothing"
+    );
+
+    point(&mut runtime, 1, 0, true);
+    point(&mut runtime, 1, 0, false);
+    assert!(runtime.world.resource::<Safety>().blocking(who));
+    assert_eq!(page(&runtime, &theirs)[3], "Blocking ...");
+
+    answer.send(Err("no".into())).expect("asked");
+    until(&mut [&mut runtime], "it failed", |r| {
+        r[0].world.resource::<Safety>().refused(who)
+    });
+    runtime.step(DT);
+    assert_eq!(page(&runtime, &theirs)[3], "Block (failed)");
+    assert!(asked.load(Ordering::Relaxed));
+
+    // Who is gone stays listed, and says so.
+    runtime.world.resource_mut::<Network>().players.remove(&PlayerId(5));
+    runtime.step(DT);
+    assert_eq!(listed(&runtime), ["Player 5, 2 m, gone", "Player 3, 9 m"]);
 }
 
 #[test]

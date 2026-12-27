@@ -59,6 +59,12 @@ pub enum Job {
     Accept(AccountId),
     /// End the friendship, refuse it, or take the question back.
     Unfriend(AccountId),
+    /// Block this one (ADR 0245), and read the friends anew.
+    Block(AccountId),
+    /// Whom has the account blocked?
+    Blocked,
+    /// Lift the block of this one, and read the blocked anew.
+    Unblock(AccountId),
     /// Hide from the friends, or no more.
     Hide(bool),
     /// Which packages has the account?
@@ -148,6 +154,8 @@ pub enum Answer {
     },
     /// The friends, if the hub said, for [`Job::LookAtFriends`].
     SeenFriends(Option<Vec<Friend>>),
+    /// Whom the account has blocked, after a question or a change.
+    Blocked(Vec<Account>),
     /// The account's packages.
     Avatars(Vec<Package>),
     /// The instance, after [`Job::Rule`].
@@ -280,6 +288,15 @@ impl Desk {
             Job::Unfriend(id) => {
                 hub.remove_friend(id)?;
                 friends(&hub, None)
+            }
+            Job::Block(id) => {
+                hub.block(id)?;
+                friends(&hub, None)
+            }
+            Job::Blocked => Ok(Answer::Blocked(hub.blocked()?)),
+            Job::Unblock(id) => {
+                hub.unblock(id)?;
+                Ok(Answer::Blocked(hub.blocked()?))
             }
             Job::Hide(hidden) => {
                 hub.hide(hidden)?;

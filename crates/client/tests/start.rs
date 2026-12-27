@@ -26,6 +26,7 @@ use crate::hub::server::Server;
 use crate::hub::{Home, start_with};
 
 mod avatars;
+mod blocks;
 mod names;
 mod rule;
 

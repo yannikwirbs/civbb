@@ -23,6 +23,8 @@ pub(super) struct Friends {
     looking: bool,
     /// The name just asked to be a friend, until the hub answers.
     asked: Option<String>,
+    /// Whose block was pressed once, on the page that shows.
+    sure: Option<AccountId>,
 }
 
 impl Friends {
@@ -37,6 +39,11 @@ impl Friends {
     /// All that the hub last listed.
     pub(super) fn all(&self) -> impl Iterator<Item = &Friend> {
         self.all.iter()
+    }
+
+    /// Another page: a block pressed once no longer counts.
+    pub(super) fn unsure(&mut self) {
+        self.sure = None;
     }
 
     /// The hub did not do what was asked.
@@ -118,6 +125,8 @@ impl Start {
             },
             Act::Accept(id) => self.ask(Job::Accept(id)),
             Act::Unfriend(id) => self.ask(Job::Unfriend(id)),
+            Act::Block(id) if self.friends.sure == Some(id) => self.ask(Job::Block(id)),
+            Act::Block(id) => self.friends.sure = Some(id),
             Act::Hide(hidden) => self.ask(Job::Hide(hidden)),
             _ => {}
         }
@@ -234,6 +243,7 @@ impl Start {
             };
             last.push(button(text, Act::Hide(!hidden)));
         }
+        last.push(button("Blocked", Act::Blocked));
         last.push(("Back".into(), Some(Act::Back)));
         page.push(Item::Buttons(last));
     }
@@ -260,6 +270,15 @@ impl Start {
                     buttons.extend([button("Accept", Act::Accept(id)), button("Refuse", Act::Unfriend(id))])
                 }
                 State::Asked => buttons.push(button("Take it back", Act::Unfriend(id))),
+            }
+            if self.friends.sure == Some(id) {
+                let name = &friend.account.name;
+                page.push(Item::Text(format!(
+                    "Neither of you will see or hear the other, and you are no friends any more. {name} is not told."
+                )));
+                buttons.push(button(&format!("Yes, block {name}"), Act::Block(id)));
+            } else {
+                buttons.push(button("Block", Act::Block(id)));
             }
         }
         buttons.push(("Back".into(), Some(Act::Back)));

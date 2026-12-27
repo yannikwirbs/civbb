@@ -39,7 +39,7 @@ const PERIOD: Duration = Duration::from_millis(10);
 const BLOCK: usize = RATE as usize / 100;
 /// Until the devices start, as a loaded PC runs a new thread late.
 const LEAD: Duration = Duration::from_secs(1);
-const SCREEN: [f32; 2] = [1280.0, 720.0];
+pub(crate) const SCREEN: [f32; 2] = [1280.0, 720.0];
 
 /// The vowel a (resonances at 730, 1090 and 2440 Hz) with an RMS of 0.15. Its pitch glides from 100 to 160 Hz and back three
 /// times a second: Opus takes a voice that hardly changes for the noise of a room and stops sending it.

@@ -23,7 +23,7 @@ use crate::voice::{Talk, Voice};
 /// Players on one page; the rest are a page further.
 pub const PLAYERS: usize = 7;
 
-// The page's entries, after the ones before it; each player has [`EACH`] more: its mute, its volume, its avatar hidden.
+// The page's entries, after the ones before it; each player has [`EACH`] more: its mute, its volume, its avatar hidden, its block.
 const TALK: EntryIndex = 0;
 const MUTE: EntryIndex = 1;
 const VOLUME: EntryIndex = 2;
@@ -36,7 +36,7 @@ const ECHO: EntryIndex = 8;
 const NOISE: EntryIndex = 9;
 const GAIN: EntryIndex = 10;
 const OTHERS: EntryIndex = 11;
-const EACH: EntryIndex = 3;
+const EACH: EntryIndex = 4;
 
 /// The talk modes as the page numbers them, from 1.
 const MODES: [(Talk, &str); 3] = [
@@ -89,6 +89,11 @@ struct Other {
     muted: bool,
     /// Its avatar is hidden, or all of it by "Friends only".
     hidden: bool,
+    /// Its block is out, or has failed.
+    blocking: bool,
+    refused: bool,
+    /// Not in the instance any more; it stays listed until the menu closes.
+    gone: bool,
 }
 
 /// The page's state. Who and what it lists stays as it was when the menu opened, so that no control moves away under the
@@ -123,6 +128,9 @@ impl Page {
             talking: false,
             muted: false,
             hidden: false,
+            blocking: false,
+            refused: false,
+            gone: false,
         }));
         (self.others).sort_by(|a, b| a.away.total_cmp(&b.away).then(a.player.cmp(&b.player)));
         self.looking = controls.devices.as_ref().map(|d| std::thread::spawn(d.list()));
@@ -150,21 +158,26 @@ impl Page {
             changed = (&outputs, &inputs) != (&self.outputs, &self.inputs);
             (self.outputs, self.inputs) = (outputs, inputs);
         }
-        if let (Some(voice), Some(hearing)) = (&controls.voice, &controls.hearing)
-            && hearing.numbering() == self.numbering
-        {
-            for other in &mut self.others {
-                let now = Other {
-                    talking: voice.speaking(other.player).is_some_and(|s| s.talking),
-                    muted: hearing.other(other.player).muted,
-                    hidden: (controls.safety.as_ref())
-                        .is_some_and(|s| s.unseen(other.player) || other.who.is_some_and(|w| s.hides(w))),
-                    named: (controls.names.as_ref()).is_some_and(|n| other.who.is_some_and(|w| n.of(w).is_some())),
-                    ..*other
-                };
-                changed |= now != *other;
-                *other = now;
+        for other in &mut self.others {
+            let mut now = *other;
+            if let (Some(voice), Some(hearing)) = (&controls.voice, &controls.hearing)
+                && hearing.numbering() == self.numbering
+            {
+                now.talking = voice.speaking(now.player).is_some_and(|s| s.talking);
+                now.muted = hearing.other(now.player).muted;
+                now.hidden = (controls.safety.as_ref())
+                    .is_some_and(|s| s.unseen(now.player) || now.who.is_some_and(|w| s.hides(w)));
+                now.named = (controls.names.as_ref()).is_some_and(|n| now.who.is_some_and(|w| n.of(w).is_some()));
             }
+            // By who it is, so also without a voice and after the node numbered anew.
+            if let Some(who) = now.who {
+                let safety = controls.safety.as_ref();
+                now.blocking = safety.is_some_and(|s| s.blocking(who));
+                now.refused = safety.is_some_and(|s| s.refused(who));
+                now.gone = (controls.net.as_ref()).is_some_and(|n| n.players.values().all(|r| r.who != who));
+            }
+            changed |= now != *other;
+            *other = now;
         }
         let name = controls.name();
         changed |= std::mem::replace(&mut self.name, name) != name;
@@ -200,10 +213,21 @@ impl Page {
                 let known = o.who.and_then(|w| controls.names.as_ref()?.of(w));
                 let who = known.map_or_else(|| format!("Player {}", o.player.0), String::from);
                 let hidden = if o.hidden { ", hidden" } else { "" };
-                let name = format!("{who}, {:.0} m{talking}{muted}{hidden}", o.away);
+                let gone = if o.gone { ", gone" } else { "" };
+                let name = format!("{who}, {:.0} m{talking}{muted}{hidden}{gone}", o.away);
                 let mut set = vec![toggle("Mute", entry, 1), dial("Volume", entry + 1)];
                 if o.who.is_some() && controls.safety.is_some() {
                     set.push(toggle("Hide avatar", entry + 2, 1));
+                }
+                if o.who.is_some() && controls.safety.as_ref().is_some_and(|s| s.can_block()) {
+                    // Last, and behind a second button, so that one press blocks nobody.
+                    let yes = control("Yes, block", ControlKind::Button, Some(first + entry + 3), 1.0);
+                    let name = match (o.blocking, o.refused) {
+                        (true, _) => "Blocking ...",
+                        (false, true) => "Block (failed)",
+                        (false, false) => "Block",
+                    };
+                    set.push(sub(name, vec![yes]));
                 }
                 sub(&name, set)
             })
@@ -276,7 +300,7 @@ impl Page {
             let other = hearing.other(listed.player);
             let safety = controls.safety.as_ref();
             let hides = safety.is_some_and(|s| listed.who.is_some_and(|w| s.hides(w)));
-            params.extend([flag(other.muted), other.volume / LOUDEST, flag(hides)]);
+            params.extend([flag(other.muted), other.volume / LOUDEST, flag(hides), 0.0]);
         }
     }
 
@@ -326,10 +350,14 @@ impl Page {
                 let Some(listed) = self.others.get(k as usize) else {
                     return;
                 };
-                if which == 2 {
+                if which >= 2 {
                     // By who it is, so also after the node numbered anew.
                     if let (Some(safety), Some(who)) = (&mut controls.safety, listed.who) {
-                        safety.hide(who, on);
+                        if which == 2 {
+                            safety.hide(who, on);
+                        } else if on {
+                            safety.block(who);
+                        }
                     }
                 } else if let Some(hearing) = &mut controls.hearing
                     && hearing.numbering() == self.numbering

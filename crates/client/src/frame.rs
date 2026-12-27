@@ -334,6 +334,14 @@ impl Runtime {
         self.world.resource_mut::<Safety>().ask(ask);
     }
 
+    /// All that an instance's hub says about the others and does to them (after [`Self::add_network`]): [`Self::add_names`],
+    /// [`Self::add_friends`], and blocking (ADR 0245).
+    pub fn add_people(&mut self, people: safety::People) {
+        self.add_names(people.names);
+        self.add_friends(people.friends);
+        self.world.resource_mut::<Safety>().blocks_with(people.block);
+    }
+
     /// Lets the player talk and hears the others (ADR 0161, after [`Self::add_network`]), those [`Self::add_remotes`] shows
     /// from where they are (ADR 0165) and as the [`Hearing`] resource says, moves everyone's mouth (ADR 0172), and shows
     /// whether the microphone is on (ADR 0170) and who talks.

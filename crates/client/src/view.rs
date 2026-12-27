@@ -402,8 +402,7 @@ impl Viewer {
                 let placeholder = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
                 runtime.add_remotes(Library::new(placeholder, cfg.find));
                 if let Some(people) = cfg.people {
-                    runtime.add_names(people.names);
-                    runtime.add_friends(people.friends);
+                    runtime.add_people(people);
                 }
             }
             Some(Err(e)) => eprintln!("civbb-client: network thread not started: {e}"),

@@ -856,6 +856,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `start::screen::tests::pictures_of_the_pages` (ignored; `CIVBB_PICTURES=<dir>`). Not yet seen in a headset.
   Friends (#308, ADR 0239; `start/friends.rs`): pages `Friends` and `Friend`, from the start page and an instance's. Whether one is in an instance
   is `Start::inside`, not the page; a join's `Ready` counts only while `going`.
+  Blocking (#326, ADR 0245): "Block" on a friend's page (two presses); page `Blocked` (`start/blocked.rs`), from `Friends`, lifts.
   Owner and moderators (#318, ADR 0243; `start/rule.rs`): pages `People` and `Person`, told who is there by `Start::there` each frame.
   Opening an instance's page reads it anew (`Job::LookInside`), so `Start::inside` follows a role or lock given since the join.
   Avatars (ADR 0240; `start/avatars.rs`): page `Avatars`; the choice is `Settings::avatar`. `Screen::wear` holds what is wished and not
@@ -866,6 +867,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   contacts or things in hand, and gain 0 in `voice::place_system`; the voice page still lists them. Friends come from the
   hub (`add_friends`), none without an answer. `contacts` (Everyone / Friends / Nobody, kept in the settings) rules remote
   senders on the own avatar's receivers, on top of the `Permits` hook.
+  Block: a player's voice page ("Yes, block"), `Safety::block`, a thread per call; only the node parts the two, the client
+  hides nothing itself. Who left stays listed as "gone" until the menu closes.
 
 ## Audio (`civbb-audio`)
 

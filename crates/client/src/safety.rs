@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use civbb_hub_client::{Hub, State};
-use civbb_protocol::{Identity, PlayerId};
+use civbb_protocol::{AccountId, Identity, PlayerId};
 use serde::{Deserialize, Serialize};
 
 use crate::net::{Network, Remote, names};
@@ -34,12 +34,22 @@ pub enum Who {
 /// Asks for the friends; blocks.
 pub type Ask = Arc<dyn Fn() -> Result<Vec<Identity>, String> + Send + Sync>;
 
-/// What an instance's hub says about the other players.
+/// Blocks an account at the hub; blocks.
+pub type Block = Arc<dyn Fn(Identity) -> Result<(), String> + Send + Sync>;
+
+/// What an instance's hub says about the other players, and does to them.
 pub struct People {
     /// Their names.
     pub names: names::Ask,
     /// Who of them is a friend.
     pub friends: Ask,
+    /// Blocking one of them (ADR 0245).
+    pub block: Block,
+}
+
+/// Blocks at `hub`.
+pub fn blocker(hub: Arc<Hub>) -> Block {
+    Arc::new(move |who| hub.block(AccountId(who.0)).map_err(|e| e.to_string()))
 }
 
 /// Asks `hub` for the friends.
@@ -68,12 +78,48 @@ pub struct Safety {
     asked: Option<JoinHandle<Result<Vec<Identity>, String>>>,
     /// When the next one is due; `None`: now.
     next: Option<Instant>,
+    block: Option<Block>,
+    /// The blocks that are out.
+    blocking: Vec<(Identity, JoinHandle<Result<(), String>>)>,
+    /// Whose block failed.
+    refused: HashSet<Identity>,
 }
 
 impl Safety {
     /// Learns the friends from `ask` from now on.
     pub fn ask(&mut self, ask: Ask) {
         (self.ask, self.next) = (Some(ask), None);
+    }
+
+    /// Blocks with `block` from now on.
+    pub fn blocks_with(&mut self, block: Block) {
+        self.block = Some(block);
+    }
+
+    /// Whether there is a way to block.
+    pub fn can_block(&self) -> bool {
+        self.block.is_some()
+    }
+
+    /// Blocks `who`, unless that is being done. The node parts the two (ADR 0245); nothing is hidden here.
+    pub fn block(&mut self, who: Identity) {
+        if let Some(block) = &self.block
+            && !self.blocking(who)
+        {
+            let block = Arc::clone(block);
+            self.refused.remove(&who);
+            self.blocking.push((who, std::thread::spawn(move || block(who))));
+        }
+    }
+
+    /// Whether the block of `who` is out.
+    pub fn blocking(&self, who: Identity) -> bool {
+        self.blocking.iter().any(|(w, _)| *w == who)
+    }
+
+    /// Whether the last block of `who` failed.
+    pub fn refused(&self, who: Identity) -> bool {
+        self.refused.contains(&who)
     }
 
     /// Hides the avatar of `who`, or shows it again.
@@ -115,6 +161,16 @@ impl Safety {
                 Err(e) => {
                     eprintln!("civbb-client: friends: {e}");
                     self.next = Some(now + REST);
+                }
+            }
+        }
+        while let Some(done) = self.blocking.iter().position(|(_, thread)| thread.is_finished()) {
+            let (who, thread) = self.blocking.swap_remove(done);
+            match thread.join().unwrap_or_else(|_| Err("it broke off".into())) {
+                Ok(()) => _ = self.friends.remove(&who),
+                Err(e) => {
+                    eprintln!("civbb-client: block: {e}");
+                    self.refused.insert(who);
                 }
             }
         }
@@ -167,6 +223,40 @@ mod tests {
             std::thread::yield_now();
         }
         safety.look_at(players, now);
+    }
+
+    #[test]
+    fn a_block_is_sent_once_and_a_failed_one_again() {
+        let (answer, answers) = std::sync::mpsc::channel::<Result<(), String>>();
+        let (answers, sent) = (Mutex::new(answers), Arc::new(Mutex::new(Vec::new())));
+        let log = Arc::clone(&sent);
+        let mut safety = Safety::default();
+        safety.block(who(2));
+        assert!(!safety.can_block() && !safety.blocking(who(2)));
+        safety.blocks_with(Arc::new(move |who| {
+            log.lock().expect("log").push(who);
+            answers.lock().expect("one at a time").recv().expect("an answer")
+        }));
+        safety.friends = HashSet::from([who(2), who(3)]);
+        let done = |safety: &mut Safety, result| {
+            answer.send(result).expect("asked");
+            while !safety.blocking.iter().all(|(_, t)| t.is_finished()) {
+                std::thread::yield_now();
+            }
+            safety.look_at(&BTreeMap::new(), Instant::now());
+        };
+        safety.block(who(2));
+        safety.block(who(2));
+        safety.look_at(&BTreeMap::new(), Instant::now());
+        assert!(safety.blocking(who(2)) && !safety.refused(who(2)));
+        done(&mut safety, Err("gone".into()));
+        assert!(!safety.blocking(who(2)) && safety.refused(who(2)) && safety.friends.contains(&who(2)));
+        safety.block(who(2));
+        assert!(safety.blocking(who(2)) && !safety.refused(who(2)));
+        done(&mut safety, Ok(()));
+        assert!(!safety.blocking(who(2)) && !safety.refused(who(2)));
+        assert_eq!(safety.friends, HashSet::from([who(3)]));
+        assert_eq!(*sent.lock().expect("log"), [who(2), who(2)]);
     }
 
     #[test]
