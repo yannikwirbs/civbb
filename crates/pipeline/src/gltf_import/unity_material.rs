@@ -98,6 +98,8 @@ impl Props<'_> {
 }
 
 const WHITE: [f32; 4] = [1.0; 4];
+/// How much of the lit colour [`plain_toon`] shades with.
+const PLAIN_SHADE: f32 = 0.75;
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 fn mul(a: Vec3, b: Vec3) -> Vec3 {
@@ -125,7 +127,7 @@ fn plain_toon(base_color: [f32; 4], base_color_tex: Option<TextureSlot>) -> Toon
     Toon {
         base_color,
         base_color_tex,
-        shade_color: scale([base_color[0], base_color[1], base_color[2]], 0.75),
+        shade_color: scale([base_color[0], base_color[1], base_color[2]], PLAIN_SHADE),
         shade_tex: base_color_tex,
         shade_shift: 0.0,
         shade_toony: 0.9,
@@ -209,6 +211,8 @@ impl Importer<'_> {
             self.bound_hdr[i] = bound_hdr(&x, &self.materials[i]);
             self.emitted.resize(self.materials.len(), None);
             self.emitted[i] = self.emits.take();
+            self.shaded.resize(self.materials.len(), None);
+            self.shaded[i] = self.shades.take();
             let name = self.materials[i].name.clone();
             match family(&x) {
                 Family::MToon => {
@@ -416,10 +420,12 @@ impl Importer<'_> {
                 let main = self.uv_slot(x, "_MainTex", "_MainTextureUV", srgb);
                 let mut t = plain_toon(base, main);
                 let ramp = x.textures.get("_ToonRamp").is_some_and(|t| t.index.is_some());
+                self.shades = Some([PLAIN_SHADE; 3]);
                 if p.f("_LightingRampType", 0.0) == 0.0 && !ramp {
                     // A ramp texture lights the surface by `lerp(1, ramp, strength)`; Poiyomi's default ramp is white,
                     // so without one every side is fully lit (`CGI_PoiLighting.cginc`, 7.3).
                     t.shade_color = [base[0], base[1], base[2]];
+                    self.shades = Some([1.0; 3]);
                 }
                 let normal_tex = self.uv_slot(x, "_BumpMap", "_BumpMapUV", ColorSpace::Linear);
                 t.normal = normal(normal_tex, p.f("_BumpScale", 1.0));
@@ -545,7 +551,9 @@ impl Importer<'_> {
                 // rise is MToon's step. The light model is exact where brightness is 1 (a flat ramp); in shadow the
                 // ambient is darkened with the rest.
                 let (lo, hi, dark) = self.unity_ramp(x, "_Ramp").unwrap_or((0.0, 1.0, 1.0));
-                t.shade_color = scale([base[0], base[1], base[2]], p.f("_ShadowAlbedo", 0.5));
+                let albedo = p.f("_ShadowAlbedo", 0.5);
+                t.shade_color = scale([base[0], base[1], base[2]], albedo);
+                self.shades = Some([albedo; 3]);
                 t.shade_shift = 1.0 - (lo + hi);
                 t.shade_toony = 1.0 - (hi - lo);
                 t.shade = Some(Shade {
@@ -587,6 +595,7 @@ impl Importer<'_> {
                     main.filter(|_| keyword("_TEX_ON")),
                 );
                 t.shade_color = base;
+                self.shades = Some([1.0; 3]);
                 t.light_clamp = Some(LightClamp { min: 1.0, max: 1.0 });
                 let tex = self.unity_slot(x, "_ToonShade", srgb);
                 t.matcaps.push(matcap(tex, 1.0, MatcapBlend::Multiply));
@@ -621,6 +630,7 @@ impl Importer<'_> {
                     .or(x.floats.get("_CullMode"))
                     .copied()
                     .unwrap_or(2.0);
+                self.shades = Some([PLAIN_SHADE; 3]);
                 (
                     MaterialModel::Toon(plain_toon(p.color("_Color", WHITE), main)),
                     queue_alpha.unwrap_or(Alpha::Opaque),

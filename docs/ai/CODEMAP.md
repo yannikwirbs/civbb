@@ -388,6 +388,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/gltf_import/tangents.rs`: Tangents for normal-mapped triangles whose vertices came without them (ADR 0186): MikkTSpace's, as glTF asks for.
 - `src/gltf_import/unity_clip/hdr.rs`: `[HDR]` colours of Unity materials under clips: the values they have once a curve binds them (ADR 0173), and emission
 - `src/gltf_import/unity_clip/material.rs`: Unity material curves lowered to native material fields (ADR 0099): property names by the renderer's shader
+- `src/gltf_import/unity_clip/shade.rs`: Shade curves for the clips on `_Color` and `_ShadowColor` of materials whose shade has the lit colour in it (ADR 0241):
 - `src/gltf_import/unity_clip.rs`: Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089): `/`-separated node paths and Unity
 - `src/gltf_import/unity_material/family.rs`: Which family of shaders a Unity material belongs to, by shader GUID, name or marker properties, with lilToon's variants,
 - `src/gltf_import/unity_material/liltoon.rs`: lilToon materials as the Toon model: the features its shaders have on, and one emission texture made of its map and mask.
@@ -432,6 +433,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/report.rs`: The per-avatar report (ADR 0032): the lean corpus avatar's counts per stage against a golden JSON, the package
 - `tests/scale.rs`: Mirrored and unevenly scaled nodes (#253, ADR 0189): vertices, normals, winding and handedness as Unity has them
 - `tests/schema.rs`: The `CIVBB_*` JSON Schemas (ADR 0086 point 2): `docs/spec/schema/*.schema.json` equal what the format types
+- `tests/shade/clips.rs`: The shade under clips on `_Color` and `_ShadowColor` (#321): the imported curves and stored values, read as the runtime does.
 - `tests/shade.rs`: What UTS2 and lilToon shade with (#315): their shade maps and colours beside the main texture's, as their shaders read them.
 - `tests/sounds.rs`: Avatars' sounds from a source document to the mixer (#226, ADR 0169), stepped by hand and heard by nobody: a compiled and
 - `tests/source_memory.rs`: Importing a small hostile source file takes memory in proportion to its size, not to what its parts multiply to
@@ -794,6 +796,7 @@ Internal deps: none
 - `docs/adr/0237-nothing-new-starts-near-the-usage-limit.md`: 0237: Nothing new starts near the usage limit
 - `docs/adr/0238-waiting-tests-share-slots-and-workers-gate-quickly.md`: 0238: Tests that wait share slots, dev builds carry small debug info, and workers have a quick gate
 - `docs/adr/0239-friends-on-the-start-screen.md`: 0239: Friends on the start screen
+- `docs/adr/0241-shade-curves-follow-the-lit-colour.md`: 0241: The importer makes the shade's curves for animated colours
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

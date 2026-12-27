@@ -132,6 +132,7 @@ impl Importer<'_> {
             let toned = t.color_adjust.is_some();
             let shade_tex = self.liltoon_shadow_tex(x, base_rgb, toned);
             let shadow = p.rgb("_ShadowColor", [0.82, 0.76, 0.85, 1.0]);
+            self.shades = shade_tex.is_none().then_some(shadow);
             // The shadow texture is the whole colour, without `_Color`.
             t.shade_color = if shade_tex.is_some() {
                 shadow
@@ -157,6 +158,7 @@ impl Importer<'_> {
             t.shade_toony = 1.0 - (hi - lo);
         } else {
             t.shade_color = base_rgb;
+            self.shades = Some([1.0; 3]);
         }
         if p.on("_UseRim") {
             // The light direction terms, the colour texture and the normal strength are not modelled.

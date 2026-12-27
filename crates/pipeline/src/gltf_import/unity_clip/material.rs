@@ -17,6 +17,7 @@ use super::super::material::{mtoon0_saved, mtoon0_shade};
 use super::super::unity_material::{Family, curve_field};
 use super::Scope;
 use super::hdr::{emission, is_weight};
+use super::shade::{Followed, follow};
 
 /// The target of a Unity material curve (`_Color.r`, `_Metallic`) on `mesh`: the field the first of its submesh
 /// materials whose family reads the name maps it to. Colours are sRGB-encoded, as Unity animates them.
@@ -83,6 +84,10 @@ pub(in crate::gltf_import) struct Bake {
 /// ([`emission`]); what that loses is returned too.
 pub(super) fn finish(clips: &mut [Clip], s: &Scope) -> (Vec<Bake>, Vec<String>) {
     let (meshes, materials) = (s.meshes, s.materials);
+    let Followed {
+        meshes: followed,
+        mut losses,
+    } = follow(clips, s);
     // Components animated in any clip, per mesh and field, in first-seen order.
     let mut animated: Vec<(MeshIndex, MaterialField, [bool; 4])> = Vec::new();
     for c in clips.iter().flat_map(|c| &c.curves) {
@@ -97,6 +102,11 @@ pub(super) fn finish(clips: &mut [Clip], s: &Scope) -> (Vec<Bake>, Vec<String>) 
             }
         }
     }
+    for mesh in followed {
+        if !animated.iter().any(|a| a.0 == mesh && a.1 == MaterialField::ShadeColor) {
+            animated.push((mesh, MaterialField::ShadeColor, [false; 4]));
+        }
+    }
     let shaded = animated.iter().filter(|a| SHADE.contains(&a.1)).map(|a| a.0);
     for mesh in shaded.collect::<BTreeSet<_>>() {
         let first = &meshes[mesh as usize].submeshes[0];
@@ -109,7 +119,7 @@ pub(super) fn finish(clips: &mut [Clip], s: &Scope) -> (Vec<Bake>, Vec<String>) 
             shade(clip, mesh, default);
         }
     }
-    let (mut bakes, mut losses) = (Vec::new(), Vec::new());
+    let mut bakes = Vec::new();
     for &(mesh, field, mut a) in &animated {
         if field == MaterialField::Emission {
             let (defaults, lost) = emission(clips, mesh, a, s);
@@ -509,26 +519,6 @@ pub(super) fn moved_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
         })
     };
     (animated(clips, s.meshes, MaterialField::BaseColorTransform).into_iter())
-        .filter_map(loss)
-        .collect()
-}
-
-/// A loss per lilToon material whose `_Color` a clip animates while its shadow is made of the lit colour: that is in the shade's
-/// colour, or in a texture made of both, as saved.
-pub(super) fn coloured_alone(clips: &[Clip], s: &Scope) -> Vec<String> {
-    let loss = |i: u32| {
-        let m = &s.materials[i as usize];
-        let MaterialModel::Toon(t) = &m.model else { return None };
-        let lil = matches!(s.families.get(i as usize), Some(Some(Family::LilToon(_))));
-        let lit = t.shade_tex == t.base_color_tex || t.shade_tex.is_some_and(|own| s.mixed.contains(&own.texture));
-        (lil && lit).then(|| {
-            format!(
-                "material `{}`: the animated _Color colours the lit side, not the shadow",
-                m.name
-            )
-        })
-    };
-    (animated(clips, s.meshes, MaterialField::BaseColor).into_iter())
         .filter_map(loss)
         .collect()
 }

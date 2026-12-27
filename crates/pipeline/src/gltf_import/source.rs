@@ -246,6 +246,7 @@ impl Importer<'_> {
             materials: &self.materials,
             families: &self.families,
             emitted: &self.emitted,
+            shaded: &self.shaded,
             mixed: &mixed,
             string_len: self.caps.string_len,
         };

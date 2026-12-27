@@ -10,6 +10,7 @@ use civbb_format::animator::{
 use civbb_format::constraint::{Constraint, ConstraintField, ConstraintType};
 use civbb_format::hierarchy::{Node, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
+use civbb_format::math::Vec3;
 use civbb_format::mesh::{Mesh, MeshIndex};
 use civbb_format::state::{Platform, StateTable};
 use serde::Deserialize;
@@ -19,6 +20,7 @@ use super::unity_material::Family;
 
 mod hdr;
 mod material;
+mod shade;
 
 pub(super) use hdr::{Emitted, bound_hdr};
 pub(super) use material::{Bake, bake};
@@ -88,6 +90,8 @@ pub(super) struct Scope<'a> {
     pub families: &'a [Option<Family>],
     /// Each material's emission colour and the factors on it, where there are any.
     pub emitted: &'a [Option<Emitted>],
+    /// What each material's shade is, times its lit colour, where it has the lit colour in it.
+    pub shaded: &'a [Option<Vec3>],
     /// The shade textures that have the main texture and `_Color` in them (`liltoon_shadow_tex`).
     pub mixed: &'a [u32],
     /// Longest name a path can match, in bytes.
@@ -147,7 +151,6 @@ pub(super) fn lower(clips: Vec<XClip>, s: &Scope) -> (Vec<Clip>, Vec<String>, Ve
     let warnings = (dropped.into_iter())
         .map(|(reason, n)| format!("X_animator: {n} curves dropped: {reason}"))
         .chain(material::moved_alone(&clips, s))
-        .chain(material::coloured_alone(&clips, s))
         .chain(lost)
         .collect();
     (clips, warnings, bakes)

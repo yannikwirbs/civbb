@@ -1,5 +1,7 @@
 //! What UTS2 and lilToon shade with (#315): their shade maps and colours beside the main texture's, as their shaders read them.
 
+mod clips;
+
 use base64::Engine;
 use civbb_format::material::{MaterialModel, Toon};
 use civbb_pipeline::gltf_import::{Imported, Limits, import};

@@ -178,7 +178,7 @@ fn remove(clips: &mut [Clip], mesh: MeshIndex, which: impl Fn(u8) -> bool) {
 
 /// Brightens an sRGB-encoded curve by the linear factor `by`: exact at the keys, and between them all but so, as the
 /// encoding of a multiple is nearly a multiple.
-fn scale(keys: &mut [Key], by: f32) {
+pub(super) fn scale(keys: &mut [Key], by: f32) {
     if by == 1.0 {
         return;
     }
@@ -201,7 +201,7 @@ fn scale(keys: &mut [Key], by: f32) {
 
 /// The linear curve of an sRGB-encoded one times `w`, keyed at the same times, and `by`: exact where the colour rests. Where
 /// it moves, three keys more between two follow the encoding.
-fn product(v: &[Key], w: &[Key], by: f32) -> Vec<Key> {
+pub(super) fn product(v: &[Key], w: &[Key], by: f32) -> Vec<Key> {
     let mut at: Vec<f32> = Vec::with_capacity(v.len());
     for k in v.windows(2) {
         let quarter = (k[1].time - k[0].time) / 4.0;
