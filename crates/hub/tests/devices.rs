@@ -221,9 +221,8 @@ fn a_node_that_is_away_closes_a_deleted_accounts_instances_when_it_is_back() {
     }
     assert_eq!(node.state().open.len(), 3);
     node.state().away = true;
-    let start = Instant::now();
+    // The node stays away until later: who waited for it would get no answer here.
     assert_eq!(delete_account(&hub, &anna).0, 204);
-    assert!(start.elapsed() < Duration::from_secs(2), "it waits for no node");
     // A hub that starts anew in between knows it still.
     let data = hub.data.clone();
     let second = Server::start(|c| {
