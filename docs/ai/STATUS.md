@@ -15,17 +15,17 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 8 and format 39 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #205**, packages load too slowly to stream (13 avatars take 10 to 15 s): the one open issue of the milestone with a number that asks for work. It needs
-`corpus/local`, so a session takes it, not a sprint worker. #204 (safety) is closed with all its parts. `client/src/view.rs` is at 995 of 1,000 lines, `node/src/things.rs`
-at 974: split them before adding there. #200 needs a decision first: the node reads no manifests yet. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. **#300** (the toy box's effects on the view; ADR 0234) is not designed yet; it may need wire 9, as 8 is pushed.
-Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
-98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s). #61 (pipeline cache) has no number that asks for it.
+**Then #300, part 2**: what the toy box's items do to the view. The renderer's pass is there (ADR 0253), nothing sets it yet; the design of the rest (format, limits,
+the user's controls) is in the issue's last comment. Measure the pass at headset resolution there. #205 (loading) is closed: 13 avatars show in 0.7 s from a warm cache (ADR 0252).
+#204 (safety) is closed with all its parts. `client/src/view.rs` is at 995 of 1,000 lines, `node/src/things.rs`
+at 974: split them before adding there. #200 needs a decision first: the node reads no manifests yet. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
+98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s); session 78: 67, 74 and 178 s (beside release builds). #61 (pipeline cache) has no number that asks for it.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main`, so `--merged` is safe). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 78, so `--merged` is safe). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -48,7 +48,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s77-151` (equal to s76-329 in every view).
+  Last full run: `corpus/local/unity-ref/scores/s78-sprint` (equal to s77-151 in all 928 views).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -139,6 +139,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     height and hands are right, the outfit starts hidden and toggles. An animated Poiyomi or lilToon emission is as bright as in Unity (#239).
     Toggles that fade show both parts during the fade (#272).
   - Only with an eye-tracking headset (#235): an avatar without face parameters follows your eyes in the mirror and for others.
+  - Loading (#205): start the viewer twice with several real avatars and `--cache <dir>`, a few seconds the first time: the second start shows them at once, and
+    `<dir>/unpacked` holds files. Joining from another PC also tries the node's new address check (#262).
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
   the hand axes. `taro.civpkg` from `corpus/local/unity-glb/Taro.glb` has fingers, `lean` has none. Not checkable on
@@ -151,9 +153,10 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-27 (75): seventeenth sprint, three issues closed by three workers: #324 and #325 (blocks at the node and the hub, ADR 0245), #327 (hide an avatar, friends only,
-  who touches my contacts, ADR 0246). #204 split into #324 to #329; #330 filed. Load test: no difference. No failed try. Next: #202 by the owner, #326.
 - 2026-12-27 (76): eighteenth sprint, two issues closed by two workers: #326 (block and unblock from the client) and #328 (names over heads, ADR 0247). The coordinator made
   the renderer's half of #329 (ADR 0248). No failed try. Next: #202 by the owner, #329.
 - 2026-12-27 (77): nineteenth sprint, six issues closed: #329 (personal space, ADR 0248) and with it #204, #330 (who rules an instance sees everybody inside, ADR 0249) and #151
   (emotes, ADR 0250) by workers, #331 and #323 by the coordinator. One handoff (#151, a test that measured the wrong thing). Next: #202 by the owner, #205.
+- 2026-12-27 (78): twentieth sprint, three issues closed: #205 (avatars load from a cache, ADR 0252) and #262 (a node limits the connections of one address, ADR 0251) by
+  workers, #302 (voice tests on a busy PC) by the coordinator. #300 part 1, the effects' pass, by a worker (ADR 0253). The PC stays awake from the first message (ADR 0254):
+  tested with made-up input only, so look whether a new session holds it. No failed try. Next: #202 by the owner, #300 part 2.
