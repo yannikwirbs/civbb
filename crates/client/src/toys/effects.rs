@@ -10,8 +10,10 @@ use civbb_format::item;
 use civbb_protocol::thing::{Spot, ThingId};
 use civbb_render::Look;
 
+use super::image::Fade;
 use super::{Toys, table};
 use crate::effects::Effects;
+use crate::menu::Overlay;
 use crate::net::Network;
 use crate::vr::{HeadsetPoses, Vr};
 
@@ -30,9 +32,9 @@ const WOBBLE_SPEED: f32 = 0.5;
 /// The widest range of waves per unit of tangent that a package may ask for.
 const WAVES: f32 = 10.0;
 /// Seconds from none of anything to the most of it, the one guard against strobing: nothing that is shown changes faster.
-const EASE: f32 = 1.5;
+pub(super) const EASE: f32 = 1.5;
 /// The longest step in seconds that the view follows at once, so that a stall is no jump.
-const MAX_STEP: f32 = 0.1;
+pub(super) const MAX_STEP: f32 = 0.1;
 /// The strength of a player who never set one.
 const STRENGTH: f32 = 0.5;
 
@@ -111,6 +113,7 @@ pub(super) struct State {
     mine: BTreeMap<ThingId, Mine>,
     strength: f32,
     ease: Ease,
+    image: Fade,
 }
 
 impl Default for State {
@@ -119,6 +122,7 @@ impl Default for State {
             mine: BTreeMap::new(),
             strength: STRENGTH,
             ease: Ease::default(),
+            image: Fade::default(),
         }
     }
 }
@@ -143,6 +147,7 @@ impl State {
     fn stop(&mut self) {
         self.mine.values_mut().for_each(|m| m.on = false);
         self.ease = Ease::default();
+        self.image = Fade::default();
     }
 }
 
@@ -177,7 +182,7 @@ pub(crate) fn effects_system(
     mut toys: ResMut<Toys>,
     net: Option<Res<Network>>,
     (headset, vr): (Option<Res<HeadsetPoses>>, Option<Res<Vr>>),
-    mut effects: ResMut<Effects>,
+    (mut effects, overlay): (ResMut<Effects>, Option<ResMut<Overlay>>),
 ) {
     let Toys {
         alone,
@@ -203,8 +208,15 @@ pub(crate) fn effects_system(
         state.stop();
     }
     let on = state.mine.iter().filter(|(_, m)| m.on);
-    let active = on.filter_map(|(id, _)| shown.get(id)?.island.as_ref()?.1.effects);
-    effects.0 = state.ease.step(dt.0, active, state.strength);
+    let active = on.filter_map(|(id, _)| Some((*id, shown.get(id)?.island.as_ref()?.1)));
+    let looks = active.clone().filter_map(|(_, shape)| shape.effects);
+    effects.0 = state.ease.step(dt.0, looks, state.strength);
+    let images = active.filter_map(|(id, shape)| Some((id, shape.effects?.image?, shape.level)));
+    let island = |id| Some(shown.get(&id)?.island.as_ref()?.0.to_bits());
+    let picture = state.image.step(dt.0, images, state.strength, island);
+    if let Some(mut overlay) = overlay {
+        overlay.image = picture;
+    }
 }
 
 #[cfg(test)]
@@ -225,6 +237,7 @@ mod tests {
             edges: 1.0,
             waves,
             wobble_speed: speed,
+            image: None,
         }
     }
 

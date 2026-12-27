@@ -76,5 +76,6 @@ pub(crate) fn draw(on: Option<bool>, silenced: bool, out: &mut Vec<Vertex>) {
         texture: NO_TEXTURE,
         space: AHEAD,
         depth: 0.0,
+        level: 0.0,
     }));
 }

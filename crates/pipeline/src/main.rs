@@ -341,17 +341,19 @@ fn read_key(path: &Path) -> Result<SigningKey, Error> {
 }
 
 /// The item that the model at `path` and the file `settings` make.
-fn import_item(path: &Path, settings: &Path) -> Result<Imported, Error> {
-    let failed = |e: String| format!("{}: {e}", settings.display());
+fn import_item(path: &Path, path_of_settings: &Path) -> Result<Imported, Error> {
+    let failed = |e: String| format!("{}: {e}", path_of_settings.display());
     let mut text = String::new();
     // One byte more than allowed is enough to be refused.
-    (fs::File::open(settings).map(|f| f.take(item::MAX_SETTINGS as u64 + 1)))
+    (fs::File::open(path_of_settings).map(|f| f.take(item::MAX_SETTINGS as u64 + 1)))
         .and_then(|mut f| f.read_to_string(&mut text))
         .map_err(|e| failed(e.to_string()))?;
     let settings = item::Settings::parse(&text).map_err(failed)?;
     let mut imported = import_file(path)?;
     let warned = imported.warnings.len();
-    item::item(&mut imported, &settings).map_err(|e| format!("{}: {e}", path.display()))?;
+    let folder = path_of_settings.parent().unwrap_or(Path::new("."));
+    let files = dir_resolver(folder, Limits::default().bytes);
+    item::item(&mut imported, &settings, &files).map_err(|e| format!("{}: {e}", path.display()))?;
     imported.warnings[warned..]
         .iter()
         .for_each(|w| eprintln!("warning: {w}"));

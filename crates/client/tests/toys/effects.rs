@@ -2,7 +2,10 @@
 //! it at once.
 
 use civbb_client::effects::Effects;
-use civbb_format::item::Effects as Does;
+use civbb_client::menu::Overlay;
+use civbb_format::BlobId;
+use civbb_format::item::{Effects as Does, Image};
+use civbb_format::material::{ColorSpace, ImageFormat, Texture};
 
 use super::dress::takes_a_hat;
 use super::*;
@@ -21,13 +24,33 @@ fn drugged() -> Document {
             edges: 1.0,
             waves: 4.0,
             wobble_speed: 0.5,
+            image: Some(Image {
+                texture: 0,
+                opacity: 1.0,
+                size: 0.5,
+                spin: 1.0,
+                pulse: 0.5,
+                zoom: 0.5,
+                speed: 1.0,
+            }),
         });
     }
+    item.textures = vec![Texture {
+        name: "stars".into(),
+        format: ImageFormat::Png,
+        color_space: ColorSpace::Srgb,
+        blob: BlobId::of(TEXTURE),
+    }];
     item
 }
 
+/// Whether the view is changed at all: the scene, or an image over it.
 fn on(runtime: &Runtime) -> bool {
-    !runtime.world.resource::<Effects>().0.is_none()
+    !runtime.world.resource::<Effects>().0.is_none() || pictured(runtime)
+}
+
+fn pictured(runtime: &Runtime) -> bool {
+    runtime.world.resource::<Overlay>().image.is_some()
 }
 
 fn toggle(runtime: &mut Runtime) {
@@ -44,6 +67,7 @@ fn takes(runtime: &mut Runtime) {
     pass(runtime, 0.5);
     assert!(matches!(things(runtime)[0].spot, Spot::Held { .. }));
     assert!(on(runtime), "held, it changes the view");
+    assert!(pictured(runtime), "with its image");
 }
 
 /// Makes one, without the menu, and takes it.
@@ -215,7 +239,9 @@ fn only_the_holder_sees_it_and_what_another_put_on_one_waits_for_the_hand() {
         r.step(DT);
     }
     takes_a_hat(&mut [&mut a, &mut b], pa);
-    until(&mut [&mut a, &mut b], "A's view changes", |r| on(r[0]));
+    until(&mut [&mut a, &mut b], "A's view changes", |r| {
+        on(r[0]) && pictured(r[0])
+    });
     assert!(!on(&b));
 
     let who = b.world.resource::<Network>().players.get(&pa).expect("there").who;

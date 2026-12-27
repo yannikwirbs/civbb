@@ -58,6 +58,7 @@ fn render(ctx: &Context, look: Option<Look>, tangents: &[[f32; 4]], paint: Paint
                 texture: NO_TEXTURE,
                 space: layer,
                 depth: 0.0,
+                level: 0.0,
             }));
         }
     }

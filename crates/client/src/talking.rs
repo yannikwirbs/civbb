@@ -84,6 +84,7 @@ pub(crate) fn face(list: &DrawList, at: Vec3, [right, up]: [Vec3; 2], out: &mut 
             texture: NO_TEXTURE,
             space: WORLD,
             depth: z,
+            level: 0.0,
         }
     }));
 }

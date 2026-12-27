@@ -218,6 +218,7 @@ pub(crate) fn draw(plates: &[Plate], atlas: u32, out: &mut Vec<Vertex>) {
                 texture: if v.texture == Texture::Atlas { atlas } else { NO_TEXTURE },
                 space: WORLD,
                 depth: z,
+                level: 0.0,
             }
         }));
     }

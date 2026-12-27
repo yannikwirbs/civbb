@@ -88,6 +88,14 @@ file (Blender exports it as glTF 2.0) as large as the real thing, upright, and s
       wobble = 0.25       # the view waves; wobble_speed = 0.3, and waves = 4 (1 to 10)
       edges = 0.3         # dark rim; also grey, blur, blocks
 
+   It can also lay an image of its own over the view: a square PNG or JPEG beside the settings file, shown in the middle,
+   always half see-through at most. Its corners are cut: it shows as a circle. All but file are 0 to 1:
+
+      [effects.image]
+      file = "stars.png"   # square
+      opacity = 1          # and size = 1; leave out for the most
+      spin = 1             # turns, slowly; also pulse, zoom (both swing), speed (how fast they do)
+
 2. Click into the address bar of the CIVBB folder's window, type cmd, press Enter, and type (the first line only once, ever):
 
       civbb keygen "%LOCALAPPDATA%\CIVBB\items.key"

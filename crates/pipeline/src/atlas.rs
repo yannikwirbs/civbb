@@ -8,7 +8,7 @@ use std::io::Cursor;
 use civbb_format::animator::{MeshProperty, Target};
 use civbb_format::expressions::{ControlKind, Menu};
 use civbb_format::material::{ImageFormat, Material, MaterialModel, Texture, TextureSlot};
-use civbb_format::{BlobId, Document};
+use civbb_format::{BlobId, Document, Role};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 
@@ -404,6 +404,9 @@ fn eligible(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> (Vec<Option<Size
         if let Some(e) = a.avatar().and_then(|r| r.expressions.as_ref()) {
             icons(&e.menu, &mut |t| add(t, Use::Pinned));
         }
+        if let Some(image) = a.item().and_then(|i| i.effects?.image) {
+            add(image.texture, Use::Pinned);
+        }
         for (k, m) in a.materials.iter().enumerate() {
             if ok[k].is_some() && tuple(m).iter().any(|&t| uses[t as usize] == Use::Pinned) {
                 ok[k] = None;
@@ -562,6 +565,9 @@ fn compact(imported: &mut Imported) {
     if let Some(e) = a.avatar().and_then(|r| r.expressions.as_ref()) {
         icons(&e.menu, &mut |t| used[t as usize] = true);
     }
+    if let Some(image) = a.item().and_then(|i| i.effects?.image) {
+        used[image.texture as usize] = true;
+    }
     let map = renumber(&used);
     let mut keep = used.iter();
     a.textures.retain(|_| *keep.next().expect("one flag per texture"));
@@ -574,6 +580,11 @@ fn compact(imported: &mut Imported) {
     }
     if let Some(e) = a.avatar_mut().and_then(|r| r.expressions.as_mut()) {
         remap_icons(&mut e.menu, &map);
+    }
+    if let Role::Item(i) = &mut a.role
+        && let Some(image) = i.effects.as_mut().and_then(|e| e.image.as_mut())
+    {
+        image.texture = map[image.texture as usize];
     }
     let clips = a.audio.clips.iter().map(|c| c.blob);
     let held: Vec<BlobId> = a.textures.iter().map(|t| t.blob).chain(clips).collect();

@@ -46,6 +46,8 @@ mod tests {
     use super::super::{Scratch, draw};
     use super::*;
     use crate::effects::Effects;
+    use crate::package::Package;
+    use crate::toys::Picture;
 
     fn strong() -> Effects {
         Effects(Look {
@@ -85,6 +87,61 @@ mod tests {
         assert!((0..16).all(|y| (0..16).all(|x| same(x, y))), "the UI changed");
         let changed = (0..64 * 64).filter(|i| !same(i % 64, i / 64)).count();
         assert!(changed > 100, "{changed} pixels changed");
+        end(&renderer, gpu);
+    }
+
+    #[test]
+    fn an_items_image_lies_over_the_scene_and_under_the_ui() {
+        let Some(mut renderer) = renderer() else { return };
+        let mut gpu = Gpu::new(&renderer, 1, 1);
+        let mut scratch = Scratch::default();
+        let mut runtime = runtime();
+        let textured = runtime.spawn_package(&package(0), 0, true, at(0.0));
+        // Its texture is missing, so its slot is `NONE`.
+        let bare = Package::new(package(0).avatar.clone(), vec![None]);
+        let bare = runtime.spawn_package(&bare, 1, true, at(10.0));
+        // An opaque rectangle in the middle, in window pixels.
+        let mut list = DrawList::default();
+        list.rect(
+            [24.0; 2],
+            [40.0; 2],
+            [0.0; 2],
+            [1.0; 2],
+            [0.2, 0.6, 0.9, 1.0],
+            Texture::None,
+        );
+        let picture = |island: u64, texture| Picture {
+            island,
+            texture,
+            opacity: 0.5,
+            radius: 0.4,
+            turn: 0.25,
+            level: 0.0,
+        };
+        let textured = textured.to_bits();
+        let images = [
+            None,
+            Some(picture(textured, 0)),
+            Some(picture(bare.to_bits(), 0)),
+            Some(picture(textured, 1)),
+            Some(picture(u64::MAX, 0)),
+        ]
+        .map(|image| {
+            runtime.step(0.0);
+            let mut snapshot = runtime.world.resource_mut::<Snapshot>();
+            snapshot.overlay.list.clone_from(&list);
+            snapshot.overlay.image = image;
+            draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap();
+            renderer.read_last().unwrap()
+        });
+        let same =
+            |i: usize, x: usize, y: usize| images[0][(y * 64 + x) * 4..][..3] == images[i][(y * 64 + x) * 4..][..3];
+        assert!((24..40).all(|y| (24..40).all(|x| same(1, x, y))), "the UI is on top");
+        let changed = (0..64 * 64).filter(|i| !same(1, i % 64, i / 64)).count();
+        assert!(changed > 100, "{changed} pixels changed");
+        for nothing in 2..5 {
+            assert!(images[nothing] == images[0], "{nothing}");
+        }
         end(&renderer, gpu);
     }
 

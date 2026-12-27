@@ -4,10 +4,12 @@
 pub mod alone;
 pub mod arm;
 pub mod effects;
+pub(crate) mod image;
 pub mod marks;
 pub mod reach;
 pub mod shape;
 pub mod wear;
+pub use image::Picture;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;

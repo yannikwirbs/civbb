@@ -8,6 +8,7 @@ use civbb_client::package::{Handle, load_avatar, load_item};
 use civbb_core::math::Pose;
 use civbb_corpus::{gltf::to_glb, items};
 use civbb_format::item::{Grip, Item};
+use civbb_format::material::ColorSpace;
 use civbb_format::package::ContentKind;
 use civbb_format::{Package, ReadLimits, Role, SigningKey};
 
@@ -41,6 +42,9 @@ fn the_examples_become_items() {
         let [glb, toml, out] = ["glb", "toml", "civpkg"].map(|x| format!("{}.{x}", item.file));
         std::fs::write(dir.join(&glb), to_glb(&item.model)).unwrap();
         std::fs::write(dir.join(&toml), item.settings).unwrap();
+        if let Some((name, bytes)) = &item.image {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
         stdout(&civbb(&dir, &["build", &glb, "--item", &toml, "--key", "host.key"]));
         let checked = stdout(&civbb(&dir, &["validate", &out, "--key", "host.key"]));
         assert!(checked.contains("item valid"), "{checked}");
@@ -58,8 +62,27 @@ fn the_examples_become_items() {
         let worn = ["party-hat", "dream-glasses"].contains(&item.file);
         assert_eq!(wear.is_some(), worn, "{wear:?}");
         let effects = loaded.avatar.item().unwrap().effects;
-        assert_eq!(effects.is_some(), item.file == "dream-glasses", "{effects:?}");
-        if let Some(e) = effects {
+        assert_eq!(
+            effects.is_some(),
+            ["dream-glasses", "star-wand"].contains(&item.file),
+            "{effects:?}"
+        );
+        let image = effects.and_then(|e| e.image);
+        assert_eq!(image.is_some(), item.file == "star-wand", "{image:?}");
+        if let Some(i) = image {
+            assert_eq!(
+                [i.opacity, i.size, i.spin, i.pulse, i.zoom, i.speed],
+                [1.0, 1.0, 1.0, 0.5, 0.5, 1.0]
+            );
+            // A texture of its own still: neither packed into an atlas nor dropped as unused.
+            let texture = &loaded.avatar.textures[i.texture as usize];
+            assert_eq!(
+                (texture.name.as_str(), texture.color_space),
+                ("effect image", ColorSpace::Srgb)
+            );
+            let decoded = loaded.textures[i.texture as usize].as_ref().expect("decoded");
+            assert_eq!((decoded.width, decoded.height), (256, 256));
+        } else if let Some(e) = effects {
             assert_eq!([e.hue, e.hue_speed, e.wobble, e.wobble_speed], [0.25, 0.3, 0.25, 0.3]);
             assert_eq!([e.grey, e.blur, e.blocks, e.edges, e.waves], [0.0, 0.0, 0.0, 0.3, 4.0]);
         }
@@ -88,6 +111,22 @@ fn what_makes_no_item_is_refused() {
     let duck = &items::items()[0];
     write("duck.glb", &to_glb(&duck.model));
     write("duck.toml", duck.settings.as_bytes());
+    let png = |w: u32, h: u32| {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let image = image::RgbaImage::new(w, h);
+        image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        bytes.into_inner()
+    };
+    write("wide.png", &png(8, 4));
+    write("text.png", b"not an image");
+    // Beside the folder of the settings, not in it.
+    std::fs::create_dir_all(dir.join("in")).unwrap();
+    write("x.png", &png(4, 4));
+    let pictured = |file: &str| format!("name = \"Duck\"\n[effects.image]\nfile = {file:?}\n");
+    write("none-such.toml", pictured("none.png").as_bytes());
+    write("wide.toml", pictured("wide.png").as_bytes());
+    write("text.toml", pictured("text.png").as_bytes());
+    write("in/out.toml", pictured("../x.png").as_bytes());
     let lean = civbb_corpus::generate(&civbb_corpus::lean());
     write("avatar.glb", &civbb_corpus::gltf::to_source_glb(&lean));
     write("typo.toml", b"name = \"Duck\"\n[girp]\n");
@@ -107,6 +146,10 @@ fn what_makes_no_item_is_refused() {
         ("duck.glb", "none.toml", "none.toml: "),
         ("dense.glb", "duck.toml", "vertices"),
         ("empty.glb", "duck.toml", "nothing to show"),
+        ("duck.glb", "none-such.toml", "\"none.png\": no file"),
+        ("duck.glb", "wide.toml", "\"wide.png\": 8 x 4 texels"),
+        ("duck.glb", "text.toml", "\"text.png\": not PNG or JPEG"),
+        ("duck.glb", "in/out.toml", "\"../x.png\": no file"),
     ] {
         let args = [
             "build",

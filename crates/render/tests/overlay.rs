@@ -18,6 +18,7 @@ fn rect(min: [f32; 2], max: [f32; 2], color: [f32; 4], texture: u32) -> Vec<Vert
         texture,
         space: 0,
         depth: 0.0,
+        level: 0.0,
     };
     vec![v(0, 0), v(1, 0), v(1, 1), v(0, 0), v(1, 1), v(0, 1)]
 }
@@ -253,6 +254,40 @@ fn depth_moves_vertices_along_the_third_column() {
     let (red, blue, grey) = ([255, 0, 0], [0, 0, 255], [51, 51, 51]);
     assert!(near(pixel(&pixels, 8, 8), red) && near(pixel(&pixels, 40, 8), blue));
     assert!(near(pixel(&pixels, 24, 8), grey));
+    // SAFETY: nothing is in flight.
+    unsafe {
+        overlay.destroy(&ctx);
+        scene.destroy(&ctx);
+    }
+    assert_eq!(ctx.validation_errors(), 0);
+}
+
+/// A vertex's level keeps finer mips out (ADR 0257): stripes of one texel are grey from level 2, which holds 4 of them
+/// each.
+#[test]
+fn a_vertexs_level_is_the_finest_mip_sampled() {
+    let Some(ctx) = device() else { return };
+    let mut scene = Scene::new(&ctx, ONE).unwrap();
+    let texels: Vec<u8> = (0..SIZE * SIZE)
+        .flat_map(|i| {
+            let c = if i % 2 == 0 { 0 } else { 255 };
+            [c, c, c, 255]
+        })
+        .collect();
+    let slot = scene.add_texture(&ctx, SIZE, SIZE, &texels, false).unwrap();
+    let overlay = Overlay::new(&ctx, &scene, FORMAT, 1, 64).unwrap();
+    let screen = [pixels(SIZE, SIZE)];
+    let full = [SIZE as f32; 2];
+    let mut vertices = rect([0.0; 2], full, [1.0; 4], slot);
+    let plain = render(&ctx, &scene, &overlay, &screen, &vertices);
+    vertices.iter_mut().for_each(|v| v.level = 2.0);
+    let coarse = render(&ctx, &scene, &overlay, &screen, &vertices);
+    for x in 8..56 {
+        let striped = if x % 2 == 0 { [0; 3] } else { [255; 3] };
+        assert!(near(pixel(&plain, x, 32), striped), "{x}: {:?}", pixel(&plain, x, 32));
+        let got = pixel(&coarse, x, 32);
+        assert!(got[0].abs_diff(128) <= 4, "{x}: {got:?}");
+    }
     // SAFETY: nothing is in flight.
     unsafe {
         overlay.destroy(&ctx);

@@ -10,6 +10,9 @@ fn main() -> std::io::Result<()> {
     for item in items::items() {
         std::fs::write(dir.join(item.file).with_extension("glb"), gltf::to_glb(&item.model))?;
         std::fs::write(dir.join(item.file).with_extension("toml"), item.settings)?;
+        if let Some((name, bytes)) = &item.image {
+            std::fs::write(dir.join(name), bytes)?;
+        }
     }
     Ok(())
 }

@@ -13,7 +13,7 @@ struct Vertex
     uint texture; // bindless index or NONE
     uint space;   // matrix set
     float depth;  // off the plane along the matrix's third column, in pixels (ADR 0145)
-    uint pad;
+    float level;  // the finest mip level sampled; 0: as usual (ADR 0257)
 };
 
 struct Matrix
@@ -38,6 +38,7 @@ struct Varyings
     float2 uv : TEXCOORD;
     float4 color : COLOR;
     nointerpolation uint texture : TEXTURE;
+    nointerpolation float level : LEVEL;
 };
 
 [shader("vertex")]
@@ -50,6 +51,7 @@ Varyings vertex(uint index: SV_VulkanVertexID, uint view: SV_ViewID)
     o.uv = v.uv;
     o.color = v.color;
     o.texture = v.texture;
+    o.level = v.level;
     return o;
 }
 
@@ -58,6 +60,12 @@ float4 fragment(Varyings i) : SV_Target
 {
     float4 c = i.color;
     if (i.texture != NONE)
-        c *= textures[NonUniformResourceIndex(i.texture)].Sample(i.uv);
+    {
+        uint slot = NonUniformResourceIndex(i.texture);
+        if (i.level > 0.0)
+            c *= textures[slot].SampleLevel(i.uv, max(i.level, textures[slot].CalculateLevelOfDetail(i.uv)));
+        else
+            c *= textures[slot].Sample(i.uv);
+    }
     return c;
 }

@@ -41,6 +41,30 @@ pub struct Effects {
     pub waves: f32,
     /// How fast the waves move, as a share of the client's fastest.
     pub wobble_speed: f32,
+    /// An image of the item's own over the view (ADR 0257); `None` for most.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<Image>,
+}
+
+/// An item's image over the view: centred, half transparent at most (ADR 0257). All floats are shares, 0 to 1, of the most
+/// that a client shows.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Image {
+    /// Index into [`Document::textures`](crate::Document::textures) of a square image.
+    pub texture: u32,
+    /// How opaque it is.
+    pub opacity: f32,
+    /// How large.
+    pub size: f32,
+    /// How fast it turns.
+    pub spin: f32,
+    /// How deep its opacity swings.
+    pub pulse: f32,
+    /// How deep its size swings.
+    pub zoom: f32,
+    /// How fast both swing.
+    pub speed: f32,
 }
 
 /// The part of a body that an item is made for.

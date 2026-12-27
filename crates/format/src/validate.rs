@@ -279,7 +279,7 @@ impl V {
         self.constraints(&a.constraints, nodes);
         match &a.role {
             Role::Avatar(r) => self.avatar(r, a),
-            Role::Item(i) => self.item(i),
+            Role::Item(i) => self.item(i, a.textures.len()),
         }
     }
 

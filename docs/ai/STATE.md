@@ -228,7 +228,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `package::load_item`; `load_avatar` refuses items and the hub too. `Item::wear: Option<Wear {part, position, rotation, width}>` (ADR 0225,
   settings `[wear]`: on, at, width, up, front): the point and width of the body part it fits, in the item's space; its doc says which
   point and width each `item::Part` has. `Item::effects: Option<Effects>` (ADR 0255, settings `[effects]`: shares 0 to 1 of the
-  client's caps, `waves` 1 to 10). Examples: `civbb_corpus::items`. Test: `crates/pipeline/tests/item.rs`.
+  client's caps, `waves` 1 to 10) with `image: Option<item::Image>` (ADR 0257, `[effects.image]`: `file`, a square PNG/JPEG beside the settings,
+  read by `item::item` through `dir_resolver`; atlas keeps it as its own texture). Examples: `civbb_corpus::items`. Test: `crates/pipeline/tests/item.rs`.
 - Importer layout (health check): `gltf_import.rs` (entry, parsing, URI resolver, buffers, hierarchy) with
   `gltf_import/{material,mesh,animation,source,unity_clip,unity_material,unity_state}.rs` and `vrm.rs` (entry, humanoid, node constraints,
   first person) with `vrm/{springs,mtoon,expressions,meta}.rs`. vrm keeps its own `qmul`/`rotate`/`from_to` (core's
@@ -545,7 +546,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   `effects::Effects`, `Snapshot::look`; `Gpu` holds the image only while a look is on. Items set it
   (ADR 0255, `toys/effects.rs` `effects_system`: what the own player holds or wears after having held it, summed, capped, eased
   at cap per 1.5 s, times `Toys::effect_strength` kept in `Settings::effects`; `Toys::stop_effects` on O, the right stick's click
-  and the menu's "Effects" page). Next: the item's own image over the view (#300 part 3). Cost and the caps in a headset not measured.
+  and the menu's "Effects" page). An item's image (ADR 0257, `toys/image.rs`, `Overlay::image`, drawn first in the overlay): one
+  at a time; a turning or zooming one is sampled from a mip of at most 64 texels (`overlay::Vertex::level`), else held still.
+  Cost and the caps in a headset not measured.
 - Mirror (#206, ADR 0174): `civbb_render::Surface::reflect(views)` gives a `Reflection` (views from behind with the mirror as
   near plane, crop matrices for culling, area for the scissor), or `None` when unseen; `Mirror` holds the half-size image
   (`SCALE`) and the surface's pipeline; `Forward::add(.., mirror)` draws a "mirror" pass, then the surface first in the forward

@@ -212,6 +212,14 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
         .map(|i| &b.uploads[&i.package].bindless);
     let atlas = b.atlas.map_or(NO_TEXTURE, |(slot, _)| slot);
     out.clear();
+    // First, so that names, marks, vignette and menu stay on top. Without its texture nothing: it would be a white sheet.
+    if let Some(picture) = &o.image {
+        let slot = (b.instances.get(&picture.island))
+            .and_then(|i| b.uploads[&i.package].bindless.get(picture.texture as usize));
+        if let Some(&slot) = slot.filter(|&&s| s != NO_TEXTURE) {
+            crate::toys::image::draw(picture, slot, out);
+        }
+    }
     crate::nameplates::draw(&o.plates, atlas, out);
     crate::talking::draw(&o.talkers, out);
     crate::toys::marks::draw(&o.marks, out);
@@ -227,6 +235,7 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
         },
         space: 0,
         depth: 0.0,
+        level: 0.0,
     }));
     if let Some(ray) = &o.ray {
         ray.draw(out);

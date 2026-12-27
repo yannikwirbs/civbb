@@ -88,7 +88,7 @@ const SHARE: std::ops::RangeInclusive<f32> = 0.0..=1.0;
 const WAVES: std::ops::RangeInclusive<f32> = 1.0..=10.0;
 
 impl V {
-    pub(super) fn item(&mut self, item: &Item) {
+    pub(super) fn item(&mut self, item: &Item, textures: usize) {
         let path = || "item.grip".to_owned();
         self.bounded(&item.grip.position, MAX_LENGTH, path);
         self.rotation(&item.grip.rotation, path);
@@ -118,6 +118,12 @@ impl V {
             ];
             self.ensure(shares.iter().all(|v| SHARE.contains(v)), path, "a share outside 0 to 1");
             self.ensure(WAVES.contains(&e.waves), path, "waves outside 1 to 10");
+            if let Some(i) = &e.image {
+                let path = || "item.effects.image".to_owned();
+                self.index(i.texture as usize, textures, path, "texture");
+                let shares = [i.opacity, i.size, i.spin, i.pulse, i.zoom, i.speed];
+                self.ensure(shares.iter().all(|v| SHARE.contains(v)), path, "a share outside 0 to 1");
+            }
         }
     }
 }
@@ -125,11 +131,12 @@ impl V {
 #[cfg(test)]
 mod tests {
     use crate::item::{Grip, Part};
+    use crate::material::{ColorSpace, ImageFormat, Texture};
     use crate::testutil::sample_avatar;
-    use crate::{Document, Role, cbor, validate};
+    use crate::{BlobId, Document, Role, cbor, validate};
 
     use super::*;
-    use crate::item::Effects;
+    use crate::item::{Effects, Image};
 
     fn sample() -> Document {
         let mut item = sample_avatar();
@@ -237,6 +244,7 @@ mod tests {
             edges: 1.0,
             waves: 10.0,
             wobble_speed: 1.0,
+            image: None,
         };
         change(&mut effects);
         let mut item = sample();
@@ -287,6 +295,64 @@ mod tests {
         assert!(serde_json::from_value::<Effects>(unknown.clone()).is_ok());
         unknown["strobe"] = 1.into();
         assert!(serde_json::from_value::<Effects>(unknown).is_err());
+    }
+
+    /// [`sample`] with a texture and effects that show it, `change`d.
+    fn pictured(change: impl Fn(&mut Image)) -> Document {
+        let mut image = Image {
+            texture: 0,
+            opacity: 1.0,
+            size: 0.0,
+            spin: 1.0,
+            pulse: 0.5,
+            zoom: 1.0,
+            speed: 0.0,
+        };
+        change(&mut image);
+        let mut item = drugged(|e| e.image = Some(image));
+        item.textures = vec![Texture {
+            name: "stars".into(),
+            format: ImageFormat::Png,
+            color_space: ColorSpace::Srgb,
+            blob: BlobId([1; 32]),
+        }];
+        item
+    }
+
+    #[test]
+    fn an_image_is_checked_and_survives_the_bytes() {
+        let item = pictured(|_| {});
+        assert_eq!(errors(&item), "");
+        let bytes = cbor::to_vec(&item);
+        assert_eq!(cbor::from_slice::<Document>(&bytes, 1 << 20, 1 << 20).unwrap(), item);
+        // Without an image there is no key, so effects are the bytes that they were.
+        let plain = serde_json::to_value(drugged(|_| {})).unwrap();
+        assert!(plain["role"]["effects"].get("image").is_none(), "{}", plain["role"]);
+        assert!(!cbor::to_vec(&drugged(|_| {})).windows(5).any(|w| w == b"image"));
+
+        for bad in [1, u32::MAX] {
+            let all = errors(&pictured(|i| i.texture = bad));
+            assert!(all.contains("item.effects.image"), "{bad}: {all}");
+        }
+        let shares: [fn(&mut Image) -> &mut f32; 6] = [
+            |i| &mut i.opacity,
+            |i| &mut i.size,
+            |i| &mut i.spin,
+            |i| &mut i.pulse,
+            |i| &mut i.zoom,
+            |i| &mut i.speed,
+        ];
+        for (k, share) in shares.iter().enumerate() {
+            for bad in [f32::NAN, f32::INFINITY, -0.1, 1.1] {
+                let all = errors(&pictured(|i| *share(i) = bad));
+                assert!(all.contains("item.effects.image: a share"), "{k} {bad}: {all}");
+            }
+        }
+        let effects = serde_json::to_value(item).unwrap()["role"]["effects"].take();
+        let mut unknown = effects["image"].clone();
+        assert!(serde_json::from_value::<Image>(unknown.clone()).is_ok());
+        unknown["flash"] = 1.into();
+        assert!(serde_json::from_value::<Image>(unknown).is_err());
     }
 
     #[test]

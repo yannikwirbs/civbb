@@ -2,10 +2,11 @@
 //! how a body wears it.
 
 use civbb_core::math::{Pose, add, cross, dot, qnormalize, rotate, scale, sub, transform_point, unit, world_matrices};
-use civbb_format::item::{Effects, Grip, Item, Part, Wear};
+use civbb_format::item::{Effects, Grip, Image, Item, Part, Wear};
+use civbb_format::material::{ColorSpace, ImageFormat, Texture};
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::package::ContentKind;
-use civbb_format::{Caps, Document, Role, validate};
+use civbb_format::{BlobId, Caps, Document, Role, validate};
 use serde::Deserialize;
 
 use crate::Imported;
@@ -65,7 +66,7 @@ struct Fit {
 }
 
 /// [`Effects`] as a settings file says them: all that it leaves out is none.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct View {
     hue: f32,
@@ -77,6 +78,96 @@ struct View {
     edges: f32,
     waves: f32,
     wobble_speed: f32,
+    /// An image over the view (ADR 0257).
+    image: Option<Picture>,
+}
+
+/// [`Image`] as a settings file says it, with the file in place of the texture.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Picture {
+    /// A square PNG or JPEG, beside the settings file.
+    file: String,
+    #[serde(default = "one")]
+    opacity: f32,
+    #[serde(default = "one")]
+    size: f32,
+    #[serde(default)]
+    spin: f32,
+    #[serde(default)]
+    pulse: f32,
+    #[serde(default)]
+    zoom: f32,
+    #[serde(default)]
+    speed: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+impl Picture {
+    /// The format's image, showing texture `texture`.
+    fn image(&self, texture: u32) -> Result<Image, String> {
+        let Picture {
+            opacity,
+            size,
+            spin,
+            pulse,
+            zoom,
+            speed,
+            ..
+        } = *self;
+        for (name, share) in [
+            ("opacity", opacity),
+            ("size", size),
+            ("spin", spin),
+            ("pulse", pulse),
+            ("zoom", zoom),
+            ("speed", speed),
+        ] {
+            if !(0.0..=1.0).contains(&share) {
+                return Err(format!("effects.image.{name}: 0 to 1"));
+            }
+        }
+        Ok(Image {
+            texture,
+            opacity,
+            size,
+            spin,
+            pulse,
+            zoom,
+            speed,
+        })
+    }
+
+    /// Reads the file, which has to be a square image, and adds it to the item as a texture of its own.
+    fn add(&self, imported: &mut Imported, resolve: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<u32, String> {
+        let failed = |e: &str| format!("effects.image.file {:?}: {e}", self.file);
+        let bytes = resolve(&self.file).ok_or_else(|| failed("no file of that name in the settings' folder"))?;
+        let format = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            ImageFormat::Png
+        } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            ImageFormat::Jpeg
+        } else {
+            return Err(failed("not PNG or JPEG"));
+        };
+        let texture = Texture {
+            name: "effect image".into(),
+            format,
+            color_space: ColorSpace::Srgb,
+            blob: BlobId::of(&bytes),
+        };
+        let image = crate::texture::decode(&bytes, format).map_err(|e| failed(&e))?;
+        if image.width() != image.height() {
+            let (w, h) = image.dimensions();
+            return Err(failed(&format!("{w} x {h} texels, it has to be square")));
+        }
+        let index = imported.avatar.textures.len() as u32;
+        imported.blobs.insert(texture.blob, bytes);
+        imported.avatar.textures.push(texture);
+        Ok(index)
+    }
 }
 
 impl Default for View {
@@ -91,6 +182,7 @@ impl Default for View {
             edges: 0.0,
             waves: 4.0,
             wobble_speed: 0.0,
+            image: None,
         }
     }
 }
@@ -107,7 +199,11 @@ impl View {
             edges,
             waves,
             wobble_speed,
+            ref image,
         } = *self;
+        if let Some(picture) = image {
+            picture.image(0)?;
+        }
         for (name, share) in [
             ("hue", hue),
             ("hue_speed", hue_speed),
@@ -135,6 +231,7 @@ impl View {
             edges,
             waves,
             wobble_speed,
+            image: None,
         })
     }
 }
@@ -230,8 +327,18 @@ fn rotation(y: Vec3, z: Vec3) -> Quat {
     qnormalize(civbb_core::math::mul([ax, ay, az, angle.cos()], to_y))
 }
 
-/// Makes an item of the import of a plain model; refuses a model that holds more than an item may.
-pub fn item(imported: &mut Imported, settings: &Settings) -> Result<(), String> {
+/// Makes an item of the import of a plain model; refuses a model that holds more than an item may. `resolve` reads the
+/// files that the settings name.
+pub fn item(
+    imported: &mut Imported,
+    settings: &Settings,
+    resolve: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Result<(), String> {
+    let mut effects = settings.effects.as_ref().map(View::effects).transpose()?;
+    if let (Some(effects), Some(picture)) = (&mut effects, settings.effects.as_ref().and_then(|v| v.image.as_ref())) {
+        let texture = picture.add(imported, resolve)?;
+        effects.image = Some(picture.image(texture)?);
+    }
     let model = &mut imported.avatar;
     if model.avatar().is_none_or(|a| a.humanoid.is_some()) {
         return Err("the model is an avatar, with a humanoid skeleton: build it without --item".into());
@@ -246,7 +353,6 @@ pub fn item(imported: &mut Imported, settings: &Settings) -> Result<(), String> 
     let grip = settings.grip.as_ref().map_or_else(|| Ok(beside(lo, hi)), Hold::grip)?;
     model.name = settings.name.trim().into();
     let wear = settings.wear.as_ref().map(Fit::wear).transpose()?;
-    let effects = settings.effects.as_ref().map(View::effects).transpose()?;
     model.role = Role::Item(Item { grip, wear, effects });
     let blobs = &imported.blobs;
     validate(model, &Caps::of(ContentKind::Item), |id| blobs.contains_key(&id)).map_err(|errors| {
@@ -412,6 +518,19 @@ mod tests {
             ("effects.waves", "name = \"x\"\n[effects]\nwaves = 0".into()),
             ("effects.waves", "name = \"x\"\n[effects]\nwaves = 11".into()),
             ("unknown field", "name = \"x\"\n[effects]\nstrobe = 1".into()),
+            (
+                "effects.image.opacity",
+                "name = \"x\"\n[effects.image]\nfile = \"a.png\"\nopacity = 1.5".into(),
+            ),
+            (
+                "effects.image.spin",
+                "name = \"x\"\n[effects.image]\nfile = \"a.png\"\nspin = nan".into(),
+            ),
+            (
+                "unknown field",
+                "name = \"x\"\n[effects.image]\nfile = \"a.png\"\nflash = 1".into(),
+            ),
+            ("missing field", "name = \"x\"\n[effects.image]\nspin = 1".into()),
             ("bytes", format!("name = \"x\" #{}", " ".repeat(MAX_SETTINGS))),
         ];
         for (why, text) in cases {

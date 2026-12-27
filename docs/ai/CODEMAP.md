@@ -166,6 +166,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/toys/alone.rs`: The toy box without a node (ADRs 0222, 0225): one player's things, by the rules that a node has for its own, as far as they matter alone.
 - `src/toys/arm.rs`: The arms of a player at a desktop (ADR 0222): a hand that holds something raises it in front of the face, so that the player
 - `src/toys/effects.rs`: What items do to the view of who holds or wears them (ADR 0255): which things count, how they add up, how gently the view
+- `src/toys/image.rs`: An item's image over the view (ADR 0257): which one is shown, how gently it comes and goes, how finely it may be sampled, and
 - `src/toys/marks.rs`: The marks on things (ADR 0222), drawn over the world: a white ring around the one that a hand would take, an orange one around what
 - `src/toys/reach.rs`: What this player's hands do with things (ADR 0222): which one each would take, taking it, letting go of it onto the ground or to who
 - `src/toys/shape.rs`: An item as hands and the ground meet it (ADR 0222): where its middle is and how large it is, how high it stands, and how a hand
@@ -582,7 +583,7 @@ Internal deps: civbb-format
 - `src/eyes.rs`: Eyes for a generated avatar: eye bones, lids that blink and an eye look by bones or by shapes, as VRM and legacy avatars
 - `src/gltf.rs`: Exports an avatar's node, mesh, skin and morph subset as GLB, the importer's test input.
 - `src/heads.rs`: Avatars of any size with a head of any size (ADR 0225): the lean one with a ball for a head, for what has to fit both.
-- `src/items.rs`: The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag, a hat and glasses
+- `src/items.rs`: The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag, a hat, glasses that
 - `src/lib.rs`: Deterministic synthetic avatars: a lean control and a deliberately bloated worst case (design doc §21).
 - `src/scales.rs`: Parts below mirrored and unevenly scaled nodes for a generated avatar, as creators build them (#253, ADR 0189).
 - `src/world.rs`: The test world (ADR 0110): ground, stairs and two ramps up to a platform, and a wall, as rigid meshes, CC0.
@@ -855,6 +856,7 @@ Internal deps: none
 - `docs/adr/0254-the-pc-is-awake-from-the-first-message.md`: 0254: The PC is kept awake from the first message on
 - `docs/adr/0255-item-effects.md`: 0255: Items that change the view of who uses them
 - `docs/adr/0256-hands-push-physbones.md`: 0256: Hands push PhysBones
+- `docs/adr/0257-item-image.md`: 0257: An item's own image over the view
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

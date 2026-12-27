@@ -7,6 +7,7 @@ use civbb_format::math::Vec3;
 use civbb_protocol::pose::{Goal, Point, rotation};
 use civbb_protocol::thing::{self, Hand, Place, Spot};
 
+use super::image::coarse_level;
 use crate::island::Island;
 use crate::package::Package;
 use crate::view::skin_matrices;
@@ -26,6 +27,8 @@ pub struct Shape {
     pub wear: Option<Wear>,
     /// What it does to the view of who holds or wears it.
     pub effects: Option<item::Effects>,
+    /// The finest mip level that the effects' image may be sampled from while it turns or zooms (ADR 0257).
+    pub level: Option<f32>,
     /// Its middle.
     pub middle: Vec3,
     /// From there to its furthest corner.
@@ -65,6 +68,8 @@ impl Shape {
             grip,
             wear: package.avatar.item().and_then(|item| item.wear),
             effects: package.avatar.item().and_then(|item| item.effects),
+            level: (package.avatar.item().and_then(|item| item.effects?.image))
+                .and_then(|i| coarse_level(package.textures.get(i.texture as usize)?.as_ref())),
             middle: scale(add(lo, hi), 0.5),
             radius: (length(sub(hi, lo)) / 2.0).min(LARGEST),
             low: lo[1],

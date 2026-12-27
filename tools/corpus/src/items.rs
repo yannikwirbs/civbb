@@ -1,7 +1,7 @@
-//! The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag, a hat and glasses
-//! that change the view (ADR 0255), each with its settings file.
+//! The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag, a hat, glasses that
+//! change the view (ADR 0255) and a wand with an image over it (ADR 0257), each with its settings file.
 //!
-//! Metres, +Y up, the front towards +Z. The duck, the hammer, the hat and the glasses are red on their left (+X) and green on their right,
+//! Metres, +Y up, the front towards +Z. The duck, the hammer, the hat, the glasses and the wand are red on their left (+X) and green on their right,
 //! as a ship is, and the flag flies to its left, so that one sees which way round somebody holds them.
 
 use civbb_format::hierarchy::{Hierarchy, Node};
@@ -19,6 +19,8 @@ pub struct Example {
     pub model: Document,
     /// The settings file.
     pub settings: &'static str,
+    /// The image that the settings name, as a PNG file.
+    pub image: Option<(&'static str, Vec<u8>)>,
 }
 
 /// Sides of what is round.
@@ -35,7 +37,7 @@ const BLACK: Vec3 = [0.01, 0.01, 0.01];
 
 /// All examples.
 pub fn items() -> Vec<Example> {
-    vec![duck(), hammer(), flag(), hat(), glasses()]
+    vec![duck(), hammer(), flag(), hat(), glasses(), wand()]
 }
 
 /// What stands in for an item whose package is not here: a grey box, held by its right side with the thumb up.
@@ -97,6 +99,7 @@ wrist = [0.0, -0.02, -0.06]
 fingers = [0.0, 0.0, 1.0]
 back = [0.0, -1.0, 0.0]
 ",
+        image: None,
     }
 }
 
@@ -138,6 +141,7 @@ wrist = [-0.035, 0.06, -0.06]
 fingers = [0.0, 0.0, 1.0]
 back = [-1.0, 0.0, 0.0]
 ",
+        image: None,
     }
 }
 
@@ -167,6 +171,7 @@ wrist = [-0.029, 0.05, -0.06]
 fingers = [0.0, 0.0, 1.0]
 back = [-1.0, 0.0, 0.0]
 ",
+        image: None,
     }
 }
 
@@ -215,6 +220,7 @@ on = \"head\"
 at = [0.0, 0.035, 0.0]
 width = 0.18
 ",
+        image: None,
     }
 }
 
@@ -261,7 +267,72 @@ waves = 4
 wobble_speed = 0.3
 edges = 0.3
 ",
+        image: None,
     }
+}
+
+/// Turns and pulses a ring of stars before the eyes of who holds it.
+fn wand() -> Example {
+    let dot = |side: f32| ellipsoid([side * 0.02, 0.27, 0.018], [0.006; 3]);
+    Example {
+        file: "star-wand",
+        model: model(vec![
+            (
+                "Stick",
+                WHITE,
+                turned(&[(0.0, 0.0), (0.009, 0.0), (0.009, 0.23), (0.0, 0.23)], |p| p),
+            ),
+            ("Star", YELLOW, ellipsoid([0.0, 0.265, 0.0], [0.04, 0.04, 0.02])),
+            ("Left dot", RED, dot(1.0)),
+            ("Right dot", GREEN, dot(-1.0)),
+        ]),
+        settings: "name = \"Star wand\"
+
+[grip]  # the fist around the stick, thumb up
+wrist = [-0.035, 0.06, -0.06]
+fingers = [0.0, 0.0, 1.0]
+back = [-1.0, 0.0, 0.0]
+
+[effects.image]  # shares of the most that a client shows
+file = \"star-wand.png\"
+spin = 1
+pulse = 0.5
+zoom = 0.5
+speed = 1
+",
+        image: Some(("star-wand.png", stars())),
+    }
+}
+
+/// Eight soft dots of as many colours in a ring, on nothing.
+fn stars() -> Vec<u8> {
+    const SIDE: u32 = 256;
+    const COLOURS: [[u8; 3]; 8] = [
+        [255, 80, 80],
+        [255, 170, 40],
+        [255, 235, 60],
+        [90, 220, 90],
+        [60, 220, 220],
+        [80, 130, 255],
+        [170, 100, 255],
+        [255, 100, 200],
+    ];
+    let image = image::RgbaImage::from_fn(SIDE, SIDE, |x, y| {
+        let mut texel = image::Rgba([0; 4]);
+        for (k, [r, g, b]) in COLOURS.into_iter().enumerate() {
+            let (sin, cos) = (std::f32::consts::TAU * k as f32 / 8.0).sin_cos();
+            let [dx, dy] = [(x as f32, cos), (y as f32, sin)].map(|(v, c)| v + 0.5 - SIDE as f32 * (0.5 + 0.34 * c));
+            // Solid in the middle, gone at 24 texels.
+            let alpha = (2.0 - dx.hypot(dy) / 12.0).clamp(0.0, 1.0);
+            if alpha > 0.0 {
+                texel = image::Rgba([r, g, b, (alpha * 255.0) as u8]);
+            }
+        }
+        texel
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    (image.write_to(&mut png, image::ImageFormat::Png)).expect("a PNG into memory");
+    png.into_inner()
 }
 
 /// Flat polygons, their corners counter-clockwise seen from outside.
@@ -347,6 +418,7 @@ mod tests {
             file: "box",
             model: unknown(),
             settings: "",
+            image: None,
         };
         for e in items().into_iter().chain([box_]) {
             let a = &e.model;

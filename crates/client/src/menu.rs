@@ -37,8 +37,8 @@ use crate::net::remote::RemotePlayer;
 use crate::player::{FloorPose, Player, RESIZE, WorldRules};
 use crate::safety::Safety;
 use crate::talking::Talker;
-use crate::toys::Toys;
 use crate::toys::marks::Mark;
+use crate::toys::{Picture, Toys};
 use crate::vr::{CURLED, Haptics, HeadsetPoses, Steer, Vr};
 
 /// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
@@ -263,6 +263,7 @@ impl Ray {
             texture: NO_TEXTURE,
             space: 0,
             depth: p[2],
+            level: 0.0,
         };
         let (a, b) = (self.from, self.to);
         if let Some(side) = unit(cross(sub(b, a), sub(scale(add(a, b), 0.5), self.eye))) {
@@ -312,6 +313,8 @@ pub struct Overlay {
     pub talkers: Vec<Talker>,
     /// The marks on things ([`crate::toys::marks`]).
     pub marks: Vec<Mark>,
+    /// An item's image over the view (ADR 0257), drawn under all of the above.
+    pub image: Option<Picture>,
 }
 
 /// The menu system of [`civbb_core::schedule::Step::PosesIn`]: opens, closes and drives the player avatar's menu

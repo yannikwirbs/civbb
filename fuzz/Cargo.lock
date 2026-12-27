@@ -730,6 +730,7 @@ name = "civbb-corpus"
 version = "0.0.0"
 dependencies = [
  "civbb-format",
+ "image",
  "serde_json",
 ]
 

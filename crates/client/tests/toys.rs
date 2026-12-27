@@ -69,6 +69,9 @@ fn worn(name: &str, part: For) -> Document {
 /// A directory of its own that goes with it.
 pub(crate) struct Dir(pub(crate) PathBuf);
 
+/// What the blob of every item's textures holds: no image, so the client draws it untextured.
+pub(crate) const TEXTURE: &[u8] = b"no image";
+
 impl Drop for Dir {
     fn drop(&mut self) {
         _ = std::fs::remove_dir_all(&self.0);
@@ -94,7 +97,11 @@ impl Dir {
                 header,
                 blobs: Default::default(),
             };
-            let bytes = file.with_document(item).encode_signed(&key);
+            let mut file = file.with_document(item);
+            if !item.textures.is_empty() {
+                file.add_blob(TEXTURE.to_vec());
+            }
+            let bytes = file.encode_signed(&key);
             std::fs::write(dir.join(format!("{i}.civpkg")), bytes).expect("written");
         }
         let public: String = (key.verifying_key().as_bytes().iter())
