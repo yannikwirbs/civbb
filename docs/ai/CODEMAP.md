@@ -407,6 +407,7 @@ Internal deps: civbb-format, civbb-protocol
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/apart.rs`: Two accounts of which one has blocked the other get nothing of each other from a node, and everybody else gets everything
 - `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.
+- `tests/container.rs`: The files the node's image is run with (ADR 0277) agree with the node: the wire version in their tags, the line that
 - `tests/dressing.rs`: Putting things on another player over the network (ADR 0244): nothing lands without its leave, what was let is known again after
 - `tests/grabs.rs`: Hands on avatars' bones over the network (ADR 0266): who is told of a hold, what is refused, and when one ends by itself. The
 - `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
@@ -414,6 +415,7 @@ Internal deps: civbb-format, civbb-protocol
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an
 - `tests/muted.rs`: Whom the hub has muted for everybody (#313, ADR 0233), nobody hears, whatever its client sends: from when the node knows, after it joins
 - `tests/seats.rs`: A player whose line was lost (#267, ADR 0213) stands still for the others and goes on under the same number when its client
+- `tests/stop.rs`: A node that stops: its clients hear of it at once, and the program ends on a signal (ADR 0277). Also a client of a node
 - `tests/things.rs`: The toy box over the network (ADR 0217): what one player does with a thing every other is told, who joins late or comes back
 - `tests/tokens.rs`: A node of a hub (#274, ADR 0204): only a token that its hub signed for this node, this start of it and now lets anybody in,
 - `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
@@ -893,6 +895,7 @@ Internal deps: none
 - `docs/adr/0274-blended-materials-may-write-depth.md`: 0274: Blended materials write depth where their source says so
 - `docs/adr/0275-the-checker-keeps-only-its-system-calls.md`: 0275: On Linux the checker keeps only the system calls it needs; larger hubs run there
 - `docs/adr/0276-udonsharp-worlds-through-a-compiler-of-our-own.md`: 0276: UdonSharp worlds are a goal of Phase 2, from C# source, through a small compiler of our own
+- `docs/adr/0277-the-node-in-a-container.md`: 0277: The node in a container
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
@@ -910,6 +913,7 @@ Internal deps: none
 - `docs/ai/STATE.md`: State
 - `docs/ai/STATUS.md`: Status
 - `docs/design-doc.md`: CIVBB — Design Doc
+- `docs/host-a-server.md`: Host CIVBB on a server
 - `docs/iteration-baseline.md`: Iteration baseline
 - `docs/load-test.md`: Load test of a full instance
 - `docs/owner-checks.md`: Things to check by hand

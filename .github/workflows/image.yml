@@ -1,0 +1,60 @@
+# The node's Docker image (ADR 0277): built, run and joined (tools/docker/try.sh), then pushed to ghcr.io with three tags:
+# the commit, wire-<wire version> (what compose.yml and the Pelican egg name) and latest.
+name: image
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".dockerignore"
+      - ".github/workflows/image.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "crates/format/**"
+      - "crates/node/**"
+      - "crates/protocol/**"
+      - "rust-toolchain.toml"
+      - "tools/docker/**"
+      - "tools/xtask/src/notices.rs"
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+env:
+  CARGO_TERM_COLOR: always
+  IMAGE: ghcr.io/yannikwirbs/civbb-node
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: tags
+        run: |
+          wire=$(grep -oP '^pub const VERSION: u\d+ = \K\d+(?=;)' crates/protocol/src/lib.rs)
+          commit=$(git rev-parse --short=10 HEAD)
+          echo "wire=$wire" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: tools/docker/Dockerfile
+          load: true
+          build-args: COMMIT=${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.tags.outputs.commit }}
+            ${{ env.IMAGE }}:wire-${{ steps.tags.outputs.wire }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # For the client that joins the containers.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: tools/docker/try.sh "$IMAGE:${{ steps.tags.outputs.commit }}"
+      - if: github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for tag in "${{ steps.tags.outputs.commit }}" "wire-${{ steps.tags.outputs.wire }}" latest; do
+            docker push "$IMAGE:$tag"
+          done

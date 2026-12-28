@@ -179,4 +179,11 @@ impl Node {
     pub fn close(&self) {
         self.endpoint.close(0u32.into(), b"node closing");
     }
+
+    /// [`Node::close`], and waits until the clients have been told, so that the program may end. A client that does not
+    /// answer is not waited for longer than a second.
+    pub async fn stop(&self) {
+        self.close();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), self.endpoint.wait_idle()).await;
+    }
 }

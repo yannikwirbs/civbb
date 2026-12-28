@@ -34,6 +34,9 @@ For a new version, put the files of your "shared" folder into the new one, but k
 that. What makes your node yours is a secret file outside this folder, %LOCALAPPDATA%\CIVBB\node.pem: never send that one to
 anybody. The same goes for a key file without .pub.
 
+Instead of your PC, a Linux server with Docker or Pelican can be the meeting place:
+@SOURCE@/blob/main/docs/host-a-server.md
+
 
 YOUR OWN AVATAR
 

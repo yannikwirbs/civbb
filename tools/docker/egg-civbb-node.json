@@ -1,0 +1,57 @@
+{
+    "_comment": "The node for Pelican (docs/host-a-server.md, ADR 0277).",
+    "meta": {
+        "version": "PLCN_v3",
+        "update_url": null
+    },
+    "exported_at": "2026-12-28T00:00:00+00:00",
+    "name": "CIVBB node",
+    "author": "noreply@example.com",
+    "uuid": "818a6573-5a69-42a5-a754-48e36d03cf23",
+    "description": "The meeting place of CIVBB: relays its players' movement and voice. One UDP port.",
+    "icon": null,
+    "tags": ["civbb"],
+    "features": [],
+    "docker_images": {
+        "civbb-node": "ghcr.io/yannikwirbs/civbb-node:wire-9"
+    },
+    "file_denylist": [],
+    "startup_commands": {
+        "Default": "civbb-node serve --listen 0.0.0.0:{{SERVER_PORT}} --max-players {{MAX_PLAYERS}} --identity node.pem --cert node.der --items items"
+    },
+    "config": {
+        "files": "{}",
+        "startup": "{\"done\": \"civbb-node: listening on\"}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# The node makes its certificate at its first start.\nmkdir -p /mnt/server/items\n",
+            "container": "debian:trixie-slim",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Players",
+            "description": "Players in one instance at most.",
+            "env_variable": "MAX_PLAYERS",
+            "default_value": "80",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": ["required", "integer", "between:1,80"],
+            "sort": 1
+        },
+        {
+            "name": "Flying",
+            "description": "1 lets players fly, 0 does not.",
+            "env_variable": "FLIGHT",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": ["required", "boolean"],
+            "sort": 2
+        }
+    ]
+}

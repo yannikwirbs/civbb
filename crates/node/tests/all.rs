@@ -2,6 +2,7 @@
 
 mod apart;
 mod client;
+mod container;
 mod dressing;
 mod grabs;
 mod hostile;
@@ -9,6 +10,7 @@ mod loopback;
 mod manager;
 mod muted;
 mod seats;
+mod stop;
 mod things;
 mod tokens;
 mod validation;

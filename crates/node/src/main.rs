@@ -125,7 +125,32 @@ fn token(path: &Path) -> io::Result<String> {
     }
 }
 
-/// Runs a node until the process is stopped or its admin API fails.
+/// Waits for a signal that asks the program to stop: Ctrl-C, and on Unix SIGTERM, which `docker stop` sends. The handlers
+/// are in place when this returns, not only once it is awaited. As process 1 of a container a program without them ignores
+/// both signals.
+#[cfg(unix)]
+fn stop_signal() -> io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+    })
+}
+
+/// Waits for Ctrl-C; the handler is in place when this returns.
+#[cfg(windows)]
+fn stop_signal() -> io::Result<impl Future<Output = ()>> {
+    let mut interrupt = tokio::signal::windows::ctrl_c()?;
+    Ok(async move {
+        interrupt.recv().await;
+    })
+}
+
+/// Runs a node until a signal stops it or its admin API fails.
 fn serve(settings: Settings) -> Result<(), Error> {
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
     if let Some(cores) = settings.limits.cores {
@@ -137,20 +162,32 @@ fn serve(settings: Settings) -> Result<(), Error> {
         if let Some(path) = &settings.cert {
             fs::write(path, node.certificate.as_ref()).map_err(|e| format!("writing {}: {e}", path.display()))?;
         }
-        let Some(admin) = &settings.admin else {
-            eprintln!("civbb-node: listening on {}, instances {ids:?}", node.addr);
-            return std::future::pending().await;
+        // Before the line that says the node is ready, after which it may be stopped at any moment.
+        let stop = stop_signal()?;
+        let serving = async {
+            let Some(admin) = &settings.admin else {
+                eprintln!("civbb-node: listening on {}, instances {ids:?}", node.addr);
+                return std::future::pending::<Result<(), Error>>().await;
+            };
+            let file = admin.token_file.display();
+            let token = token(&admin.token_file).map_err(|e| format!("{file}: {e}"))?;
+            let listener = (tokio::net::TcpListener::bind(admin.listen).await)
+                .map_err(|e| format!("admin address {}: {e}", admin.listen))?;
+            eprintln!(
+                "civbb-node: listening on {}, instances {ids:?}, admin API on {} with the token in {file}",
+                node.addr,
+                listener.local_addr()?
+            );
+            let address = settings.public_address.clone().unwrap_or(node.addr.to_string());
+            Ok(admin::serve(listener, node.manager.clone(), token, address).await?)
         };
-        let file = admin.token_file.display();
-        let token = token(&admin.token_file).map_err(|e| format!("{file}: {e}"))?;
-        let listener = (tokio::net::TcpListener::bind(admin.listen).await)
-            .map_err(|e| format!("admin address {}: {e}", admin.listen))?;
-        eprintln!(
-            "civbb-node: listening on {}, instances {ids:?}, admin API on {} with the token in {file}",
-            node.addr,
-            listener.local_addr()?
-        );
-        let address = settings.public_address.clone().unwrap_or(node.addr.to_string());
-        Ok(admin::serve(listener, node.manager.clone(), token, address).await?)
+        tokio::select! {
+            end = serving => end,
+            () = stop => {
+                eprintln!("civbb-node: stopping");
+                node.stop().await;
+                Ok(())
+            }
+        }
     })
 }

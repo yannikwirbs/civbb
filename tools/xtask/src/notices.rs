@@ -1,5 +1,5 @@
 //! The third-party notices that go with the released programs (#234, ADR 0181): the licence texts of every crate built into
-//! them, read from the crates themselves.
+//! them, read from the crates themselves, for the zip and for the node's image (ADR 0277).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,6 +17,11 @@ const SADIE: &str = "The client's ear responses are from the SADIE II Database, 
 University of York (Cal Armstrong, Lewis Thresh, Gavin Kearney), Apache License 2.0, \
 https://doi.org/10.5281/zenodo.12092466. They were changed: reduced and resampled in direction.";
 
+/// The node's image (`tools/docker/Dockerfile`).
+const IMAGE_TARGET: &str = "x86_64-unknown-linux-gnu";
+/// The program that has [`DATA`] built into it.
+const CLIENT: &str = "civbb-client";
+
 /// One crate built into the programs.
 pub struct Dependency {
     pub name: String,
@@ -27,7 +32,7 @@ pub struct Dependency {
     authors: String,
 }
 
-/// The third-party crates in `programs` as built for `target`, and those of [`DATA`].
+/// The third-party crates in `programs` as built for `target`, and with the client those of [`DATA`].
 pub fn dependencies(programs: &[&str], target: &str) -> Result<Vec<Dependency>, String> {
     let mut args = vec!["tree", "--quiet", "--target", target, "--edges", "normal,no-proc-macro"];
     args.extend(["--prefix", "none", "--format", "{p}"]);
@@ -35,6 +40,7 @@ pub fn dependencies(programs: &[&str], target: &str) -> Result<Vec<Dependency>, 
         args.extend(["-p", p]);
     }
     let tree = quiet("cargo", &args)?;
+    let data: &[&str] = if programs.contains(&CLIENT) { DATA } else { &[] };
     // `name v1.2.3`, then a path for our own crates and `(*)` for repeated ones.
     let built: Vec<(&str, &str)> = (tree.lines())
         .filter_map(|l| {
@@ -56,7 +62,7 @@ pub fn dependencies(programs: &[&str], target: &str) -> Result<Vec<Dependency>, 
         let text = |key: &str| p[key].as_str().unwrap_or_default().to_owned();
         let (name, version) = (text("name"), text("version"));
         let third_party = !p["source"].is_null();
-        if third_party && (DATA.contains(&name.as_str()) || built.contains(&(&name, &version))) {
+        if third_party && (data.contains(&name.as_str()) || built.contains(&(&name, &version))) {
             let authors = p["authors"].as_array().into_iter().flatten().filter_map(Value::as_str);
             let dependency = Dependency {
                 dir: PathBuf::from(text("manifest_path")).with_file_name(""),
@@ -68,7 +74,7 @@ pub fn dependencies(programs: &[&str], target: &str) -> Result<Vec<Dependency>, 
             found.insert((name, version), dependency);
         }
     }
-    match DATA.iter().find(|d| !found.keys().any(|(name, _)| name == *d)) {
+    match data.iter().find(|d| !found.keys().any(|(name, _)| name == *d)) {
         Some(gone) => Err(format!("{gone} is no longer a dependency: update DATA in notices.rs")),
         None => Ok(found.into_values().collect()),
     }
@@ -153,11 +159,13 @@ fn main_crate<'a>(d: &Dependency, dependencies: &'a [Dependency]) -> Option<&'a 
 /// The notices of `dependencies` as one text: who is in, then each licence text once with the crates it is from.
 pub fn text(dependencies: &[Dependency]) -> Result<String, String> {
     let mit = fs::read_to_string(root().join("LICENSE-MIT")).map_err(|e| e.to_string())?;
-    let mut out = format!(
-        "CIVBB contains the work of others. Many thanks to them.\n\n{SADIE}\n\nThe Rust standard library is in both \
-         programs; its notices are in rust-standard-library.html.\n\nThe crates in the client and the node, with the \
-         licences each one is offered under (where one of several is the GPL, we use another):\n\n"
-    );
+    let mut out = "CIVBB contains the work of others. Many thanks to them.\n\n".to_owned();
+    if dependencies.iter().any(|d| DATA.contains(&d.name.as_str())) {
+        out += SADIE;
+        out += "\n\n";
+    }
+    out += "The Rust standard library is in the programs; its notices are in rust-standard-library.html.\n\nThe crates \
+            in them, with the licences each one is offered under (where one of several is the GPL, we use another):\n\n";
     // Texts that differ only in line breaks and indentation are one.
     let mut by_text: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
     for d in dependencies {
@@ -178,6 +186,39 @@ pub fn text(dependencies: &[Dependency]) -> Result<String, String> {
         out += &format!("\n{line}\n{}\n{line}\n\n{text}\n", users.join(", "));
     }
     Ok(out)
+}
+
+/// Writes into `dir`, which exists, what every release carries: our licences, the notices of `dependencies` and those of
+/// the Rust standard library.
+pub fn folder(
+    dir: &Path,
+    dependencies: &[Dependency],
+    write: fn(&Path, &str) -> Result<(), String>,
+) -> Result<(), String> {
+    for name in ["LICENSE-MIT", "LICENSE-APACHE", "LICENSE-AGPL-3.0"] {
+        let from = root().join(name);
+        let text = fs::read_to_string(&from).map_err(|e| format!("{}: {e}", from.display()))?;
+        write(&dir.join(format!("{name}.txt")), &text)?;
+    }
+    write(&dir.join("third-party.txt"), &text(dependencies)?)?;
+    let std = "share/doc/rust/COPYRIGHT-library.html";
+    let sysroot = quiet("rustc", &["--print", "sysroot"])?;
+    fs::copy(
+        Path::new(sysroot.trim()).join(std),
+        dir.join("rust-standard-library.html"),
+    )
+    .map_err(|e| format!("{std} of the Rust toolchain: {e}"))?;
+    Ok(())
+}
+
+/// `cargo xtask notices <out dir>`: the licences folder of the node's image.
+pub fn image(out: Option<&String>) -> Result<(), String> {
+    let out = Path::new(out.ok_or("usage: cargo xtask notices <out dir>")?);
+    fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let dependencies = dependencies(&["civbb-node"], IMAGE_TARGET)?;
+    folder(out, &dependencies, |path, text| {
+        fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+    })
 }
 
 #[cfg(test)]

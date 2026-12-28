@@ -76,18 +76,8 @@ pub fn pack() -> Result<(), String> {
     for file in ["README.txt", "host.cmd", "join.cmd", "shared/what goes here.txt"] {
         copy(texts.join(file), dir.join(file))?;
     }
-    for name in ["LICENSE-MIT", "LICENSE-APACHE", "LICENSE-AGPL-3.0"] {
-        copy(root().join(name), licences.join(format!("{name}.txt")))?;
-    }
     copy(texts.join("licences.txt"), licences.join("CIVBB.txt"))?;
-    write(&licences.join("third-party.txt"), &notices::text(&dependencies)?)?;
-    let std = "share/doc/rust/COPYRIGHT-library.html";
-    let sysroot = quiet("rustc", &["--print", "sysroot"])?;
-    fs::copy(
-        Path::new(sysroot.trim()).join(std),
-        licences.join("rust-standard-library.html"),
-    )
-    .map_err(|e| format!("{std} of the Rust toolchain: {e}"))?;
+    notices::folder(&licences, &dependencies, write)?;
 
     nothing_private(&dir, &key)?;
     let zip = out.join(format!("civbb-{commit}.zip"));

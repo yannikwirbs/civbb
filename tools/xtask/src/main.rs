@@ -61,8 +61,9 @@ fn main() -> ExitCode {
         Some("shaders") => shaders(check),
         Some("schema") => schema(),
         Some("pack") => pack::pack(),
+        Some("notices") => notices::image(args.get(1)),
         _ => Err(
-            "usage: cargo xtask <ci [--quick]|pre-push|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack>".into(),
+            "usage: cargo xtask <ci [--quick]|pre-push|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack|notices <out dir>>".into(),
         ),
     };
     match result {

@@ -994,6 +994,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Network (`protocol`, `node`, `hub`)
 
+- Stopping (ADR 0277): the program stops on Ctrl-C and SIGTERM through `Node::stop` (close as "node closing", wait at most
+  1 s; instances are not closed, so clients come back). Tests `tests/stop.rs`, with `joins_a_node_elsewhere` (ignored;
+  `CIVBB_NODE_ADDR`, `CIVBB_NODE_CERT`) to check a node that runs somewhere.
 - Voice (ADR 0159): `ClientDatagram::Voice { seq, time, frame }`, `ServerDatagram::Voice { player, .. }` (`MAX_VOICE` 160
   bytes). Node `voice.rs`: `choose` (12 nearest talking within 25 m, hysteresis), called by `instance::listen` when someone
   starts and every 100 ms; `Event::Voice` forwards at once; `relay` leaves `voice::ROOM` of the datagram queue and starts
@@ -1248,6 +1251,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   `join.cmd`, guide, licences, and in `shared/items` the example items, signed with a key made for this zip and deleted (ADR 0219). Built in `target/pack-build` with a static C runtime and remapped paths; `notices.rs` collects licence texts and
   fails on a crate without one. `CIVBB_OPTIONS` and `CIVBB_NODE_OPTIONS` add arguments to `join.cmd` and `host.cmd`. Push before
   handing it out: it names the commit as the node's source. Nightly on GitHub: `release.yml` (also the `profile` feature).
+- The node's image (ADR 0277, guide `docs/host-a-server.md`): `tools/docker/` (Dockerfile with `.dockerignore` at the root,
+  `entrypoint.sh`, `compose.yml`, the Pelican egg, `try.sh`), built, run as compose and as Wings do, joined and pushed to
+  `ghcr.io/yannikwirbs/civbb-node` by `.github/workflows/image.yml` (no Docker on the dev PC). Tags: commit, `wire-<version>`
+  (named by compose and egg; `tests/container.rs` fails when `VERSION` moves on) and `latest`. `cargo xtask notices <dir>`
+  writes its licences folder. The egg has not been imported into a panel yet.
 
 ## Test data
 

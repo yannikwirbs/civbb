@@ -5,12 +5,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
-use civbb_node::{Clock, Node, dev};
+use civbb_node::{Node, dev};
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::{
     ClientControl, ClientDatagram, InstanceId, Message, PlayerId, SeatKey, ServerControl, ServerDatagram, VERSION,
     frame,
 };
+use quinn::rustls::pki_types::CertificateDer;
 use tokio::time::timeout;
 
 /// Longest any expected message may take.
@@ -39,7 +40,8 @@ pub struct Client {
     pub send: quinn::SendStream,
     recv: quinn::RecvStream,
     buf: Vec<u8>,
-    clock: Clock,
+    /// The node's clock as far as this client knows it (ADR 0148).
+    clock: Box<dyn Fn() -> u64 + Send>,
     pub key: SeatKey,
 }
 
@@ -63,9 +65,23 @@ impl Client {
         addr: std::net::SocketAddr,
         transport: quinn::TransportConfig,
     ) -> Result<Client, quinn::ConnectionError> {
+        let clock = node.clock();
+        let mut c = Client::dial(node.certificate.clone(), "127.0.0.1:0", addr, transport).await?;
+        c.clock = Box::new(move || clock.now());
+        Ok(c)
+    }
+
+    /// Connects from `from` to the node at `addr` that has `certificate`: another program's or another PC's. Its clock is
+    /// unknown until [`Client::sync`].
+    pub async fn dial(
+        certificate: CertificateDer<'static>,
+        from: &str,
+        addr: std::net::SocketAddr,
+        transport: quinn::TransportConfig,
+    ) -> Result<Client, quinn::ConnectionError> {
         prioritise();
-        let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().expect("address")).expect("endpoint");
-        let mut config = dev::client_config(node.certificate.clone()).expect("client config");
+        let mut endpoint = quinn::Endpoint::client(from.parse().expect("address")).expect("endpoint");
+        let mut config = dev::client_config(certificate).expect("client config");
         config.transport_config(Arc::new(transport));
         endpoint.set_default_client_config(config);
         let conn = endpoint.connect(addr, dev::SERVER_NAME).expect("connect").await?;
@@ -75,14 +91,14 @@ impl Client {
             send,
             recv,
             buf: Vec::new(),
-            clock: node.clock(),
+            clock: Box::new(|| 0),
             key: key(),
         })
     }
 
     /// Sends a pose update stamped with the node's clock.
     pub fn pose(&self, update: pose::Update) {
-        let time = self.clock.now() as u32;
+        let time = (self.clock)() as u32;
         let m = ClientDatagram::Pose {
             time,
             update: update.into(),
@@ -92,9 +108,24 @@ impl Client {
 
     /// Sends a voice frame stamped with the node's clock.
     pub fn voice(&self, seq: u16, frame: Vec<u8>) {
-        let time = self.clock.now() as u32;
+        let time = (self.clock)() as u32;
         let m = ClientDatagram::Voice { seq, time, frame };
         self.conn.send_datagram(m.encode().into()).expect("datagram");
+    }
+
+    /// Asks the node for its clock, after the hello; other control messages that arrive first are dropped.
+    pub async fn sync(&mut self) {
+        self.send(ClientControl::Ping { time: 0 }).await;
+        loop {
+            match self.next().await.expect("a pong") {
+                ServerControl::Pong { server, .. } => {
+                    let then = std::time::Instant::now();
+                    self.clock = Box::new(move || server + then.elapsed().as_micros() as u64);
+                    return;
+                }
+                _ => continue,
+            }
+        }
     }
 
     pub async fn send(&mut self, m: ClientControl) {

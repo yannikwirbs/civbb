@@ -1,0 +1,11 @@
+# Only what the node's image is built from (tools/docker/Dockerfile).
+*
+!.cargo
+!Cargo.lock
+!Cargo.toml
+!LICENSE-*
+!crates
+!rust-toolchain.toml
+!tools
+**/__pycache__
+**/target
