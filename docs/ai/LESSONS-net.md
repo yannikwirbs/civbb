@@ -52,3 +52,4 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
   `with_menu` in `client/tests/voice_controls.rs` does (failed only on a busy PC, session 78).
 - A test over a real node that waits to see a state that ends by itself (a hold that is shaken off) can miss it: on a slow runner its start and its end
   arrive in one step. Step only the client that has to see it until it has, then the others. A pause in `toys::until` after each step reproduces it.
+- The node passes scripts' calls on at once and their states with its next 50 ms tick: a test of two clients must not assume which comes first (#346).

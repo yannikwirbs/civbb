@@ -8,6 +8,17 @@ recheck (#174) only.
 
 ## Next
 
+**First: session 99 ended before its three branches were merged.** All are finished and committed; none is on `main`, so no `slot.sh --merged` on them before that. Merge in this order, each after its review,
+then `dotnet test tools/script-compiler/tests` on `main` with both compiler branches in it. Lessons, ADR list lines and issues for them are on `main` already.
+1. `sprint/slot-c` (#340, ADR 0301: `OnEnable`, `OnDisable`, `LateUpdate`, `PostLateUpdate`, `DefaultExecutionOrder`). Brief `scratch/340/brief-events.md`. Its review was still running: start a `sprint-planner` for it again.
+2. `sprint/slot-a` (#340, ADR 0302: string functions, `Array.Copy`). Reviewed: merge. Its worker was still changing two test files (`ArrayCopy.cs` has to allocate enough for the collector to run; U+200B and U+FEFF in
+   `StringFunctions.cs`): look at `git -C .claude/worktrees/slot-a status` and finish that. Conflicts with slot-c in STATE.md's "Supported" line (keep both) and in the code map.
+3. `sprint/slot-b` (#346, the last part: scripts over the network). Brief `scratch/346/brief-final.md`. Its review was still running: again. Untested by its worker: ids that change on a rejoin, owners given while alone, a player not
+   yet in the list. After the merge close #346; the load test, alone, is still to be run. What it leaves: #357, #358.
+
+**Then #349 part b (holding), ADR 0303**: `scratch/349/brief-hold-host.md` is the host's and the compiler's half; the client's half (hands, `Frame::moved` and `held`) needs a brief after #346 is on `main`, the exporter (`ScriptScene.cs`, `Kinds` and `Properties`) a
+few lines. Small ones: #353, #356, #359. This is the first sprint by ADR 0304: planners read, the coordinator opens no code. Compare `python tools/context_use.py <transcript>` with session 99 (36 k tokens at the start, 254 k when it ended).
+
 The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-full-review.md` has the table. All its high findings
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
 
@@ -82,6 +93,6 @@ notes under a box become issues. The owner wants to do them in one go on 2026-12
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-28 (96): thirty-seventh sprint, four workers (three at once): #340 part 3c1 in two halves at once (world scripts ask who plays, where, and who owns an object, and hear who joins and leaves, ADR 0295; a compiled script runs on the real host in a test), #351 part 2 in two halves (the client fills in components and shows what scripts change on renderers, materials, meshes, blend shapes and colliders, and plays their sounds, ADR 0296; meshes get tangents for a normal map only a script can bring). The billiards world lacks 25 things instead of 144. ADR 0297 (synced fields as bytes) decided and both briefs of 3c2 written. Filed: #352 (a flaky test). No handoff, no failed try, no parity run: avatars take the same path as before. Next: #340 part 3c2; #202 and #194 by the owner.
 - 2026-12-28 (97): thirty-eighth sprint, two workers at once: #340 part 3c2 in two halves (synced fields as bytes, network events, new owners, ADR 0297), and one compiled script run on two real hosts. ADR 0298 decided for #346 (the node keeps owners and states as a table it doesn't read) and its wire built, protocol 10; briefs for the node and for the client's players written, the third drafted. The billiards world lacks 20 things instead of 25. #352 not reproduced in 400 runs; its test now says more. No handoff, no failed try, no parity run: nothing that is drawn changed. Next: #346; #202 and #194 by the owner, who needs the new image tag `wire-10`.
 - 2026-12-28 (98): thirty-ninth sprint, four workers (three at once): #346 but for its last part (the node's table of owners and states; the client's network side, by the coordinator, and two clients that share through a real node; scripts know who is there, where and by which name, and the speeds they set count, ADR 0299), #350 closed (casts, `as` and `is` between engine types), #340's delayed events (ADR 0300), `string.Equals`, Base64, `GetComponent(typeof(T))`. Filed: #353, #354, #355. No handoff, no failed try, no parity run: nothing that is drawn changed. Next: #346's last part, brief ready; #202 and #194 by the owner.
+- 2026-12-28 (99): fortieth sprint, three workers at once: #354 (a token is given only after the node has carried out the removals before it) and #355 on `main`; #346's last part and two parts of #340 finished on their branches, not merged (see Next). ADR 0303 (holding) and its first brief. The coordinator's window was full before the first report, mostly with code read for briefs: ADR 0304 gives the reading and the reviews to planners. Filed: #356 to #359. No handoff, no failed try, no parity run. Next: the merges, then #349.

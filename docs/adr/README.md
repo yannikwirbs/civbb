@@ -181,5 +181,7 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0298 builds on 0213, 0245, 0295 and 0297: players whose worlds run the same script module share owners, states and calls; the node keeps them as a table of bytes it doesn't read, names the master, and gives all of it to who comes later; protocol 10.
 - 0299 builds on 0147, 0242 and 0295: what the client tells scripts of players (numbers, master, waiting for names, places), and the limits on the speeds they set (no rise over 0.9 m, for the node's flight check).
 - 0300 builds on 0290: events a script sends later wait in a queue the module keeps itself, without an import; what is due runs before the updates, and `EventTiming` is ignored.
+- 0301 builds on 0280, 0290 and 0300: scripts hear of being switched on and off as soon as `SetActive` returns, have `LateUpdate` and `PostLateUpdate`, and run by `DefaultExecutionOrder`; their numbers don't change.
+- 0302 builds on 0282: a script's string functions compare by code unit, where Unity's `IndexOf`, `StartsWith` and `EndsWith` go by culture; `ToLower` and `ToUpper` stay refused.
 - 0303 builds on 0290, 0291 and 0298: `VRC_Pickup` is a component; the holder's client moves the object and owns it, letting go leaves it where it is.
 - 0304 supersedes 0236 for who reads and briefs: planners read, brief and review; a sprint's coordinator opens no code.
