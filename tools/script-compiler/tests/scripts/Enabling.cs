@@ -64,6 +64,13 @@ public class EnablingDerived : EnablingBase
     void LateUpdate() { Debug.Log("late " + tag0); }
 }
 
+// Comes before the script that switches its object on, so LateUpdate finds Start not yet run.
+public class LateOnly : UdonSharpBehaviour
+{
+    void Start() { Debug.Log("late only start"); }
+    void LateUpdate() { Debug.Log("late only"); }
+}
+
 public class OnlyOff : UdonSharpBehaviour
 {
     void OnDisable() { Debug.Log("only off"); }

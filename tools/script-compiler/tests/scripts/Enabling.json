@@ -1,4 +1,5 @@
 {"scripts": [
+  {"class": "LateOnly", "object": 3},
   {"class": "Watched", "object": 5, "fields": {"tag0": "sleeper"}},
   {"class": "Enabling", "object": 4, "fields": {"sleeper": {"object": 5}, "parent": {"object": 2}}},
   {"class": "Chained", "object": 5, "fields": {"other": {"object": 6}}},

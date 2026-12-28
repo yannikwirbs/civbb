@@ -23,7 +23,7 @@ public class ScriptTests
         { new[] { (0, 1) }, new[] { (0, 2) }, new[] { (0, 3) }, new[] { (1, 2), (0, 4) }, new[] { (1, 1) } };
 
     // The players change, then every event happens to every object, a different one first each frame.
-    static void Play(Scene scene, Action<int, int> player, Action<int, int> happen, Action update)
+    static void Play(Scene scene, Action<int, int> player, Action<int, int> happen, Action update, Action<int> outside = null)
     {
         for (int i = 0; i < Frames; i++)
         {
@@ -33,6 +33,7 @@ public class ScriptTests
                 player(what, who);
             }
             for (int k = 0; k < ManagedRun.Events.Length * 6; k++) happen((k + i) % ManagedRun.Events.Length, 1 + k % 6);
+            outside?.Invoke(i);
             update();
         }
     }
@@ -77,9 +78,11 @@ public class ScriptTests
     public void scripts_equal_dotnet(string name)
     {
         var (files, world) = Read(name);
+        // In Enabling an object is also switched from outside the scripts, which only the next update can see.
+        Action<int> Outside(Scene scene) => name == "Enabling" ? i => scene.Call("set_active", new object[] { 6, i % 2 }) : null;
         var managed = new ManagedRun(files, world);
         managed.Start();
-        Play(managed.Scene, managed.PlayerEvent, managed.Event, managed.Update);
+        Play(managed.Scene, managed.PlayerEvent, managed.Event, managed.Update, Outside(managed.Scene));
         var want = managed.Scene.Dump();
 
         using var module = new ModuleRun(Build(name));
@@ -87,7 +90,7 @@ public class ScriptTests
         try
         {
             module.Start();
-            Play(module.Scene, module.PlayerEvent, module.Event, module.Update);
+            Play(module.Scene, module.PlayerEvent, module.Event, module.Update, Outside(module.Scene));
         }
         catch (Wasmtime.WasmtimeException e) { end = e.Message; }
         var got = module.Scene.Dump();
