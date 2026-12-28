@@ -1247,6 +1247,11 @@
           "type": "string"
         },
         {
+          "const": "emission_strength",
+          "description": "What the toon emission's colour is multiplied by.",
+          "type": "string"
+        },
+        {
           "const": "shade_color",
           "description": "Toon shade colour, linear RGB.",
           "type": "string"

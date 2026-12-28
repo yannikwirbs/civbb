@@ -46,6 +46,7 @@ fn place(m: &mut Material, field: MaterialField) -> Option<&mut [f32]> {
         (F::BaseColor, Unlit(u)) => &mut u.color,
         (F::Emission, Pbr(p)) => &mut p.emissive,
         (F::Emission, Toon(t)) => &mut t.emission.as_mut()?.color,
+        (F::EmissionStrength, Toon(t)) => one(&mut t.emission.as_mut()?.strength),
         (F::ShadeColor, Toon(t)) => &mut t.shade_color,
         (F::RimColor, Toon(t)) => &mut t.rim.as_mut()?.color,
         (F::OutlineColor, Toon(t)) => &mut t.outline.as_mut()?.color,

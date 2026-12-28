@@ -151,3 +151,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0268 changes a point of 0266: at a desktop somebody else's bone that is looked at comes before a thing that is only near.
 - 0269 adds to 0210: packages of an older format version stay at the hub, are listed as outdated and don't count against the quota.
 - 0270 fulfils point 5 of 0119: a document can be a world, which carries its rules (flight).
+- 0271 supersedes point 5 of 0114 and narrows its point 1: worlds carry their stations and the eye heights they allow; a seat is fitted to the avatar's hips.
+- 0272 adds to 0054, 0099 and 0203: the clamped light also colours lilToon's rim, matcaps and outline, and an emission has a strength that clips animate.

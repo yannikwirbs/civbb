@@ -100,6 +100,7 @@ impl Importer<'_> {
                 emission: Some(Emission {
                     color: emissive,
                     tex: emissive_tex,
+                    strength: 1.0,
                     main_strength: 0.0,
                     gradient: None,
                     blink: None,
@@ -216,6 +217,7 @@ impl Importer<'_> {
                 emission: Some(Emission {
                     color: hdr("_EmissionColor"),
                     tex: emissive_tex,
+                    strength: 1.0,
                     main_strength: 0.0,
                     gradient: None,
                     blink: None,

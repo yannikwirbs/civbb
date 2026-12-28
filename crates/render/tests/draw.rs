@@ -8,7 +8,7 @@ use crate::common::{
 };
 use civbb_format::Document;
 use civbb_format::material::{
-    AlphaMode, Blink, ColorAdjust, Emission, LightClamp, Matcap, MatcapBlend, MaterialModel, Outline, Pbr, Rim,
+    Accents, AlphaMode, ColorAdjust, Emission, LightClamp, Matcap, MatcapBlend, MaterialModel, Outline, Pbr, Rim,
     RimShade, Shade, TextureSlot, Toon,
 };
 use civbb_format::mesh::{Mesh, Submesh};
@@ -119,6 +119,7 @@ fn toon_light_limits_bound_the_clamped_light() {
             t.light_clamp = Some(LightClamp {
                 min: light_min,
                 max: light_max,
+                accents: Accents::default(),
             });
         }
         material(m, AlphaMode::Opaque)
@@ -165,7 +166,15 @@ fn toon_light_models_add_or_clamp_the_ambient() {
     };
     let additive = scene.add_material(&ctx, &grey(None), &[]).unwrap();
     let clamped = scene
-        .add_material(&ctx, &grey(Some(LightClamp { min: 0.0, max: 1.0 })), &[])
+        .add_material(
+            &ctx,
+            &grey(Some(LightClamp {
+                min: 0.0,
+                max: 1.0,
+                accents: Accents::default(),
+            })),
+            &[],
+        )
         .unwrap();
     let meshes = [
         quad([-3.0, 0.0], [-3.0, 3.0], 0.0, 0),
@@ -218,7 +227,11 @@ fn matcaps_add_or_multiply() {
     let grey = |blend, matcap_color, matcap_mask_tex| {
         let mut m = toon([0.5, 0.5, 0.5, 1.0], [0.5; 3], 0.0);
         if let MaterialModel::Toon(t) = &mut m {
-            t.light_clamp = Some(LightClamp { min: 0.0, max: 1.0 });
+            t.light_clamp = Some(LightClamp {
+                min: 0.0,
+                max: 1.0,
+                accents: Accents::default(),
+            });
             t.matcaps = vec![Matcap {
                 tex: slot(0),
                 strength: 1.0,
@@ -286,7 +299,11 @@ fn matcaps_replace_lit_and_emit_unlit() {
     let grey = |strength, emission, second: bool| {
         let mut m = toon([0.5, 0.5, 0.5, 1.0], [0.5; 3], 0.0);
         if let MaterialModel::Toon(t) = &mut m {
-            t.light_clamp = Some(LightClamp { min: 0.0, max: 1.0 });
+            t.light_clamp = Some(LightClamp {
+                min: 0.0,
+                max: 1.0,
+                accents: Accents::default(),
+            });
             let red = Matcap {
                 tex,
                 strength,
@@ -385,7 +402,11 @@ fn rim_shade_darkens_away_from_the_view_direction() {
     let grey = |rim_shade| {
         let mut m = toon([0.5, 0.5, 0.5, 1.0], [0.5; 3], 0.0);
         if let MaterialModel::Toon(t) = &mut m {
-            t.light_clamp = Some(LightClamp { min: 0.0, max: 1.0 });
+            t.light_clamp = Some(LightClamp {
+                min: 0.0,
+                max: 1.0,
+                accents: Accents::default(),
+            });
             t.rim_shade = rim_shade;
         }
         material(m, AlphaMode::Opaque)
@@ -434,7 +455,11 @@ fn two_grey_toons(edit: [&dyn Fn(&mut Toon); 2], light_dir: [f32; 3]) -> Option<
     let ids = edit.map(|edit| {
         let mut m = toon([0.5, 0.5, 0.5, 1.0], [0.5; 3], 0.0);
         if let MaterialModel::Toon(t) = &mut m {
-            t.light_clamp = Some(LightClamp { min: 0.0, max: 1.0 });
+            t.light_clamp = Some(LightClamp {
+                min: 0.0,
+                max: 1.0,
+                accents: Accents::default(),
+            });
             edit(t);
         }
         scene.add_material(&ctx, &material(m, AlphaMode::Opaque), &[]).unwrap()
@@ -514,6 +539,7 @@ fn rim_ramp_gates_and_tints_the_rim_and_emission_takes_the_albedo() {
             t.emission = Some(Emission {
                 color: [0.2; 3],
                 tex: None,
+                strength: 1.0,
                 main_strength: 1.0,
                 gradient: None,
                 blink: None,
@@ -570,7 +596,7 @@ fn draws_the_bloated_avatar() {
 
 /// A cube of half-size `h` at the origin with normals pointing out of its corners (smooth, so a pushed-out hull
 /// stays closed), drawn with material 0.
-fn cube(h: f32) -> Mesh {
+pub(crate) fn cube(h: f32) -> Mesh {
     let corners: Vec<[f32; 3]> = (0..8)
         .map(|i| [i & 1, (i >> 1) & 1, (i >> 2) & 1].map(|b| if b == 1 { h } else { -h }))
         .collect();
@@ -870,111 +896,4 @@ fn normal_maps_need_a_tangent_across_the_normal() {
     }
     let zero = normal_mapped(&ctx, false, false, |m| m.normals = vec![[0.0; 3]; 4]);
     assert_near(zero, [128; 3], 2, "a zero normal");
-}
-
-/// The middle pixel of a quad over the whole view, at each of `times`, of `model` with a 2x1 texture of `texels` as texture 0.
-fn at_times(texels: [u8; 8], model: &MaterialModel, times: &[f32]) -> Option<Vec<[u8; 4]>> {
-    let ctx = context()?;
-    let capacity = Capacity {
-        vertices: 4,
-        indices: 6,
-        deltas: 0,
-        skinned: 4,
-        materials: 1,
-    };
-    let shown = times.iter().map(|&time| {
-        let mut scene = Scene::new(&ctx, capacity).unwrap();
-        let texture = scene.add_texture(&ctx, 2, 1, &texels, false).unwrap();
-        let m = material(model.clone(), AlphaMode::Opaque);
-        let m = scene.add_material(&ctx, &m, &[texture]).unwrap();
-        let mut view = View::look_at([0.0, 0.0, 2.0], [0.0; 3], std::f32::consts::FRAC_PI_2, 1.0, 0.1);
-        view.light_dir = [0.0, 0.0, 1.0];
-        view.time = time;
-        let meshes = [quad([-3.0, 3.0], [-3.0, 3.0], 0.0, 0)];
-        let pixels = render(&ctx, &mut scene, &meshes, &[m], &[], &view);
-        // SAFETY: `render` waited for the GPU to finish with the scene.
-        unsafe { scene.destroy(&ctx) };
-        pixel(&pixels, 32, 32)
-    });
-    let shown = shown.collect();
-    assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
-    Some(shown)
-}
-
-/// A slot that samples one point of texture 0, whatever the surface's UV, and moves along u.
-fn moving(u: f32, speed: f32) -> TextureSlot {
-    TextureSlot {
-        texture: 0,
-        uv_set: 0,
-        scale_offset: [0.0, 0.0, u, 0.5],
-        scroll: [speed, 0.0],
-    }
-}
-
-/// A black toon that emits `color`.
-fn emitting(color: f32, gradient: Option<TextureSlot>, blink: Option<Blink>) -> MaterialModel {
-    let mut m = toon([0.0, 0.0, 0.0, 1.0], [0.0; 3], 0.0);
-    if let MaterialModel::Toon(t) = &mut m {
-        t.emission = Some(Emission {
-            color: [color; 3],
-            tex: None,
-            main_strength: 0.0,
-            gradient,
-            blink,
-        });
-    }
-    m
-}
-
-#[test]
-fn a_scrolling_texture_moves_with_time() {
-    let texels = [255, 0, 0, 255, 0, 0, 255, 255];
-    let m = unlit([1.0; 4], Some(moving(0.25, 0.5)));
-    let Some(shown) = at_times(texels, &m, &[0.0, 1.0, 2.0]) else {
-        return;
-    };
-    assert_near(shown[0], [255, 0, 0], 1, "at rest");
-    assert_near(shown[1], [0, 0, 255], 1, "half a texture on");
-    assert_near(shown[2], [255, 0, 0], 1, "a whole texture on");
-}
-
-#[test]
-fn an_emission_gradient_runs_with_time() {
-    // The second texel's alpha halves it.
-    let texels = [200, 200, 200, 255, 200, 200, 200, 128];
-    let m = emitting(1.0, Some(moving(0.0, 1.0)), None);
-    let Some(shown) = at_times(texels, &m, &[0.25, 0.75, 1.25]) else {
-        return;
-    };
-    assert_near(shown[0], [200; 3], 1, "first texel");
-    assert_near(shown[1], [100; 3], 1, "second texel");
-    assert_near(shown[2], [200; 3], 1, "around again");
-}
-
-#[test]
-fn emission_blinks() {
-    use std::f32::consts::PI;
-    // The sine's top at time 0, its bottom at pi.
-    let blink = |strength, hard| {
-        let b = Blink {
-            strength,
-            hard,
-            speed: 1.0,
-            phase: PI / 2.0,
-        };
-        emitting(0.8, None, Some(b))
-    };
-    let white = [255; 8];
-    let Some(soft) = at_times(white, &blink(0.5, false), &[0.0, PI / 2.0, PI]) else {
-        return;
-    };
-    assert_near(soft[0], [204; 3], 1, "top");
-    assert_near(soft[1], [153; 3], 1, "halfway");
-    assert_near(soft[2], [102; 3], 1, "bottom, half strength");
-    // At a third of pi the sine gives 0.75, which hard rounds up.
-    let hard = at_times(white, &blink(1.0, true), &[PI / 3.0, PI]).unwrap();
-    assert_near(hard[0], [204; 3], 1, "on");
-    assert_near(hard[1], [0; 3], 1, "off");
-    let still = at_times(white, &blink(0.0, false), &[PI]).unwrap();
-    assert_near(still[0], [204; 3], 1, "no strength, no blink");
 }

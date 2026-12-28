@@ -2,7 +2,7 @@
 //! each family's mapping to the native Toon, PBR and Unlit models, on hand-written saved properties.
 
 use base64::Engine;
-use civbb_format::material::{AlphaMode, LightClamp, MatcapBlend, Material, MaterialModel, Rim, Toon};
+use civbb_format::material::{Accents, AlphaMode, LightClamp, MatcapBlend, Material, MaterialModel, Rim, Toon};
 use civbb_format::math::Vec3;
 use civbb_pipeline::gltf_import::{Imported, Limits, import};
 use serde_json::{Value, json};
@@ -121,7 +121,15 @@ fn liltoon_by_guid_maps_its_variant_and_enabled_features() {
     assert!(t.matcaps[0].mask_tex.is_some());
     assert_eq!(
         t.light_clamp,
-        Some(LightClamp { min: 0.05, max: 0.8 }),
+        Some(LightClamp {
+            min: 0.05,
+            max: 0.8,
+            accents: Accents {
+                rim: 1.0,
+                matcap: 1.0,
+                outline: 1.0
+            }
+        }),
         "lilToon's light limits, the lower one by default"
     );
     assert_eq!(
@@ -650,7 +658,14 @@ fn tsf_is_an_unlit_matcap_times_the_texture() {
     let t = toon(&m);
     // `_Color` tints only with `_COLOR_ON`; the light is exactly 1, so the shade is the lit colour.
     assert_eq!((t.base_color, t.shade_color), ([2.0, 2.0, 2.0, 1.0], [2.0; 3]));
-    assert_eq!(t.light_clamp, Some(LightClamp { min: 1.0, max: 1.0 }));
+    assert_eq!(
+        t.light_clamp,
+        Some(LightClamp {
+            min: 1.0,
+            max: 1.0,
+            accents: Accents::default()
+        })
+    );
     assert!(t.base_color_tex.is_some() && t.matcaps.first().and_then(|m| m.tex).is_some());
     assert_eq!(
         (t.matcaps[0].blend, t.matcaps[0].strength),
@@ -804,4 +819,24 @@ fn liltoon_lite_ignores_what_only_the_full_shader_reads() {
         let curves = ["lilToon", "Hidden/lilToonLite"].map(|shader| animated(shader, name));
         assert_eq!(curves, [1, 0], "{name}");
     }
+}
+
+/// lilToon's second matcap comes after the first, whose place stays empty where only the second is used; Lite has none.
+#[test]
+fn liltoons_second_matcap_follows_the_first() {
+    let matcaps = |shader: &str, first: u32, lit: f32| {
+        let m = material(json!({"shader": shader,
+            "floats": {"_UseMatCap": first, "_UseMatCap2nd": 1, "_MatCap2ndBlend": 0.5, "_MatCap2ndBlendMode": 3,
+                "_MatCap2ndEnableLighting": lit},
+            "textures": {"_MatCapTex": tex([1.0, 1.0, 0.0, 0.0]), "_MatCap2ndTex": tex([1.0, 1.0, 0.0, 0.0])}}));
+        let t = toon(&m);
+        let shown = t.matcaps.iter().map(|m| (m.tex.is_some(), m.strength, m.blend));
+        (shown.collect::<Vec<_>>(), t.light_clamp.unwrap().accents.matcap)
+    };
+    let second = (true, 0.5, MatcapBlend::Multiply);
+    let first = (true, 1.0, MatcapBlend::Add);
+    assert_eq!(matcaps("lilToon", 1, 0.25), (vec![first, second], 1.0));
+    let none = (false, 0.0, MatcapBlend::Add);
+    assert_eq!(matcaps("lilToon", 0, 0.25), (vec![none, second], 0.25));
+    assert_eq!(matcaps("Hidden/lilToonLite", 0, 0.25), (vec![], 0.0));
 }

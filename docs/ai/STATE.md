@@ -267,6 +267,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   its second shade is the main texture times a tint, any other map reported (`uts2_second_losses`, ADR 0232). V scale and offset curves get each other's keys. Images whose texels
   the importer reads go through `gltf_import/material.rs::texels` (64 MiB decoded, checked from the header). 1.0's
   `matcapFactor` is the matcap's colour.
+- Dimmed avatars and emission switches (ADR 0272, #110): `LightClamp::accents` lights rim, matcap and outline (lilToon's
+  `_*EnableLighting`); `_UseEmission` curves drive `Emission::strength`, and `Importer::switched` keeps the emission of materials saved with it off; both of lilToon's matcaps are read.
 - Emission curves (ADR 0203, #239): `unity_clip/hdr.rs` multiplies them by the factors in `Emitted` (colour, weight = Poiyomi strength or
   lilToon alpha, tint = lilToon's blend). They stay sRGB-encoded while the weight never changes, else they are linear
   with extra keys. A component no clip animates is 0, lilToon's alpha too (`tests/unity/emission.json`).

@@ -274,6 +274,7 @@ mod tests {
                 t.emission = Some(Emission {
                     color: [0.5, 0.0, 0.0],
                     tex: None,
+                    strength: 1.0,
                     main_strength: 0.0,
                     gradient: None,
                     blink: Some(Blink {

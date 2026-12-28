@@ -480,6 +480,12 @@ impl V {
                         x.emission.and_then(|e| e.tex),
                         x.emission.and_then(|e| e.gradient),
                     ];
+                    if let Some(e) = x.emission {
+                        self.finite(&[e.strength], p);
+                    }
+                    if let Some(c) = x.light_clamp {
+                        self.finite(&[c.accents.rim, c.accents.matcap, c.accents.outline], p);
+                    }
                     if let Some(b) = x.emission.and_then(|e| e.blink) {
                         self.finite(&[b.strength, b.speed, b.phase], p);
                     }

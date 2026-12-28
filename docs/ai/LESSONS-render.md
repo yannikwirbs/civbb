@@ -138,3 +138,5 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   which can change texture coordinates (#294).
 - CI's Linux job draws with Mesa's lavapipe (#210): device tests run there, slowly. A test that ends with SIGSEGV only there is #334's kind: a trial
   workflow on a branch of its own (`on: push: branches`) finds out without a red `main`.
+- Parity over all exports takes a minute when split: build the release binaries once, then four `tools/parity.sh <same out> '<regex>'` at once; the scores are the same (#110).
+- A colour that is right at full light says nothing about a dimmed avatar: look at a state with the light limit low before calling a toon feature done (#110).

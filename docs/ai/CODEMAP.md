@@ -547,6 +547,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/device.rs`: On a real device, headless: a two-pass graph clears an image and clears half of it again, the copy back reads
 - `tests/draw.rs`: The GPU-driven forward pass on a real device (ADR 0023): quads through skinning, shared buffers, bindless
 - `tests/effects.rs`: The view effects' pass on a real device (ADR 0253): a known image drawn into its scene image and read back from the
+- `tests/features.rs`: What a material shows over the whole view: textures and emission that move with time (ADR 0260), an emission's strength, and
 - `tests/forward.rs`: The forward pass without a device (ADRs 0023, 0034): pipeline keys, material records, outline draws, draw batching
 - `tests/graph.rs`: Render graph planning (ADRs 0021, 0023), no device needed: image transitions before each pass and into each
 - `tests/mirror.rs`: What views see in a mirror (ADR 0174), no device needed: places in its image, the near plane at the mirror, the part
@@ -884,6 +885,7 @@ Internal deps: none
 - `docs/adr/0268-hair-looked-at-before-near-things.md`: 0268: Hair that is looked at comes before a thing that is only near
 - `docs/adr/0269-outdated-packages-take-no-room.md`: 0269: Outdated packages stay and take no room
 - `docs/adr/0270-worlds-carry-their-rules.md`: 0270: Worlds carry their rules in their document
+- `docs/adr/0272-accents-under-the-light-and-emission-switches.md`: 0272: The clamped light colours rims, matcaps and outlines, and clips switch an emission on
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

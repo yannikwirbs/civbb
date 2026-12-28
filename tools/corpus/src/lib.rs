@@ -340,6 +340,7 @@ fn toon(name: &str, color: [f32; 4]) -> Material {
             emission: Some(Emission {
                 color: [0.0; 3],
                 tex: None,
+                strength: 1.0,
                 main_strength: 0.0,
                 gradient: None,
                 blink: None,

@@ -47,8 +47,8 @@ struct Material
     float4 rim_shade_ramp; // its ramp's start and end, fresnel power
     float4 matcap;         // toon matcap tint in xyz, its emission weight in w
     Slot matcap_mask;      // scales the matcap strength by its R channel
-    float4 light;          // the clamped toon light's lower and upper bound
-    float4 shade_mix;      // shadow strength, main strength, 1: the shadow stays below the lit colour
+    float4 light;          // the clamped toon light's lower and upper bound; how far it colours the rim, the matcaps
+    float4 shade_mix;      // shadow strength, main strength, 1: the shadow stays below the lit colour; the light's part in the outline
     float4 shade_second;   // second shadow colour in xyz, strength in w
     float4 shade_ramps;    // the second shadow's ramp start and end, the border colour's (half-Lambert)
     float4 shade_border;   // shadow border colour in xyz; the emission's main strength in w
@@ -242,9 +242,9 @@ float4 pbr(Varyings i, bool front: SV_IsFrontFace) : SV_Target
 }
 
 // `color` with a matcap (`tex` at matcap coordinates `uv`, tinted) blended in by `strength` times the mask's red
-// channel: 0 adds, 1 multiplies, 2 replaces the colour by the matcap lit by `light`; then `emission` times the masked
-// matcap adds (Poiyomi's matcap emission). Without a texture, the colour as it is.
-float3 matcap(float3 color, float3 light, float2 uv, float4 uvs, Slot tex, float3 tint, float strength, Slot mask,
+// channel: 0 adds, 1 multiplies, both the matcap times `accent`, 2 replaces the colour by the matcap lit by `light`; then
+// `emission` times the masked matcap adds (Poiyomi's matcap emission). Without a texture, the colour as it is.
+float3 matcap(float3 color, float3 light, float3 accent, float2 uv, float4 uvs, Slot tex, float3 tint, float strength, Slot mask,
     float blend, float emission)
 {
     if (tex.tex.x == NONE)
@@ -254,9 +254,9 @@ float3 matcap(float3 color, float3 light, float2 uv, float4 uvs, Slot tex, float
     if (blend > 1.5)
         color = lerp(color, mc * light, strength * w); // Poiyomi replace (of the colour before lighting)
     else if (blend > 0.5)
-        color = lerp(color, color * mc, strength * w); // VRChat MatCap Lit, lilToon multiply
+        color = lerp(color, color * mc * accent, strength * w); // VRChat MatCap Lit, lilToon multiply
     else
-        color += strength * w * mc;
+        color += strength * w * mc * accent;
     return color + emission * w * mc;
 }
 
@@ -306,7 +306,7 @@ float4 toon(Varyings i, bool front: SV_IsFrontFace) : SV_Target
         // The fresnel rim; lilToon ramps it, fades it in shadow and tints it by the albedo.
         float f = ramp(pow(saturate(1 - dot(n, e)), m.toon.z), m.rim_ramp.x, m.rim_ramp.y);
         f = lerp(f, f * s, m.rim_ramp.z);
-        color += m.rim.xyz * lerp(1, lit.rgb, m.rim_ramp.w) * f;
+        color += m.rim.xyz * lerp(1, lit.rgb, m.rim_ramp.w) * lerp(1, light, m.light.z) * f;
     }
     if (m.slots[5].tex.x != NONE || m.matcap2_tex.tex.x != NONE)
     {
@@ -314,8 +314,9 @@ float4 toon(Varyings i, bool front: SV_IsFrontFace) : SV_Target
         float3 x = normalize(float3(e.z, 0, -e.x));
         float3 y = cross(e, x);
         float2 uv = float2(dot(x, n), -dot(y, n)) * 0.495 + 0.5;
-        color = matcap(color, light, uv, i.uv, m.slots[5], m.matcap.xyz, m.toon.w, m.matcap_mask, m.rim.w, m.matcap.w);
-        color = matcap(color, light, uv, i.uv, m.matcap2_tex, m.matcap2.xyz, m.matcap2.w, m.matcap2_mask,
+        float3 accent = lerp(1, light, m.light.w);
+        color = matcap(color, light, accent, uv, i.uv, m.slots[5], m.matcap.xyz, m.toon.w, m.matcap_mask, m.rim.w, m.matcap.w);
+        color = matcap(color, light, accent, uv, i.uv, m.matcap2_tex, m.matcap2.xyz, m.matcap2.w, m.matcap2_mask,
             m.matcap2_mode.x, m.matcap2_mode.y);
     }
     // lilToon's gradient and blink (`lilCalcBlink`); the gradient's alpha scales its blend, which adds here.
@@ -335,10 +336,12 @@ float4 unlit(Varyings i) : SV_Target
     return base(m, i);
 }
 
-// The outline colour times its texture, unlit, with the base colour's alpha and cutoff.
+// The outline colour times its texture, with the base colour's alpha and cutoff; unlit but for the clamped light's part in it.
 [shader("fragment")]
 float4 outline(Varyings i) : SV_Target
 {
     Material m = pc.materials[i.material];
-    return float4(m.outline.xyz * sample(m.outline_tex, i.uv).rgb, base(m, i).a);
+    View v = pc.view[i.view];
+    float3 light = clamp(v.light_color.rgb + v.ambient.rgb, m.light.x, m.light.y);
+    return float4(m.outline.xyz * sample(m.outline_tex, i.uv).rgb * lerp(1, light, m.shade_mix.w), base(m, i).a);
 }

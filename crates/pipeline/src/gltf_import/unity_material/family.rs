@@ -145,6 +145,7 @@ const CURVE_NAMES: &[(&str, MaterialField, Reads)] = {
         ("_BaseColor", F::BaseColor, |f| matches!(f, Fa::Uts2 { .. })),
         ("_EmissionColor", F::Emission, |f| matches!(f, Fa::Standard { glows: true } | Fa::LilToon(_) | Fa::Poiyomi | Fa::MToon)),
         ("_Emissive_Color", F::Emission, |f| matches!(f, Fa::Uts2 { .. })),
+        ("_UseEmission", F::EmissionStrength, |f| matches!(f, Fa::LilToon(_))),
         ("_ShadeColor", F::ShadeColor, |f| matches!(f, Fa::MToon)),
         ("_ShadowColor", F::ShadeColor, full_lil),
         ("_1st_ShadeColor", F::ShadeColor, |f| matches!(f, Fa::Uts2 { .. })),

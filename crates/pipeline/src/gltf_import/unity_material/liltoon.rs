@@ -2,7 +2,7 @@
 
 use civbb_anim::material::{to_linear, to_srgb};
 use civbb_format::material::{
-    Blink, ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Outline, Rim, RimShade, Shade,
+    Accents, Blink, ColorAdjust, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Outline, Rim, RimShade, Shade,
     TextureSlot, Toon,
 };
 use civbb_format::math::Vec3;
@@ -14,7 +14,7 @@ use super::super::material::png;
 use super::super::unity_clip::Emitted;
 use super::family::{LilVariant, lil_multi};
 use super::{
-    MAX_SCROLL, Props, WHITE, XToonMaterial, emission, main_st, mul, normal, plain_toon, scale, scroll_to_gltf,
+    MAX_SCROLL, Props, WHITE, XToonMaterial, emission, main_st, matcap, mul, normal, plain_toon, scale, scroll_to_gltf,
     st_to_gltf,
 };
 
@@ -110,7 +110,7 @@ fn lite_as_full(x: &XToonMaterial) -> XToonMaterial {
 }
 
 impl Importer<'_> {
-    /// lilToon: main colour, normal map, first shadow, rim, first matcap, emission and outline when enabled.
+    /// lilToon: main colour, normal map, first shadow, rim, both matcaps, emission and outline when enabled.
     pub(super) fn liltoon(
         &mut self,
         x: &XToonMaterial,
@@ -127,9 +127,21 @@ impl Importer<'_> {
         let base = p.color("_Color", WHITE);
         let mut t = plain_toon(base, main);
         let base_rgb = [base[0], base[1], base[2]];
+        // One for both matcaps: the first one's, where it is used.
+        let first_matcap = if p.on("_UseMatCap") {
+            "_MatCapEnableLighting"
+        } else {
+            "_MatCap2ndEnableLighting"
+        };
         t.light_clamp = Some(LightClamp {
             min: p.f("_LightMinLimit", 0.05),
             max: p.f("_LightMaxLimit", 1.0),
+            // The rim, the matcap and the outline times the light (`lil_common_frag.hlsl`), Lite's rim always and its matcap never.
+            accents: Accents {
+                rim: if lite { 1.0 } else { p.f("_RimEnableLighting", 1.0) },
+                matcap: if lite { 0.0 } else { p.f(first_matcap, 1.0) },
+                outline: p.f("_OutlineEnableLighting", 1.0),
+            },
         });
         // Tone correction: every variant but Lite applies it, the multi shader only with its keyword (`EFFECT_HUE_VARIATION`,
         // lilToon's `lil_replace_keywords.hlsl`). A vector, not a colour: as saved. The mask is not modelled.
@@ -210,36 +222,50 @@ impl Importer<'_> {
                 blur: p.f("_RimShadeBlur", 1.0),
             });
         }
-        if p.on("_UseMatCap") {
-            let tex = self.unity_slot(x, "_MatCapTex", srgb);
-            let strength = if tex.is_some() { p.f("_MatCapBlend", 1.0) } else { 0.0 };
+        for (use_key, key) in [("_UseMatCap", "_MatCap"), ("_UseMatCap2nd", "_MatCap2nd")] {
+            let second = key == "_MatCap2nd";
+            if !p.on(use_key) || second && lite {
+                continue;
+            }
+            if second && t.matcaps.is_empty() {
+                // Clips on the first one's strength must not find the second.
+                t.matcaps.push(matcap(None, 0.0, MatcapBlend::Add));
+            }
+            let tex = self.unity_slot(x, &format!("{key}Tex"), srgb);
+            let strength = if tex.is_some() {
+                p.f(&format!("{key}Blend"), 1.0)
+            } else {
+                0.0
+            };
             // Normal 0, add 1, screen 2, multiply 3; normal and screen have no counterpart and add.
-            let blend = if p.f("_MatCapBlendMode", 1.0) as i32 == 3 {
+            let blend = if p.f(&format!("{key}BlendMode"), 1.0) as i32 == 3 {
                 MatcapBlend::Multiply
             } else {
                 MatcapBlend::Add
             };
-            let tint = p.color("_MatCapColor", WHITE);
-            let mask_tex = self.unity_slot(x, "_MatCapBlendMask", ColorSpace::Linear);
+            let tint = p.color(&format!("{key}Color"), WHITE);
+            let mask_tex = self.unity_slot(x, &format!("{key}BlendMask"), ColorSpace::Linear);
             t.matcaps.push(Matcap {
-                tex,
                 strength: strength * tint[3],
-                blend,
                 color: [tint[0], tint[1], tint[2]],
                 mask_tex: mask_tex.map(|s| over_main(x, s)),
-                emission: 0.0,
+                ..matcap(tex, strength, blend)
             });
         }
-        if lite && p.on("_UseEmission") {
+        // Off and never switched on by a clip, it would only keep its textures.
+        let emits = p.on("_UseEmission") || self.switches;
+        let strength = if p.on("_UseEmission") { 1.0 } else { 0.0 };
+        if lite && emits {
             // Lite adds the colour times the map, without their alpha, a blend, a mask texture or a gradient.
             let tex = self.uv_slot(x, "_EmissionMap", "_EmissionMap_UVMode", srgb);
             let scroll = lil_scroll(x, "_EmissionMap_ScrollRotate");
             let tex = tex.map(|s| TextureSlot { scroll, ..s });
             t.emission = Some(Emission {
+                strength,
                 blink: lil_blink(x),
                 ..emission(p.hdr_rgb("_EmissionColor", WHITE), tex)
             });
-        } else if p.on("_UseEmission") {
+        } else if emits {
             let tex = self.liltoon_emission_tex(x);
             let blend = p.f("_EmissionBlend", 1.0);
             let e = Emitted {
@@ -269,6 +295,7 @@ impl Importer<'_> {
             t.emission = Some(Emission {
                 color: e.shown(),
                 tex,
+                strength,
                 main_strength: p.f("_EmissionMainStrength", 0.0),
                 gradient,
                 blink: lil_blink(x),

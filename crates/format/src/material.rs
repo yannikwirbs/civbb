@@ -37,6 +37,8 @@ pub enum MaterialField {
     BaseColor,
     /// Emission colour, linear RGB.
     Emission,
+    /// What the toon emission's colour is multiplied by.
+    EmissionStrength,
     /// Toon shade colour, linear RGB.
     ShadeColor,
     /// Toon rim colour, linear RGB.
@@ -149,6 +151,14 @@ fn still(scroll: &[f32; 2]) -> bool {
     *scroll == [0.0; 2]
 }
 
+fn full() -> f32 {
+    1.0
+}
+
+fn is_full(strength: &f32) -> bool {
+    *strength == 1.0
+}
+
 /// Metallic-roughness PBR.
 #[allow(missing_docs)] // Field names follow glTF 2.0 and are documented there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -239,6 +249,25 @@ pub const MATCAPS: usize = 2;
 pub struct LightClamp {
     pub min: f32,
     pub max: f32,
+    #[serde(default, skip_serializing_if = "Accents::unlit")]
+    pub accents: Accents,
+}
+
+/// How far the clamped light colours what comes on top of the lit surface (ADR 0272), each from 0, shown as it is, to 1,
+/// multiplied by the light: the rim, the matcaps that add or multiply, and the outline.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Accents {
+    pub rim: f32,
+    pub matcap: f32,
+    pub outline: f32,
+}
+
+impl Accents {
+    fn unlit(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// A tangent-space normal map, its perturbation scaled by `scale`.
@@ -259,6 +288,9 @@ pub struct Emission {
     pub color: Vec3,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tex: Option<TextureSlot>,
+    /// Multiplies the colour; 0 is off, for clips to switch on.
+    #[serde(default = "full", skip_serializing_if = "is_full")]
+    pub strength: f32,
     pub main_strength: f32,
     /// Multiplies the colour by its colour times its alpha; sampled at its offset plus its scroll times time, whatever the
     /// surface's UV.

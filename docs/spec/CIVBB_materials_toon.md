@@ -20,6 +20,10 @@ Schema: [`schema/CIVBB_materials_toon.schema.json`](schema/CIVBB_materials_toon.
   offset plus `scroll` times time whatever the surface's UV; and `blink` `{strength, hard, speed, phase}`, which
   multiplies it by `1 + strength * (b - 1)` with `b = sin(time * speed + phase) / 2 + 1 / 2`, rounded when `hard`.
 
+- `light_clamp.accents` `{rim, matcap, outline}` (optional, default 0 each): how far the clamped light colours the rim, the
+  matcaps that add or multiply, and the outline, from 0 (as it is) to 1 (multiplied by it).
+- `emission.strength` (default 1) multiplies the emission's colour; 0 is off, for a clip to switch on.
+
 ## Rules
 
 Every texture index resolves to a readable glTF texture; `uv_set` is 0 or 1; `scroll` is at most 100 in size; at most 2 matcaps.

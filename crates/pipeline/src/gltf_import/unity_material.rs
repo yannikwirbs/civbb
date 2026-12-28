@@ -4,13 +4,13 @@
 //! The extension holds a material as Unity saved it (colours sRGB-encoded, tiling V-up), so shaders missing from the
 //! exporter's project still map. Mappings are approximations of each family's look; parity scores measure them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use civbb_anim::material::to_linear;
 use civbb_format::animator::{Clip, MeshProperty, Target};
 use civbb_format::material::{
-    AlphaMode, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Material, MaterialField, MaterialModel, Normal,
-    Outline, Pbr, Rim, Shade, TextureSlot, Toon, Unlit,
+    Accents, AlphaMode, ColorSpace, Emission, LightClamp, Matcap, MatcapBlend, Material, MaterialField, MaterialModel,
+    Normal, Outline, Pbr, Rim, Shade, TextureSlot, Toon, Unlit,
 };
 use civbb_format::math::Vec3;
 use image::{ExtendedColorType, RgbaImage};
@@ -19,7 +19,7 @@ use serde::Deserialize;
 use super::Importer;
 use super::material::{mtoon0_shade, png, texels};
 use super::tangents::swapped_in;
-use super::unity_clip::{Emitted, bound_hdr};
+use super::unity_clip::{Emitted, bound_hdr, switchers};
 use family::Alpha;
 pub(super) use family::{Family, curve_field, family};
 
@@ -139,7 +139,11 @@ fn plain_toon(base_color: [f32; 4], base_color_tex: Option<TextureSlot>) -> Toon
         shade_tex: base_color_tex,
         shade_shift: 0.0,
         shade_toony: 0.9,
-        light_clamp: Some(LightClamp { min: 0.0, max: 1.0 }),
+        light_clamp: Some(LightClamp {
+            min: 0.0,
+            max: 1.0,
+            accents: Accents::default(),
+        }),
         normal: None,
         emission: None,
         matcaps: Vec::new(),
@@ -168,6 +172,7 @@ fn emission(color: Vec3, tex: Option<TextureSlot>) -> Emission {
     Emission {
         color,
         tex,
+        strength: 1.0,
         main_strength: 0.0,
         gradient: None,
         blink: None,
@@ -214,6 +219,7 @@ impl Importer<'_> {
     /// Replaces every material that carries `X_toon_material` with its family's mapping.
     pub(super) fn unity_materials(&mut self) -> Result<(), String> {
         let doc = self.doc;
+        let switched = self.switched();
         for (i, m) in doc.materials().enumerate() {
             let Some(v) = m.extension_value("X_toon_material") else {
                 continue;
@@ -222,6 +228,7 @@ impl Importer<'_> {
             self.families.resize(self.materials.len(), None);
             self.families[i] = Some(family(&x));
             let name = self.materials[i].name.clone();
+            self.switches = switched.contains(&i);
             self.materials[i] = Material {
                 name,
                 ..self.unity_material(&x)
@@ -244,6 +251,21 @@ impl Importer<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The glTF materials whose emission a clip switches (`_UseEmission`), those of the renderers it names; not those that
+    /// clips swap in.
+    fn switched(&self) -> HashSet<usize> {
+        let doc = self.doc;
+        let Some(animator) = doc.extension_value("X_animator") else {
+            return HashSet::new();
+        };
+        let nodes = switchers(animator, &self.nodes, self.caps.string_len);
+        (doc.nodes())
+            .filter(|n| self.map[n.index()].is_some_and(|i| nodes.contains(&i)))
+            .filter_map(|n| n.mesh())
+            .flat_map(|m| m.primitives().filter_map(|p| p.material().index()).collect::<Vec<_>>())
+            .collect()
     }
 
     /// Gives the Standard materials without `_EMISSION` a black emission texture where `clips` animate the emission of
@@ -581,8 +603,14 @@ impl Importer<'_> {
                 }
                 // Emission is always on: map times colour times strength (`VertexFragment.cginc`).
                 let emission_tex = self.unity_slot(x, "_EmissionMap", srgb);
-                let color = scale(p.rgb("_EmissionColor", BLACK), p.f("_EmissionStrength", 1.0));
-                t.emission = Some(emission(color, emission_tex));
+                let e = Emitted {
+                    color: p.rgb("_EmissionColor", BLACK),
+                    weight: p.f("_EmissionStrength", 1.0),
+                    alpha: false,
+                    tint: [1.0; 3],
+                };
+                self.emits = Some(e);
+                t.emission = Some(emission(e.shown(), emission_tex));
                 if p.f("_MinBrightness", 0.0) != 0.0 {
                     self.warnings.push(
                         "X_toon_material: Toon Standard _MinBrightness (albedo added as emission) dropped".into(),
@@ -606,7 +634,11 @@ impl Importer<'_> {
                 );
                 t.shade_color = base;
                 self.shades = Some([1.0; 3]);
-                t.light_clamp = Some(LightClamp { min: 1.0, max: 1.0 });
+                t.light_clamp = Some(LightClamp {
+                    min: 1.0,
+                    max: 1.0,
+                    accents: Accents::default(),
+                });
                 let tex = self.unity_slot(x, "_ToonShade", srgb);
                 t.matcaps.push(matcap(tex, 1.0, MatcapBlend::Multiply));
                 if x.shader.to_ascii_lowercase().contains("outline") {

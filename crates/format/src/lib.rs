@@ -108,7 +108,11 @@ pub(crate) mod testutil {
                     shade_tex: None,
                     shade_shift: 0.0,
                     shade_toony: 0.9,
-                    light_clamp: Some(LightClamp { min: 0.0, max: 1.0 }),
+                    light_clamp: Some(LightClamp {
+                        min: 0.0,
+                        max: 1.0,
+                        accents: Accents::default(),
+                    }),
                     normal: None,
                     emission: None,
                     matcaps: Vec::new(),

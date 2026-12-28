@@ -1,5 +1,29 @@
 {
   "$defs": {
+    "Accents": {
+      "additionalProperties": false,
+      "description": "How far the clamped light colours what comes on top of the lit surface (ADR 0272), each from 0, shown as it is, to 1,\nmultiplied by the light: the rim, the matcaps that add or multiply, and the outline.",
+      "properties": {
+        "matcap": {
+          "format": "float",
+          "type": "number"
+        },
+        "outline": {
+          "format": "float",
+          "type": "number"
+        },
+        "rim": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rim",
+        "matcap",
+        "outline"
+      ],
+      "type": "object"
+    },
     "Blink": {
       "additionalProperties": false,
       "description": "Emission that blinks: multiplied by `1 + strength * (b - 1)` with `b = sin(time * speed + phase) / 2 + 1 / 2`, rounded\nto 0 or 1 when `hard` (lilToon's `lilCalcBlink`). Time in seconds.",
@@ -95,6 +119,11 @@
           "format": "float",
           "type": "number"
         },
+        "strength": {
+          "description": "Multiplies the colour; 0 is off, for clips to switch on.",
+          "format": "float",
+          "type": "number"
+        },
         "tex": {
           "anyOf": [
             {
@@ -116,6 +145,9 @@
       "additionalProperties": false,
       "description": "The clamped light model: light plus ambient, clamped per channel to `min` and `max`, lights the shade-to-lit\nblend, so with bounds 0 and 1 a lit surface shows its own colour at most. Without it, the light lights the blend\nand the ambient adds on top, times the lit colour.",
       "properties": {
+        "accents": {
+          "$ref": "#/$defs/Accents"
+        },
         "max": {
           "format": "float",
           "type": "number"

@@ -1,5 +1,6 @@
 //! `[HDR]` colours of Unity materials under clips: the values they have once a curve binds them (ADR 0173), and emission
-//! curves under the factors the importer stores with the colour: lilToon's alpha and blend, Poiyomi's strength (ADR 0203).
+//! curves under the factors the importer stores with the colour: lilToon's alpha and blend, Poiyomi's and Toon Standard's
+//! strength (ADR 0203).
 
 use civbb_anim::material::{get, to_linear, to_srgb};
 use civbb_format::animator::{Clip, Curve, Key, MeshProperty, Target};
@@ -16,7 +17,7 @@ use super::material::{aligned, cut, held, material, rests};
 pub(in crate::gltf_import) struct Emitted {
     /// The colour as saved, which the shader gets as linear until a curve binds it.
     pub color: Vec3,
-    /// The factor a curve can animate: lilToon's `_EmissionColor.a`, Poiyomi's `_EmissionStrength`.
+    /// The factor a curve can animate: lilToon's `_EmissionColor.a`, `_EmissionStrength`.
     pub weight: f32,
     /// Whether the weight is the colour's alpha, which Unity writes with the colour: 0 unless a curve animates it.
     pub alpha: bool,
@@ -55,7 +56,7 @@ pub(in crate::gltf_import) fn bound_hdr(x: &XToonMaterial, m: &Material) -> Vec<
 pub(super) fn is_weight(family: Option<Family>, name: &str) -> bool {
     match family {
         Some(Family::LilToon(v)) => name == "_EmissionColor.a" && !v.is_some_and(|v| v.lite),
-        Some(Family::Poiyomi) => name == "_EmissionStrength",
+        Some(Family::Poiyomi | Family::MobileToonStandard) => name == "_EmissionStrength",
         _ => false,
     }
 }

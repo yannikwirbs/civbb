@@ -4,6 +4,7 @@ mod common;
 mod device;
 mod draw;
 mod effects;
+mod features;
 mod forward;
 mod graph;
 mod mirror;

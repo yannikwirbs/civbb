@@ -116,6 +116,29 @@ fn paths(nodes: &[Node], max: usize) -> Vec<Option<String>> {
     paths
 }
 
+/// The nodes whose renderer's `_UseEmission` a clip of `animator` (`X_animator`) animates.
+pub(super) fn switchers(animator: &Value, nodes: &[Node], string_len: usize) -> HashSet<NodeIndex> {
+    let mut names = HashSet::new();
+    for clip in animator["clips"].as_array().into_iter().flatten() {
+        for curve in clip["curves"].as_array().into_iter().flatten() {
+            let binding = &curve["binding"];
+            if binding["property"]["Material"] == "_UseEmission"
+                && let Some(path) = binding["path"].as_str()
+            {
+                names.insert(path);
+            }
+        }
+    }
+    let mut found = HashSet::new();
+    for (i, path) in paths(nodes, string_len).iter().enumerate() {
+        // The first node of a path, as everywhere.
+        if path.as_deref().is_some_and(|p| names.remove(p)) {
+            found.insert(i as NodeIndex);
+        }
+    }
+    found
+}
+
 /// Clips with typed targets, one warning per reason curves were dropped for, and the material values the clips imply
 /// ([`bake`] them).
 pub(super) fn lower(clips: Vec<XClip>, s: &Scope) -> (Vec<Clip>, Vec<String>, Vec<Bake>) {

@@ -388,3 +388,44 @@ fn liltoon_lite_emission_is_its_colour_times_its_map() {
     let clip = json!({"_EmissionColor.r": flat_key(1.0)});
     assert_eq!(shown(&emission_clips(&[x], &[clip]).0, 0), [1.0, 0.0, 0.0]);
 }
+
+/// lilToon's switch: the emission is there for a clip to turn on, off in the material, and its colour stays its own. Without such a
+/// clip nothing is kept of it.
+#[test]
+fn a_clip_switches_liltoons_emission_on() {
+    let off = json!({"shader": "lilToon", "floats": {"_UseEmission": 0}, "colors": {"_EmissionColor": [1, 0.5, 0, 1]}});
+    let on = json!({"shader": "lilToon", "floats": {"_UseEmission": 1}, "colors": {"_EmissionColor": [0, 0, 2, 1]}});
+    let strength = |m: &Material| get(m, MaterialField::EmissionStrength).map(|s| s[0]);
+    let (a, lost) = emission_clips(&[off.clone(), on.clone()], &[json!({"_UseEmission": flat_key(1.0)})]);
+    assert!(lost.is_empty(), "{lost:?}");
+    let m = materials(&a);
+    assert_eq!([strength(m[0]), strength(m[1])], [Some(0.0), Some(1.0)]);
+    assert_eq!([shown(&a, 0), shown(&a, 1)], [[1.0, 0.5, 0.0], [0.0, 0.0, 2.0]]);
+    let switch = a.clips[1].curves.iter().find_map(|c| match c.target {
+        Target::Mesh {
+            mesh: 0,
+            property:
+                MeshProperty::Material {
+                    field: MaterialField::EmissionStrength,
+                    component: 0,
+                    srgb: false,
+                },
+        } => Some(eval(&c.keys, 0.0)),
+        _ => None,
+    });
+    assert_eq!(switch, Some(1.0));
+
+    let (a, _) = emission_clips(&[off, on], &[json!({"_Cutoff": flat_key(1.0)})]);
+    let m = materials(&a);
+    assert_eq!([strength(m[0]), strength(m[1])], [None, Some(1.0)]);
+}
+
+/// Toon Standard's strength is a factor of the stored colour, as Poiyomi's.
+#[test]
+fn toon_standards_emission_strength_is_animated() {
+    let x = json!({"shader": "VRChat/Mobile/Toon Standard", "floats": {"_EmissionStrength": 1.7},
+        "colors": {"_EmissionColor": [1, 0, 0, 1]}});
+    let (a, lost) = emission_clips(&[x], &[json!({"_EmissionStrength": flat_key(0.5)})]);
+    assert!(lost.is_empty(), "{lost:?}");
+    assert_eq!(shown(&a, 0), [0.5, 0.0, 0.0]);
+}

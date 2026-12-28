@@ -106,7 +106,7 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
     let mut rim_shade_ramp = [0.0, 1.0, 1.0, 0.0];
     // Matcap tint; its emission weight in w.
     let mut matcap = [1.0, 1.0, 1.0, 0.0];
-    // The clamped light's bounds.
+    // The clamped light's bounds, and how far it colours the rim and the matcaps; the outline's part is `shade_mix`'s w.
     let mut light = [0.0, 1.0, 0.0, 0.0];
     // Shadow strength, main strength, and 1 to keep the shadow below the lit colour (`Toon::shade`).
     let mut shade_mix = [1.0, 0.0, 0.0, 0.0];
@@ -148,11 +148,12 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
             let emission = t.emission.unwrap_or(Emission {
                 color: [0.0; 3],
                 tex: None,
+                strength: 1.0,
                 main_strength: 0.0,
                 gradient: None,
                 blink: None,
             });
-            emissive = emission.color;
+            emissive = emission.color.map(|c| c * emission.strength);
             if let Some(b) = emission.blink {
                 blink = [b.strength, if b.hard { 1.0 } else { 0.0 }, b.speed, b.phase];
             }
@@ -227,7 +228,8 @@ pub fn pack(m: &Material, textures: &[u32]) -> [u32; MATERIAL_WORDS] {
             }
             matcap = [first.color[0], first.color[1], first.color[2], first.emission];
             if let Some(c) = t.light_clamp {
-                light = [c.min, c.max, 0.0, 0.0];
+                light = [c.min, c.max, c.accents.rim, c.accents.matcap];
+                shade_mix[3] = c.accents.outline;
             }
         }
         MaterialModel::Unlit(u) => {

@@ -109,6 +109,7 @@ pub fn import(
         bound_hdr: Vec::new(),
         emitted: Vec::new(),
         emits: None,
+        switches: false,
         shaded: Vec::new(),
         shades: None,
         default_material: None,
@@ -382,6 +383,8 @@ pub(crate) struct Importer<'a> {
     emitted: Vec<Option<unity_clip::Emitted>>,
     /// That of the material being imported.
     emits: Option<unity_clip::Emitted>,
+    /// Whether a clip switches the emission of the material being imported.
+    switches: bool,
     /// Each material's shade, times its lit colour, linear (ADR 0241); missing or `None` where it has nothing of
     /// `_Color`, or has it in a texture.
     shaded: Vec<Option<Vec3>>,
