@@ -94,3 +94,4 @@ Read by the coordinator of a sprint.
 - Two commits of the coordinator, two briefs and the draft of a third fit; reviewing four branches after that took the context past 250 k tokens: hand out what is ready, then stop reading (session 98).
 - A red test in a gate beside builds: read the assertion, then `cargo nextest run --workspace --stress-count 25 -E 'test(=<name>)'`, each test in a process of its own at the same time; two in one run took 5 minutes (session 98).
 - A mutation check that a brief asks for has to be able to fail: mine for #349 broke a file that both sides of the comparison compile. Name the test that would go red, not only the line to take out (session 100).
+- Code spelled out in a brief gets copied as it is: the planner measures its cost too, not only its results. A search through 86 ranges for every letter was right for all letters and 13 times too slow for Cyrillic (#359).
