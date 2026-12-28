@@ -526,6 +526,14 @@ sealed class Check
                 || i.Arguments.Length == 2 && s.Parameters[1].Type.Name == "Base64FormattingOptions"
                     && i.Arguments[1].Value.ConstantValue is { HasValue: true, Value: 0 })) return; // without line breaks
         if (s.ContainingType.ToDisplayString() == "System.Math") return; // double, found above
+        if (c.Member(s) != null) return;
+        if (Compiler.ArrayCopy(s))
+        {
+            var arrays = i.Arguments.Where(a => a.Parameter.Type.SpecialType == SpecialType.System_Array).Select(Compiler.CopiedArray).ToArray();
+            if (arrays[0] == null || !SymbolEqualityComparer.Default.Equals(arrays[0], arrays[1]))
+                No(i.Syntax, "System.Array.Copy between arrays of different types");
+            return;
+        }
         No(i.Syntax, s.ContainingType.ToDisplayString() + "." + s.Name);
     }
 }

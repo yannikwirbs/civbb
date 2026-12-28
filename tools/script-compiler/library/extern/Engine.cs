@@ -129,6 +129,8 @@ namespace UnityEngine
     public static class Debug
     {
         public static void Log(string message) => Host.Log(message);
+        // The context is any object, not only an Object, so that a script can be it.
+        public static void Log(object message, object context) => Log(message);
         public static void Log(object message) => Host.Log(message == null ? "Null" : message.ToString());
         public static void Log(long message) => Host.Log(message.ToString());
         public static void Log(ulong message) => Host.Log(message.ToString());
@@ -136,6 +138,7 @@ namespace UnityEngine
         public static void Log(char message) => Host.Log(message.ToString());
         public static void Log(float message) => Host.Log(message.ToString());
         public static void LogWarning(string message) => Host.Log(message);
+        public static void LogWarning(object message, object context) => LogWarning(message);
         public static void LogWarning(object message) => Host.Log(message == null ? "Null" : message.ToString());
         public static void LogWarning(long message) => Host.Log(message.ToString());
         public static void LogWarning(ulong message) => Host.Log(message.ToString());
@@ -143,6 +146,7 @@ namespace UnityEngine
         public static void LogWarning(char message) => Host.Log(message.ToString());
         public static void LogWarning(float message) => Host.Log(message.ToString());
         public static void LogError(string message) => Host.Log(message);
+        public static void LogError(object message, object context) => LogError(message);
         public static void LogError(object message) => Host.Log(message == null ? "Null" : message.ToString());
         public static void LogError(long message) => Host.Log(message.ToString());
         public static void LogError(ulong message) => Host.Log(message.ToString());

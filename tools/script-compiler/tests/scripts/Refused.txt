@@ -107,7 +107,10 @@ public class A : UdonSharpBehaviour
         s = `string.Format("{0}", new object[0]); //! an array for string.Format
         s = $"`{x,5}"; //! alignment
         s = $"{`x:P}"; //! format "P"
-        s = `s.Trim(); //! string.Trim
+        s = `s.ToLower(); //! string.ToLower
+        s = `s.Trim('a'); //! string.Trim
+        `Array.Copy(new int[1], new long[1], 1); //! System.Array.Copy between arrays of different types
+        `Array.Copy(new string[1], 0, new object[1], 0, 1); //! System.Array.Copy between arrays of different types
         f = `a.GetHashCode(); //! object.GetHashCode
         c = `t.Equals(t); //! Object.Equals
         c = `t == gameObject; //! comparing Transform with GameObject

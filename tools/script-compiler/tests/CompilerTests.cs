@@ -208,6 +208,38 @@ public class CompilerTests
         }
     }
 
+    // What .NET throws in a function of string or in Array.Copy.
+    [Theory]
+    [InlineData("s.Substring(4);", "string: index out of range")]
+    [InlineData("s.Substring(-1);", "string: index out of range")]
+    [InlineData("s.Substring(1, 3);", "string: index out of range")]
+    [InlineData("s.IndexOf('a', 4);", "string: index out of range")]
+    [InlineData("s.IndexOf(\"a\", -1);", "string: index out of range")]
+    [InlineData("s.Remove(4);", "string: index out of range")]
+    [InlineData("s.Remove(2, 2);", "string: index out of range")]
+    [InlineData("s.Insert(4, \"\");", "string: index out of range")]
+    [InlineData("s.Contains(none);", "string: null reference")]
+    [InlineData("s.IndexOf(none);", "string: null reference")]
+    [InlineData("s.StartsWith(none);", "string: null reference")]
+    [InlineData("s.Insert(0, none);", "string: null reference")]
+    [InlineData("s.Replace(none, s);", "string: null reference")]
+    [InlineData("s.Replace(\"\", s);", "string.Replace: empty old value")]
+    [InlineData("string.Join(s, (string[])null);", "string.Join: null reference")]
+    [InlineData("none.Trim();", "A.cs:6: null reference")]
+    [InlineData("Array.Copy(a, b, 4);", "A.cs:6: index out of range")]
+    [InlineData("Array.Copy(a, b, -1);", "A.cs:6: index out of range")]
+    [InlineData("Array.Copy(a, 2, b, 0, 2);", "A.cs:6: index out of range")]
+    [InlineData("Array.Copy(a, 0, b, 2, 2);", "A.cs:6: index out of range")]
+    [InlineData("Array.Copy(a, -1, b, 0, 1);", "A.cs:6: index out of range")]
+    [InlineData("Array.Copy(a, 0, b, int.MaxValue, 1);", "A.cs:6: index out of range")]
+    [InlineData("Array.Copy(a, gone, 0);", "A.cs:6: null reference")]
+    public void a_function_that_cannot_do_it_ends_the_actor(string code, string what)
+    {
+        using var m = Run("int[] a = new int[3], b = new int[3], gone; string s = \"abc\", none;\npublic void Start() {\n" + code + "\nDebug.Log(\"after\"); }");
+        Assert.ThrowsAny<Wasmtime.WasmtimeException>(m.Start);
+        Assert.Equal(new[] { what }, m.Scene.Logs);
+    }
+
     // The compiler of C# says it: a member of VRChat that isn't built is not declared.
     [Fact]
     public void a_member_of_a_player_that_is_not_built_is_an_error_with_a_place()

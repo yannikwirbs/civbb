@@ -42,6 +42,14 @@ sealed partial class Body
             return;
         }
         if (owner.SpecialType == SpecialType.System_String && s.Name == "Format") { StringFormat(i); return; }
+        if (c.Member(s) is { } member)
+        {
+            if (i.Instance != null) f.Get(Address(i.Instance));
+            foreach (var a in i.Arguments) Expr(a.Value);
+            f.Call(c.Use(member).Func);
+            return;
+        }
+        if (Compiler.ArrayCopy(s)) { ArrayCopy(i); return; }
         if (s.Name == "ToString" && i.Instance != null)
         {
             var t = i.Instance.Type;
@@ -52,6 +60,23 @@ sealed partial class Body
             return;
         }
         throw Fail(i, name + "." + s.Name);
+    }
+
+    // library/runtime/Arrays.cs; Check has seen that both arrays are of one type.
+    void ArrayCopy(IInvocationOperation i)
+    {
+        var at = Compiler.CopiedArray(i.Arguments[0]);
+        foreach (var a in i.Arguments)
+        {
+            if (a.Parameter.Type.SpecialType == SpecialType.System_Int32) { Expr(a.Value); continue; }
+            f.Get(Address(a.Value is IConversionOperation up ? up.Operand : a.Value));
+        }
+        f.I32(c.Types.Size(at.ElementType));
+        f.Call(c.Runtime("Arrays", i.Arguments.Length == 3 ? "CopyFirst" : "Copy"));
+        f.Op(0x45);
+        Open(0x04);
+        Trap(i, "index out of range");
+        End();
     }
 
     // library/runtime/Base64.cs; where .NET throws, the module ends.
@@ -313,4 +338,33 @@ sealed partial class Body
         }
         f.Call(c.Use(s).Func);
     }
+}
+
+sealed partial class Compiler
+{
+    // The method of library/runtime that does what a method of one of .NET's types does: of the same name and
+    // parameter types, an instance's value as the first. Null when there is none.
+    internal IMethodSymbol Member(IMethodSymbol m)
+    {
+        var type = m.ContainingType.SpecialType switch
+        {
+            SpecialType.System_String => "StringMembers",
+            SpecialType.System_Single => "Floats",
+            _ => null
+        };
+        if (type == null) return null;
+        var want = m.Parameters.Select(p => p.Type);
+        if (!m.IsStatic) want = want.Prepend(m.ContainingType);
+        return comp.GetTypeByMetadataName("Civbb.Runtime." + type).GetMembers(m.Name).OfType<IMethodSymbol>()
+            .FirstOrDefault(x => x.DeclaredAccessibility == Accessibility.Public
+                && x.Parameters.Select(p => p.Type).SequenceEqual(want, SymbolEqualityComparer.Default));
+    }
+
+    // Array.Copy(from, to, count) or (from, fromIndex, to, toIndex, count) with int indices.
+    internal static bool ArrayCopy(IMethodSymbol m) => m.ContainingType.SpecialType == SpecialType.System_Array && m.Name == "Copy"
+        && m.Parameters.Length is 3 or 5 && m.Parameters.All(p => p.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Array);
+
+    // The type an argument of Array.Copy has before it becomes a System.Array, or null.
+    internal static IArrayTypeSymbol CopiedArray(IArgumentOperation a) =>
+        (a.Value is IConversionOperation up ? up.Operand : a.Value).Type as IArrayTypeSymbol is { Rank: 1 } t ? t : null;
 }

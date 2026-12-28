@@ -975,6 +975,7 @@ Internal deps: none
 - `docs/adr/0298-a-worlds-scripts-between-players.md`: 0298: A world's scripts between players
 - `docs/adr/0299-what-scripts-see-of-players.md`: 0299: What scripts see of players
 - `docs/adr/0300-delayed-events-queue-in-the-module.md`: 0300. Delayed script events wait in a queue the module keeps
+- `docs/adr/0302-string-functions-compare-by-code-unit.md`: 0302. String functions compare by code unit
 - `docs/adr/0303-holding-a-worlds-objects.md`: 0303: Holding a world's objects
 - `docs/adr/0304-planners-read-the-coordinator-does-not.md`: 0304: Planners read for a sprint, the coordinator does not
 - `docs/adr/README.md`: Architecture decision records
