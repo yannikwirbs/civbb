@@ -952,6 +952,7 @@ Internal deps: none
 - `docs/adr/0293-pressing-what-a-worlds-script-can-be-pressed.md`: 0293: Pressing what a world's script can be pressed
 - `docs/adr/0294-a-world-carries-what-its-scripts-may-name.md`: 0294: A world carries what its scripts may name: components, their start values and assets
 - `docs/adr/0295-players-owners-and-synced-fields-in-world-scripts.md`: 0295: Players, owners and synced fields in world scripts
+- `docs/adr/0297-synced-fields-as-bytes-and-who-hears-of-an-owner.md`: 0297: Synced fields as bytes, and who hears of a new owner
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
