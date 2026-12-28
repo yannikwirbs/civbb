@@ -20,6 +20,7 @@ public class Members : UdonSharpBehaviour
             byte[] part = new byte[n];
             for (int i = 0; i < n; i++) part[i] = data[i];
             string text = Convert.ToBase64String(part);
+            Debug.Log(Convert.ToBase64String(part, Base64FormattingOptions.None) == text);
             Debug.Log(n + " " + text);
             Show(Convert.FromBase64String(text));
         }

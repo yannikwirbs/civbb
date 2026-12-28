@@ -119,6 +119,7 @@ public class A : UdonSharpBehaviour
         Component found = `GetComponent(typeof(B)); //! GetComponent(typeof) of a script without a cast to it
         bool same = `"a".Equals("A", StringComparison.OrdinalIgnoreCase); //! string.Equals
         string part = `Convert.ToBase64String(new byte[3], 0, 3); //! System.Convert.ToBase64String
+        string lines = `Convert.ToBase64String(new byte[3], Base64FormattingOptions.InsertLineBreaks); //! System.Convert.ToBase64String
         f = a[`^1]; //! index or range
     }
     void Untyped(object o, string[] names, Transform t, Mask m)

@@ -522,7 +522,9 @@ sealed class Check
         if (type == SpecialType.System_String && s.Name == "Equals"
             && s.Parameters.All(p => p.Type.SpecialType == SpecialType.System_String)) return;
         if (s.ContainingType.ToDisplayString() == "System.Convert" && s.Name is "ToBase64String" or "FromBase64String"
-            && s.Parameters.Length == 1) return;
+            && (s.Parameters.Length == 1
+                || i.Arguments.Length == 2 && s.Parameters[1].Type.Name == "Base64FormattingOptions"
+                    && i.Arguments[1].Value.ConstantValue is { HasValue: true, Value: 0 })) return; // without line breaks
         if (s.ContainingType.ToDisplayString() == "System.Math") return; // double, found above
         No(i.Syntax, s.ContainingType.ToDisplayString() + "." + s.Name);
     }
