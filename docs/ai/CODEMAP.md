@@ -943,6 +943,7 @@ Internal deps: none
 - `docs/adr/0290-events-in-world-scripts.md`: 0290: Events in world scripts: what a player does to an object, and events by name
 - `docs/adr/0291-components-and-assets-in-world-scripts.md`: 0291: Components and assets in world scripts: one table of properties, assets with numbers of their own
 - `docs/adr/0292-world-export-takes-scripts-along.md`: 0292: The world export takes the scene's UdonSharp scripts along
+- `docs/adr/0294-a-world-carries-what-its-scripts-may-name.md`: 0294: A world carries what its scripts may name: components, their start values and assets
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
