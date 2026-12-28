@@ -224,6 +224,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
 - `tests/scripts.rs`: A world's scripts in the client (ADR 0281).
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
+- `tests/shared.rs`: What a world's scripts share between two clients on a real node (ADR 0298).
 - `tests/shown.rs`: What a world's scripts change on renderers, materials, meshes, blendshapes and colliders, as the client shows it
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening

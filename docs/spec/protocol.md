@@ -265,8 +265,8 @@ the table and doesn't know the module.
 - `World` of a client names its module by the BLAKE3 hash of its bytes: after every `Joined`, once the module is loaded. The first in the instance decides
   which one is shared until nobody who shares it is left; then nothing of the table stays. The node answers with `Owners`, as many as it takes, then
   `World`, then `States`. Without `shared` the client gets nothing more, and what it asks for is dropped, as is what a client asks for that sent no `World`.
-- The master is who shared the world first of those still there, and owns what is in no `Owners`. `World` is sent again when it changes. When a player leaves,
-  its objects are the master's; that is not told.
+- The master is who shared the world first of those still there, and owns what is in no `Owners`. `World` is sent again when it changes. When a player leaves
+  or names another module, its objects are the master's, and all are told so in `Owners`.
 - `Own` gives an object, whoever has it, to a player who shares the world. All who share it are told, who asked too. If the player doesn't share it, or
   the table is full (4,096 objects), nothing changes and who asked is told the owner.
 - `State` counts from the owner of its object, if the table has room (4,096 states, 1 MiB together): the others are told. Anybody else is told the owner, and the

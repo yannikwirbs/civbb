@@ -28,6 +28,7 @@ mod remote;
 mod safety;
 mod scripts;
 mod settings;
+mod shared;
 mod shown;
 mod spawn;
 mod stall;

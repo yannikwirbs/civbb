@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use civbb_protocol::PlayerId;
-use civbb_protocol::script::{Owner, SOMEBODY, Script, State};
+use civbb_protocol::script::{Owner, Script, State};
 
 /// The owners and the states a client believes in: the node's own limits, as it is not trusted.
 const ENTRIES: usize = 4096;
@@ -17,7 +17,7 @@ const CALLS: usize = 1024;
 pub struct Answer {
     /// Whether the instance has that module; if not, the scripts run for this player alone.
     pub shared: bool,
-    /// Who owns what nobody took, or [`SOMEBODY`].
+    /// Who owns what nobody took, or [`SOMEBODY`](civbb_protocol::script::SOMEBODY).
     pub master: PlayerId,
 }
 
@@ -54,7 +54,7 @@ impl Shared {
         self.answer
     }
 
-    /// Whose the object is, the master's if nobody took it; [`SOMEBODY`] is a player this one isn't told of.
+    /// Whose the object is, the master's if nobody took it; [`SOMEBODY`](civbb_protocol::script::SOMEBODY) is a player this one isn't told of.
     pub fn owner(&self, object: u32) -> Option<PlayerId> {
         self.owners
             .get(&object)
@@ -99,8 +99,9 @@ impl Shared {
     pub(super) fn world(&mut self, now: Answer) {
         match self.answer.replace(now) {
             None => self.fresh = true,
-            // A master ends by leaving the world: what it was named as the owner of goes to the next.
-            Some(before) if before.master != now.master && before.master != SOMEBODY => self.leave(before.master),
+            // A master ends by leaving the world: what it was named as the owner of goes to the next. Of a master who is
+            // somebody that may be too much; the node says so again when this client writes to such an object.
+            Some(before) if before.master != now.master => self.leave(before.master),
             Some(_) => {}
         }
     }
@@ -148,6 +149,8 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
+    use civbb_protocol::script::SOMEBODY;
+
     use super::*;
 
     const ANN: PlayerId = PlayerId(1);
@@ -209,9 +212,10 @@ mod tests {
         assert_eq!(shared.take().owners, [(3, None)]);
         shared.world(answer(SOMEBODY));
         assert_eq!(shared.take().owners, [(4, None)]);
+        assert_eq!(shared.owner(4), Some(SOMEBODY));
         shared.world(answer(BEN));
-        assert_eq!(shared.take(), News::default());
-        assert_eq!((shared.owner(4), shared.owner(5)), (Some(BEN), Some(SOMEBODY)));
+        assert_eq!(shared.take().owners, [(5, None)]);
+        assert_eq!((shared.owner(4), shared.owner(5)), (Some(BEN), Some(BEN)));
     }
 
     #[test]
