@@ -17,7 +17,7 @@ dotnet tools/script-compiler/bin/Debug/net6.0/script-compiler.dll world.json Scr
 
 `object` is the number of a GameObject in the world, `script` the index of an instance in this list; structs are objects
 of their fields, enums numbers, chars strings of one character. Errors go to stderr as `file(line,col): error: what`, all
-of one run, and the exit code is 1.
+of one run, and the exit code is 1. Fields of type `object` or `object[]` are not in it (ADR 0287).
 
 Text (ADR 0282): floats print as Unity's Mono prints them (7 significant digits), format strings must be constant, and the
 culture is the invariant one.
