@@ -163,6 +163,7 @@ namespace UnityEngine
         public static void PlayOneShot(Object h, Object clip, float volume) => Call("play_one_shot", h.handle, Id(clip), volume);
         public static void PlayAt(Object clip, Vector3 p, float volume) => Call("play_at", Id(clip), p.x, p.y, p.z, volume);
         public static void RenderProbe(Object h) => Call("render_probe", h.handle);
+        public static void Drop(Object h) => Call("drop", h.handle);
 
         static readonly Dictionary<int, VRCPlayerApi> players = new Dictionary<int, VRCPlayerApi>();
 

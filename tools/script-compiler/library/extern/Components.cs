@@ -10,6 +10,7 @@ namespace Civbb.Library
         public const int Mode = 7, RefreshMode = 8, TimeSlicingMode = 9, Radius = 10;
         public const int Velocity = 11, AngularVelocity = 12, Center = 13, Size = 14;
         public const int SharedMaterial = 15, SharedMesh = 16, Clip = 17, Text = 18;
+        public const int Pickupable = 19, DisallowTheft = 20, InteractionText = 21, UseText = 22, Holder = 23, Hand = 24;
     }
 }
 
@@ -178,6 +179,52 @@ namespace UnityEngine
     {
         public static int PropertyToID(string name) => Host.NameId(name);
     }
+}
+
+// What a hand can take (ADR 0303). Who holds it is the host's to say.
+namespace VRC.SDKBase
+{
+    using Civbb.Library;
+    using UnityEngine;
+
+    [Kinds(0b100000000000)]
+    public class VRC_Pickup : Component
+    {
+        public enum PickupHand { None, Left, Right }
+
+        public bool pickupable
+        {
+            get => Host.GetNumber(this, Property.Pickupable) != 0f;
+            set => Host.SetNumber(this, Property.Pickupable, value ? 1f : 0f);
+        }
+        public bool DisallowTheft
+        {
+            get => Host.GetNumber(this, Property.DisallowTheft) != 0f;
+            set => Host.SetNumber(this, Property.DisallowTheft, value ? 1f : 0f);
+        }
+        public string InteractionText { get => Host.GetText(this, Property.InteractionText); set => Host.SetText(this, Property.InteractionText, value); }
+        public string UseText { get => Host.GetText(this, Property.UseText); set => Host.SetText(this, Property.UseText, value); }
+        public bool IsHeld => Host.GetNumber(this, Property.Holder) != 0f;
+        // Null if nobody holds it.
+        public VRCPlayerApi currentPlayer => VRCPlayerApi.GetPlayerById((int)Host.GetNumber(this, Property.Holder));
+        public PickupHand currentHand => (PickupHand)(int)Host.GetNumber(this, Property.Hand);
+
+        public void Drop() => Host.Drop(this);
+
+        // Only if that player holds it.
+        public void Drop(VRCPlayerApi player)
+        {
+            if (player != null && Host.GetNumber(this, Property.Holder) == player.playerId) Host.Drop(this);
+        }
+    }
+}
+
+namespace VRC.SDK3.Components
+{
+    using Civbb.Library;
+
+    [Kinds(0b100000000000)]
+    public class VRCPickup : VRC.SDKBase.VRC_Pickup { }
 }
 
 namespace UnityEngine.UI

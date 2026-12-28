@@ -98,6 +98,7 @@ namespace UnityEngine
         [Import("play_one_shot")] public static extern void PlayOneShot(Object h, Object clip, float volume);
         [Import("play_at")] public static extern void PlayAt(Object clip, Vector3 position, float volume);
         [Import("render_probe")] public static extern void RenderProbe(Object h);
+        [Import("drop")] public static extern void Drop(Object h);
         [Import("player_count")] public static extern int PlayerCount();
         [Import("player_at")] public static extern VRCPlayerApi PlayerAt(int n);
         [Import("player_number")] public static extern float PlayerNumber(VRCPlayerApi p, int what);

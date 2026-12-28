@@ -1,0 +1,3 @@
+{"scripts": [
+    {"class": "Pickups", "object": 6, "fields": {"pickup": {"object": 6}, "sdk": {"object": 6}, "other": {"object": 4}}}
+]}

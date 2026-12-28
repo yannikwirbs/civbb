@@ -74,12 +74,32 @@ public class ScriptTests
         return output.Wasm;
     }
 
+    // Who holds object 6, and with which hand, in each frame of Pickups.
+    static readonly (int Player, int Hand)[] Held = { (0, 0), (2, 2), (1, 1), (2, 1), (0, 0) };
+
+    // Both sides of the comparison run the library, so what `Drop` asks of the host is counted here.
+    [Fact]
+    public void drop_reaches_the_host_only_for_who_holds()
+    {
+        using var module = new ModuleRun(Build("Pickups"));
+        module.Start();
+        Play(module.Scene, module.PlayerEvent, module.Event, module.Update, i => module.Scene.Hold(6, Held[i].Player, Held[i].Hand));
+        // Two for every OnPickupUseDown, one a frame; with a player, one for player 2 and one for player 1.
+        Assert.Equal(2 * Frames + 2, module.Scene.Trace.Count(line => line == "drop 6"));
+    }
+
     [Theory, MemberData(nameof(Names))]
     public void scripts_equal_dotnet(string name)
     {
         var (files, world) = Read(name);
-        // In Enabling an object is also switched from outside the scripts, which only the next update can see.
-        Action<int> Outside(Scene scene) => name == "Enabling" ? i => scene.Call("set_active", new object[] { 6, i % 2 }) : null;
+        // In Enabling an object is also switched from outside the scripts, which only the next update can see. In
+        // Pickups hands take and let go.
+        Action<int> Outside(Scene scene) => name switch
+        {
+            "Enabling" => i => scene.Call("set_active", new object[] { 6, i % 2 }),
+            "Pickups" => i => scene.Hold(6, Held[i].Player, Held[i].Hand),
+            _ => null
+        };
         var managed = new ManagedRun(files, world);
         managed.Start();
         Play(managed.Scene, managed.PlayerEvent, managed.Event, managed.Update, Outside(managed.Scene));

@@ -10,7 +10,7 @@ public sealed partial class Scene
 
     readonly Dictionary<int, Node> nodes = new();
     // the kinds of ADR 0291 each object has
-    static readonly Dictionary<int, int> Kinds = new() { [2] = 0b101, [3] = 0b10, [4] = 0b11111000, [5] = 0b1100000000, [6] = 0b10000000000 };
+    static readonly Dictionary<int, int> Kinds = new() { [2] = 0b101, [3] = 0b10, [4] = 0b11111000, [5] = 0b1100000000, [6] = 0b110000000000 };
     // the kind of each asset, as asset_kind numbers them: material, mesh, texture, clip
     static readonly Dictionary<int, int> AssetKinds = new() { [0x40000001] = 1, [0x40000002] = 2, [0x40000003] = 3, [0x40000004] = 4 };
     // by (object or material, property or name), what has been written
@@ -36,6 +36,13 @@ public sealed partial class Scene
     }
 
     public void NextFrame() => frame++;
+
+    // What a hand does, from outside the scripts.
+    public void Hold(int h, int player, int hand)
+    {
+        numbers[(h, 23)] = player;
+        numbers[(h, 24)] = hand;
+    }
 
     static object[] V(Vector3 v) => new object[] { v.X, v.Y, v.Z };
     static object[] Q(Quaternion q) => new object[] { q.X, q.Y, q.Z, q.W };
@@ -66,7 +73,7 @@ public sealed partial class Scene
     public string Text(int h, int property) => texts.GetValueOrDefault((h, property), "");
 
     // The defaults of ADR 0291's table that are not 0.
-    static float Number(int property) => property is 0 or 1 or 4 or 5 ? 1f : property == 10 ? 0.5f : 0f;
+    static float Number(int property) => property is 0 or 1 or 4 or 5 or 19 ? 1f : property == 10 ? 0.5f : 0f;
 
     // What goes to no object of the scene: assets, names and material values.
     object[] Other(string name, object[] a)
@@ -107,7 +114,7 @@ public sealed partial class Scene
             case "set_text": texts[(h, At())] = (string)a[2]; return None;
             case "blend_shape": return One(shapes.GetValueOrDefault((h, At())));
             case "set_blend_shape": shapes[(h, At())] = (float)a[2]; return None;
-            case "play": case "stop": case "play_one_shot": case "render_probe": return None;
+            case "play": case "stop": case "play_one_shot": case "render_probe": case "drop": return None;
         }
         return null;
     }
@@ -115,7 +122,7 @@ public sealed partial class Scene
     // One import of api.txt; text arrives as a string.
     public object[] Call(string name, object[] a)
     {
-        if (name is "log" or "play" || new[] { "set_", "play_", "stop", "render_", "pulse", "send", "request_state" }.Any(name.StartsWith)) Trace.Add(name + " " + string.Join(" ", a.Select(Show)));
+        if (name is "log" or "play" or "drop" || new[] { "set_", "play_", "stop", "render_", "pulse", "send", "request_state" }.Any(name.StartsWith)) Trace.Add(name + " " + string.Join(" ", a.Select(Show)));
         if (name.StartsWith("math_"))
         {
             double x = (double)a[0], y = a.Length > 1 ? (double)a[1] : 0;

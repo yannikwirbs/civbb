@@ -140,9 +140,4 @@ namespace VRC.SDKBase
         public static bool IsValid(Object obj) => obj != null;
         public static bool IsValid(UdonSharp.UdonSharpBehaviour obj) => obj != null;
     }
-
-    public static class VRC_Pickup
-    {
-        public enum PickupHand { None, Left, Right }
-    }
 }
