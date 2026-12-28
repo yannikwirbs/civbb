@@ -107,10 +107,13 @@ public class A : UdonSharpBehaviour
         s = `string.Format("{0}", new object[0]); //! an array for string.Format
         s = $"`{x,5}"; //! alignment
         s = $"{`x:P}"; //! format "P"
-        s = `s.ToLower(); //! string.ToLower
+        s = `s.ToUpper(); //! string.ToUpper
         s = `s.Trim('a'); //! string.Trim
         `Array.Copy(new int[1], new long[1], 1); //! System.Array.Copy between arrays of different types
         `Array.Copy(new string[1], 0, new object[1], 0, 1); //! System.Array.Copy between arrays of different types
+        `a.CopyTo(new long[1], 0); //! System.Array.CopyTo between arrays of different types
+        f = `Array.IndexOf(new float[1], 1f); //! System.Array.IndexOf in an array of float
+        f = `Array.IndexOf(new Vector3[1], Vector3.zero); //! System.Array.IndexOf in an array of UnityEngine.Vector3
         f = `a.GetHashCode(); //! object.GetHashCode
         c = `t.Equals(t); //! Object.Equals
         c = `t == gameObject; //! comparing Transform with GameObject
@@ -120,7 +123,6 @@ public class A : UdonSharpBehaviour
         `GetComponent<Material>(); //! GetComponent of an engine type
         `GetComponent(typeof(Material)); //! GetComponent of an engine type
         Component found = `GetComponent(typeof(B)); //! GetComponent(typeof) of a script without a cast to it
-        bool same = `"a".Equals("A", StringComparison.OrdinalIgnoreCase); //! string.Equals
         string part = `Convert.ToBase64String(new byte[3], 0, 3); //! System.Convert.ToBase64String
         string lines = `Convert.ToBase64String(new byte[3], Base64FormattingOptions.InsertLineBreaks); //! System.Convert.ToBase64String
         f = a[`^1]; //! index or range

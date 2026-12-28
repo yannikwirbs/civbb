@@ -34,7 +34,8 @@ sealed partial class Body
         if (c.IsCompiled(s)) { Own(i); return; }
         if (name == "System.Math") { MathCall(i); return; }
         if (name == "System.Convert" && s.Name is "ToBase64String" or "FromBase64String") { Base64(i); return; }
-        if (owner.SpecialType == SpecialType.System_String && s.Name == "Equals")
+        if (owner.SpecialType == SpecialType.System_String && s.Name == "Equals"
+            && s.Parameters.All(p => p.Type.SpecialType == SpecialType.System_String))
         {
             if (i.Instance != null) f.Get(Address(i.Instance));
             foreach (var a in i.Arguments) Expr(a.Value);
@@ -50,6 +51,7 @@ sealed partial class Body
             return;
         }
         if (Compiler.ArrayCopy(s)) { ArrayCopy(i); return; }
+        if (Compiler.ArraySearch(s)) { ArraySearch(i); return; }
         if (s.Name == "ToString" && i.Instance != null)
         {
             var t = i.Instance.Type;
@@ -65,18 +67,46 @@ sealed partial class Body
     // library/runtime/Arrays.cs; Check has seen that both arrays are of one type.
     void ArrayCopy(IInvocationOperation i)
     {
-        var at = Compiler.CopiedArray(i.Arguments[0]);
-        foreach (var a in i.Arguments)
+        var s = i.TargetMethod;
+        var at = Compiler.CopiedArray(s.Name == "CopyTo" ? i.Instance : i.Arguments[0].Value);
+        if (s.Name == "CopyTo")
         {
-            if (a.Parameter.Type.SpecialType == SpecialType.System_Int32) { Expr(a.Value); continue; }
-            f.Get(Address(a.Value is IConversionOperation up ? up.Operand : a.Value));
+            int from = Address(Compiler.Unconverted(i.Instance));
+            f.Get(from); f.I32(0);
+            f.Get(Address(Compiler.Unconverted(i.Arguments[0].Value)));
+            Expr(i.Arguments[1].Value);
+            f.Get(from); f.Load32(4);
         }
+        else
+            foreach (var a in i.Arguments)
+            {
+                if (a.Parameter.Type.SpecialType == SpecialType.System_Int32) { Expr(a.Value); continue; }
+                f.Get(Address(Compiler.Unconverted(a.Value)));
+            }
         f.I32(c.Types.Size(at.ElementType));
-        f.Call(c.Runtime("Arrays", i.Arguments.Length == 3 ? "CopyFirst" : "Copy"));
+        f.Call(c.Runtime("Arrays", s.Name != "CopyTo" && i.Arguments.Length == 3 ? "CopyFirst" : "Copy"));
         f.Op(0x45);
         Open(0x04);
         Trap(i, "index out of range");
         End();
+    }
+
+    // Array.IndexOf; Check has seen that the elements can be compared.
+    void ArraySearch(IInvocationOperation i)
+    {
+        var type = i.TargetMethod.TypeArguments[0];
+        var args = i.Arguments;
+        int array = Address(args[0].Value), start = f.Local(V.I32);
+        f.Get(array);
+        Expr(args[1].Value);
+        if (args.Length > 2) Expr(args[2].Value);
+        else f.I32(0);
+        f.Tee(start);
+        if (args.Length > 3) Expr(args[3].Value);
+        else { f.Get(array); f.Load32(4); f.Get(start); f.Op(0x6B); }
+        bool text = type.SpecialType == SpecialType.System_String;
+        if (!text) f.I32(c.Types.Size(type));
+        f.Call(c.Runtime("Arrays", text ? "IndexOfText" : "IndexOf"));
     }
 
     // library/runtime/Base64.cs; where .NET throws, the module ends.
@@ -361,11 +391,26 @@ sealed partial class Compiler
                 && x.Parameters.Select(p => p.Type).SequenceEqual(want, SymbolEqualityComparer.Default));
     }
 
-    // Array.Copy(from, to, count) or (from, fromIndex, to, toIndex, count) with int indices.
-    internal static bool ArrayCopy(IMethodSymbol m) => m.ContainingType.SpecialType == SpecialType.System_Array && m.Name == "Copy"
-        && m.Parameters.Length is 3 or 5 && m.Parameters.All(p => p.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Array);
+    // Array.Copy(from, to, count), it or ConstrainedCopy with (from, fromIndex, to, toIndex, count), and from.CopyTo(to, index),
+    // all with int indices.
+    internal static bool ArrayCopy(IMethodSymbol m) => m.ContainingType.SpecialType == SpecialType.System_Array
+        && (m.Name == "Copy" && m.Parameters.Length is 3 or 5 || m.Name == "ConstrainedCopy"
+            || m.Name == "CopyTo" && m.Parameters.Length == 2)
+        && m.Parameters.All(p => p.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Array);
 
-    // The type an argument of Array.Copy has before it becomes a System.Array, or null.
-    internal static IArrayTypeSymbol CopiedArray(IArgumentOperation a) =>
-        (a.Value is IConversionOperation up ? up.Operand : a.Value).Type as IArrayTypeSymbol is { Rank: 1 } t ? t : null;
+    // What an array was before it became a System.Array.
+    internal static IOperation Unconverted(IOperation a) => a is IConversionOperation up ? up.Operand : a;
+
+    // The type an array given to Array.Copy has, or null.
+    internal static IArrayTypeSymbol CopiedArray(IOperation a) => Unconverted(a).Type as IArrayTypeSymbol is { Rank: 1 } t ? t : null;
+
+    // Array.IndexOf<T>(array, value), with a start and with a count.
+    internal static bool ArraySearch(IMethodSymbol m) => m.ContainingType.SpecialType == SpecialType.System_Array && m.Name == "IndexOf"
+        && m.IsGenericMethod;
+
+    // Whether Array.IndexOf can compare elements of this type: a string, or what is one i32.
+    internal bool Searchable(ITypeSymbol t) => t.SpecialType == SpecialType.System_String
+        || t.SpecialType != SpecialType.System_Object && t is not IArrayTypeSymbol
+            && (t.TypeKind != TypeKind.Struct || t.SpecialType != SpecialType.None)
+            && Types.Of(t) is var l && l.Length == 1 && l[0].T == V.I32;
 }

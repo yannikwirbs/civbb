@@ -531,9 +531,16 @@ sealed class Check
         if (c.Member(s) != null) return;
         if (Compiler.ArrayCopy(s))
         {
-            var arrays = i.Arguments.Where(a => a.Parameter.Type.SpecialType == SpecialType.System_Array).Select(Compiler.CopiedArray).ToArray();
+            var arrays = i.Arguments.Where(a => a.Parameter.Type.SpecialType == SpecialType.System_Array).Select(a => a.Value)
+                .Prepend(i.Instance).Where(a => a != null).Select(Compiler.CopiedArray).ToArray();
             if (arrays[0] == null || !SymbolEqualityComparer.Default.Equals(arrays[0], arrays[1]))
-                No(i.Syntax, "System.Array.Copy between arrays of different types");
+                No(i.Syntax, $"System.Array.{s.Name} between arrays of different types");
+            return;
+        }
+        if (Compiler.ArraySearch(s))
+        {
+            if (Bad(s.TypeArguments[0]) != null || !c.Searchable(s.TypeArguments[0]))
+                No(i.Syntax, "System.Array.IndexOf in an array of " + s.TypeArguments[0].ToDisplayString());
             return;
         }
         No(i.Syntax, s.ContainingType.ToDisplayString() + "." + s.Name);

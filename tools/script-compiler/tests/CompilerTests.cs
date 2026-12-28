@@ -208,7 +208,7 @@ public class CompilerTests
         }
     }
 
-    // What .NET throws in a function of string or in Array.Copy.
+    // What .NET throws in a function of string or of Array.
     [Theory]
     [InlineData("s.Substring(4);", "string: index out of range")]
     [InlineData("s.Substring(-1);", "string: index out of range")]
@@ -223,6 +223,10 @@ public class CompilerTests
     [InlineData("s.StartsWith(none);", "string: null reference")]
     [InlineData("s.Insert(0, none);", "string: null reference")]
     [InlineData("s.Replace(none, s);", "string: null reference")]
+    [InlineData("s.StartsWith(none, StringComparison.Ordinal);", "string: null reference")]
+    [InlineData("s.IndexOf(\"a\", 2, 2, StringComparison.Ordinal);", "string: index out of range")]
+    [InlineData("s.LastIndexOf('a', 3);", "string: index out of range")]
+    [InlineData("s.Contains(\"a\", (StringComparison)6);", "string: unknown comparison")]
     [InlineData("s.Replace(\"\", s);", "string.Replace: empty old value")]
     [InlineData("string.Join(s, (string[])null);", "string.Join: null reference")]
     [InlineData("none.Trim();", "A.cs:6: null reference")]
@@ -233,6 +237,13 @@ public class CompilerTests
     [InlineData("Array.Copy(a, -1, b, 0, 1);", "A.cs:6: index out of range")]
     [InlineData("Array.Copy(a, 0, b, int.MaxValue, 1);", "A.cs:6: index out of range")]
     [InlineData("Array.Copy(a, gone, 0);", "A.cs:6: null reference")]
+    [InlineData("a.CopyTo(b, 1);", "A.cs:6: index out of range")]
+    [InlineData("a.CopyTo(gone, 0);", "A.cs:6: null reference")]
+    [InlineData("gone.CopyTo(a, 0);", "A.cs:6: null reference")]
+    [InlineData("Array.IndexOf(a, 1, 4);", "Array.IndexOf: index out of range")]
+    [InlineData("Array.IndexOf(a, 1, 1, 3);", "Array.IndexOf: index out of range")]
+    [InlineData("Array.IndexOf(a, 1, -1);", "Array.IndexOf: index out of range")]
+    [InlineData("Array.IndexOf(gone, 1);", "A.cs:6: null reference")]
     public void a_function_that_cannot_do_it_ends_the_actor(string code, string what)
     {
         using var m = Run("int[] a = new int[3], b = new int[3], gone; string s = \"abc\", none;\npublic void Start() {\n" + code + "\nDebug.Log(\"after\"); }");

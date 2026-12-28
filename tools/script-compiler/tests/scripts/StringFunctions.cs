@@ -47,6 +47,9 @@ public class StringFunctions : UdonSharpBehaviour
                 char c = units[i];
                 Debug.Log(c + ": " + s.IndexOf(c) + " " + s.LastIndexOf(c) + " " + s.IndexOf(c, n / 2) + " " + s.IndexOf(c, n) + " "
                     + s.Contains(c) + s.StartsWith(c) + s.EndsWith(c) + " [" + s.Replace(c, '_') + "]");
+                string from = "";
+                for (int at = n == 0 ? -1 : 0; at < n; at += 1 + n / 5) from += s.LastIndexOf(c, at) + " ";
+                Debug.Log(from);
             }
             Show("one", s.Split(','));
             Show("two", s.Split(',', ';', ' '));
