@@ -1011,7 +1011,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   in `Step::Scripts`; `Package::scripted` with a `Module`; `Island::set_node`. The test world with a turntable is
   `civbb_corpus::scripted()` (module `tools/corpus/src/turntable/`, command at `TURNTABLE`). Input (ADR 0283):
   `client/src/controls.rs`, resource `Controls`, Unity's key numbers, button and axis names. Collision follows
-  what they move and hide (ADR 0285, `collision_system`). Not there: input events, sync, an exporter.
+  what they move and hide (ADR 0285, `collision_system`); what is off at rest blocks once a script shows it (#347). That they
+  do not run is said once before the player's eyes (`nameplates::note_system`, #344). Not there: input events, sync.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
 

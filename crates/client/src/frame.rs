@@ -25,7 +25,7 @@ use crate::island::Island;
 use crate::look::look_system;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::microphone::microphone_system;
-use crate::nameplates::{Nameplates, plates_system};
+use crate::nameplates::{Nameplates, note_system, plates_system};
 use crate::net::names::{self, Names, names_system};
 use crate::net::remote::player_of;
 use crate::net::remote::{self, Library, remote_system};
@@ -453,6 +453,8 @@ impl Runtime {
             // What they move collides where it is (ADR 0285), for all that moves the player.
             let system = collision_system.before(return_system);
             self.schedule.add_systems(system.in_set(Step::PosesIn));
+            let note = note_system.after(plates_system).before(extract_system);
+            self.schedule.add_systems(note.in_set(Step::Extract));
         }
         island
     }

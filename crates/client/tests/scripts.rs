@@ -4,13 +4,14 @@ use std::time::{Duration, Instant};
 
 use civbb_client::controller::RADIUS;
 use civbb_client::controls::Controls;
+use civbb_client::extract::Camera;
 use civbb_client::frame::Runtime;
-use civbb_client::menu::ExpressionMenu;
+use civbb_client::menu::{ExpressionMenu, Overlay};
 use civbb_client::package::{Handle, Module, Package};
-use civbb_client::player::{Input, Player};
+use civbb_client::player::{Input, Player, View};
 use civbb_client::scripts::{Scripts, test_world};
 use civbb_client::vr::HeadsetPoses;
-use civbb_core::math::{rotate, transform_point};
+use civbb_core::math::{Pose, length, rotate, sub, transform_point};
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::world::World;
@@ -275,6 +276,36 @@ fn a_world_shows_before_its_scripts_are_ready() {
     }
     assert_eq!(runtime.islands()[0].drawn(), [true]);
     assert!(close(point(&runtime, 1, [0.0; 3]), [1.0, 0.0, 0.0]));
+}
+
+#[test]
+fn a_player_is_told_once_that_the_scripts_do_not_run() {
+    let mut runtime = runtime(&world_of(Vec::new(), b"not wasm".to_vec(), Limits::default()));
+    runtime.add_menu();
+    // The menu has its glyphs with an avatar.
+    let avatar = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let avatar = runtime.spawn_package(&avatar, 0, true, Pose::IDENTITY);
+    let mut player = runtime.world.resource_mut::<Player>();
+    (player.island, player.view) = (Some(avatar), View::First);
+    fn note(r: &Runtime) -> Option<&str> {
+        r.world.resource::<Overlay>().note.as_ref().map(|n| n.name())
+    }
+    runtime.world.resource_mut::<ExpressionMenu>().covered = true;
+    until(&mut runtime, 0.0, |r| scripts(r).trouble().is_some());
+    runtime.step(20.0);
+    assert_eq!(note(&runtime), None, "under the start screen");
+    runtime.world.resource_mut::<ExpressionMenu>().covered = false;
+    runtime.step(0.0);
+    assert_eq!(note(&runtime), Some("World: scripts not loaded"));
+    let eyes = runtime.world.resource::<Camera>().eye;
+    let at = runtime.world.resource::<Overlay>().note.as_ref().expect("shown").at;
+    let far = length(sub(at, eyes));
+    assert!((1.4..1.7).contains(&far), "{far} m from the eyes");
+    runtime.step(9.0);
+    assert!(note(&runtime).is_some());
+    runtime.step(2.0);
+    runtime.step(DT);
+    assert_eq!(note(&runtime), None, "said long enough");
 }
 
 /// A node that goes one to the side for each press of what `state` reads, and one up for each release.

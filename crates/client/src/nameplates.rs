@@ -1,4 +1,5 @@
-//! Names over the other players (ADR 0247): a plate in the world over each head, facing the viewer.
+//! Names over the other players (ADR 0247): a plate in the world over each head, facing the viewer. A plate before the
+//! player's eyes also says that the world's scripts do not run (#344).
 //!
 //! Names are 3 to 20 of `[A-Za-z0-9_]` (hub-client refuses any other), so the glyphs they need are few and the atlas holds them.
 
@@ -8,6 +9,7 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use civbb_core::math::{add, length, scale, sub};
+use civbb_core::schedule::Dt;
 use civbb_format::math::Vec3;
 use civbb_protocol::PlayerId;
 use civbb_render::overlay::{NO_TEXTURE, Vertex};
@@ -21,6 +23,7 @@ use crate::menu::{ExpressionMenu, Overlay};
 use crate::net::Network;
 use crate::net::names::Names;
 use crate::net::remote::RemotePlayer;
+use crate::scripts::Scripts;
 use crate::talking::{self, WORLD};
 use crate::voice;
 use crate::vr::HeadsetPoses;
@@ -38,6 +41,10 @@ const HALF: f32 = 26.0;
 const PAD: f32 = 10.0;
 /// Names laid out before all are forgotten, those of players who are gone with them.
 const KEPT: usize = 256;
+/// Seconds that the note on the scripts stays, and how many of them it fades for.
+const NOTED: [f32; 2] = [10.0, 1.0];
+/// Metres from the eyes to it, ahead and down, and its letters' height.
+const NOTE: [f32; 3] = [1.5, 0.3, 0.04];
 
 /// A name as laid out around the origin, in atlas pixels with y down; empty without fonts.
 #[derive(Debug)]
@@ -75,7 +82,7 @@ impl Plate {
         })
     }
 
-    /// The name it shows.
+    /// The name it shows, or the note.
     pub fn name(&self) -> &str {
         &self.laid.name
     }
@@ -202,6 +209,40 @@ pub(crate) fn plates_system(
     if !overlay.plates.is_empty() {
         overlay.atlas = Some(Arc::clone(text.atlas()));
     }
+}
+
+/// The system of `Extract` that tells the player once that the world's scripts do not run, in a headset too.
+pub(crate) fn note_system(
+    (scripts, dt): (Res<Scripts>, Res<Dt>),
+    (menu, overlay): (Option<ResMut<ExpressionMenu>>, Option<ResMut<Overlay>>),
+    (camera, headset): (Option<Res<Camera>>, Option<Res<HeadsetPoses>>),
+    mut noted: Local<f32>,
+) {
+    let Some(mut overlay) = overlay else {
+        return;
+    };
+    overlay.note = None;
+    let (Some(note), Some(mut menu), Some(camera)) = (scripts.note(), menu, camera) else {
+        return;
+    };
+    let left = NOTED[0] - *noted;
+    if menu.covered || left <= 0.0 {
+        return;
+    }
+    let Some(text) = menu.glyphs() else {
+        return;
+    };
+    *noted += dt.0;
+    let laid = lay(&mut HashMap::new(), &mut 0, text, &format!("World: {note}"));
+    let (eyes, [right, up, back]) = voice::head(&camera, headset.as_deref());
+    let pixel = NOTE[2] / LETTERS;
+    overlay.note = Some(Plate {
+        at: sub(eyes, add(scale(back, NOTE[0]), scale(up, NOTE[1]))),
+        axes: [scale(right, pixel), scale(up, pixel)],
+        alpha: (left / NOTED[1]).min(1.0),
+        laid,
+    });
+    overlay.atlas = Some(Arc::clone(text.atlas()));
 }
 
 /// Appends `plates` in the world, their letters sampling the bindless slot `atlas`.
