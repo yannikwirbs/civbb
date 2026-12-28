@@ -133,9 +133,19 @@ pub fn world(
             }
             let module = BlobId::of(&bytes);
             imported.blobs.insert(module, bytes);
-            Some(Scripts { module })
+            let (assets, objects) = imported.scripted.take().unwrap_or_default();
+            Some(Scripts {
+                module,
+                assets,
+                objects,
+            })
         }
     };
+    if imported.scripted.take().is_some() {
+        imported
+            .warnings
+            .push("X_scripts without scripts in the settings: left out".into());
+    }
     let model = &mut imported.avatar;
     model.name = settings.name.trim().into();
     model.role = Role::World(World {

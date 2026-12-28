@@ -17,6 +17,7 @@ fn lean() -> (Vec<u8>, Report) {
         blobs: Default::default(),
         warnings: Vec::new(),
         numbering: Default::default(),
+        scripted: None,
     };
     compile(imported, Platform::Desktop, &SigningKey::from_bytes(&KEY), None, |_| {}).unwrap()
 }

@@ -16,18 +16,18 @@ use civbb_format::{Document, Package};
 
 use crate::cli::{civbb, scratch, stdout};
 
-fn build(dir: &Path, model: &str, settings: &str) -> std::process::Output {
+pub(crate) fn build(dir: &Path, model: &str, settings: &str) -> std::process::Output {
     civbb(dir, &["build", model, "--world", settings, "--key", "host.key"])
 }
 
-fn error(dir: &Path, model: &str, settings: &str) -> String {
+pub(crate) fn error(dir: &Path, model: &str, settings: &str) -> String {
     std::fs::write(dir.join("w.toml"), settings).unwrap();
     let o = build(dir, model, "w.toml");
     assert_eq!(o.status.code(), Some(1), "{settings}: {o:?}");
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
 
-fn keys(dir: &Path) -> PathBuf {
+pub(crate) fn keys(dir: &Path) -> PathBuf {
     stdout(&civbb(dir, &["keygen", "host.key"]));
     dir.join("host.key.pub")
 }
@@ -43,7 +43,7 @@ fn node(name: &str, parent: u32) -> Node {
 
 /// The corpus world as a glTF file can hold it: a node of its own for every mesh, after the world's own nodes, whose
 /// numbers the module knows.
-fn model() -> Document {
+pub(crate) fn model() -> Document {
     let mut world = civbb_corpus::scripted();
     for m in world.meshes.iter_mut().filter(|m| m.node == 0) {
         m.node = world.hierarchy.nodes.len() as u32;

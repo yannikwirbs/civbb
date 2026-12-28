@@ -8,6 +8,7 @@ use std::io::Cursor;
 use civbb_format::animator::{MeshProperty, Target};
 use civbb_format::expressions::{ControlKind, Menu};
 use civbb_format::material::{ImageFormat, Material, MaterialModel, Texture, TextureSlot};
+use civbb_format::world::Asset;
 use civbb_format::{BlobId, Document, Role};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
@@ -342,6 +343,12 @@ fn eligible(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> (Vec<Option<Size
     for k in slot_materials(a) {
         ok[k as usize] = None;
     }
+    // A material scripts may name is shown on any mesh, as it is (ADR 0294).
+    for asset in script_assets(a) {
+        if let Asset::Material(k) = *asset {
+            ok[k as usize] = None;
+        }
+    }
     // Each triangle must lie in one unit UV tile and each vertex in one tile; whole-tile offsets are shifted
     // back, which the repeating sampler makes equal.
     let mut tiles: Vec<Vec<[f32; 2]>> = Vec::with_capacity(a.meshes.len());
@@ -413,6 +420,11 @@ fn eligible(a: &Document, blobs: &BTreeMap<BlobId, Vec<u8>>) -> (Vec<Option<Size
         }
         if let Some(image) = a.item().and_then(|i| i.effects?.image) {
             add(image.texture, Use::Pinned);
+        }
+        for asset in script_assets(a) {
+            if let Asset::Texture(t) = *asset {
+                add(t, Use::Pinned);
+            }
         }
         for (k, m) in a.materials.iter().enumerate() {
             if ok[k].is_some() && tuple(m).iter().any(|&t| uses[t as usize] == Use::Pinned) {
@@ -549,6 +561,11 @@ fn compact(imported: &mut Imported) {
     for k in slot_materials(a) {
         used[k as usize] = true;
     }
+    for asset in script_assets(a) {
+        if let Asset::Material(k) = *asset {
+            used[k as usize] = true;
+        }
+    }
     let map = renumber(&used);
     let mut keep = used.iter();
     a.materials.retain(|_| *keep.next().expect("one flag per material"));
@@ -560,6 +577,11 @@ fn compact(imported: &mut Imported) {
         ..Renumber::default()
     }
     .apply(a);
+    for asset in script_assets_mut(a) {
+        if let Asset::Material(k) = asset {
+            *k = map[*k as usize];
+        }
+    }
 
     let mut used = vec![false; a.textures.len()];
     for m in &mut a.materials {
@@ -575,6 +597,11 @@ fn compact(imported: &mut Imported) {
     if let Some(image) = a.item().and_then(|i| i.effects?.image) {
         used[image.texture as usize] = true;
     }
+    for asset in script_assets(a) {
+        if let Asset::Texture(t) = *asset {
+            used[t as usize] = true;
+        }
+    }
     let map = renumber(&used);
     let mut keep = used.iter();
     a.textures.retain(|_| *keep.next().expect("one flag per texture"));
@@ -583,6 +610,11 @@ fn compact(imported: &mut Imported) {
             if let Some(s) = s {
                 s.texture = map[s.texture as usize];
             }
+        }
+    }
+    for asset in script_assets_mut(a) {
+        if let Asset::Texture(t) = asset {
+            *t = map[*t as usize];
         }
     }
     if let Some(e) = a.avatar_mut().and_then(|r| r.expressions.as_mut()) {
@@ -594,7 +626,7 @@ fn compact(imported: &mut Imported) {
         image.texture = map[image.texture as usize];
     }
     let clips = a.audio.clips.iter().map(|c| c.blob);
-    let module = a.world().and_then(|w| w.scripts).map(|s| s.module);
+    let module = a.world().and_then(|w| w.scripts.as_ref()).map(|s| s.module);
     let held: Vec<BlobId> = a.textures.iter().map(|t| t.blob).chain(clips).chain(module).collect();
     imported.blobs.retain(|id, _| held.contains(id));
 }
@@ -607,6 +639,19 @@ fn remap_icons(menu: &mut Menu, map: &[u32]) {
         if let ControlKind::SubMenu(sub) = &mut c.kind {
             remap_icons(sub, map);
         }
+    }
+}
+
+/// The assets a world's scripts may name: what draws none of them keeps them all the same.
+fn script_assets(a: &Document) -> &[Asset] {
+    let scripts = a.world().and_then(|w| w.scripts.as_ref());
+    scripts.map_or(&[], |s| &s.assets)
+}
+
+fn script_assets_mut(a: &mut Document) -> &mut [Asset] {
+    match &mut a.role {
+        Role::World(w) => w.scripts.as_mut().map_or(&mut [], |s| &mut s.assets),
+        _ => &mut [],
     }
 }
 

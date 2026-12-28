@@ -14,6 +14,7 @@ use civbb_format::hierarchy::{Hierarchy, Node, NodeIndex};
 use civbb_format::material::{Material, MaterialField, Texture};
 use civbb_format::math::{Quat, Transform, Vec3, is_unit};
 use civbb_format::mesh::Mesh;
+use civbb_format::world::{Asset, ScriptObject};
 use civbb_format::{Avatar, BlobId, Caps, Document, Role};
 use gltf::Document as Gltf;
 use gltf::json::validation::Checked;
@@ -25,6 +26,7 @@ mod mesh;
 mod native;
 pub use native::schemas;
 mod scale;
+mod scripts;
 mod source;
 mod tangents;
 mod unity_clip;
@@ -62,6 +64,8 @@ pub struct Imported {
     pub warnings: Vec<String>,
     /// What became of the file's node numbers and names.
     pub numbering: Numbering,
+    /// What `X_scripts` says scripts may name (ADR 0294), for a world.
+    pub scripted: Option<(Vec<Asset>, Vec<ScriptObject>)>,
 }
 
 /// What a world's settings and module name nodes by (ADR 0284), against what the file has.
@@ -192,7 +196,9 @@ pub fn import(
             None => Document::default(),
         }
     };
+    let mut scripted = None;
     if let Some(s) = source {
+        scripted = s.scripted;
         avatar.role = Role::Avatar(Avatar {
             humanoid: s.humanoid,
             viewpoint: s.viewpoint,
@@ -243,6 +249,7 @@ pub fn import(
         blobs: im.blobs,
         warnings: im.warnings,
         numbering: im.numbering,
+        scripted,
     })
 }
 

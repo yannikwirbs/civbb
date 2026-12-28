@@ -154,7 +154,7 @@ fn check(input: impl Read, bytes: u64) -> Result<Checked, String> {
 fn only_what_is_used(package: &Package, document: &Document) -> Result<(), String> {
     let mut used: BTreeSet<BlobId> = document.textures.iter().map(|t| t.blob).collect();
     used.extend(document.audio.clips.iter().map(|c| c.blob));
-    used.extend(document.world().and_then(|w| w.scripts).map(|s| s.module));
+    used.extend(document.world().and_then(|w| w.scripts.as_ref()).map(|s| s.module));
     used.insert(package.header.root);
     match package.blobs.keys().find(|id| !used.contains(id)) {
         Some(id) => Err(format!("the avatar does not use blob {id}")),

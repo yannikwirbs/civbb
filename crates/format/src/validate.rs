@@ -68,6 +68,10 @@ pub struct Caps {
     pub contacts: usize,
     /// Of a world.
     pub stations: usize,
+    /// Of a world: the assets its scripts may name.
+    pub script_assets: usize,
+    /// Start values of one script object.
+    pub script_values: usize,
     pub constraints: usize,
     /// Sources of all constraints together.
     pub constraint_sources: usize,
@@ -121,6 +125,8 @@ impl Default for Caps {
             shared_colliders: 4,
             contacts: 1024,
             stations: 256,
+            script_assets: 4096,
+            script_values: 16,
             constraints: 4096,
             constraint_sources: 16_384,
             graded_points: 64,
@@ -286,7 +292,7 @@ impl V {
         match &a.role {
             Role::Avatar(r) => self.avatar(r, a),
             Role::Item(i) => self.item(i, a.textures.len()),
-            Role::World(w) => self.world(w, nodes, has_blob),
+            Role::World(w) => self.world(w, a, has_blob),
         }
     }
 

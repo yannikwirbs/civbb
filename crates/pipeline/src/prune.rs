@@ -31,6 +31,9 @@ pub fn prune(a: &mut Document) -> Pruned {
     Pruned { joints, nodes, shapes }
 }
 
+/// The bit of ADR 0291's component kinds that has blend shapes.
+const SKINNED_MESH_RENDERER: u32 = 1 << 1;
+
 /// Face-tracking blendshape names, kept even when nothing else drives them: Unified Expressions (docs.vrcft.io)
 /// and Apple ARKit. Compared without case.
 const FACE_TRACKING: &[&str] = &[
@@ -250,6 +253,12 @@ fn prune_shapes(a: &mut Document) -> usize {
         }
         bound.extend(binds.iter().map(|b| (b.mesh, b.shape)));
     }
+    // A world's scripts may set any shape of a skinned mesh they find (ADR 0294).
+    let scripts = a.world().and_then(|w| w.scripts.as_ref());
+    let scripted: HashSet<NodeIndex> = (scripts.into_iter().flat_map(|s| &s.objects))
+        .filter(|o| o.kinds & SKINNED_MESH_RENDERER != 0)
+        .map(|o| o.node)
+        .collect();
     let mut removed = 0;
     let mut maps = Vec::with_capacity(a.meshes.len());
     for (mi, m) in a.meshes.iter_mut().enumerate() {
@@ -259,6 +268,7 @@ fn prune_shapes(a: &mut Document) -> usize {
             .enumerate()
             .map(|(si, s)| {
                 s.default_weight != 0.0
+                    || scripted.contains(&m.node)
                     || bound.contains(&(mi as u32, si as u32))
                     || animated.contains(&(mi as u32, si as u32))
                     || FACE_TRACKING.iter().any(|n| n.eq_ignore_ascii_case(&s.name))

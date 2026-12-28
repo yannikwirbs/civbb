@@ -1,12 +1,17 @@
 //! Validation of the world role: its stations, spawn, rules and scripts (ADRs 0271, 0281, 0289).
 
+use crate::Document;
 use crate::blob::BlobId;
-use crate::world::World;
+use crate::world::{Asset, Scripts, StartValue, World};
 
 use super::V;
 
+/// UTF-16 units of a script object's text.
+const TEXT: usize = 16_384;
+
 impl V {
-    pub(super) fn world(&mut self, world: &World, nodes: usize, has_blob: &impl Fn(BlobId) -> bool) {
+    pub(super) fn world(&mut self, world: &World, document: &Document, has_blob: &impl Fn(BlobId) -> bool) {
+        let nodes = document.hierarchy.nodes.len();
         self.cap(world.stations.len(), self.caps.stations, "world.stations");
         for (i, s) in world.stations.iter().enumerate() {
             let p = |node| move || format!("world.stations[{i}].{node}");
@@ -21,9 +26,45 @@ impl V {
             let ok = [h.min, h.max].iter().all(|v| v.is_finite() && *v > 0.0) && h.min <= h.max;
             self.ensure(ok, p, "not 0 < min <= max");
         }
-        if let Some(s) = world.scripts {
+        if let Some(s) = &world.scripts {
             let problem = format!("blob {} missing", s.module);
             self.ensure(has_blob(s.module), || "world.scripts.module".into(), problem);
+            self.named(s, document);
+        }
+    }
+
+    /// What the scripts may name. Unknown kinds, properties and value types are the host's to ignore (ADR 0294).
+    fn named(&mut self, s: &Scripts, document: &Document) {
+        let nodes = document.hierarchy.nodes.len();
+        let assets = s.assets.len();
+        self.cap(assets, self.caps.script_assets, "world.scripts.assets");
+        for (i, a) in s.assets.iter().enumerate() {
+            let (index, len, what) = match *a {
+                Asset::Material(i) => (i, document.materials.len(), "material"),
+                Asset::Mesh(i) => (i, document.meshes.len(), "mesh"),
+                Asset::Texture(i) => (i, document.textures.len(), "texture"),
+                Asset::Clip(i) => (i, document.audio.clips.len(), "audio clip"),
+            };
+            self.index(index as usize, len, || format!("world.scripts.assets[{i}]"), what);
+        }
+        // Ascending nodes that exist are at most as many as the nodes.
+        self.cap(s.objects.len(), nodes, "world.scripts.objects");
+        let mut last = None;
+        for (i, o) in s.objects.iter().enumerate().take(nodes) {
+            let p = || format!("world.scripts.objects[{i}]");
+            self.index(o.node as usize, nodes, p, "node");
+            self.ensure(last < Some(o.node), p, "nodes not ascending");
+            last = Some(o.node);
+            self.cap(o.values.len(), self.caps.script_values, &format!("{}.values", p()));
+            for (j, (_, value)) in o.values.iter().enumerate().take(self.caps.script_values) {
+                let p = || format!("world.scripts.objects[{i}].values[{j}]");
+                match value {
+                    StartValue::Number(n) => self.ensure(n.is_finite(), p, "not finite"),
+                    StartValue::Vector(v) => self.ensure(v.iter().all(|x| x.is_finite()), p, "not finite"),
+                    StartValue::Asset(a) => self.index(*a as usize, assets, p, "asset"),
+                    StartValue::Text(t) => self.ensure(t.encode_utf16().count() <= TEXT, p, "text too long"),
+                }
+            }
         }
     }
 }
@@ -33,7 +74,7 @@ mod tests {
     use crate::hierarchy::NodeIndex;
     use crate::package::ContentKind;
     use crate::testutil::sample_avatar;
-    use crate::world::{EyeHeights, Scripts, Station};
+    use crate::world::{Asset, EyeHeights, ScriptObject, Scripts, StartValue, Station};
     use crate::{Caps, Document, Role, validate};
 
     use super::*;
@@ -71,12 +112,109 @@ mod tests {
             panic!("a world");
         };
         let module = BlobId::of(b"module");
-        world.scripts = Some(Scripts { module });
+        world.scripts = Some(Scripts::new(module));
         assert_eq!(errors(&document), "");
         let Err(found) = validate(&document, &Caps::of(ContentKind::World), |id| id != module) else {
             panic!("a missing module");
         };
         assert!(found[0].to_string().starts_with("world.scripts.module"), "{found:?}");
+    }
+
+    #[test]
+    fn an_asset_or_object_that_is_not_there_is_refused() {
+        let base = sample_avatar();
+        let nodes = base.hierarchy.nodes.len() as NodeIndex;
+        let with = |assets: Vec<Asset>, objects: Vec<ScriptObject>| {
+            let mut document = sample(Vec::new(), None);
+            let Role::World(world) = &mut document.role else {
+                panic!("a world");
+            };
+            world.scripts = Some(Scripts {
+                assets,
+                objects,
+                ..Scripts::new(BlobId::of(b"module"))
+            });
+            errors(&document)
+        };
+        let object = |node, values| ScriptObject {
+            node,
+            kinds: u32::MAX,
+            values,
+        };
+        let value = |v| vec![object(0, vec![(u32::MAX, v)])];
+
+        let caps = Caps::of(ContentKind::World);
+        let every = (0..nodes).map(|n| object(n, Vec::new())).collect();
+        assert_eq!(with(vec![Asset::Material(0); caps.script_assets], every), "");
+        let full = vec![(0, StartValue::Text("a".repeat(TEXT))); caps.script_values];
+        assert_eq!(with(Vec::new(), vec![object(0, full)]), "");
+
+        let past = [
+            Asset::Material(base.materials.len() as u32),
+            Asset::Mesh(base.meshes.len() as u32),
+            Asset::Texture(base.textures.len() as u32),
+            Asset::Clip(base.audio.clips.len() as u32),
+        ];
+        for asset in past {
+            let found = with(vec![asset], Vec::new());
+            assert!(found.starts_with("world.scripts.assets[0]"), "{asset:?}: {found:?}");
+        }
+        let cases = [
+            (
+                "world.scripts.assets: ",
+                vec![Asset::Material(0); caps.script_assets + 1],
+                Vec::new(),
+            ),
+            (
+                "world.scripts.objects[0]: ",
+                Vec::new(),
+                vec![object(nodes, Vec::new())],
+            ),
+            (
+                "world.scripts.objects[1]: nodes not ascending",
+                Vec::new(),
+                vec![object(1, Vec::new()), object(0, Vec::new())],
+            ),
+            (
+                "world.scripts.objects[1]: nodes not ascending",
+                Vec::new(),
+                vec![object(0, Vec::new()), object(0, Vec::new())],
+            ),
+            (
+                "world.scripts.objects: ",
+                Vec::new(),
+                vec![object(0, Vec::new()); nodes as usize + 1],
+            ),
+            (
+                "world.scripts.objects[0].values[0]",
+                Vec::new(),
+                value(StartValue::Asset(0)),
+            ),
+            (
+                "world.scripts.objects[0].values[0]",
+                Vec::new(),
+                value(StartValue::Number(f32::NAN)),
+            ),
+            (
+                "world.scripts.objects[0].values[0]",
+                Vec::new(),
+                value(StartValue::Vector([0.0, f32::INFINITY, 0.0])),
+            ),
+            (
+                "world.scripts.objects[0].values[0]",
+                Vec::new(),
+                value(StartValue::Text("a".repeat(TEXT + 1))),
+            ),
+            (
+                "world.scripts.objects[0].values: ",
+                Vec::new(),
+                vec![object(0, vec![(0, StartValue::Number(0.0)); caps.script_values + 1])],
+            ),
+        ];
+        for (path, assets, objects) in cases {
+            let found = with(assets, objects);
+            assert!(found.starts_with(path), "{path}: {found:?}");
+        }
     }
 
     #[test]

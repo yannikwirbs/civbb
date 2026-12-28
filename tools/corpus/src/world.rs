@@ -249,7 +249,7 @@ pub fn scripted() -> Document {
     });
     if let Role::World(role) = &mut document.role {
         let module = BlobId::of(TURNTABLE);
-        role.scripts = Some(Scripts { module });
+        role.scripts = Some(Scripts::new(module));
     }
     document
 }

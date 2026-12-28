@@ -57,6 +57,7 @@ fn packages_hold_opus_clips() {
         blobs,
         warnings: Vec::new(),
         numbering: Default::default(),
+        scripted: None,
     };
     let key = SigningKey::from_bytes(&[7; 32]);
     let (bytes, report) = compile(imported, Platform::Desktop, &key, None, |_| {}).unwrap();

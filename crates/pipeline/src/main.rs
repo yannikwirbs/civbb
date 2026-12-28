@@ -177,6 +177,7 @@ fn run(args: &[String]) -> Result<(), Error> {
                     blobs: imported.blobs.clone(),
                     warnings: Vec::new(),
                     numbering: Default::default(),
+                    scripted: imported.scripted.clone(),
                 };
                 package(copy, platform).encode_signed(&key)
             });

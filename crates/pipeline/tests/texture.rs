@@ -199,6 +199,7 @@ fn avatar() -> Imported {
         blobs,
         warnings: Vec::new(),
         numbering: Default::default(),
+        scripted: None,
     }
 }
 

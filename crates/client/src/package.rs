@@ -247,7 +247,7 @@ fn read_bytes(
     })?;
     let (textures, fresh) = textures(unpacked, &avatar, |id| pkg.blob(id));
     let clips = clips(&avatar, &pkg);
-    let module = avatar.world().and_then(|w| w.scripts);
+    let module = avatar.world().and_then(|w| w.scripts.as_ref());
     let module = module.and_then(|s| pkg.blob(s.module)).map(<[u8]>::to_vec);
     Ok(Contents {
         id: AvatarId(pkg.id().0),

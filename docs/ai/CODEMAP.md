@@ -444,6 +444,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/gltf_import/mesh.rs`: glTF meshes: one format mesh per node (its primitives become submeshes), vertex streams, skins and morph targets.
 - `src/gltf_import/native.rs`: The native `CIVBB_*` extensions (ADRs 0086, 0101): document parts at the root, node flags on nodes, toon
 - `src/gltf_import/scale.rs`: Meshes on mirrored or unevenly scaled nodes: triangles wound as they are drawn, and normals that the renderer's plain
+- `src/gltf_import/scripts.rs`: `X_scripts` (ADR 0294): the assets a world's scripts may name and the components its objects start with, from the
 - `src/gltf_import/source.rs`: The source package's `X_*` extensions (ADR 0041): humanoid map, viewpoint and face, animator and clips,
 - `src/gltf_import/tangents.rs`: Tangents for normal-mapped triangles whose vertices came without them (ADR 0186): MikkTSpace's, as glTF asks for.
 - `src/gltf_import/unity_clip/hdr.rs`: `[HDR]` colours of Unity materials under clips: the values they have once a curve binds them (ADR 0173), and emission
@@ -508,6 +509,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/unity_material.rs`: Unity materials from `X_toon_material` (ADR 0043): shader families fingerprinted by GUID, name and markers, and
 - `tests/unity_world.rs`: The world the Unity exporter wrote (ADR 0288; `tools/unity-truth`, `WorldExportCase`, makes `unity/world.glb` and
 - `tests/world.rs`: Worlds (ADR 0284) from a model and a settings file through `civbb build --world` to what the client loads and runs, and
+- `tests/world_scripts.rs`: What a world's scripts may name (ADR 0294): from `X_scripts` through `civbb build --world` into the package, with
 
 ## `crates/protocol` (civbb-protocol)
 

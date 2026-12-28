@@ -14,6 +14,7 @@ use civbb_format::face::{EyeDriver, Face, ShapeBind};
 use civbb_format::hierarchy::{BoneNode, HumanBone, Humanoid, MuscleFrame, NodeIndex};
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::state::StateTable;
+use civbb_format::world::{Asset, ScriptObject};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -37,6 +38,7 @@ pub(super) struct Source {
     pub expressions: Option<Expressions>,
     pub face: Option<Face>,
     pub state: StateTable,
+    pub scripted: Option<(Vec<Asset>, Vec<ScriptObject>)>,
 }
 
 /// Dialect 1's muscle frame: the format's `MuscleFrame` of v32, its bone by Unity `HumanBodyBones` name.
@@ -87,7 +89,7 @@ struct XAnimator {
 const UNITY_DIALECT: u64 = 1;
 
 /// Extensions this module reads.
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 8] = [
     "X_avatar",
     "X_animator",
     "X_constraints",
@@ -95,6 +97,7 @@ const NAMES: [&str; 7] = [
     "X_contacts",
     "X_expressions",
     "X_audio",
+    "X_scripts",
 ];
 
 fn parse<'a, T: Deserialize<'a>>(name: &str, v: &'a Value) -> Result<T, String> {
@@ -228,6 +231,10 @@ impl Importer<'_> {
         }
         if let Some(v) = doc.extension_value("X_audio") {
             s.audio = self.audio("X_audio", parse("X_audio", v)?)?;
+        }
+        if let Some(v) = doc.extension_value("X_scripts") {
+            let x = parse("X_scripts", v)?;
+            s.scripted = Some(self.scripts(x, s.audio.clips.len())?);
         }
         s.expressions = expressions.map(|x| Expressions {
             menu: unity_state::menu(x.menu, &s.state),

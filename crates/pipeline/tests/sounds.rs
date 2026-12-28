@@ -92,6 +92,7 @@ fn packaged(name: &str, clips: &[Vec<f32>], edit: impl FnOnce(&mut Document)) ->
         blobs,
         warnings: Vec::new(),
         numbering: Default::default(),
+        scripted: None,
     };
     let key = SigningKey::from_bytes(&[7; 32]);
     let (bytes, _) = compile(imported, Platform::Desktop, &key, None, |_| {}).expect("compiles");

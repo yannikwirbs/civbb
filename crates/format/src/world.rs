@@ -2,8 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::animator::ClipIndex;
 use crate::blob::BlobId;
 use crate::hierarchy::NodeIndex;
+use crate::math::Vec3;
+use crate::mesh::MeshIndex;
 
 /// The parts only a world has.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -25,11 +28,69 @@ pub struct World {
 }
 
 /// A world's compiled scripts. Untrusted like the rest of the package: a client runs them only in its sandbox.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scripts {
     /// The blob holding the Wasm module.
     pub module: BlobId,
+    /// What the scripts may name (ADR 0294): `assets[i]` is the module's asset number `i + 1`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assets: Vec<Asset>,
+    /// The objects that have components, ascending by node.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<ScriptObject>,
+}
+
+impl Scripts {
+    /// A module that names no assets and whose objects have no components.
+    pub fn new(module: BlobId) -> Self {
+        Self {
+            module,
+            assets: Vec::new(),
+            objects: Vec::new(),
+        }
+    }
+}
+
+/// An asset of the document that scripts may name, by its index in the document's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Asset {
+    /// Of `materials`.
+    Material(u32),
+    /// Of `meshes`.
+    Mesh(MeshIndex),
+    /// Of `textures`.
+    Texture(u32),
+    /// An audio clip.
+    Clip(ClipIndex),
+}
+
+/// The components a script finds on one node and what they start with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScriptObject {
+    /// Whose components these are.
+    pub node: NodeIndex,
+    /// A bit per component (ADR 0291's numbers).
+    pub kinds: u32,
+    /// Property (ADR 0291's number) and start value, where it is not the default. Vectors are in Unity's axes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<(u32, StartValue)>,
+}
+
+/// A property's start value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartValue {
+    /// Any number, a bool or an enum among them.
+    Number(f32),
+    /// A vector or a colour.
+    Vector(Vec3),
+    /// An index into [`Scripts::assets`].
+    Asset(u32),
+    /// A text component's text and the like.
+    Text(String),
 }
 
 /// A seat. Its nodes count as they are at rest.
@@ -106,6 +167,23 @@ mod tests {
         world
     }
 
+    fn through_a_package(world: &Document) -> Document {
+        let header = Header {
+            format_version: FORMAT_VERSION,
+            compiler: "test".into(),
+            kind: ContentKind::World,
+            platform: Platform::Desktop,
+            root: BlobId([0; 32]),
+            cost: None,
+        };
+        let package = Package {
+            header,
+            blobs: Default::default(),
+        };
+        let package = package.with_document(world);
+        package.document(&ReadLimits::of(ContentKind::World)).unwrap()
+    }
+
     #[test]
     fn a_world_round_trips_through_a_package() {
         let world = sample();
@@ -151,6 +229,48 @@ mod tests {
     }
 
     #[test]
+    fn what_scripts_may_name_round_trips_and_is_left_out_when_empty() {
+        let mut world = sample();
+        let Role::World(role) = &mut world.role else {
+            panic!("a world");
+        };
+        let module = BlobId::of(b"module");
+        role.scripts = Some(Scripts::new(module));
+        let empty = serde_json::to_value(&world).unwrap();
+        assert_eq!(empty["role"]["scripts"], json!({"module": module}));
+        assert_eq!(through_a_package(&world), world);
+
+        let Role::World(role) = &mut world.role else {
+            panic!("a world");
+        };
+        let scripts = role.scripts.as_mut().unwrap();
+        scripts.assets = vec![Asset::Material(0), Asset::Mesh(1), Asset::Texture(2), Asset::Clip(3)];
+        scripts.objects = vec![
+            ScriptObject {
+                node: 0,
+                kinds: 5,
+                values: Vec::new(),
+            },
+            ScriptObject {
+                node: 1,
+                kinds: 1 << 10,
+                values: vec![
+                    (0, StartValue::Number(2.0)),
+                    (13, StartValue::Vector([0.0, 1.0, 0.0])),
+                    (15, StartValue::Asset(0)),
+                    (18, StartValue::Text("Hi".into())),
+                ],
+            },
+        ];
+        let written = serde_json::to_value(&world).unwrap();
+        let scripts = &written["role"]["scripts"];
+        assert_eq!(scripts["assets"][1], json!({"mesh": 1}));
+        assert_eq!(scripts["objects"][0], json!({"node": 0, "kinds": 5}));
+        assert_eq!(scripts["objects"][1]["values"][3], json!([18, {"text": "Hi"}]));
+        assert_eq!(through_a_package(&world), world);
+    }
+
+    #[test]
     fn a_worlds_module_round_trips_and_is_left_out_when_absent() {
         let without = serde_json::to_value(sample()).unwrap();
         assert!(
@@ -162,7 +282,7 @@ mod tests {
             panic!("a world");
         };
         let module = BlobId::of(b"module");
-        role.scripts = Some(Scripts { module });
+        role.scripts = Some(Scripts::new(module));
         let mut package = Package {
             header: Header {
                 format_version: FORMAT_VERSION,

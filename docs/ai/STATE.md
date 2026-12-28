@@ -234,7 +234,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `doc.avatar()` / `avatar_mut()` / `item()` / `world()` (`Option`); `Role::World(World { rules, stations, spawn, scripts })` (`world.rs`,
   ADRs 0270, 0271: `Rules::{flight, eye_height}`, off and unset by default; `Station { seat, exit, seated }` by node;
   unknown fields refused; checked in `validate/world.rs`, 256 stations; `scripts: Option<Scripts { module: BlobId }>`, the
-  compiled scripts, ADR 0281, left out when absent); `Package::with_document`
+  compiled scripts, ADR 0281, left out when absent, with `assets` and `objects`, what they may name, ADR 0294, 4096 and 16
+  values each); `Package::with_document`
   sets the content kind from the role, `Package::document` decodes and refuses another role than the manifest's kind. Avatar-role checks in `validate/avatar.rs`.
   `HumanBone` is VRM 1.0's set (thumb metacarpal, proximal, distal), serialised camelCase (`leftThumbMetacarpal`);
   Unity names map by `civbb_anim::muscle::unity_bone(_name)` (Unity's thumb proximal is the metacarpal): X_avatar
@@ -1028,6 +1029,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable. Not there:
   holding things, input events, sync.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
+  Its `scripts.assets`/`objects` (ADR 0294) come from the GLB's `X_scripts` (`gltf_import/scripts.rs`); compiler stages keep
+  the listed materials, textures and skinned meshes' blend shapes as they are (`tests/world_scripts.rs`).
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
 
 ## Network (`protocol`, `node`, `hub`)
