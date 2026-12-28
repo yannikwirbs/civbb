@@ -77,3 +77,5 @@ Read by the coordinator of a sprint.
 - A brief with four language features and their tests is two: the worker on text passed 120 k tokens in the second of its four steps, though every place was named (#340, session 91).
 - `tools/merge.sh` leaves out a worker's commit whose subject `main` has already: the message for waiting docs must differ from every subject on the branch, or that commit is missing without a word (session 91).
 - An issue that builds on a finished but unmerged one can start at once: a spare worktree, `slot.sh`, then `git reset --hard sprint/<the finished one>`; `merge.sh` leaves out the commits that `main` has by then (session 91).
+- Reading the code that a prepared brief changes before starting its worker paid off: it showed a simpler layout (statics as one heap object) and an error (all arrays of one element size shared a type), and the worker had no failed try (#340, session 92).
+- A test that needs a menu's glyphs needs a player with an avatar and `View::First`: without them no label and no camera (#344, session 92).

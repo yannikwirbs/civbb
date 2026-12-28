@@ -167,3 +167,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0284 builds on 0217 and 0281: `civbb build --world` makes a world of a plain model and a settings file; its nodes keep their numbers and its meshes stay unmerged.
 - 0285 builds on 0110 and 0281: collision follows the nodes that scripts move or hide; a platform lifts who stands on it but carries nobody sideways.
 - 0286 builds on 0279, 0280 and 0282: `foreach`, `switch`, patterns and the null operators in world scripts; what would need a `Nullable` stays refused.
+- 0287 builds on 0279 and 0280: static fields lie in one heap object behind one more root; a value or engine object as `object` is boxed under its exact type, and what would silently differ from .NET is refused but for `is object[]`.
+- 0288 builds on 0038, 0261 and 0284: the Unity exporter writes the open scene as a world: GLB and settings file, a `WorldRules` component of ours, level 0 of LOD groups, collision as drawn.

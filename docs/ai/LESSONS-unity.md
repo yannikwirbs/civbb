@@ -165,3 +165,4 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
   states run one after another and never reset a parameter: replay them in that order on one instance before comparing (#270).
 - References can be rendered without the SDK: `corpus/local/unity-nosdk` (all avatars, exporter, lilToon, Poiyomi, UTS2), `Reference.Render` as in the exporter's
   README. The first import takes 2 minutes, then 6 to 10 s per avatar. Pink there is one of the SDK's own `VRChat/Mobile` shaders (#333).
+- In batch mode objects made by a script don't mark a scene dirty: save the scene first, then check that `isDirty` stays false (#343).
