@@ -1,18 +1,21 @@
 # unity-exporter
 
-CIVBB's Unity editor package (`civbb.unity-exporter`, ADRs 0037 and 0038): exports an avatar prefab to the source
-package of design doc §9, glTF plus `X_*` extensions. Not a crate (excluded from the workspace). Editor-only;
+CIVBB's Unity editor package (`civbb.unity-exporter`, ADRs 0037 and 0038): exports an avatar prefab or a scene as a
+world to the source package of design doc §9, glTF plus `X_*` extensions. Not a crate (excluded from the workspace). Editor-only;
 links no VRChat SDK code.
 
-- `Editor/ExportWindow.cs`: the window of *Tools > CIVBB > Export avatar* (ADR 0261), UI only.
-- `Editor/AvatarExport.cs`: its steps: find the avatar, write a copy of it that stands at the origin, run `civbb build`.
+- `Editor/ExportWindow.cs`: what the two windows of *Tools > CIVBB* share (ADRs 0261, 0288), UI only; `AvatarWindow.cs`
+  and `WorldWindow.cs` say what is exported.
+- `Editor/AvatarExport.cs`: the avatar's steps: find it, write a copy of it that stands at the origin, run `civbb build`.
+- `Editor/WorldExport.cs`: a scene as a world: its GLB and the settings file of `civbb build --world` (ADR 0288).
 - `Editor/Batch.cs`: batch entry points `Civbb.Exporter.Batch.Import` and `Civbb.Exporter.Batch.Export`.
 - `Editor/UnityPackage.cs`: lists a `.unitypackage`'s asset paths so the import step can refuse packages with code.
 - `Editor/StandInPackage.cs`: without the VRChat SDK, the import takes a copy of the package whose VRChat components are our
   stand-ins (ADR 0258).
 - `Editor/SdkAssets.cs`: the SDK's clips (empty), blend trees (ours) and masks that such a copy gets added (ADR 0259).
 - `Editor/StandardCollider.cs`: sizes a standard collider from the skeleton, without the SDK and a stored one (ADR 0259).
-- `Runtime/`: the stand-ins, classes with VRChat's serialized field names and no behaviour, each marked with the name of the
+- `Runtime/WorldRules.cs`: our component for a world's rules.
+- `Runtime/`: else the stand-ins, classes with VRChat's serialized field names and no behaviour, each marked with the name of the
   class it stands for.
 - `Editor/Glb.cs`: the GLB writer: nodes, meshes, skins, morph targets, materials with their saved properties as
   `X_toon_material` (ADR 0043), textures, `X_avatar` (humanoid, muscle frames, viewpoint, face).
@@ -51,6 +54,13 @@ Open the avatar's project and choose *Tools > CIVBB > Export avatar*. The select
 `civbb` program (in the zip) and an output folder; **Check** lists what would be left out, **Export** writes the
 `.civpkg` and shows the compiler's report. The signing key is made on first use as `signing.key` in your local
 application data folder `CIVBB` (keep it secret; whoever sees the avatar needs `signing.key.pub`).
+
+## Export a world
+
+Save the scene and choose *Tools > CIVBB > Export world*, then as above. Every object of the scene but `EditorOnly` ones is
+in it; players stand on and bump into what is drawn (not colliders) and start around the origin. `VRCStation`s are seats.
+Add *CIVBB > World rules* to any object to allow flight or limit eye height. **Check** lists what is left out (scripts,
+lights, lightmaps, skybox among it).
 
 ## Local runs on the Booth corpus (sessions)
 
