@@ -67,3 +67,5 @@ Read by the coordinator of a sprint.
   wrote the tests and found no miscompile (#340, session 89). Also tell the first one to commit before it runs out.
 - Facts about other people's programs (Pelican's egg format, how Wings starts a container) come from their source with `gh api repos/<owner>/<repo>/contents/<path>`, put into the
   brief as facts: the image worked at its first run on GitHub (#194, session 89).
+- A branch that waited while others merged: rebase it in its worktree (`git rebase main`; the code map conflicts in nearly every commit: `git checkout --ours`, `cargo xtask codemap`, add, continue)
+  and look that `git status` is clean before `merge.sh` (session 89).

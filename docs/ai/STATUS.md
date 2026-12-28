@@ -15,12 +15,15 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 9 and format 41 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**First #194,** asked for by the owner on 2026-12-28: the node as a Docker image and a Pelican egg for their server, before the first meeting if it can be; the issue says what is known.
+**#194 is built** (ADR 0277): the image `ghcr.io/yannikwirbs/civbb-node:wire-9`, compose file, Pelican egg, `docs/host-a-server.md`. GitHub runs and joins it on every push that
+touches the node. Open until the owner has it running from the egg and a friend joins. A new `protocol::VERSION` needs the new tag in egg and compose file (a test says so).
 
-**Then #109** (pose states), for a session of its own, not for workers: rendering each state from rest comes first (its last comment); Yumeka is red from
+**#109** (pose states), for a session of its own, not for workers: rendering each state from rest comes first (its last comment); Yumeka is red from
 `VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth).
-**Phase 2 may start: #339** (script host), then #340 (compiler). The spike #213 is closed: read ADR 0276 first. Its code is in `scratch/213/` of the main checkout (`part2b.md`, `emit/`, `run-wasm/`;
-run them with .NET's `TieredCompilation` off, else timings are wrong), the sources in `corpus/local/udonsharp/`. #339 needs its ADR on the interface (WIT or flat imports) before a worker gets it. Nothing else is prepared; #127 (events) needs the script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
+**Next #340 part 2** (the rest of the language, one worker; its last comment has the plan), and beside it **#** (a world's scripts in the client; needs a decision on the package's format
+first). #339 is closed: `crates/script-host` (ADR 0278) runs what `tools/script-compiler` (ADR 0279) makes, a test does so with `Spinner.cs`. Then #340 part 3: the ten real projects.
+Read ADRs 0276, 0278 and 0279 first. The gate doesn't test the compiler: `dotnet test tools/script-compiler/tests` (10 s). The spike's code is in `scratch/213/` of the main checkout, the sources in
+`corpus/local/udonsharp/`. Nothing else is prepared; #127 (events) needs the script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
 are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
 all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
 `pipeline/tests/unity_dialect.rs` is at 954 of 1,000 lines: split it before the next test.
@@ -34,7 +37,7 @@ at 974, `node/src/instance.rs` at 946: split them before adding there. #276 wait
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 88, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 89, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -72,6 +75,6 @@ notes under a box become issues. The owner wants to do them in one go on 2026-12
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-28 (86): twenty-eighth sprint: #156 closed (worlds carry stations and eye-height limits, seats fit the avatar, ADR 0271) by a worker; #110 by the coordinator, open for two states at 0.123 (the clamped light colours lilToon's rim, matcap and outline, clips switch emissions, the second matcap, ADR 0272: Cokoro's emission toggle from 0.271 to 0.035). Parity over all 13: no view worse. No failed try. #337 filed. Next: #202 by the owner, #109.
 - 2026-12-28 (87): twenty-ninth sprint: a test that missed a short state on a slow runner had CI red (fixed, reproduced first); #110 closed by the coordinator (blended materials write depth where their source says so, ADR 0274: Cokoro's last two toggles from 0.123 to 0.113, no view of 13 avatars noticeably worse); #338 filed and closed by a worker (upload and remove avatars on the start screen, ADR 0273); #213 part 1 by a worker (796 externs counted over ten projects). No failed try. Next: #202 by the owner, #213 part 2, #109.
 - 2026-12-28 (88): thirtieth sprint, three issues closed: #213 (UdonSharp spike: a billiards world's scripts run as Wasm, bit-equal to .NET, from an emitter of our own, ADR 0276) by three workers, #290 (on Linux the hub's upload checker keeps only the system calls it needs, tried in WSL; systemd unit, ADR 0275) and #234 (the first page names the licences' folder) by the coordinator. #195: the client says which gamepads it sees, the owner's pad has to be tried. #339 and #340 filed, the start of Phase 2. One handoff for context, no failed try there. No parity run: nothing drawn changed. Next: #202 by the owner, #109, #339.
+- 2026-12-28 (89): thirty-first sprint: #339 closed (scripts run in wasmtime within limits, host calls 2 to 41 ns, fuzzed, ADR 0278) by a worker, #340 part 1 (the compiler as a tool in the repository, strings and arrays freed by a copying collector, 41 tests against .NET, ADR 0279) by two workers, one handoff for context; #194 built (Docker image, Pelican egg, clean stop, ADR 0277), open for the owner. The coordinator joined host and compiler in a test. # filed. No failed try, no parity run: nothing drawn changed. Next: #340 part 2, #; #202 and #194 by the owner.
