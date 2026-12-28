@@ -156,3 +156,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0273 adds to 0229 and 0240: the start screen uploads avatars, beside its other questions to the hub, and removes them.
 - 0274 changes point 4 of 0023: a blended material writes depth where its source says so (`_ZWrite`, MToon's transparent mode with z-write).
 - 0275 adds to point 2 of 0210: on Linux the checker keeps only the system calls it needs; hubs that strangers can upload to run there.
+- 0276 replaces the gate of Phase 2 in 0004 and narrows design doc §10 and §11: UdonSharp worlds from C# source, through a compiler of our own; a migrated world is one actor.

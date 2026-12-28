@@ -59,3 +59,7 @@ Read by the coordinator of a sprint.
 - Run `cargo clippy -p <crate>` before the coordinator's own commit too: a style finding cost a whole gate (session 85).
 - Try a rendering guess with one changed line and `tools/parity.sh` on the one avatar before building it properly; and look how the last ADR extended the format (a field left
   out at its default needs no new `FORMAT_VERSION`) before bumping it: that cost two stopped runs (session 87).
+- A reference time from .NET needs `DOTNET_TieredCompilation=0`: 30 warm-up games were not enough, and the brief named a number six times too high until another worker noticed (#213, session 88).
+- Linux-only code of a crate can be tried from here without a Linux toolchain: a scratch crate that takes the file by `#[path]`, target `x86_64-unknown-linux-musl` (installed) with
+  `rust-lld` as linker, run in WSL's Ubuntu; its clippy too, which the gate on Windows never runs (`scratch/290`, #290, session 88).
+- Calls sent side by side share one shell: a `cd` in the first moves the others. Every call starts with `cd` to the main checkout or uses absolute paths (session 88).

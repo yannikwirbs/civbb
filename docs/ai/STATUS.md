@@ -16,9 +16,9 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
 **Then #109** (pose states), for a session of its own, not for workers: rendering each state from rest comes first (its last comment); Yumeka is red from
-`VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth). Small: what is left of #234 (a line in the client that names the notices).
-**For a worker, prepared: #213 part 2**, the billiards world's scripts as Wasm; the plan and part 1's numbers are in its last comment, the files in `scratch/213/` of the main
-checkout and of `slot-c`, the sources in `corpus/local/udonsharp/`. Otherwise nothing is prepared; #127 (events) needs the script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
+`VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth).
+**Phase 2 may start: #339** (script host), then #340 (compiler). The spike #213 is closed: read ADR 0276 first. Its code is in `scratch/213/` of the main checkout (`part2b.md`, `emit/`, `run-wasm/`;
+run them with .NET's `TieredCompilation` off, else timings are wrong), the sources in `corpus/local/udonsharp/`. #339 needs its ADR on the interface (WIT or flat imports) before a worker gets it. Nothing else is prepared; #127 (events) needs the script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
 are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
 all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
 `pipeline/tests/unity_dialect.rs` is at 954 of 1,000 lines: split it before the next test.
@@ -32,7 +32,7 @@ at 974, `node/src/instance.rs` at 946: split them before adding there. #276 wait
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 87, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 88, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -50,7 +50,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   the avatar (ADR 0240); owners and moderators have theirs (ADR 0243). Update nodes together with the hub.
 - M1.1 to M1.3 code done (#195 open in M1.3). M1.4 code done, waiting for the owner. M1.5 done.
 - The December review (`docs/ai/reviews/2026-12-review.md`) reordered Phase 1: ADRs 0149 to 0151, issues #201 to #212.
-- Direction (ADRs 0152, 0153): creators compile, the hub checks and signs; spikes #213 (UdonSharp) and #214 (Quest) come
+- Direction (ADRs 0152, 0153): creators compile, the hub checks and signs; spikes #213 (UdonSharp, done, ADR 0276) and #214 (Quest) come
   before Phases 2 and 3 are split; in M1.8, #217, #97 and #109 come first. No VRChat SDK on our side, no
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
@@ -183,7 +183,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
   the hand axes. `taro.civpkg` from `corpus/local/unity-glb/Taro.glb` has fingers, `lean` has none. Not checkable on
   this hardware: #168, #172, #175, #177.
-- #195 (needs-user once fixed): the owner's only pad is a PS5 DualSense, which gilrs doesn't see.
+- **#195, five minutes with the PS5 pad:** switch it on, `target/release/civbb-client view --world` (built new), click into the window, press every button; post what the terminal says
+  about "gamepad" (nothing at all is an answer too). On paper gilrs knows this pad.
 - #126 (Phase 4, not blocking): register a glTF vendor prefix. #211: the gate before any stranger can join.
 - Optional: the power plan parks cores down to 4 % (`CPMINCORES`), so threads on idle cores wake late (ADR 0105).
 
@@ -191,6 +192,6 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-28 (85): twenty-seventh sprint, four issues closed: #336 (at a desktop another's hair that is looked at comes before a thing that is only near, ADR 0268) and #335 (who may grab and pose a PhysBone, from the avatar's own filter) by the coordinator, #291 (outdated packages at the hub are marked and take no room, ADR 0269) and #161 (a world role in the format that carries the rules, ADR 0270) by a worker each. No failed try. #234 is built but for showing the notices in the client. No parity run: nothing drawn changed. Next: #202 by the owner, #110.
 - 2026-12-28 (86): twenty-eighth sprint: #156 closed (worlds carry stations and eye-height limits, seats fit the avatar, ADR 0271) by a worker; #110 by the coordinator, open for two states at 0.123 (the clamped light colours lilToon's rim, matcap and outline, clips switch emissions, the second matcap, ADR 0272: Cokoro's emission toggle from 0.271 to 0.035). Parity over all 13: no view worse. No failed try. #337 filed. Next: #202 by the owner, #109.
 - 2026-12-28 (87): twenty-ninth sprint: a test that missed a short state on a slow runner had CI red (fixed, reproduced first); #110 closed by the coordinator (blended materials write depth where their source says so, ADR 0274: Cokoro's last two toggles from 0.123 to 0.113, no view of 13 avatars noticeably worse); #338 filed and closed by a worker (upload and remove avatars on the start screen, ADR 0273); #213 part 1 by a worker (796 externs counted over ten projects). No failed try. Next: #202 by the owner, #213 part 2, #109.
+- 2026-12-28 (88): thirtieth sprint, three issues closed: #213 (UdonSharp spike: a billiards world's scripts run as Wasm, bit-equal to .NET, from an emitter of our own, ADR 0276) by three workers, #290 (on Linux the hub's upload checker keeps only the system calls it needs, tried in WSL; systemd unit, ADR 0275) and #234 (the first page names the licences' folder) by the coordinator. #195: the client says which gamepads it sees, the owner's pad has to be tried. #339 and #340 filed, the start of Phase 2. One handoff for context, no failed try there. No parity run: nothing drawn changed. Next: #202 by the owner, #109, #339.
