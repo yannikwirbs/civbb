@@ -65,16 +65,23 @@ impl WorldMesh {
         plane
     }
 
-    /// The triangles of `document`'s rigid meshes, placed at `origin` by its rest pose; skinned meshes are left out.
+    /// The triangles of `document`'s rigid meshes, placed at `origin` by its rest pose; skinned meshes are left out. One at
+    /// or below a node that is off has none until a script changes that ([`WorldMesh::follow`]).
     pub fn from_document(document: &Document, origin: Pose) -> Self {
         let nodes = &document.hierarchy.nodes;
         let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
         let rest: Vec<_> = nodes.iter().map(|n| n.rest).collect();
         let world = world_matrices(&parents, origin, &rest);
+        let mut on: Vec<bool> = Vec::with_capacity(nodes.len());
+        for n in nodes {
+            // Parents come before children.
+            on.push(n.active && n.parent.is_none_or(|p| on[p as usize]));
+        }
         let mut mesh = Self::default();
         for (k, m) in document.meshes.iter().enumerate().filter(|(_, m)| m.skin.is_none()) {
             let place = &world[m.node as usize];
-            let triangles = m.indices.as_chunks::<3>().0.iter();
+            let triangles = on[m.node as usize].then(|| m.indices.as_chunks::<3>().0.iter());
+            let triangles = triangles.into_iter().flatten();
             mesh.run(
                 Some(k),
                 triangles.map(|t| t.map(|i| transform_point(place, m.positions[i as usize]))),

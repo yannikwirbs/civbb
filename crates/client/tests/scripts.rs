@@ -428,11 +428,13 @@ fn a_controllers_trigger_is_fire1() {
     assert_eq!(counts(&runtime), [1.0, 1.0]);
 }
 
-/// The corpus world's ground, and the quad `corners` on the last of a chain of nodes under its root, moved by `wasm`.
-fn world_with_quad(nodes: &[Vec3], corners: [Vec3; 4], wasm: Vec<u8>) -> Runtime {
+/// The corpus world's ground, and the quad `corners` on the last of a chain of nodes under its root, moved by `wasm`; the
+/// first of the chain is `active` at rest.
+fn world_with_quad(nodes: &[Vec3], active: bool, corners: [Vec3; 4], wasm: Vec<u8>) -> Runtime {
     let mut document = civbb_corpus::world();
     let mut all = vec![document.hierarchy.nodes[0].clone()];
     all.extend(nodes.iter().zip(0..).map(|(&at, parent)| node(at, parent)));
+    all[1].active = active;
     document.hierarchy = Hierarchy { nodes: all };
     document.meshes.truncate(1);
     let mut quad = document.meshes[0].clone();
@@ -448,15 +450,16 @@ fn world_with_quad(nodes: &[Vec3], corners: [Vec3; 4], wasm: Vec<u8>) -> Runtime
 /// A wall across the way, 1.5 m ahead, on a node below the one a script has as handle 2.
 fn walled(import_: &str, body: &str) -> Runtime {
     let wasm = module(&["key", import_], &format!(r#"(func (export "update") {body})"#));
-    let corners = [[-1.0, 0.0, 0.0], [-1.0, 3.0, 0.0], [1.0, 3.0, 0.0], [1.0, 0.0, 0.0]];
-    world_with_quad(&[[0.0; 3], [0.0, 0.0, 1.5]], corners, wasm)
+    world_with_quad(&[[0.0; 3], [0.0, 0.0, 1.5]], true, WALL, wasm)
 }
+
+const WALL: [Vec3; 4] = [[-1.0, 0.0, 0.0], [-1.0, 3.0, 0.0], [1.0, 3.0, 0.0], [1.0, 0.0, 0.0]];
 
 /// A floor on a node below the one a script has as handle 2, `height` up.
 fn floored(height: f32, imports: &[&str], body: &str) -> Runtime {
     let wasm = module(imports, body);
     let corners = [[-2.0, 0.0, -2.0], [-2.0, 0.0, 2.0], [2.0, 0.0, 2.0], [2.0, 0.0, -2.0]];
-    world_with_quad(&[[0.0; 3], [0.0, height, 0.0]], corners, wasm)
+    world_with_quad(&[[0.0; 3], [0.0, height, 0.0]], true, corners, wasm)
 }
 
 /// Hides handle 2 while the E key is held.
@@ -513,6 +516,20 @@ fn a_node_shown_again_blocks_again() {
     let z = walk_on(&mut runtime);
     assert!(z > 2.5, "{z}");
     press(&mut runtime, 101, false);
+    until(&mut runtime, DT, |r| r.islands()[0].active()[2]);
+    let z = walk_on(&mut runtime);
+    assert!((z - HELD).abs() < 1e-2, "{z}");
+}
+
+#[test]
+fn a_wall_that_is_off_from_the_start_blocks_once_a_script_shows_it() {
+    let show = r#"(func (export "update") (if (i32.and (call $key (i32.const 101)) (i32.const 1)) (then
+        (call $set_active (i32.const 2) (i32.const 1)))))"#;
+    let wasm = module(&["key", "set_active"], show);
+    let mut runtime = world_with_quad(&[[0.0; 3], [0.0, 0.0, 1.5]], false, WALL, wasm);
+    let z = walk_on(&mut runtime);
+    assert!(z > 2.5, "{z}");
+    press(&mut runtime, 101, true);
     until(&mut runtime, DT, |r| r.islands()[0].active()[2]);
     let z = walk_on(&mut runtime);
     assert!((z - HELD).abs() < 1e-2, "{z}");
