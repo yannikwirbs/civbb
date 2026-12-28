@@ -57,3 +57,5 @@ Read by the coordinator of a sprint.
   both halves passed at the first run (#261, session 84). Don't edit `main` while a gate runs there: that run is lost.
 - Before planning an issue, grep the code for its number: #234 (third-party notices) was built already but for one line and nobody had said so in the issue (session 85).
 - Run `cargo clippy -p <crate>` before the coordinator's own commit too: a style finding cost a whole gate (session 85).
+- Try a rendering guess with one changed line and `tools/parity.sh` on the one avatar before building it properly; and look how the last ADR extended the format (a field left
+  out at its default needs no new `FORMAT_VERSION`) before bumping it: that cost two stopped runs (session 87).

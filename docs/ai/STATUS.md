@@ -16,23 +16,23 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
 **Then #109** (pose states), for a session of its own, not for workers: rendering each state from rest comes first (its last comment); Yumeka is red from
-`VelocityX=1` on because the states stack. **#110** is down to two states of Cokoro, `07_shirt` and `07_botoms`, 0.123 in the left view where 0.12 is red (its last comment);
-the rest is fixed (ADR 0272: dimmed avatars, emission switches, lilToon's second matcap). Small: what is left of #234 (a line in the client that names the notices).
-For workers: nothing prepared; #127 (events) needs the script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
+`VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth). Small: what is left of #234 (a line in the client that names the notices).
+**For a worker, prepared: #213 part 2**, the billiards world's scripts as Wasm; the plan and part 1's numbers are in its last comment, the files in `scratch/213/` of the main
+checkout and of `slot-c`, the sources in `corpus/local/udonsharp/`. Otherwise nothing is prepared; #127 (events) needs the script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
 are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
 all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
 `pipeline/tests/unity_dialect.rs` is at 954 of 1,000 lines: split it before the next test.
 #300 is closed with all three parts (ADRs 0253, 0255, 0257). The effects' pass is still to be measured at headset resolution (no flag of the viewer switches it on).
 #205 (loading) is closed: 13 avatars show in 0.7 s from a warm cache (ADR 0252).
 #204 (safety) is closed with all its parts. `client/src/view.rs` is at 992 of 1,000 lines, `node/src/things.rs`
-at 974, `node/src/instance.rs` at 946: split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
+at 974, `node/src/instance.rs` at 946: split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading has its page now (#338, ADR 0273). Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
 98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s); session 78: 67, 74 and 178 s (beside release builds); session 79: 158 s (beside a worker) and 176 s (beside parity); session 80: 200 s (beside a worker) and 58 s; session 81: 92 and 141 s (beside a worker, after a format change); session 84: 177, 222 and 159 s (beside workers, parity or release builds). #61 (pipeline cache) has no number that asks for it.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 85, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 87, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -54,8 +54,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   before Phases 2 and 3 are split; in M1.8, #217, #97 and #109 come first. No VRChat SDK on our side, no
   new recordings from it (ADR 0155).
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
-  a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1197, 0.0003 under red.
-  Last full run: `corpus/local/unity-ref/scores/s86-110-final`. Blackbird's wings (states 14 to 16) are scored against `unity-ref/before-mask`, where its PhysBones ran (#107).
+  a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1178, 0.0022 under red.
+  Last full run: `corpus/local/unity-ref/scores/s87-110-depth`. Blackbird's wings (states 14 to 16) are scored against `unity-ref/before-mask`, where its PhysBones ran (#107).
 - `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
@@ -175,6 +175,9 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
     client: nobody can sit down on the other. With `--xr` too: is the view at the right height when seated?
   - Dark avatars and emission toggles (#110, ADR 0272): build a lilToon avatar again that has a brightness dial or an emission toggle: turned down, visor, rim and outline get
     dark too, and the emission goes off and on.
+  - Glass (#110, ADR 0274): build an avatar with a visor or glasses in lilToon or Poiyomi again: one layer of glass, as in Unity, and nothing behind it missing.
+  - Uploading (#338, ADR 0273): sign in, drop a `.civpkg` onto the window on the start page, and again in an instance with the page closed; or paste its path
+    (Explorer's "Copy as path") under Avatars. Choose it, choose another, "Remove one". Does everything else go on during a long upload?
   - Blackbird (#107): no new build needed; with its wings open the feathers sag and the forearms stay up.
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
@@ -188,6 +191,6 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-28 (84): twenty-sixth sprint, two issues closed: #261 (hands grab and pose PhysBones, wire 9, ADR 0266: the wire and the test over both halves by the coordinator, node and client by a worker each) and #107 (a branching bone inside a chain doesn't turn, ADR 0267: Blackbird's wings from 0.165 to 0.042) by the coordinator. No failed try. The load test didn't run: nothing in the relay of poses changed. #335 and #336 filed. Next: #202 by the owner, #336.
 - 2026-12-28 (85): twenty-seventh sprint, four issues closed: #336 (at a desktop another's hair that is looked at comes before a thing that is only near, ADR 0268) and #335 (who may grab and pose a PhysBone, from the avatar's own filter) by the coordinator, #291 (outdated packages at the hub are marked and take no room, ADR 0269) and #161 (a world role in the format that carries the rules, ADR 0270) by a worker each. No failed try. #234 is built but for showing the notices in the client. No parity run: nothing drawn changed. Next: #202 by the owner, #110.
 - 2026-12-28 (86): twenty-eighth sprint: #156 closed (worlds carry stations and eye-height limits, seats fit the avatar, ADR 0271) by a worker; #110 by the coordinator, open for two states at 0.123 (the clamped light colours lilToon's rim, matcap and outline, clips switch emissions, the second matcap, ADR 0272: Cokoro's emission toggle from 0.271 to 0.035). Parity over all 13: no view worse. No failed try. #337 filed. Next: #202 by the owner, #109.
+- 2026-12-28 (87): twenty-ninth sprint: a test that missed a short state on a slow runner had CI red (fixed, reproduced first); #110 closed by the coordinator (blended materials write depth where their source says so, ADR 0274: Cokoro's last two toggles from 0.123 to 0.113, no view of 13 avatars noticeably worse); #338 filed and closed by a worker (upload and remove avatars on the start screen, ADR 0273); #213 part 1 by a worker (796 externs counted over ten projects). No failed try. Next: #202 by the owner, #213 part 2, #109.
