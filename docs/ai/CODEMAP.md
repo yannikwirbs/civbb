@@ -130,7 +130,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/menu.rs`: The expression menu (ADR 0117): the player avatar's radial menu, driven by the mouse or a stick (#158), or in VR
 - `src/microphone.rs`: Whether the microphone is on, shown fixed to the view, low on the left, in the headset and in the window (ADR
 - `src/mirror.rs`: The world's mirror (design doc §6, ADR 0174): one rectangle that the player switches on and off (M, or the menu's
-- `src/nameplates.rs`: Names over the other players (ADR 0247): a plate in the world over each head, facing the viewer.
+- `src/nameplates.rs`: Names over the other players (ADR 0247): a plate in the world over each head, facing the viewer. A plate before the
 - `src/net/buffer.rs`: The jitter buffer (design doc §12 Timing, ADR 0148): one remote player's poses played a delay behind the server
 - `src/net/clock.rs`: The server clock as the client estimates it (design doc §12 Timing, ADR 0148): an offset to the local clock from
 - `src/net/fetch.rs`: Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, shown,
