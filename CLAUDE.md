@@ -21,9 +21,9 @@ CIVBB is a social VR platform on a custom Rust + Vulkan engine. The product spec
   already has a handoff from an earlier session, take another issue and list this one under STATUS.md's blockers.
 - Don't wait idle: run long jobs (parity, Unity, release builds, studies) in the background and do other work meanwhile. Don't watch GitHub CI after pushing; the next session checks it.
 
-## Sprints (ADRs 0160, 0206, 0236)
+## Sprints (ADRs 0160, 0206, 0236, 0304)
 
-`/sprint` starts a coordinator that reads the code, decides the design and briefs `sprint-worker` agents on independent issues; their rules are in
+`/sprint` starts a coordinator that opens no code: `sprint-planner` agents read, design, brief and review, `sprint-worker` agents build; the workers' rules are in
 `.claude/agents/sprint-worker.md`. A worker follows them where they differ from this file.
 
 ## Working loop
