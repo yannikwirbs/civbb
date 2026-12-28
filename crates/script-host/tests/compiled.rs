@@ -1,6 +1,6 @@
-//! Modules of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`, and `data/guests.cs` on object 1.
+//! Modules of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`, and `data/guests.cs` and `data/shared.cs` on object 1.
 
-use civbb_script_host::{Event, Frame, Host, Player};
+use civbb_script_host::{Event, Frame, Host, Mode, Player, Recipient, Send, Synced};
 
 use crate::{actor, at, patient};
 
@@ -77,4 +77,73 @@ fn a_compiled_script_knows_who_plays_and_owns() {
     });
     assert_eq!(guests.take_log().lines, ["left 1 False owner 2"]);
     assert_eq!(guests.stopped(), None);
+}
+
+#[test]
+fn a_compiled_script_keeps_its_fields_in_step() {
+    let host = Host::new(patient()).expect("a host");
+    let wasm = include_bytes!("data/shared.wasm");
+    // Two clients of one world, whose master is number 1.
+    let frame = |me: u32| Frame {
+        players: [(1, "Ann"), (2, "Ben")]
+            .map(|(number, name)| Player {
+                number,
+                name: name.into(),
+                local: number == me,
+                master: number == 1,
+                ..Player::default()
+            })
+            .to_vec(),
+        ..Frame::default()
+    };
+    let mut clients = [1, 2].map(|me| {
+        let mut client = actor(&host, wasm, vec![at(None, [0.0; 3])]);
+        client.start(frame(me));
+        client.update(frame(me));
+        assert_eq!(client.take_log().lines, [""; 0]);
+        client
+    });
+    let [ann, ben] = &mut clients;
+    let script = Synced {
+        script: 0,
+        object: 0,
+        mode: Some(Mode::Manual),
+    };
+    assert_eq!(ann.scripts(), [script]);
+
+    ben.update(Frame {
+        events: vec![(Event::Interact, 0)],
+        ..frame(2)
+    });
+    assert_eq!(ben.take_log().lines, ["score 2"]);
+    assert_eq!(ben.take_owners(), [(0, 2)]);
+    assert_eq!(ben.take_requests(), [0]);
+    let ding = Send {
+        script: 0,
+        target: Recipient::All,
+        name: "Ding".into(),
+    };
+    assert_eq!(ben.take_sends().list, [ding], "what is for the owner stays with Ben");
+    let state = ben.save(0).expect("a state");
+    assert_eq!(ben.take_log().lines, ["saving"]);
+
+    // Not even one byte less is taken, and nothing of it.
+    ann.update(Frame {
+        states: vec![(0, state[..state.len() - 1].to_vec())],
+        ..frame(1)
+    });
+    assert_eq!(ann.take_log().lines, [""; 0]);
+    ann.update(Frame {
+        owners: vec![(0, 2)],
+        states: vec![(0, state)],
+        received: vec![(0, "Ding".into()), (0, "_Hidden".into())],
+        ..frame(1)
+    });
+    assert_eq!(
+        ann.take_log().lines,
+        ["owner Ben", "score 2", "got 1 turn 1 2 1", "ding 1"]
+    );
+    ben.update(frame(2));
+    assert_eq!(ben.take_log().lines, ["owner Ben", "ding 1"]);
+    assert_eq!((ann.stopped(), ben.stopped()), (None, None));
 }
