@@ -46,6 +46,9 @@ pub struct Shared {
     states: BTreeMap<Script, Vec<u8>>,
     bytes: usize,
     calls: Vec<(Script, String)>,
+    /// Objects this client gave away that the node has not spoken of since: to whom, and whom the table named before
+    /// (`None`: nobody, so the master's).
+    unheard: BTreeMap<u32, (PlayerId, Option<PlayerId>)>,
 }
 
 impl Shared {
@@ -64,8 +67,30 @@ impl Shared {
 
     /// This client's scripts gave the object to `player`: so it is until the node says otherwise.
     pub fn own(&mut self, object: u32, player: PlayerId) {
-        self.put(object, player);
+        let before = self.owners.get(&object).copied();
+        if self.put(object, player) {
+            let unheard = self.unheard.entry(object).or_insert((player, before));
+            unheard.0 = player;
+        }
         self.changed.remove(&object);
+    }
+
+    /// Takes the objects this client gave away and the node, joined anew, knows nothing of: the line may have died
+    /// under them. Not those it names the player given, or somebody newer.
+    pub(crate) fn unheard(&mut self) -> Vec<Owner> {
+        let owners = &self.owners;
+        (std::mem::take(&mut self.unheard).into_iter())
+            .filter(|&(object, (player, before))| {
+                let named = owners.get(&object).copied();
+                named.is_none() || (named == before && named != Some(player))
+            })
+            .map(|(object, (player, _))| Owner { object, player })
+            .collect()
+    }
+
+    /// The players are numbered anew: who was given what says nothing any more.
+    pub(crate) fn renumbered(&mut self) {
+        self.unheard.clear();
     }
 
     /// Whether the node has answered on a new connection and [`Shared::take`] has not said so yet.
@@ -97,6 +122,7 @@ impl Shared {
         changed.extend(self.owners.keys());
         *self = Shared {
             changed,
+            unheard: std::mem::take(&mut self.unheard),
             ..Shared::default()
         };
     }
@@ -113,6 +139,10 @@ impl Shared {
 
     pub(super) fn owned(&mut self, owners: Vec<Owner>) {
         for Owner { object, player } in owners {
+            // Before the answer to a join it is the new table, which `unheard` is compared against.
+            if self.answer.is_some() {
+                self.unheard.remove(&object);
+            }
             if self.put(object, player) {
                 self.changed.insert(object);
             }
@@ -232,6 +262,42 @@ mod tests {
         assert_eq!((shared.take().owners, shared.owner(3)), (vec![], Some(BEN)));
         shared.owned(vec![owner(3, ANN)]);
         assert_eq!(shared.take().owners, [(3, Some(ANN))]);
+    }
+
+    #[test]
+    fn an_owner_the_node_never_answered_is_told_again() {
+        // What the node names for the object after the join, and whether the owner is given out again.
+        for (named, again) in [
+            (None, true),
+            (Some(ANN), true),
+            (Some(BEN), false),
+            (Some(SOMEBODY), false),
+        ] {
+            let mut shared = Shared::default();
+            shared.world(answer(ANN));
+            shared.owned(vec![owner(3, ANN)]);
+            shared.own(3, BEN);
+            shared.join();
+            shared.owned(named.map(|player| owner(3, player)).into_iter().collect());
+            shared.world(answer(ANN));
+            let lost = if again { vec![owner(3, BEN)] } else { vec![] };
+            assert_eq!(shared.unheard(), lost, "{named:?}");
+            assert_eq!(shared.unheard(), []);
+        }
+        for renumbered in [false, true] {
+            let mut shared = Shared::default();
+            shared.world(answer(ANN));
+            shared.own(3, BEN);
+            // Answered before the line was lost.
+            if renumbered {
+                shared.renumbered();
+            } else {
+                shared.owned(vec![owner(3, BEN)]);
+            }
+            shared.join();
+            shared.world(answer(ANN));
+            assert_eq!(shared.unheard(), [], "renumbered: {renumbered}");
+        }
     }
 
     #[test]

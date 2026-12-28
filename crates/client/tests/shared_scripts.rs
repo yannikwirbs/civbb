@@ -193,8 +193,8 @@ fn lost_line(cut_side: bool, at_once: bool) -> String {
 fn a_lost_line_ends_in_step() {
     assert_eq!(lost_line(true, false), "4");
     assert_eq!(lost_line(false, false), "4");
-    // What was sent into the dead line before the loss showed may be gone, but never for one of the two only.
-    lost_line(true, true);
+    // Pressed into the dead line before the loss showed: the owner and its state go out again after the rejoin.
+    assert_eq!(lost_line(true, true), "4");
 }
 
 #[test]

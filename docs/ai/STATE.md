@@ -1054,7 +1054,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `scripts/send.rs` (thread: what to save and send, kept bytes), `scripts/wire.rs` (main: what goes into a frame, `scripts/outbox.rs`).
   The master is the node's; without its answer within 5 s the scripts run alone. `Scripts::lines`/`press` for tests
   (`tests/shared_scripts.rs`). A call can reach others before the state sent before it (calls at once, states by 50 ms
-  ticks); what was sent into a dead line before the loss showed may be lost, an ownership taken then included.
+  ticks); a network event sent into a dead line before the loss showed is lost; an owner the node
+  never answered is given out again after the rejoin unless it names a newer one (`Shared::unheard`), and the state follows.
   A client whose scripts have stopped stays a member: as master its continuous objects freeze until somebody takes them.
   The node gives a member its own state back once if it had told it another in between.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).

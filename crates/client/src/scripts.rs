@@ -547,7 +547,7 @@ pub(crate) fn scripts_system(
             controls.withhold();
         }
     }
-    if let Some(net) = around.net.as_deref() {
+    if let Some(net) = around.net.as_deref_mut() {
         scripts.wire.look(net);
     }
     let island = islands.get_mut(scripts.island).ok().map(|(_, island, ..)| island);

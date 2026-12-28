@@ -61,7 +61,7 @@ impl Wire {
     }
 
     /// Looks at the connection once a frame: names the module, and forgets what waits under an earlier id.
-    pub(super) fn look(&mut self, net: &Network) {
+    pub(super) fn look(&mut self, net: &mut Network) {
         if self.shares() && !std::mem::replace(&mut self.named, true) {
             net.share(self.module);
         }
@@ -72,6 +72,7 @@ impl Wire {
             if before.is_some_and(|before| before != you || numbering != self.numbering) {
                 self.outbox.clear();
                 self.stale = true;
+                net.shared.renumbered();
             }
         }
     }
@@ -82,6 +83,12 @@ impl Wire {
         self.stale = false;
         let shared = !matches!(net.status, Status::Ended(_)) && net.shared.answer().is_some_and(|a| a.shared);
         if shared && net.shared.fresh() {
+            // What the node never answered may have been lost with the line.
+            for own in net.shared.unheard() {
+                if self.you == Some(own.player) || net.players.contains_key(&own.player) {
+                    self.outbox.first(own);
+                }
+            }
             // A new join forgot them, and they will still be sent.
             for own in self.outbox.owners() {
                 net.shared.own(own.object, own.player);
@@ -198,6 +205,7 @@ impl Wire {
 #[cfg(test)]
 mod tests {
     use civbb_protocol::InstanceId;
+    use civbb_protocol::script::{Owner, Request, State};
     use civbb_script_host::Player;
 
     use super::*;
@@ -228,7 +236,7 @@ mod tests {
     #[test]
     fn what_was_given_away_alone_is_the_masters_again_with_the_answer() {
         let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
-        wire.look(&net);
+        wire.look(&mut net);
         wire.leave(given(3, false), &mut net);
         net.shared.world(Answer {
             shared: true,
@@ -251,7 +259,7 @@ mod tests {
     fn an_owner_the_node_has_already_is_not_sent() {
         for (master, sent) in [(PlayerId(0), 0), (SOMEBODY, 1)] {
             let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
-            wire.look(&net);
+            wire.look(&mut net);
             net.shared.world(Answer { shared: true, master });
             wire.leave(given(3, true), &mut net);
             assert_eq!(wire.outbox.owners().count(), sent, "{master:?}");
@@ -259,13 +267,50 @@ mod tests {
     }
 
     #[test]
+    fn an_owner_lost_with_the_line_goes_first_after_the_rejoin() {
+        let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
+        wire.look(&mut net);
+        let answer = Answer {
+            shared: true,
+            master: SOMEBODY,
+        };
+        net.shared.world(answer);
+        wire.leave(given(3, true), &mut net);
+        wire.outbox.drain(Instant::now(), |_| true);
+        let of = Script { object: 3, script: 0 };
+        wire.outbox.state(of, vec![1]);
+        net.shared.join();
+        net.shared.world(answer);
+        let me = Player {
+            number: 1,
+            local: true,
+            ..Player::default()
+        };
+        let frame = Frame {
+            players: vec![me],
+            ..Frame::default()
+        };
+        assert_eq!(wire.arrive(&mut net, frame).frame.owners, []);
+        let mut sent = Vec::new();
+        wire.outbox.drain(Instant::now(), |request| {
+            sent.push(request.clone());
+            true
+        });
+        let own = Owner {
+            object: 3,
+            player: PlayerId(0),
+        };
+        assert_eq!(sent, [Request::Own(own), Request::State(State { of, bytes: vec![1] })]);
+    }
+
+    #[test]
     fn another_id_after_a_rejoin_forgets_what_waits() {
         let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
-        wire.look(&net);
+        wire.look(&mut net);
         wire.leave(given(3, true), &mut net);
         assert_eq!(wire.outbox.owners().count(), 1);
         net.status = Status::Joined(PlayerId(5));
-        wire.look(&net);
+        wire.look(&mut net);
         assert_eq!(wire.outbox.owners().count(), 0);
         // Nor does the frame made under the old id count.
         wire.leave(given(4, true), &mut net);

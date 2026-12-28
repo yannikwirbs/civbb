@@ -72,6 +72,12 @@ impl Outbox {
         self.prune(object);
     }
 
+    /// As [`Self::own`], but ahead of all that waits: states and calls to the owner may need it.
+    pub(super) fn first(&mut self, own: Owner) {
+        self.queue.push_front(Request::Own(own));
+        self.prune(own.object);
+    }
+
     /// Takes out the owners of `object` that nothing is sent under before the next one, so that few wait however often
     /// it changes hands.
     fn prune(&mut self, object: u32) {
