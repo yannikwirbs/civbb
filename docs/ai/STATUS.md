@@ -15,6 +15,8 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 9 and format 41 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
+**First #194,** asked for by the owner on 2026-12-28: the node as a Docker image and a Pelican egg for their server, before the first meeting if it can be; the issue says what is known.
+
 **Then #109** (pose states), for a session of its own, not for workers: rendering each state from rest comes first (its last comment); Yumeka is red from
 `VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth).
 **Phase 2 may start: #339** (script host), then #340 (compiler). The spike #213 is closed: read ADR 0276 first. Its code is in `scratch/213/` of the main checkout (`part2b.md`, `emit/`, `run-wasm/`;
