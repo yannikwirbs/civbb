@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use civbb_client::package::load_world;
 use civbb_core::math::{Pose, transform_point, world_matrices};
-use civbb_format::world::{EyeHeights, Rules, Station};
+use civbb_format::world::{Asset, EyeHeights, Rules, StartValue, Station};
 
 use crate::cli::{civbb, scratch, stdout};
 
@@ -114,7 +114,7 @@ fn a_unity_scene_becomes_a_world() {
 }
 
 /// `scripted.*` is what `WorldScriptsCase` of `tools/unity-truth` wrote (ADR 0292): the module under the name the
-/// exporter's settings file gives it.
+/// exporter's settings file gives it, and what the scripts may name (ADR 0294).
 #[test]
 fn a_unity_scene_brings_its_scripts() {
     let dir = scratch("unity-scripted-world");
@@ -131,4 +131,40 @@ fn a_unity_scene_brings_its_scripts() {
     let world = load_world(&dir.join("scripted.civpkg"), &keys, None).unwrap();
     let module = std::fs::read(fixtures.join("scripted.wasm")).unwrap();
     assert_eq!(world.scripts.as_ref().map(|s| &s.bytes), Some(&module));
+
+    let document = &world.avatar;
+    let named = document.world().unwrap().scripts.as_ref().unwrap();
+    let node = |n: u32| document.hierarchy.nodes[n as usize].name.as_str();
+    let assets: Vec<_> = (named.assets.iter())
+        .map(|a| match *a {
+            Asset::Material(i) => ("material", document.materials[i as usize].name.as_str()),
+            Asset::Mesh(i) => ("mesh", node(document.meshes[i as usize].node)),
+            Asset::Texture(i) => ("texture", document.textures[i as usize].name.as_str()),
+            Asset::Clip(i) => ("clip", document.audio.clips[i as usize].name.as_str()),
+        })
+        .collect();
+    let expected = [
+        ("material", "Red"),
+        ("mesh", "Unseen mesh"),
+        ("texture", "picture"),
+        ("clip", "chime"),
+        ("material", "Spare"),
+        ("mesh", "Door"),
+        ("clip", "tone"),
+    ];
+    assert_eq!(assets, expected);
+    let objects: Vec<_> = named.objects.iter().map(|o| (node(o.node), o.kinds)).collect();
+    let expected = [
+        ("Door", 13),
+        ("Bell", 13),
+        ("Quiet bell", 13),
+        ("Things", 397),
+        ("Plain", 384),
+        ("Probe", 528),
+    ];
+    assert_eq!(objects, expected);
+    assert_eq!(
+        named.objects[0].values,
+        [(15, StartValue::Asset(0)), (16, StartValue::Asset(5))]
+    );
 }

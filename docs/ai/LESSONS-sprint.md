@@ -81,3 +81,5 @@ Read by the coordinator of a sprint.
 - A test that needs a menu's glyphs needs a player with an avatar and `View::First`: without them no label and no camera (#344, session 92).
 - Two halves over a new interface ran at once and merged at the first try because the coordinator fixed the ADR with its number table and the whole `api.txt` first, and both committed that same file (#340, session 94).
 - Reading for four issues took the coordinator to 255 k tokens with three workers started: the fourth got its brief as a file for the next session (session 94).
+- One worker's extension keys, spelled out in a contract that both briefs contain, let a Unity half and a Rust half run at once; the first run of the whole chain passed (#351, session 95).
+- After three briefs and the reading for a fourth the coordinator was at 250 k tokens before the first report came: design ahead for one issue, not for two (session 95).

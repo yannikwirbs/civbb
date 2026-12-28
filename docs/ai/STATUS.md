@@ -20,12 +20,14 @@ touches the node. Open until the owner has it running from the egg and a friend 
 
 **#109** (pose states), for a session of its own, not for workers: rendering each state from rest comes first (its last comment); Yumeka is red from
 `VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth).
-**Next #349 part a**, pressing things in a scripted world: the brief for a worker is written (`scratch/349/brief-press.md`; fill in worktree and ADR number, 0293 is free) and what it needs is on `main`.
-Then **#351**, components and assets from Unity to the client (split it first; until it is done a script that uses an engine component from the inspector stops
-the world's scripts in the client, because its scene has no components), and **#340 part 3c**, players and `Networking`: all that the billiards world lacks now
-(`sh tools/script-lacks.sh VRCBilliards 60`, 5 s; the issue's last comment). 3c and #346 (scripts in step between players) need one design together: billiards sends its state
-through a synced string even when alone. 3d ports `scratch/213/play/Game.cs` and `world/scene/Scene.cs`. Read ADRs 0276 and 0278 to 0292 first. #343 is closed: Unity's *Export world* takes UdonSharp scripts along
-(ADR 0292; never tried on a real UdonSharp project). #350 (a cast between engine types is not checked) is small. An earlier comment of #340 names three silent
+**Next #340 part 3c1**, players and owners in world scripts: the brief for a worker is written (`scratch/340/brief-players.md`; fill in the worktree) and ADR 0295 has the whole interface.
+After it 3c2 (synced fields and network events between module and host, the same ADR), then #346 (over the network); the rest of what billiards lacks is small: `Convert.To/FromBase64String`,
+`string.Equals`, `VRC_Pickup` with `Drop` and `typeof`, `List<T>` (`sh tools/script-lacks.sh VRCBilliards 60`, 5 s). **#351 part 2**, the client, can run beside it: `client/src/scripts.rs` fills
+`Scene::with_components` from `Scripts::assets` and `objects` (ADR 0294) before `start`, then shows `take_changes` and `take_deeds` each frame; no brief yet; blend shapes' start weights come from the mesh;
+check whether a mesh has tangents when a script gives it a normal-mapped material. Until then a script that uses a component from the inspector stops the world's scripts in the client.
+#349 part b (holding) needs its design first. #350 (casts between engine types) is designed in its comment; it changes the same files as 3c: before or after, not beside.
+3d ports `scratch/213/play/Game.cs` and `world/scene/Scene.cs`. Read ADRs 0276, 0278 to 0295 as needed. #343 is closed: Unity's *Export world* takes UdonSharp scripts along
+(ADR 0292; never tried on a real UdonSharp project). An earlier comment of #340 names three silent
 differences around `object`. The gate doesn't test the compiler: `dotnet test tools/script-compiler/tests` (15 s). #127 (events) needs the
 script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
 are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
@@ -41,7 +43,7 @@ at 974, `node/src/instance.rs` at 946: split them before adding there. #276 wait
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 92, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 95, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -79,6 +81,6 @@ notes under a box become issues. The owner wants to do them in one go on 2026-12
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-28 (92): thirty-fourth sprint, three workers: #340 part 2 finished (static fields and classes, values of type `object`, ADR 0287), #343 part 2 (the Unity exporter writes the open scene as a world, ADR 0288), #348 filed and closed (a world says where players start, ADR 0289; the coordinator added the exporter's side). By the coordinator: #347 closed (what is off from the start blocks only once a script shows it), #344 closed (a plate before the eyes says once that a world's scripts do not run). No handoff, no failed try, no parity run: avatars take the same path as before, and their exports are byte for byte the same. Next: #340 part 3, #343 part 3; #202 and #194 by the owner.
 - 2026-12-28 (93): one issue by one session: #340 part 3 split in four and 3a built: scripts get `Interact` and the pickup events through a new export, `SendCustomEvent` works, the attributes only the editor reads bind (ADR 0290); `tools/script-lacks.sh` lists what the compiler lacks for each of the ten projects (none compiles yet). #349 filed: nothing in the client raises these events. No handoff, no failed try, no parity run: avatars take the same path as before. Next: #340 part 3b; #202 and #194 by the owner.
 - 2026-12-28 (94): thirty-fifth sprint, three workers: #340 part 3b (scripts use engine components, assets, material values, `Text`, sounds; the host keeps the values and tells what changed; `wants` says what can be pressed, ADR 0291), #343 closed (part 3: the Unity exporter writes `world.json` and compiles the scene's UdonSharp scripts with Unity's own .NET, ADR 0292). The billiards world lacks 144 things instead of 283, nearly all of them players and `Networking`. Filed: #350, #351; #349 split, its first half briefed. No handoff, no failed try, no parity run: avatars take the same path as before. Next: #349 part a; #202 and #194 by the owner.
+- 2026-12-28 (95): thirty-sixth sprint, three workers: #349 part a (what a script has an `Interact` for is ringed and pressed with E or a trigger, ADR 0293; a button in the test world), #351 split in three and part 1 built in two halves at once (a world's document says which components its objects have and which assets its scripts may name, ADR 0294; the Unity exporter writes them, the compiler of packages keeps them). ADR 0295 (players, owners, synced fields) decided and its first brief written; #350 designed. No handoff, no failed try, no parity run: avatars take the same path as before. Next: #340 part 3c1 and #351 part 2; #202 and #194 by the owner.
