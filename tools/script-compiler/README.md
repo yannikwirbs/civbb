@@ -19,13 +19,17 @@ dotnet tools/script-compiler/bin/Debug/net6.0/script-compiler.dll world.json Scr
 of their fields, enums numbers, chars strings of one character. Errors go to stderr as `file(line,col): error: what`, all
 of one run, and the exit code is 1.
 
+Text (ADR 0282): floats print as Unity's Mono prints them (7 significant digits), format strings must be constant, and the
+culture is the invariant one.
+
 ## Layers
 
 - `src/`: `Check` finds what is not supported; `Compiler` binds and numbers functions; `Body`, `Expr`, `Places`, `Calls`
   and `Start` turn Roslyn's operations into the intermediate form (`Ir`); `Optimize` is one pass over it; `Wasm` writes it.
+  `Text` and `Formats` make text of values;
   `Types` and `Memory` describe how values and static data lie in memory.
 - `library/pure`: `Vector3`, `Quaternion`, `Mathf` and so on, in C#, compiled into the module.
-- `library/runtime`: the allocator and collector, strings, float remainder.
+- `library/runtime`: the allocator and collector, strings, numbers as text, float remainder.
 - `library/extern`: `Host` declares the imports; `Engine` and `Udon` are what scripts see of Unity and UdonSharp, written
   from public documentation, only what is supported.
 - The imports with their signatures are in `crates/script-host/api.txt`, which the host writes.
@@ -37,3 +41,4 @@ of one run, and the exit code is 1.
 `dotnet test tools/script-compiler/tests` (about 15 s). `cargo xtask ci` does not run them; the workflow `script-compiler` does.
 A script in `tests/scripts` (with a `.json` of the same name if it needs a world) is run by .NET and as a module in
 Wasmtime; the log, every change to the scene and the scene at the end must be equal. `Refused.txt` lists what is an error.
+Floats and ints as text are held to the tables `tests/scripts/*-text.txt` (how made: `tests/float-text.cs.txt`).

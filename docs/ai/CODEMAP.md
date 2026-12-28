@@ -924,6 +924,7 @@ Internal deps: none
 - `docs/adr/0279-the-script-compiler.md`: 0279: The script compiler: a .NET program, a library of our own, a copying collector
 - `docs/adr/0280-the-script-compiler-properties-inheritance-and-activity.md`: 0280: The script compiler: properties, inheritance between scripts and activity
 - `docs/adr/0281-world-scripts-in-the-client.md`: 0281: World scripts in the client
+- `docs/adr/0282-text-in-world-scripts.md`: 0282. Text in world scripts
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
