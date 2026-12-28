@@ -1,7 +1,7 @@
 # script-compiler
 
 Compiles the C# scripts of an UdonSharp world, together with the values the inspector gave them, into one core Wasm
-module that `crates/script-host` runs (ADR 0276, ADR 0279). A .NET program on `net6.0`: the runtime every Unity a creator
+module that `crates/script-host` runs (ADR 0276, ADR 0279, ADR 0280). A .NET program on `net6.0`: the runtime every Unity a creator
 uses brings along. It never sees Unity's or VRChat's DLLs.
 
 ```
@@ -9,7 +9,7 @@ dotnet build tools/script-compiler
 dotnet tools/script-compiler/bin/Debug/net6.0/script-compiler.dll world.json Scripts/ -o world.wasm
 ```
 
-`world.json` lists the script instances, in the order their `Start` and `Update` run:
+`world.json` lists the script instances, in the order their `Start` and `Update` run (only on active objects):
 
 ```json
 {"scripts": [{"class": "Door", "object": 3, "fields": {"speed": 2.5, "other": {"script": 1}, "hinge": {"object": 4}, "names": ["a", null]}}]}

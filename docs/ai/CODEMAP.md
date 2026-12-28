@@ -919,6 +919,7 @@ Internal deps: none
 - `docs/adr/0277-the-node-in-a-container.md`: 0277: The node in a container
 - `docs/adr/0278-the-script-host-flat-imports-handles-and-limits.md`: 0278: The script host: a flat list of imports, handles that name, and limits that stop for good
 - `docs/adr/0279-the-script-compiler.md`: 0279: The script compiler: a .NET program, a library of our own, a copying collector
+- `docs/adr/0280-the-script-compiler-properties-inheritance-and-activity.md`: 0280: The script compiler: properties, inheritance between scripts and activity
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

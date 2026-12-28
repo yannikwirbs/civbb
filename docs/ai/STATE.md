@@ -1272,7 +1272,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 - C# scripts of an UdonSharp world plus `world.json` (instances, inspector values) to one Wasm module; .NET `net6.0`, Roslyn (ADR 0279). README there: use, layers, `world.json`.
 - Tests: `dotnet test tools/script-compiler/tests` (15 s; not in `cargo xtask ci`, workflow `script-compiler.yml`). A new `tests/scripts/X.cs` is run by .NET and in Wasmtime and compared; `Refused.txt` holds every refused construct with its place.
-- Supported: `Start`, `Update`, all integer types, float, bool, char, string, enums, structs, 1-D arrays, for/while/do, `ref`/`out`, calls between scripts, `GetComponent` of scripts, and of `UnityEngine` what `library/` declares. Everything else is an error with a place (list in ADR 0279).
+- Supported: `Start`, `Update`, all integer types, float, bool, char, string, enums, structs, 1-D arrays, for/while/do, `ref`/`out`, calls between scripts, properties, inheritance with virtual calls, `is`/`as`/casts between scripts, `[FieldChangeCallback]`, `GetComponent` of scripts, and of `UnityEngine` what `library/` declares; `Start`/`Update` only on active objects (ADR 0280). Everything else (interfaces, interpolation, `foreach`, `switch`, `?.`, statics, other events) is an error with a place.
 - Its imports are checked against `crates/script-host/api.txt`; the module of `tests/scripts/Spinner.cs` runs in the host's tests too. Nothing starts the compiler yet: the exporter does not know it.
 
 ## Test data
