@@ -89,3 +89,7 @@ Read by the coordinator of a sprint.
 - Reading the code before handing out a prepared brief found a gap again: "collect the changes of owner where they are made" would have missed the master leaving; comparing with what was told covers every cause (session 97).
 - The gate of a commit made after it started counts for nothing at the push: commit first, then `cargo xtask ci`, and let one gate cover the coordinator's commits and the next merge (session 97).
 - Two briefs, an ADR with its wire and the reading for three more briefs took the coordinator to 255 k tokens before a third worker had started: hand out the first ready brief before reading for the next (session 97).
+- Reviewing a prepared brief against the code found a gap for the third time (who changes the module leaves the world without a `PlayerLeft`): do it every time, before the worker starts. Splitting off the half that is one pure table and a few messages, and
+  writing that oneself while the workers run, cost less than a brief (session 98).
+- Two commits of the coordinator, two briefs and the draft of a third fit; reviewing four branches after that took the context past 250 k tokens: hand out what is ready, then stop reading (session 98).
+- A red test in a gate beside builds: read the assertion, then `cargo nextest run --workspace --stress-count 25 -E 'test(=<name>)'`, each test in a process of its own at the same time; two in one run took 5 minutes (session 98).
