@@ -227,7 +227,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Role::Avatar(Avatar {humanoid, viewpoint, face, expressions, meta})` (viewpoint left `Humanoid`). Access with
   `doc.avatar()` / `avatar_mut()` / `item()` / `world()` (`Option`); `Role::World(World { rules, stations })` (`world.rs`,
   ADRs 0270, 0271: `Rules::{flight, eye_height}`, off and unset by default; `Station { seat, exit, seated }` by node;
-  unknown fields refused; checked in `validate/world.rs`, 256 stations); `Package::with_document`
+  unknown fields refused; checked in `validate/world.rs`, 256 stations; `scripts: Option<Scripts { module: BlobId }>`, the
+  compiled scripts, ADR 0281, left out when absent); `Package::with_document`
   sets the content kind from the role, `Package::document` decodes and refuses another role than the manifest's kind. Avatar-role checks in `validate/avatar.rs`.
   `HumanBone` is VRM 1.0's set (thumb metacarpal, proximal, distal), serialised camelCase (`leftThumbMetacarpal`);
   Unity names map by `civbb_anim::muscle::unity_bone(_name)` (Unity's thumb proximal is the metacarpal): X_avatar
@@ -994,13 +995,17 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Script host (`civbb-script-host`)
 
-- ADR 0278 (on 0276): a world's scripts as one core Wasm module, untrusted. No client integration or compiler yet (#340).
+- ADR 0278 (on 0276): a world's scripts as one core Wasm module, untrusted. Compiler: `tools/script-compiler` (ADR 0279).
   `Host::new(Limits)`, `Host::load(wasm, cache dir)`, `Actor::new(host, loaded, Scene, seed)`, `start`/`update(Frame)`.
 - Interface `civbb:world@0`: flat imports with numbers only, listed in `crates/script-host/api.txt` (written from the table in
   `api.rs`; `CIVBB_BLESS=1` rewrites). A handle is object index + 1, checked on every use; strings are UTF-16 in the module's
   memory. Exports: `memory`, `start`, `update`.
 - A module over a limit (`Limits::default`: fuel, epoch time, memory, table, stack, log) or with a trap is stopped for good
   (`Stop`). The cache holds machine code: the user's own folder only, never from the network.
+- In the client (ADR 0281): `client/src/scripts.rs`, resource `Scripts`, one thread per world, added by `Runtime::add_world`
+  in `Step::Scripts`; `Package::scripted` with a `Module`; `Island::set_node`. The test world with a turntable is
+  `civbb_corpus::scripted()` (module `tools/corpus/src/turntable/`, command at `TURNTABLE`). Not there: input to scripts,
+  moving collision, sync, an exporter.
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
 
 ## Network (`protocol`, `node`, `hub`)

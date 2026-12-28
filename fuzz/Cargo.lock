@@ -738,6 +738,7 @@ dependencies = [
  "civbb-hub-client",
  "civbb-protocol",
  "civbb-render",
+ "civbb-script-host",
  "civbb-texture",
  "civbb-ui",
  "civbb-xr",
