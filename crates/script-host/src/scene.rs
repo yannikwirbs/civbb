@@ -3,7 +3,7 @@
 use civbb_core::math::{add, conj, mul, rotate, sub};
 use civbb_format::math::{Quat, Transform, Vec3};
 
-use crate::Error;
+use crate::{AssetKind, Components, Error};
 
 /// Longest chain from an object to its root, the object included: it bounds the cost of a host call.
 pub const MAX_DEPTH: usize = 128;
@@ -27,6 +27,7 @@ pub struct Scene {
     objects: Vec<Object>,
     changed: Vec<u32>,
     is_changed: Vec<bool>,
+    components: Components,
 }
 
 fn finite(v: &[f32]) -> bool {
@@ -65,7 +66,35 @@ impl Scene {
             objects,
             changed: Vec::new(),
             is_changed,
+            components: Components::default(),
         })
+    }
+
+    /// The same scene with components: `kinds` has a mask of [`crate::Kind::bit`]s for each object, `assets` is the
+    /// world's list.
+    pub fn with_components(mut self, kinds: Vec<u32>, assets: Vec<AssetKind>) -> Result<Self, Error> {
+        if kinds.len() != self.objects.len() {
+            return Err(Error(format!(
+                "components of {} objects in a scene of {}",
+                kinds.len(),
+                self.objects.len()
+            )));
+        }
+        if assets.len() > MAX_OBJECTS {
+            return Err(Error(format!("{} assets, more than {MAX_OBJECTS}", assets.len())));
+        }
+        self.components = Components::new(kinds, assets).ok_or_else(|| Error("a component of no kind".into()))?;
+        Ok(self)
+    }
+
+    /// The components, their values and the deeds.
+    pub fn components(&self) -> &Components {
+        &self.components
+    }
+
+    /// As [`Scene::components`], to change between calls.
+    pub fn components_mut(&mut self) -> &mut Components {
+        &mut self.components
     }
 
     /// Number of objects.

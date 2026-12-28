@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use wasmtime::{ResourceLimiter, Store, Trap, TypedFunc, WasmParams};
+use wasmtime::{ResourceLimiter, Store, Trap, TypedFunc, WasmParams, WasmResults};
 
 use crate::{Error, Host, Limits, Loaded, Scene, TICK};
 
@@ -167,6 +167,7 @@ pub struct Actor {
     start: Option<TypedFunc<(), ()>>,
     update: Option<TypedFunc<(), ()>>,
     event: Option<TypedFunc<(i32, i32), ()>>,
+    wants: Option<TypedFunc<i32, i32>>,
     limits: Limits,
     started: bool,
     stopped: Option<Stop>,
@@ -219,11 +220,17 @@ impl Actor {
             .map(|f| f.typed::<(i32, i32), ()>(&store))
             .transpose()
             .map_err(failed)?;
+        let wants = instance
+            .get_func(&mut store, "wants")
+            .map(|f| f.typed::<i32, i32>(&store))
+            .transpose()
+            .map_err(failed)?;
         Ok(Self {
             store,
             start,
             update,
             event,
+            wants,
             limits,
             started: false,
             stopped: None,
@@ -263,10 +270,31 @@ impl Actor {
         }
     }
 
-    fn run<P: WasmParams>(&mut self, function: Option<TypedFunc<P, ()>>, params: P) {
-        let Some(function) = function else { return };
-        if let Err(e) = function.call(&mut self.store, params) {
-            self.stopped = Some(classify(&self.store.data().limiter, &e));
+    /// Which events a script on this object has a method for, a bit for each [`Event`] by its number. 0 without the
+    /// module's `wants`, for an object that does not exist and once stopped. Runs within the limits of an update.
+    pub fn wants(&mut self, object: u32) -> u32 {
+        if self.stopped.is_some() || object as usize >= self.scene().len() {
+            return 0;
+        }
+        // Asked before `start`, it must leave the start's fuel as it was.
+        let Ok(left) = self.store.get_fuel() else { return 0 };
+        if self.store.set_fuel(self.limits.update_fuel).is_err() {
+            return 0;
+        }
+        self.store.set_epoch_deadline(ticks(self.limits.update_time));
+        let bits = self.run(self.wants.clone(), object as i32 + 1);
+        // Cannot fail: the fuel could be set above.
+        let _ = self.store.set_fuel(left);
+        bits.map_or(0, |bits| bits as u32)
+    }
+
+    fn run<P: WasmParams, R: WasmResults>(&mut self, function: Option<TypedFunc<P, R>>, params: P) -> Option<R> {
+        match function?.call(&mut self.store, params) {
+            Ok(result) => Some(result),
+            Err(e) => {
+                self.stopped = Some(classify(&self.store.data().limiter, &e));
+                None
+            }
         }
     }
 

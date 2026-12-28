@@ -1008,7 +1008,11 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Interface `civbb:world@0`: flat imports with numbers only, listed in `crates/script-host/api.txt` (written from the table in
   `api.rs`; `CIVBB_BLESS=1` rewrites). A handle is object index + 1, checked on every use; strings are UTF-16 in the module's
   memory. Exports: `memory`, `start`, `update`, `event` (ADR 0290: `Frame::events`, before the update, within its limits; nothing
-  in the client raises them yet, #349).
+  in the client raises them yet, #349), `wants` (object handle to a bit per `Event`; `Actor::wants`).
+- Components (ADR 0291, `components.rs`): `Scene::with_components(kind masks, asset list)`; property table `Property`, material
+  values by name, blend shapes, texts, `Deed`s. An asset's handle is `1 << 30` + index + 1. The host's side uses
+  `Components::set`/`get`; scripts' writes come out of `take_changes` (state, once each) and `take_deeds`. Nothing fills
+  components or shows changes and deeds yet: in the client every `GetComponent` gives null.
 - A module over a limit (`Limits::default`: fuel, epoch time, memory, table, stack, log) or with a trap is stopped for good
   (`Stop`). The cache holds machine code: the user's own folder only, never from the network.
 - In the client (ADR 0281): `client/src/scripts.rs`, resource `Scripts`, one thread per world, added by `Runtime::add_world`

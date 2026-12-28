@@ -63,6 +63,50 @@ fn events_share_the_limits_of_the_update() {
 }
 
 #[test]
+fn wants_says_which_events_an_object_has() {
+    let host = Host::new(patient()).expect("a host");
+    let objects = || vec![at(None, [0.0; 3]), at(None, [0.0; 3])];
+    // The handle's bits, so that both objects answer differently.
+    let body = r#"(func (export "wants") (param i32) (result i32) local.get 0 i32.const 8 i32.mul)"#;
+    let mut asked = actor(&host, &module(&[], body), objects());
+    assert_eq!(
+        (asked.wants(0), asked.wants(1), asked.wants(2), asked.wants(u32::MAX)),
+        (8, 16, 0, 0)
+    );
+    assert_eq!(asked.stopped(), None);
+
+    let mut without = actor(&host, &module(&[], ""), objects());
+    assert_eq!(without.wants(0), 0);
+    assert_eq!(without.stopped(), None);
+
+    let body = r#"(func (export "wants") (param i32) (result i32) unreachable)"#;
+    let mut trapping = actor(&host, &module(&[], body), objects());
+    assert_eq!(trapping.wants(0), 0);
+    assert!(
+        matches!(trapping.stopped(), Some(Stop::Trap(_))),
+        "{:?}",
+        trapping.stopped()
+    );
+}
+
+#[test]
+fn wants_leaves_the_start_its_fuel() {
+    let limits = civbb_script_host::Limits {
+        update_fuel: 1_000,
+        ..patient()
+    };
+    let host = Host::new(limits).expect("a host");
+    // `start` needs more than an update's fuel.
+    let body = r#"(func (export "start") (local i32)
+            (loop $l local.get 0 i32.const 1 i32.add local.tee 0 i32.const 1000 i32.lt_u br_if $l))
+        (func (export "wants") (param i32) (result i32) i32.const 1)"#;
+    let mut actor = actor(&host, &module(&[], body), vec![at(None, [0.0; 3])]);
+    assert_eq!(actor.wants(0), 1);
+    actor.start(frame(&[]));
+    assert_eq!(actor.stopped(), None);
+}
+
+#[test]
 fn a_module_without_events_ignores_them() {
     let host = Host::new(patient()).expect("a host");
     let mut actor = actor(&host, &module(&[], ""), vec![at(None, [0.0; 3])]);

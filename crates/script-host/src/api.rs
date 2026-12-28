@@ -3,8 +3,9 @@
 use civbb_format::math::{Quat, Vec3};
 use wasmtime::{Caller, Extern, Linker};
 
-use crate::Input;
 use crate::actor::{Ctx, Fault};
+use crate::components::{Key, NAMES, SHAPES, TEXT_UNITS, Type};
+use crate::{AssetKind, Components, Deed, Input, Kind, Property, Value};
 
 /// The import module's name; the number is the interface's version. 0 may still change.
 pub const MODULE: &str = "civbb:world@0";
@@ -126,6 +127,76 @@ fn vec3(v: Vec3) -> (f32, f32, f32) {
 
 fn quat(q: Quat) -> (f32, f32, f32, f32) {
     (q[0], q[1], q[2], q[3])
+}
+
+/// An asset's handle is its index + 1 with this added, so that none equals an object's.
+const ASSET: u32 = 1 << 30;
+
+fn handle(asset: Option<u32>) -> i32 {
+    asset.map_or(0, |i| (ASSET + i + 1) as i32)
+}
+
+/// The index of the asset of this type a handle names; `None` for 0.
+fn asset(c: &Caller<'_, Ctx>, name: &str, handle: i32, kind: AssetKind) -> wasmtime::Result<Option<u32>> {
+    if handle == 0 {
+        return Ok(None);
+    }
+    match (handle as u32).checked_sub(ASSET + 1) {
+        Some(i) if c.data().scene.components().asset(i) == Some(kind) => Ok(Some(i)),
+        _ => fault(format!("{name}: handle {handle} names no {kind:?}")),
+    }
+}
+
+/// The object a handle names, which has a component of one of these kinds.
+fn component(c: &Caller<'_, Ctx>, name: &str, handle: i32, kinds: u32) -> wasmtime::Result<u32> {
+    let i = object(c, name, handle)? as u32;
+    if !c.data().scene.components().has(i, kinds) {
+        return fault(format!("{name}: object {handle} has no such component"));
+    }
+    Ok(i)
+}
+
+/// An object's property, and the type of its value.
+fn property(c: &Caller<'_, Ctx>, name: &str, handle: i32, number: i32) -> wasmtime::Result<(u32, Property, Type)> {
+    let Some(property) = Property::from_number(number as u32) else {
+        return fault(format!("{name}: no property {number}"));
+    };
+    let i = component(c, name, handle, property.kinds())?;
+    Ok((i, property, property.value_type()))
+}
+
+fn wrong_type<T>(name: &str, property: Property) -> wasmtime::Result<T> {
+    fault(format!("{name}: {property:?} is of another type"))
+}
+
+/// The place of an object's blend shape; `None` for a shape there is no room for.
+fn shape(c: &Caller<'_, Ctx>, name: &str, handle: i32, index: i32) -> wasmtime::Result<Option<Key>> {
+    let i = component(c, name, handle, Kind::SkinnedMeshRenderer.bit())?;
+    Ok(((index as u32) < SHAPES).then_some(Key::Shape(i, index as u32)))
+}
+
+/// The place of a material's value of the name with this number.
+fn material(c: &Caller<'_, Ctx>, name: &str, handle: i32, number: i32) -> wasmtime::Result<Key> {
+    let Some(material) = asset(c, name, handle, AssetKind::Material)? else {
+        return fault(format!("{name}: no material"));
+    };
+    // Names are numbered from 1 outside, from 0 inside.
+    match (number as u32).checked_sub(1) {
+        Some(n) if c.data().scene.components().is_name(n) => Ok(Key::Material(material, n)),
+        _ => fault(format!("{name}: {number} is no name's number")),
+    }
+}
+
+fn components<'a>(c: &'a Caller<'_, Ctx>) -> &'a Components {
+    c.data().scene.components()
+}
+
+fn write(c: &mut Caller<'_, Ctx>, key: Key, value: Value) {
+    c.data_mut().scene.components_mut().write(key, value);
+}
+
+fn deed(c: &mut Caller<'_, Ctx>, deed: Deed) {
+    c.data_mut().scene.components_mut().deed(deed);
 }
 
 /// splitmix64.
@@ -256,6 +327,187 @@ imports! {
         } else {
             ctx.log.dropped += 1;
         }
+        Ok(())
+    }
+
+    fn component(c, h: i32, kinds: i32) -> (i32) {
+        let i = object(&c, "component", h)?;
+        Ok(if components(&c).has(i as u32, kinds as u32) { h } else { 0 })
+    }
+    fn get_number(c, h: i32, p: i32) -> (f32) {
+        let (i, property, Type::Number(default)) = property(&c, "get_number", h, p)? else {
+            return fault(format!("get_number: property {p} is no number"));
+        };
+        Ok(match components(&c).value(Key::Property(i, property)) {
+            Some(Value::Number(n)) => n,
+            _ => default,
+        })
+    }
+    fn set_number(c, h: i32, p: i32, n: f32) -> () {
+        let (i, property, kind) = property(&c, "set_number", h, p)?;
+        let Type::Number(_) = kind else { return wrong_type("set_number", property) };
+        write(&mut c, Key::Property(i, property), Value::Number(n));
+        Ok(())
+    }
+    fn get_vector(c, h: i32, p: i32) -> (f32, f32, f32) {
+        let (i, property, kind) = property(&c, "get_vector", h, p)?;
+        let Type::Vector(default) = kind else { return wrong_type("get_vector", property) };
+        Ok(vec3(match components(&c).value(Key::Property(i, property)) {
+            Some(Value::Vector(v)) => v,
+            _ => [default; 3],
+        }))
+    }
+    fn set_vector(c, h: i32, p: i32, x: f32, y: f32, z: f32) -> () {
+        let (i, property, kind) = property(&c, "set_vector", h, p)?;
+        let Type::Vector(_) = kind else { return wrong_type("set_vector", property) };
+        write(&mut c, Key::Property(i, property), Value::Vector([x, y, z]));
+        Ok(())
+    }
+    fn get_asset(c, h: i32, p: i32) -> (i32) {
+        let (i, property, kind) = property(&c, "get_asset", h, p)?;
+        let Type::Asset(_) = kind else { return wrong_type("get_asset", property) };
+        Ok(match components(&c).value(Key::Property(i, property)) {
+            Some(Value::Asset(a)) => handle(a),
+            _ => 0,
+        })
+    }
+    fn set_asset(c, h: i32, p: i32, value: i32) -> () {
+        let (i, property, kind) = property(&c, "set_asset", h, p)?;
+        let Type::Asset(kind) = kind else { return wrong_type("set_asset", property) };
+        let value = asset(&c, "set_asset", value, kind)?;
+        write(&mut c, Key::Property(i, property), Value::Asset(value));
+        Ok(())
+    }
+    fn text_length(c, h: i32, p: i32) -> (i32) {
+        let (i, property, kind) = property(&c, "text_length", h, p)?;
+        let Type::Text = kind else { return wrong_type("text_length", property) };
+        Ok(components(&c).text(i, property).encode_utf16().count() as i32)
+    }
+    fn get_text(c, h: i32, p: i32, ptr: i32) -> () {
+        let (i, property, kind) = property(&c, "get_text", h, p)?;
+        let Type::Text = kind else { return wrong_type("get_text", property) };
+        let (memory, ctx) = memory(&mut c, "get_text")?;
+        let units: Vec<u8> = ctx.scene.components().text(i, property).encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let start = ptr as u32 as usize;
+        if !start.is_multiple_of(2) {
+            return fault(format!("get_text: string at the odd address {start}"));
+        }
+        let Some(target) = memory.get_mut(start..).and_then(|m| m.get_mut(..units.len())) else {
+            return fault(format!("get_text: {} bytes at {start} reach past the memory", units.len()));
+        };
+        target.copy_from_slice(&units);
+        Ok(())
+    }
+    fn set_text(c, h: i32, p: i32, ptr: i32, len: i32) -> () {
+        let (i, property, kind) = property(&c, "set_text", h, p)?;
+        let Type::Text = kind else { return wrong_type("set_text", property) };
+        if len as u32 as usize > TEXT_UNITS {
+            return fault(format!("set_text: a text of {} units, more than {TEXT_UNITS}", len as u32));
+        }
+        let (memory, _) = memory(&mut c, "set_text")?;
+        let value = text(units(memory, "set_text", ptr, len, TEXT_UNITS)?);
+        write(&mut c, Key::Property(i, property), Value::Text(value));
+        Ok(())
+    }
+    fn blend_shape(c, h: i32, index: i32) -> (f32) {
+        let key = shape(&c, "blend_shape", h, index)?;
+        Ok(match key.and_then(|k| components(&c).value(k)) {
+            Some(Value::Number(n)) => n,
+            _ => 0.0,
+        })
+    }
+    fn set_blend_shape(c, h: i32, index: i32, weight: f32) -> () {
+        if let Some(key) = shape(&c, "set_blend_shape", h, index)? {
+            write(&mut c, key, Value::Number(weight));
+        }
+        Ok(())
+    }
+
+    fn name_id(c, ptr: i32, len: i32) -> (i32) {
+        let name = input_name(&mut c, "name_id", ptr, len)?;
+        match c.data_mut().scene.components_mut().name_number(name) {
+            Some(number) => Ok(number as i32 + 1),
+            None => fault(format!("name_id: more than {NAMES} names")),
+        }
+    }
+    fn material_number(c, m: i32, name: i32) -> (f32) {
+        let key = material(&c, "material_number", m, name)?;
+        Ok(match components(&c).value(key) {
+            Some(Value::Number(n)) => n,
+            _ => 0.0,
+        })
+    }
+    fn set_material_number(c, m: i32, name: i32, n: f32) -> () {
+        let key = material(&c, "set_material_number", m, name)?;
+        write(&mut c, key, Value::Number(n));
+        Ok(())
+    }
+    fn material_vector(c, m: i32, name: i32) -> (f32, f32, f32, f32) {
+        let key = material(&c, "material_vector", m, name)?;
+        Ok(quat(match components(&c).value(key) {
+            Some(Value::Color(v)) => v,
+            _ => [0.0; 4],
+        }))
+    }
+    fn set_material_vector(c, m: i32, name: i32, x: f32, y: f32, z: f32, w: f32) -> () {
+        let key = material(&c, "set_material_vector", m, name)?;
+        write(&mut c, key, Value::Color([x, y, z, w]));
+        Ok(())
+    }
+    fn material_asset(c, m: i32, name: i32) -> (i32) {
+        let key = material(&c, "material_asset", m, name)?;
+        Ok(match components(&c).value(key) {
+            Some(Value::Asset(a)) => handle(a),
+            _ => 0,
+        })
+    }
+    fn set_material_asset(c, m: i32, name: i32, texture: i32) -> () {
+        let key = material(&c, "set_material_asset", m, name)?;
+        let texture = asset(&c, "set_material_asset", texture, AssetKind::Texture)?;
+        write(&mut c, key, Value::Asset(texture));
+        Ok(())
+    }
+    fn set_material_matrix(c, m: i32, name: i32, column: i32, x: f32, y: f32, z: f32, w: f32) -> () {
+        let key = material(&c, "set_material_matrix", m, name)?;
+        if column as u32 > 3 {
+            return fault(format!("set_material_matrix: no column {column}"));
+        }
+        let mut matrix = match components(&c).value(key) {
+            Some(Value::Matrix(matrix)) => matrix,
+            _ => [0.0; 16],
+        };
+        matrix[4 * column as usize..][..4].copy_from_slice(&[x, y, z, w]);
+        // What was kept is finite, so this is refused only for these four.
+        write(&mut c, key, Value::Matrix(matrix));
+        Ok(())
+    }
+
+    fn play(c, h: i32) -> () {
+        let i = component(&c, "play", h, Kind::AudioSource.bit())?;
+        deed(&mut c, Deed::Play(i));
+        Ok(())
+    }
+    fn stop(c, h: i32) -> () {
+        let i = component(&c, "stop", h, Kind::AudioSource.bit())?;
+        deed(&mut c, Deed::Stop(i));
+        Ok(())
+    }
+    fn play_one_shot(c, h: i32, clip: i32, volume: f32) -> () {
+        let object = component(&c, "play_one_shot", h, Kind::AudioSource.bit())?;
+        if let Some(clip) = asset(&c, "play_one_shot", clip, AssetKind::Clip)? {
+            deed(&mut c, Deed::OneShot { object, clip, volume });
+        }
+        Ok(())
+    }
+    fn play_at(c, clip: i32, x: f32, y: f32, z: f32, volume: f32) -> () {
+        if let Some(clip) = asset(&c, "play_at", clip, AssetKind::Clip)? {
+            deed(&mut c, Deed::PlayAt { clip, at: [x, y, z], volume });
+        }
+        Ok(())
+    }
+    fn render_probe(c, h: i32) -> () {
+        let i = component(&c, "render_probe", h, Kind::ReflectionProbe.bit())?;
+        deed(&mut c, Deed::RenderProbe(i));
         Ok(())
     }
 

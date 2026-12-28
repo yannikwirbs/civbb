@@ -5,7 +5,9 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use civbb_format::math::Transform;
-use civbb_script_host::{Actor, Event, Frame, Host, Input, Limits, MODULE, Object, Scene, Stop, interface};
+use civbb_script_host::{
+    Actor, AssetKind, Event, Frame, Host, Input, Kind, Limits, MODULE, Object, Scene, Stop, interface,
+};
 
 /// How a module ended.
 #[derive(Debug)]
@@ -34,7 +36,7 @@ pub fn host() -> Host {
     .expect("a host")
 }
 
-/// A few objects with parents, one of them of scale 0.
+/// A few objects with parents, one of them of scale 0; two with every component, and one asset of each type.
 fn scene() -> Scene {
     let object = |parent, scale| Object {
         parent,
@@ -45,12 +47,20 @@ fn scene() -> Scene {
         },
         active: true,
     };
+    let all = (Kind::Text.bit() << 1) - 1;
+    let assets = [
+        AssetKind::Material,
+        AssetKind::Mesh,
+        AssetKind::Texture,
+        AssetKind::Clip,
+    ];
     Scene::new(vec![
         object(None, 2.0),
         object(Some(0), 1.0),
         object(Some(1), 0.0),
         object(Some(2), 1.0),
     ])
+    .and_then(|scene| scene.with_components(vec![all, all, 0, 0], assets.into()))
     .expect("a scene")
 }
 
@@ -76,7 +86,7 @@ impl Bytes<'_> {
 }
 
 /// The WAT text of a module whose `start` and `update` make the calls `data` describes, over a memory that holds
-/// the name "Jump" at 0.
+/// the name "Jump" at 0. `start` gives that name and "Ju" their numbers first.
 pub fn script(data: &[u8]) -> String {
     let api = interface();
     let mut imports = String::new();
@@ -112,9 +122,55 @@ pub fn script(data: &[u8]) -> String {
             let _ = writeln!(body, "i32.const {} memory.grow drop", bytes.next() / 8);
             continue;
         };
-        let string = matches!(*name, "button" | "axis" | "log");
+        let string = matches!(*name, "button" | "axis" | "log" | "name_id");
+        let material = name.contains("material");
+        // The properties of the type the call is for: the first one's number and how many follow.
+        let properties = match *name {
+            "get_number" | "set_number" => Some((0, 11)),
+            "get_vector" | "set_vector" => Some((11, 4)),
+            "get_asset" | "set_asset" => Some((15, 3)),
+            "text_length" | "get_text" | "set_text" => Some((18, 1)),
+            _ => None,
+        };
+        // Calls that only the objects with components take.
+        let needs_component = properties.is_some()
+            || matches!(
+                *name,
+                "play" | "stop" | "play_one_shot" | "render_probe" | "blend_shape" | "set_blend_shape"
+            );
+        let mut property = 0;
         for (i, &param) in params.iter().enumerate() {
             let value = match param {
+                "i32" if needs_component && i == 0 => {
+                    bytes.pick(|b| (b % 2 + 1).to_string(), &["0", "3", "-1", "1073741825"])
+                }
+                "i32" if properties.is_some() && i == 1 => {
+                    let (first, count) = properties.unwrap_or_default();
+                    property = first + bytes.next() % count;
+                    bytes.pick(|_| property.to_string(), &["0", "11", "15", "18", "19", "-1"])
+                }
+                "i32" if (*name, i) == ("set_text", 2) || (*name, i) == ("get_text", 2) => {
+                    bytes.pick(|b| (b % 32 * 2).to_string(), &["1", "65534", "65536", "-2"])
+                }
+                "i32" if (*name, i) == ("set_text", 3) => bytes.pick(
+                    |b| (b % 5).to_string(),
+                    &["16384", "16385", "40000", "-1", "2147483647"],
+                ),
+                // The asset of the property's type: a material, a mesh or a clip.
+                "i32" if (*name, i) == ("set_asset", 2) => {
+                    let asset = [1073741825u32, 1073741826, 1073741828][usize::from(property.saturating_sub(15) % 3)];
+                    bytes.pick(|_| asset.to_string(), &["0", "1", "-1", "1073741829"])
+                }
+                "i32" if (material && i == 0) || matches!((*name, i), ("play_at", 0) | ("play_one_shot", 1)) => {
+                    let asset = if material { "1073741825" } else { "1073741828" };
+                    bytes.pick(|_| asset.into(), &["0", "1", "-1", "1073741826", "1073741829"])
+                }
+                "i32" if (*name, i) == ("set_material_asset", 2) => {
+                    bytes.pick(|_| "1073741827".into(), &["0", "1", "-1", "1073741825", "1073741829"])
+                }
+                // One of the two names `start` gives first.
+                "i32" if material && i == 1 => bytes.pick(|b| (b % 2 + 1).to_string(), &["0", "3", "-1"]),
+                "i32" if (*name, i) == ("set_material_matrix", 2) => bytes.pick(|b| (b % 4).to_string(), &["4", "-1"]),
                 "i32" if string && i == 0 => bytes.pick(|b| (b % 32 * 2).to_string(), &["1", "65534", "65536", "-2"]),
                 "i32" if string => bytes.pick(|b| (b % 5).to_string(), &["256", "257", "40000", "-1", "2147483647"]),
                 "i32" if *name == "key" || i > 0 => bytes.next().to_string(),
@@ -131,7 +187,8 @@ pub fn script(data: &[u8]) -> String {
     let [start, update] = bodies;
     format!(
         r#"(module {imports} (memory (export "memory") 1 64) (data (i32.const 0) "J\00u\00m\00p\00")
-           (func (export "start") {start}) (func (export "update") {update})
+           (func (export "start") i32.const 0 i32.const 4 call $name_id drop i32.const 0 i32.const 2 call $name_id drop
+             {start}) (func (export "update") {update})
            (func (export "event") (param i32 i32) {start}))"#
     )
 }
@@ -159,7 +216,9 @@ pub fn run(host: &Host, wasm: &[u8]) -> Outcome {
     actor.start(frame.clone());
     actor.update(frame.clone());
     actor.update(frame);
-    let _ = (actor.scene_mut().take_changed(), actor.take_log());
+    let _ = (actor.wants(0), actor.scene_mut().take_changed(), actor.take_log());
+    let components = actor.scene_mut().components_mut();
+    let _ = (components.take_changes(), components.take_deeds());
     actor
         .stopped()
         .map_or(Outcome::Finished, |stop| Outcome::Stopped(stop.clone()))

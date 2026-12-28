@@ -577,11 +577,13 @@ Internal deps: civbb-core, civbb-format
 - `src/actor.rs`: One running module: its scene, its frame's input, its log, and why it was stopped (ADR 0278).
 - `src/api.rs`: The imports a module may use, `civbb:world@0`: the one table they are linked, checked and written down from (ADR 0278).
 - `src/cache.rs`: Compiled modules kept on disk: `blake3(wasm)` names the file, a checksum in front catches damage (ADR 0278).
+- `src/components.rs`: What components, assets and sounds of a world its scripts read and change (ADR 0291).
 - `src/lib.rs`: Runs the Wasm module made from a world's scripts, untrusted, within limits (ADR 0278): the host and its limits.
 - `src/scene.rs`: The objects a module's scripts move: a tree of local transforms, with world values computed as Unity does (ADR 0278).
 - `tests/all.rs`: The script host's tests (ADR 0208), with the helpers they share: modules written as WAT text.
 - `tests/cache.rs`: Compiled modules kept on disk.
 - `tests/compiled.rs`: A module of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`.
+- `tests/components.rs`: What a module does with components, assets, material values, texts and sounds (ADR 0291).
 - `tests/events.rs`: What a player does to an object reaches the module's `event`.
 - `tests/generate.rs`: Modules that call random imports with random arguments, made from bytes. The test `random` and the fuzz target
 - `tests/imports.rs`: What a module may import and must export, the strings it passes, and the list of imports written down.
