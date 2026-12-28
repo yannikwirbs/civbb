@@ -207,7 +207,7 @@ fn a_node_that_dresses_the_player_does_not_blind_it() {
         let part_at = body.part(part);
         // As wide as the part, twice at most, and off it by half of that along each axis.
         let away = length(sub(at.pos, part_at.pos)) / part_at.scale;
-        assert!(away < 1.0, "{part:?}: {away} widths off");
+        assert!(away < 1.0, "{part:?}: {away} widths off, {at:?} on {part_at:?}");
         assert!(
             (0.0..=2.0).contains(&(0.1 * at.scale / part_at.scale)),
             "{part:?}: {at:?}"
