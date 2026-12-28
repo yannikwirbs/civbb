@@ -163,7 +163,8 @@ fn rims_and_matcaps_take_the_light_as_far_as_their_accents_say() {
         matcap,
         outline: 0.0,
     };
-    let edits: [(&str, &dyn Fn(&mut Toon), Accents, u8); 8] = [
+    type Edit<'a> = &'a dyn Fn(&mut Toon);
+    let edits: [(&str, Edit, Accents, u8); 8] = [
         ("an unlit matcap", &add, of(1.0, 0.0), 255),
         ("a lit matcap", &add, of(0.0, 1.0), 128),
         ("a matcap lit by half", &add, of(0.0, 0.5), 191),
