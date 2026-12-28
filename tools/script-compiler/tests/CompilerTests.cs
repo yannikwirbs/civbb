@@ -78,6 +78,24 @@ public class CompilerTests
         Assert.Equal(new[] { "A.cs:6: invalid cast" }, m.Scene.Logs);
     }
 
+    [Theory]
+    [InlineData("object o = 1L; int i = (int)o;")]
+    [InlineData("object o = null; int i = (int)o;")]
+    [InlineData("object o = \"no\"; int i = (int)o;")]
+    [InlineData("object o = new int[1]; float[] x = (float[])o;")]
+    [InlineData("object o = this; string s = (string)o;")]
+    [InlineData("object o = 1; A a = (A)o;")]
+    [InlineData("object o = transform; GameObject g = (GameObject)o;")]
+    [InlineData("object o = E.One; int i = (int)o;")]
+    public void a_wrong_unboxing_says_where(string code)
+    {
+        var o = Compile(Class("void Start() {\n\n" + code + "\nDebug.Log(\"after\"); }") + "public enum E { One }\n");
+        Assert.True(o.Errors.Count == 0, string.Join("\n", o.Errors));
+        using var m = new ModuleRun(o.Wasm);
+        Assert.ThrowsAny<Wasmtime.WasmtimeException>(m.Start);
+        Assert.Equal(new[] { "A.cs:6: invalid cast" }, m.Scene.Logs);
+    }
+
     [Fact]
     public void an_array_of_impossible_length_ends_the_actor()
     {

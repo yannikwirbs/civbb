@@ -35,8 +35,10 @@ static class World
         return list;
     }
 
+    static bool Untyped(ITypeSymbol t) => t is IArrayTypeSymbol a ? Untyped(a.ElementType) : t.SpecialType == SpecialType.System_Object;
+
     // What Unity serializes and shows in the inspector.
     public static bool Serialized(IFieldSymbol f) =>
         (f.DeclaredAccessibility == Accessibility.Public || f.GetAttributes().Any(a => a.AttributeClass.Name == "SerializeFieldAttribute"))
-        && !f.IsReadOnly && !f.GetAttributes().Any(a => a.AttributeClass.Name == "NonSerializedAttribute");
+        && !f.IsReadOnly && !Untyped(f.Type) && !f.GetAttributes().Any(a => a.AttributeClass.Name == "NonSerializedAttribute");
 }

@@ -9,6 +9,7 @@ struct Got { public int P { get; } public Got(int x) { `P = x; } } //! assignmen
 public class B : UdonSharpBehaviour { public int n; }
 static class Early { public static int x = `Lately.y; } //! static field of a later class in an initialiser
 static class Lately { public static int y = 1 + Early.x; static int z = y; }
+[System.Flags] public enum Mask { None }
 public struct Duo { public int x; public void Bump() { x++; } }
 public class C : UdonSharpBehaviour
 {
@@ -25,7 +26,6 @@ public class A : UdonSharpBehaviour
     `Exception wrong; //! type System.Exception
     `double exact; //! double
     `decimal money; //! decimal
-    `object any; //! type object
     int f; B b; Transform t; A[] many;
     `A() { } //! constructor of a script
     `void Interact() { } //! event Interact
@@ -60,7 +60,7 @@ public class A : UdonSharpBehaviour
         s = $"{`this}"; //! boxing
         f = `b?.n ?? 0; //! nullable
         var c2 = `b ?? (Component)null; //! a script as UnityEngine.Component
-        bool c = b is `B { n: 1 }; //! pattern
+        c = b is `B { n: 1 }; //! pattern
         f = f switch { `{ } => 1 }; //! pattern
         c = `t is Transform; //! is of an engine type
         t = `t as Transform; //! as of an engine type
@@ -97,4 +97,21 @@ public class A : UdonSharpBehaviour
         t = `GetComponent<Transform>(); //! GetComponent of an engine type
         f = a[`^1]; //! index or range
     }
+    void Untyped(object o, string[] names, Transform t, Mask m)
+    {
+        c = `o is Transform; //! is of an engine type
+        c = o is `Transform x; //! is of an engine type
+        c = `o is B[]; //! is of B[]
+        t = `o as Transform; //! as of an engine type
+        object[] all = `names; //! an array of string as object[]
+        c = `o == t; //! comparing object with Transform
+        c = `gameObject != o; //! comparing object with GameObject
+        o = `m; //! boxing of a flags enum
+        c = o is `1; //! pattern
+        c = o is int and `> 1; //! pattern
+        c = o is int and `var n; //! pattern
+        switch (o) { case `1: break; } //! pattern
+        `o += "x"; //! compound assignment to an object
+    }
+    bool c;
 }

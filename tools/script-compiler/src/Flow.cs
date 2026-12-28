@@ -118,9 +118,21 @@ sealed partial class Body
                 break;
             case ITypePatternOperation t: Gets(value); ClassIs(t.MatchedType); break;
             case IDeclarationPatternOperation d:
-                if (d.DeclaredSymbol is ILocalSymbol l) { Gets(value); Sets(vars[l] = Temps(c.Types.Vals(l.Type))); }
-                if (d.MatchesNull) f.I32(1); // `var x`
-                else { Gets(value); ClassIs(d.MatchedType); }
+                var name = d.DeclaredSymbol as ILocalSymbol;
+                var into = name == null ? null : vars[name] = Temps(c.Types.Vals(name.Type));
+                // out of a box only when it is the right one: another may be shorter
+                bool unbox = !d.MatchesNull && d.InputType.SpecialType == SpecialType.System_Object && d.MatchedType.IsValueType;
+                if (into != null && !unbox) { Gets(value); Sets(into); }
+                if (d.MatchesNull) { f.I32(1); break; } // `var x`
+                Gets(value); ClassIs(d.MatchedType);
+                if (into == null || !unbox) break;
+                int fits = f.Local(V.I32);
+                f.Tee(fits);
+                Open(0x04);
+                new MemPlace(this, name.Type, value[0], 4).Load();
+                Sets(into);
+                End();
+                f.Get(fits);
                 break;
             default: throw Fail(p, "pattern");
         }

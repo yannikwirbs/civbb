@@ -104,11 +104,12 @@ sealed partial class Body
     static bool IsEngineObject(IMethodSymbol m) =>
         m?.ContainingType is { Name: "Object", ContainingNamespace.Name: "UnityEngine" };
 
-    // The reference under the implicit conversions to a base class.
+    // The reference under the implicit conversions to a base class; not one that boxes an engine object.
     public static IOperation Bare(IOperation op)
     {
         while (op is IConversionOperation { Type.IsReferenceType: true, Operand.Type.IsReferenceType: true } v
-            && (v.OperatorMethod == null) && v.Conversion.IsImplicit) op = v.Operand;
+            && (v.OperatorMethod == null) && v.Conversion.IsImplicit
+            && !(v.Type.SpecialType == SpecialType.System_Object && Types.IsEngine(v.Operand.Type))) op = v.Operand;
         return op;
     }
 
@@ -131,16 +132,21 @@ sealed partial class Body
         if (v.IsTryCast) { TryCast(v); return; }
         var conv = v.GetConversion();
         if (conv.IsNullable) throw Fail(v, "nullable");
-        if (conv.IsBoxing) throw Fail(v, "boxing");
-        if (conv.IsUnboxing) throw Fail(v, "unboxing");
         Expr(v.Operand);
         Converted(v, from, to);
     }
 
-    // The value of type `from` on the stack becomes one of `to`: a number converted, or a script checked on the way down.
+    // The value of type `from` on the stack becomes one of `to`: a number converted, a script checked on the way down,
+    // or a value boxed or taken out of its box.
     void Converted(IOperation at, ITypeSymbol from, ITypeSymbol to)
     {
-        if (from.IsValueType && to.IsValueType)
+        bool fromObject = from.SpecialType == SpecialType.System_Object;
+        if (to.SpecialType == SpecialType.System_Object)
+        {
+            if (!fromObject && Boxed(from)) Box(from);
+        }
+        else if (fromObject) Cast(at, to);
+        else if (from.IsValueType && to.IsValueType)
         {
             if (!Types.IsStruct(to) && !Types.IsStruct(from)) Numeric(from, to);
             else if (!SymbolEqualityComparer.Default.Equals(from, to)) throw Fail(at, "struct conversion");
@@ -158,10 +164,52 @@ sealed partial class Body
         }
     }
 
-    // The address on the stack becomes whether it is a script of class t; null is none.
+    // Whether a value of type t is put in a box to be an object: what is not an address.
+    static bool Boxed(ITypeSymbol t) => t.IsValueType || Types.IsEngine(t);
+
+    // The value of type t on the stack becomes the address of its box; an engine's null stays 0.
+    void Box(ITypeSymbol t)
+    {
+        var (type, size) = c.Box(t);
+        var value = Stash(t);
+        int box = f.Local(V.I32);
+        void Fill()
+        {
+            f.I32(type); f.I32(size);
+            f.Call(c.Runtime("Heap", "Object"));
+            f.Set(box);
+            var place = new MemPlace(this, t, box, 4);
+            place.BeginStore();
+            Gets(value);
+            place.EndStore();
+        }
+        if (Types.IsEngine(t)) { Gets(value); Open(0x04); Fill(); End(); }
+        else Fill();
+        f.Get(box);
+    }
+
+    // The object on the stack becomes a t; what is not exactly that ends the actor, null too where t is a value.
+    void Cast(IOperation at, ITypeSymbol t)
+    {
+        int o = f.Local(V.I32);
+        f.Tee(o); ClassIs(t); f.Op(0x45);
+        if (!t.IsValueType) { f.Get(o); f.I32(0); f.Op(0x47); f.Op(0x71); }
+        Open(0x04);
+        Trap(at, "invalid cast");
+        End();
+        if (t.IsValueType) new MemPlace(this, t, o, 4).Load();
+        else
+        {
+            f.Get(o);
+            if (Types.IsEngine(t)) f.Load32(4); // of null: memory is 0 there
+        }
+    }
+
+    // The address on the stack becomes whether it is a t, a script of that class or a derived one; null is none.
     void ClassIs(ITypeSymbol t)
     {
-        var (first, last) = c.Numbers(t);
+        if (t.SpecialType == SpecialType.System_Object) { f.I32(0); f.Op(0x47); return; }
+        var (first, last) = c.IsScript(t) ? c.Numbers(t) : (c.Kind(t), c.Kind(t));
         f.I32(first); f.I32(last - first);
         f.Call(c.Runtime("Classes", "Is"));
     }
@@ -169,6 +217,7 @@ sealed partial class Body
     void TryCast(IConversionOperation v)
     {
         Expr(v.Operand);
+        if (v.Type.SpecialType == SpecialType.System_Object) { Converted(v, v.Operand.Type, v.Type); return; }
         if (Compiler.IsA(v.Operand.Type, v.Type)) return;
         int t = f.Local(V.I32);
         f.Tee(t); f.I32(0);

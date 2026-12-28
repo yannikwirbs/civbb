@@ -142,7 +142,7 @@ sealed class Check
             case SpecialType.System_Void or SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Char
                 or SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
-                or SpecialType.System_Single: return null;
+                or SpecialType.System_Single or SpecialType.System_Object: return null;
         }
         if (t.TypeKind == TypeKind.Enum || c.LayerOf(t) is Layer.Script or Layer.Pure or Layer.Extern) return null;
         return "type " + t.ToDisplayString();
@@ -169,7 +169,11 @@ sealed class Check
                     break;
                 case IForEachLoopOperation l: ForEach(l); break;
                 case IIsTypeOperation t:
-                    if (!(c.IsScript(t.ValueOperand.Type) && c.IsScript(t.TypeOperand))) No(at, "is of an engine type");
+                    if (Untestable(t.ValueOperand.Type, t.TypeOperand) is { } no) No(at, "is of " + no);
+                    break;
+                case ISingleValueCaseClauseOperation { Parent.Parent: ISwitchOperation { Value.Type.SpecialType: SpecialType.System_Object } } k
+                    when k.Value.ConstantValue is not { HasValue: true, Value: null }:
+                    No(k.Value.Syntax, "pattern");
                     break;
                 case IPatternOperation p: Pattern(p); break;
                 // of a value type it would be a Nullable, unless nothing takes it
@@ -180,15 +184,22 @@ sealed class Check
                 case ICoalesceOperation o:
                     if (o.Value.Type is not { IsReferenceType: true }) No(at, "nullable");
                     // a script's address is not the number an engine type has
-                    else if (c.IsScript(o.Value.Type) && !c.IsScript(o.Type)) No(at, "a script as " + o.Type.ToDisplayString());
+                    else if (c.IsScript(o.Value.Type) && !c.IsScript(o.Type) && o.Type.SpecialType != SpecialType.System_Object)
+                        No(at, "a script as " + o.Type.ToDisplayString());
+                    else ArrayAs(o.Value.Syntax, o.Value.Type, o.Type);
                     break;
                 case ICoalesceAssignmentOperation a when a.Target.Type is not { IsReferenceType: true }: No(at, "nullable"); break;
                 case IBinaryOperation b:
                     if (b.IsLifted) No(at, "nullable");
+                    else if (b.OperatorMethod == null && b.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals
+                        && ComparedWithObject(b) is { } other) No(at, "comparing object with " + other.Name);
                     else if (Mixed(b)) No(at, $"comparing {Body.Bare(b.LeftOperand).Type.Name} with {Body.Bare(b.RightOperand).Type.Name}");
                     else if (b.Type?.SpecialType == SpecialType.System_String) { Text(b.LeftOperand); Text(b.RightOperand); }
                     break;
                 case ICompoundAssignmentOperation a when a.Type?.SpecialType == SpecialType.System_String: Text(a.Value); break;
+                case ICompoundAssignmentOperation { Target.Type.SpecialType: SpecialType.System_Object }:
+                    No(at, "compound assignment to an object");
+                    break;
                 case IInvocationOperation i: Invocation(i); break;
                 case IInterpolationOperation hole:
                     if (hole.Alignment != null) No(at, "alignment");
@@ -213,6 +224,38 @@ sealed class Check
             }
         }
     }
+
+    // An engine object is boxed anew each time, so one compared with an object is never that object's: its type, or null.
+    static ITypeSymbol ComparedWithObject(IBinaryOperation b)
+    {
+        if (b.LeftOperand.Type?.SpecialType != SpecialType.System_Object && b.RightOperand.Type?.SpecialType != SpecialType.System_Object)
+            return null;
+        return new[] { b.LeftOperand, b.RightOperand }.Where(o => !o.ConstantValue.HasValue).Select(o => Formats.Unboxed(o).Type)
+            .FirstOrDefault(t => t != null && Types.IsEngine(t));
+    }
+
+    // Why `is` and `as` cannot tell whether a value of type `from` is a `to`, or null. Between scripts they can, and on an
+    // object by the class number, which an engine object has only of the static type it was boxed under.
+    string Untestable(ITypeSymbol from, ITypeSymbol to)
+    {
+        if (c.IsScript(from) && c.IsScript(to)) return null;
+        if (from.SpecialType != SpecialType.System_Object || Types.IsEngine(to)) return "an engine type";
+        if (to is IArrayTypeSymbol { ElementType: { IsReferenceType: true, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) } })
+            return to.ToDisplayString();
+        return Bad(to) == null ? null : to.ToDisplayString();
+    }
+
+    // Arrays of references are one another's in .NET, but in an object[] an engine object would be a bare number.
+    void ArrayAs(SyntaxNode at, ITypeSymbol from, ITypeSymbol to)
+    {
+        if (from is not IArrayTypeSymbol a || to is not IArrayTypeSymbol b) return;
+        var (x, y) = (a.ElementType, b.ElementType);
+        while (x is IArrayTypeSymbol i && y is IArrayTypeSymbol j) (x, y) = (i.ElementType, j.ElementType);
+        if (y.SpecialType == SpecialType.System_Object && !SymbolEqualityComparer.Default.Equals(x, y))
+            No(at, $"an array of {a.ElementType.ToDisplayString()} as {to.ToDisplayString()}");
+    }
+
+    static bool IsFlags(ITypeSymbol t) => t.TypeKind == TypeKind.Enum && t.GetAttributes().Any(a => a.AttributeClass.Name == "FlagsAttribute");
 
     // Whether r stands in the initialiser of a static and names one that is initialised after it: the classes' in the
     // order they are declared in, not, as in C#, when one is first used.
@@ -269,20 +312,27 @@ sealed class Check
         return c.IsScript(l) != c.IsScript(r) || !(Compiler.IsA(l, r) || Compiler.IsA(r, l));
     }
 
-    // Body.Match knows these; a class is asked for only between scripts.
+    // Body.Match knows these. All parts of a pattern look at the value as it is: only a type may be asked of what an
+    // earlier part has said is one.
     void Pattern(IPatternOperation p)
     {
+        var root = p;
+        while (root.Parent is IPatternOperation up) root = up;
+        bool narrowed = !SymbolEqualityComparer.Default.Equals(root.InputType, p.InputType);
+        bool untyped = p.InputType.SpecialType == SpecialType.System_Object;
         switch (p)
         {
-            case IConstantPatternOperation or IDiscardPatternOperation or IRelationalPatternOperation
-                or INegatedPatternOperation or IBinaryPatternOperation or IDeclarationPatternOperation { MatchesNull: true }: break;
-            case IDeclarationPatternOperation d: Class(d.MatchedType); break;
+            case IDiscardPatternOperation or INegatedPatternOperation or IBinaryPatternOperation: break;
+            case IRelationalPatternOperation when !narrowed: break;
+            case IConstantPatternOperation k when !narrowed && (!untyped || k.Value.ConstantValue is { HasValue: true, Value: null }): break;
+            case IDeclarationPatternOperation { MatchesNull: true } when !narrowed: break;
+            case IDeclarationPatternOperation { MatchesNull: false } d: Class(d.MatchedType); break;
             case ITypePatternOperation t: Class(t.MatchedType); break;
             default: No(p.Syntax, "pattern"); break;
         }
         void Class(ITypeSymbol matched)
         {
-            if (!(c.IsScript(p.InputType) && c.IsScript(matched))) No(p.Syntax, "is of an engine type");
+            if (Untestable(p.InputType, matched) is { } no) No(p.Syntax, "is of " + no);
         }
     }
 
@@ -295,21 +345,24 @@ sealed class Check
         if (from == null) { No(over.Syntax, "foreach over " + over.Type?.Name); return; }
         var to = ((IVariableDeclaratorOperation)l.LoopControlVariable).Symbol.Type;
         if (c.Model(s).GetForEachStatementInfo(s).ElementConversion.IsUserDefined) No(s.Type, "a conversion in foreach");
+        else if (to.SpecialType == SpecialType.System_Object) { if (IsFlags(from)) No(s.Type, "boxing of a flags enum"); }
         else if (c.IsScript(from) && !c.IsScript(to)) No(s.Type, "a script as " + to.ToDisplayString());
-        else if (!c.IsScript(from) && c.IsScript(to)) No(s.Type, "a cast of an engine type");
+        else if (!c.IsScript(from) && c.IsScript(to) && from.SpecialType != SpecialType.System_Object) No(s.Type, "a cast of an engine type");
+        else ArrayAs(s.Type, from, to);
     }
 
     void Conversion(IConversionOperation v)
     {
         var from = v.Operand.Type;
         var conv = v.GetConversion();
+        bool toObject = v.Type.SpecialType == SpecialType.System_Object;
         if (v.IsTryCast)
         {
-            if (!(c.IsScript(from) && c.IsScript(v.Type))) No(v.Syntax, "as of an engine type");
+            if (!toObject && Untestable(from, v.Type) is { } no) No(v.Syntax, "as of " + no);
             return;
         }
         if (conv.IsNullable) { No(v.Syntax, "nullable"); return; }
-        if (conv.IsUnboxing) { No(v.Syntax, "unboxing"); return; }
+        if (conv.IsUnboxing && from.SpecialType != SpecialType.System_Object) { No(v.Syntax, "unboxing"); return; }
         // what a concatenation boxes is looked at there
         // and so what a hole of an interpolation or string.Format would
         bool concat = (v.Parent is IBinaryOperation { Type.SpecialType: SpecialType.System_String } or ICompoundAssignmentOperation { Type.SpecialType: SpecialType.System_String }
@@ -318,11 +371,18 @@ sealed class Check
             || v.Parent is IArrayInitializerOperation { Parent.Parent: IArgumentOperation { ArgumentKind: ArgumentKind.ParamArray, Parent: { } many } }
                 && Formats.IsStringFormat(many))
             && v.Type.SpecialType == SpecialType.System_Object;
-        if (concat) return;
-        if (conv.IsBoxing) { No(v.Syntax, "boxing"); return; }
+        if (concat || from == null) return;
+        if (conv.IsBoxing && !toObject) { No(v.Syntax, "boxing"); return; }
+        if (toObject)
+        {
+            if (IsFlags(from)) No(v.Syntax, "boxing of a flags enum");
+            return;
+        }
+        ArrayAs(v.Syntax, from, v.Type);
         // nothing says what class an engine's number stands for
-        if (from is { IsReferenceType: true } && !conv.IsImplicit && c.IsScript(v.Type) && !c.IsScript(from)) No(v.Syntax, "a cast of an engine type");
-        if (from == null || !c.IsScript(from) || c.IsScript(v.Type)) return;
+        if (from is { IsReferenceType: true, SpecialType: not SpecialType.System_Object } && !conv.IsImplicit && c.IsScript(v.Type)
+            && !c.IsScript(from)) No(v.Syntax, "a cast of an engine type");
+        if (!c.IsScript(from) || c.IsScript(v.Type)) return;
         // a script is an UnityEngine.Object only to be compared, and a Component to reach its members
         bool compared = v.Parent is IBinaryOperation { OperatorMethod.ContainingType.Name: "Object" }
             || v.Parent is IConversionOperation { Type.SpecialType: SpecialType.System_Boolean };

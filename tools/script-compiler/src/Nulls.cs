@@ -25,11 +25,12 @@ sealed partial class Body
 
     void Coalesce(ICoalesceOperation o)
     {
-        Expr(o.Value); // of a reference, the conversion to the result changes nothing
+        Expr(o.Value); // of a reference, the conversion to the result changes nothing but to box an engine object
         int t = f.Local(V.I32);
         f.Tee(t);
         Open(0x04, V.I32);
         f.Get(t);
+        if (o.Type.SpecialType == SpecialType.System_Object && Types.IsEngine(o.Value.Type)) Box(o.Value.Type);
         Else();
         Expr(o.WhenNull);
         End();

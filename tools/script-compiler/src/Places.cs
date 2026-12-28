@@ -290,7 +290,7 @@ sealed partial class Body
     // Pushes the address of a new array of zeros.
     void NewArray(IArrayTypeSymbol t, Action length)
     {
-        f.I32(c.ArrayType(t.ElementType));
+        f.I32(c.ArrayType(t));
         f.I32(c.Types.Size(t.ElementType));
         length();
         f.Call(c.Runtime("Heap", "Array"));

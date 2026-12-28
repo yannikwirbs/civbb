@@ -222,7 +222,25 @@ public sealed partial class Compiler
         return (Memory.TypeEntry(0, size, number, refs), size);
     }
 
-    internal int ArrayType(ITypeSymbol element) => Memory.TypeEntry(Types.Size(element), 0, 0, Types.Refs(element).ToList());
+    internal int ArrayType(IArrayTypeSymbol t) =>
+        Memory.TypeEntry(Types.Size(t.ElementType), 0, Kind(t), Types.Refs(t.ElementType).ToList());
+
+    // What is no script has a class number below 0: a string -1, every array type and boxed type the next free one.
+    readonly Dictionary<ITypeSymbol, int> kinds = new(SymbolEqualityComparer.Default);
+
+    internal int Kind(ITypeSymbol t)
+    {
+        if (t.SpecialType == SpecialType.System_String) return Memory.StringKind;
+        if (!kinds.TryGetValue(t, out var k)) kinds[t] = k = Memory.StringKind - 1 - kinds.Count;
+        return k;
+    }
+
+    // A value type as an object: the entry, then the value. An engine object is its number.
+    internal (int type, int size) Box(ITypeSymbol t)
+    {
+        int size = (4 + Types.Size(t) + 3) & ~3;
+        return (Memory.TypeEntry(0, size, Kind(t), Types.Refs(t).Select(o => 4 + o).ToList()), size);
+    }
 
     static void Guard(Errors errors, Action a)
     {
