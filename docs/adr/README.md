@@ -162,3 +162,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0279 builds on 0276: the script compiler is a .NET 6 program with a library of our own and a copying collector that runs between calls.
 - 0280 amends 0279: scripts have properties, inheritance with virtual calls chosen by class number, casts and FieldChangeCallback; `Start` and `Update` run only on active objects.
 - 0281 builds on 0278: a world's package names its Wasm module, without sources; the client runs it on a thread per world, one frame behind, in Unity's mirrored axes.
+- 0282 builds on 0279 and 0280: text in world scripts; floats as Unity's Mono prints them, formats read at compile time, the culture always the invariant one.

@@ -158,3 +158,4 @@ run that takes minutes.
 - A script that breaks a check and restores the file in `finally` must not run under `timeout`: the kill skips the restore and leaves the source broken. Run it
   in the background, and compare with `git diff` afterwards (#324).
 - A C# `switch` expression with int and double arms gives double for all of them: cast one arm to `object` when boxing Wasm values (#340).
+- The script compiler's .NET tests run on .NET 6, which prints floats unlike Unity's Mono: compare the text of floats only with the tables, or use values whose text is the same on both (#340).

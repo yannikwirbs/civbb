@@ -74,3 +74,4 @@ Read by the coordinator of a sprint.
   `lib/mono/unityjit-win32`; 600,000 cases in seconds (`scratch/340/table.cs`, session 90).
 - Reading a compiler of 2,000 lines and the client's frame for two briefs filled the coordinator to 255 k tokens: the next briefs in the same code were written then, before the context was gone, as
   files for the next session (session 90).
+- A brief with four language features and their tests is two: the worker on text passed 120 k tokens in the second of its four steps, though every place was named (#340, session 91).
