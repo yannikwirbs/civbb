@@ -183,6 +183,7 @@ pub async fn token(
     if blocks.changes > 0 {
         node.block(&me.account.id, &blocks).await?;
     }
+    hub.remove_first(node, &me.account.id).await?;
     // A node that started anew has forgotten its instances: this opens it again.
     let place = node
         .open(&hub.join_key, number(&id)?, instance.max_players, &mutes)

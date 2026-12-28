@@ -5,9 +5,9 @@
 use std::convert::Infallible;
 use std::time::Instant;
 
-use crate::db::Untold;
+use crate::db::{Removal, Untold};
 use crate::error::Error;
-use crate::nodes::number;
+use crate::nodes::{Node, number};
 use crate::whereabouts::Said;
 use crate::{Hub, now};
 
@@ -37,26 +37,43 @@ impl Hub {
 
     /// Has nodes remove whom they have to. What a node does not confirm is tried again the next time.
     async fn remove_accounts(&self) -> Result<(), Error> {
+        let _one = self.removing.lock().await;
         let mut away = None;
         for removal in self.db(|db| db.removals()).await? {
             // One that is no longer in the settings may come back.
             let Some(node) = (self.node(&removal.node)).filter(|_| away.as_ref() != Some(&removal.node)) else {
                 continue;
             };
-            let from = removal.instance.as_deref().map(number).transpose()?;
-            match node.remove(&removal.account, from).await {
-                Ok(()) => {
-                    let from = removal.instance.as_deref();
-                    self.whereabouts.removed(&removal.node, &removal.account, from);
-                    self.db(move |db| db.removed(&removal)).await?;
-                }
-                Err(e) => {
-                    tell(&e);
-                    away = Some(removal.node);
-                }
+            if let Err(e) = self.remove(node, &removal).await {
+                tell(&e);
+                away = Some(removal.node);
             }
         }
         Ok(())
+    }
+
+    /// Has `node` do at once what of its removals would undo a token given to `account` now: a node lets nobody in by a token from
+    /// before it was told to remove them.
+    pub(crate) async fn remove_first(&self, node: &Node, account: &str) -> Result<(), Error> {
+        let mine = |r: &Removal| r.account == account && r.node == node.name;
+        if !self.db(|db| db.removals()).await?.iter().any(mine) {
+            return Ok(());
+        }
+        // Whoever is at it already may be about to tell the node: read again after that.
+        let _one = self.removing.lock().await;
+        for removal in self.db(|db| db.removals()).await?.iter().filter(|r| mine(r)) {
+            self.remove(node, removal).await?;
+        }
+        Ok(())
+    }
+
+    /// Only while `removing` is held.
+    async fn remove(&self, node: &Node, removal: &Removal) -> Result<(), Error> {
+        let from = removal.instance.as_deref();
+        node.remove(&removal.account, from.map(number).transpose()?).await?;
+        self.whereabouts.removed(&removal.node, &removal.account, from);
+        let done = removal.clone();
+        self.db(move |db| db.removed(&done)).await
     }
 
     /// Tells nodes who is muted, where that has changed. What a node does not confirm is tried again the next time. By opening the

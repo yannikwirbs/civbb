@@ -19,7 +19,7 @@ mod mutes;
 mod packages;
 mod presence;
 
-pub use devices::{DEVICE_CODE_LIFE, Device};
+pub use devices::{DEVICE_CODE_LIFE, Device, Removal};
 pub use instances::{Instance, Kind, LINK_LIFE, LINK_USES};
 pub use mutes::{Listed, Untold};
 pub use packages::{Package, Quota};

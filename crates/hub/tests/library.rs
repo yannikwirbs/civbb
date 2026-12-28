@@ -247,6 +247,14 @@ fn a_friend_moderates_for_an_owner() {
     // The token just given counts.
     let names: Vec<_> = ben.inside(id).unwrap().into_iter().map(|a| a.name).collect();
     assert_eq!(names, ["Ben", "Cem"]);
+    // Also when it is given while the node is still to hear of the ban.
+    for _ in 0..5 {
+        ben.ban(id, other.id).unwrap();
+        ben.unban(id, other.id).unwrap();
+        cem.ticket(id).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert_eq!(ben.inside(id).unwrap().len(), 2);
+    }
     assert_eq!(refused(cem.inside(id)), "not_found");
     ben.mute(id, other.id).unwrap();
     for hub in [&anna, &ben] {

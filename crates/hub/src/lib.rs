@@ -68,6 +68,8 @@ pub struct Hub {
     empty: Duration,
     /// There are instances to close, accounts to remove or mutes to tell on nodes.
     forgotten: Notify,
+    /// Held by who has nodes remove accounts, from reading whom until that is confirmed.
+    removing: tokio::sync::Mutex<()>,
     challenges: credentials::Challenges,
     rates: rates::Rates,
     /// Signs join tokens, and nothing else.
@@ -115,6 +117,7 @@ impl Hub {
             tidy: config.tidy,
             empty: config.empty,
             forgotten: Notify::new(),
+            removing: tokio::sync::Mutex::new(()),
             challenges: credentials::Challenges::new()?,
             rates: rates::Rates::default(),
             join_key: keys::kept(&config.data, keys::JOIN)?,
