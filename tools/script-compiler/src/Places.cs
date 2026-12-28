@@ -299,6 +299,9 @@ sealed partial class Body
     void ArrayNew(IArrayCreationOperation a)
     {
         if (a.DimensionSizes.Length != 1 || a.Type is not IArrayTypeSymbol at) throw Fail(a, "multi-dimensional array");
+        // A new array of scripts that is at once one of engine objects (Check lets it through without elements) is made as
+        // that: it gets handles, which the collector would follow as addresses in an array of scripts.
+        if (a.Parent is IConversionOperation { Type: IArrayTypeSymbol to } && c.IsScript(at.ElementType) && !c.IsScript(to.ElementType)) at = to;
         int size = c.Types.Size(at.ElementType);
         int p = f.Local(V.I32);
         NewArray(at, () =>

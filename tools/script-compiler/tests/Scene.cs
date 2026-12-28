@@ -37,6 +37,9 @@ public sealed partial class Scene
 
     public void NextFrame() => frame++;
 
+    // An object beyond the six.
+    public void Place(int h) => nodes[h] = new Node();
+
     // What a hand does, from outside the scripts.
     public void Hold(int h, int player, int hand)
     {

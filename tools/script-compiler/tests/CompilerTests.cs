@@ -220,6 +220,22 @@ public class CompilerTests
         Assert.Equal(new[] { "-1" }, m.Scene.Logs);
     }
 
+    // The handles in such an array are no addresses, also where one is a number inside the heap.
+    [Fact]
+    public void the_collector_leaves_the_handles_in_a_new_array_of_scripts_alone()
+    {
+        var o = Compile(Class("Component[] kept = new UdonSharpBehaviour[1];\nint frame;\n"
+            + "void Start() { kept[0] = transform; }\n"
+            + "void Update() { int[] garbage = new int[100000]; Debug.Log(++frame + \" \" + (kept[0] == transform) + garbage.Length); }"),
+            "{\"scripts\":[{\"class\":\"A\",\"object\":100000}]}");
+        Assert.True(o.Errors.Count == 0, string.Join("\n", o.Errors));
+        using var m = new ModuleRun(o.Wasm);
+        m.Scene.Place(100000);
+        m.Start();
+        for (int i = 0; i < 3; i++) m.Update();
+        Assert.Equal(new[] { "1 True100000", "2 True100000", "3 True100000" }, m.Scene.Logs);
+    }
+
     // What .NET throws in a function of string or of Array.
     [Theory]
     [InlineData("s.Substring(4);", "string: index out of range")]
