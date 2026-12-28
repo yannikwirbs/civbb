@@ -243,7 +243,8 @@ A hand may hold a bone of an avatar's hair, tail or skirt (ADR 0266). `hold`: `o
   chain or bone the avatar lacks, or that its avatar doesn't allow.
 - What is sent is only who holds what. Every client simulates the chain itself and pulls the bone to the palm of the holder as it shows it.
 - When a player names another avatar, holds on it end: `LetGo` is told before `Avatar`. When a player leaves, its holds and those on it end with
-  `PlayerLeft`; no `LetGo` is told. Players apart hear of no hold that one of them has part in, and becoming apart ends holds between the two.
+  `PlayerLeft`; no `LetGo` is told. Players apart hear of no hold that one of them has part in, and becoming apart ends holds between the two. When a hand goes on to a
+  bone that somebody may not hear of, that one is told `LetGo` for what it held.
 - The join snapshot has a `Grabbed` for every hold, after the players. Shapes left by `pose` are not in it.
 - A `Grab` past 10 at once and 4 a second is dropped without an answer; `LetGo` and `ShakeOff` count too, in a budget of their own of the same size.
 

@@ -5,14 +5,15 @@ use std::net::SocketAddr;
 use civbb_client::frame::Runtime;
 use civbb_client::grabs::Grabs;
 use civbb_client::net::link::{Connect, Link};
+use civbb_client::net::remote::Library;
 use civbb_client::net::{Network, Status};
-use civbb_client::package::{Handle, Package};
+use civbb_client::package::{self, Handle, Package};
 use civbb_client::player::{Input, Player, View};
 use civbb_client::safety::{Safety, Who};
 use civbb_client::toys::Toys;
 use civbb_client::toys::shape::{TALL, palm};
 
-use civbb_core::math::{Pose, add, length, scale, sub};
+use civbb_core::math::{Pose, add, conj, length, rotate, scale, sub};
 use civbb_format::Document;
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::math::{Transform, Vec3};
@@ -22,6 +23,7 @@ use civbb_protocol::{InstanceId, PlayerId};
 use civbb_protocol::thing::{Hand, Item, Spot};
 
 use crate::hands_touch::hanging;
+use crate::toys::{link, me, node, until};
 
 const DT: f32 = 1.0 / 90.0;
 /// Another player, and its island.
@@ -472,4 +474,126 @@ fn a_hand_that_would_take_a_thing_takes_it_and_no_bone() {
         things(&runtime)
     );
     assert_eq!(held(&runtime), None);
+}
+
+/// Off the right palm, where the tip of the chain hangs that [`meets`]' players wear.
+const OFF: Vec3 = [0.05, 0.0, 0.0];
+
+/// A player in VR on a node, who wears a chain whose tip hangs beside its own right palm, and how far that tip is from its rest on
+/// the island with the given id.
+fn meets(node: &civbb_node::Node) -> (Runtime, impl Fn(&Runtime, u64) -> f32 + use<>) {
+    let palm = right_palm(&runtime(&shown(nothing())), 0);
+    let mut avatar = tall(hanging(Vec::new()));
+    let rest = add(palm, OFF);
+    avatar.hierarchy.nodes[1].rest.translation = add(rest, [0.0, 0.3, 0.0]);
+    let id = package::generated_id(&avatar);
+    let worn = Package::named(avatar, Vec::new(), Some(id));
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_network(link(node));
+    let mut library = Library::new(shown(nothing()), None);
+    library.add(&worn);
+    runtime.add_remotes(library);
+    runtime.world.resource::<Network>().set_avatar(id);
+    runtime.add_toys(None);
+    let e = runtime.spawn_package(&worn, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime.world.resource_mut::<Input>().grips = Some([false; 2]);
+    let pulled = move |runtime: &Runtime, id: u64| {
+        let islands = runtime.islands();
+        let island = islands.iter().find(|i| i.id == id && i.world().len() > 4);
+        island.map_or(f32::NAN, |i| {
+            let tip = rotate(conj(i.origin.rot), sub(i.world()[4].pos, i.origin.pos));
+            length(sub(tip, rest))
+        })
+    };
+    (runtime, pulled)
+}
+
+fn closes(runtime: &mut Runtime, closed: bool, trigger: f32) {
+    let mut input = runtime.world.resource_mut::<Input>();
+    (input.grips, input.weights) = (Some([false, closed]), Some([0.0, trigger]));
+}
+
+/// Every hold the node told this client of.
+fn told(runtime: &Runtime) -> Vec<((PlayerId, Hand), Hold)> {
+    let held = &runtime.world.resource::<Network>().grabs.held;
+    held.iter().map(|(&key, &hold)| (key, hold)).collect()
+}
+
+#[test]
+fn over_a_node_both_see_who_holds_what_and_how_it_ends() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let empty = std::env::temp_dir().join(format!("civbb-grabs-{}", std::process::id()));
+    std::fs::create_dir_all(&empty).expect("folder");
+    let node = node(&rt, &empty);
+    let ((mut a, pulled), (mut b, _)) = (meets(&node), meets(&node));
+    until(&mut [&mut a, &mut b], "both see each other's chain", |r| {
+        let ids = [me(r[0]), me(r[1])];
+        let [Some(pa), Some(pb)] = ids else { return false };
+        let of = |p: PlayerId| (1 << 32) | u64::from(p.0);
+        // Some poses on, the node knows where both are.
+        let sent = r.iter().all(|r| r.world.resource::<Network>().sent > 5);
+        sent && pulled(r[0], of(pb)) < 1e-3 && pulled(r[1], of(pa)) < 1e-3
+    });
+    let (pa, pb) = (me(&a).expect("joined"), me(&b).expect("joined"));
+    let a_at_b = (1 << 32) | u64::from(pa.0);
+    let hold = |bone| Hold { on: pa, chain: 0, bone };
+    let apart = length(OFF);
+    let is = |x: f32, want: f32| (x - want).abs() < 0.01;
+
+    // A's own hair in its own hand.
+    closes(&mut a, true, 0.0);
+    until(&mut [&mut a, &mut b], "both see A hold it", |r| {
+        let both = r.iter().all(|r| told(r) == [((pa, Hand::Right), hold(3))]);
+        both && is(pulled(r[0], 0), apart) && is(pulled(r[1], a_at_b), apart)
+    });
+    // B is refused the same chain.
+    let grab = Request::Grab {
+        hand: Hand::Left,
+        hold: hold(2),
+    };
+    assert!(b.world.resource::<Network>().grab(grab));
+    let start = std::time::Instant::now();
+    until(&mut [&mut a, &mut b], "a while passes", |r| {
+        assert!(r.iter().all(|r| told(r) == [((pa, Hand::Right), hold(3))]));
+        start.elapsed().as_millis() > 400
+    });
+
+    // Left as it is, for both.
+    closes(&mut a, false, 1.0);
+    until(&mut [&mut a, &mut b], "A lets go", |r| {
+        r.iter().all(|r| told(r).is_empty())
+    });
+    let start = std::time::Instant::now();
+    until(&mut [&mut a, &mut b], "a while passes", |_| {
+        start.elapsed().as_millis() > 400
+    });
+    assert!(is(pulled(&a, 0), apart) && is(pulled(&b, a_at_b), apart));
+    // Taken and let go of without the trigger it hangs again.
+    closes(&mut a, true, 0.0);
+    until(&mut [&mut a, &mut b], "A holds it again", |r| {
+        r.iter().all(|r| told(r).len() == 1)
+    });
+    closes(&mut a, false, 0.0);
+    until(&mut [&mut a, &mut b], "it hangs for both", |r| {
+        r.iter().all(|r| told(r).is_empty()) && is(pulled(r[0], 0), 0.0) && is(pulled(r[1], a_at_b), 0.0)
+    });
+
+    // A lets nobody touch it: B's hand is shaken off, and A's own chain never moved.
+    a.world.resource_mut::<Safety>().contacts = Who::Nobody;
+    assert!(b.world.resource::<Network>().grab(grab));
+    let shake = Request::ShakeOff {
+        by: pb,
+        hand: Hand::Left,
+    };
+    let (mut had, mut shaken) = (false, false);
+    until(&mut [&mut a, &mut b], "B is shaken off", |r| {
+        had |= !told(r[1]).is_empty();
+        shaken |= r[0].world.resource::<Grabs>().asked().contains(&shake);
+        assert!(is(pulled(r[0], 0), 0.0));
+        had && shaken && r.iter().all(|r| told(r).is_empty())
+    });
+    std::fs::remove_dir_all(&empty).expect("removed");
 }

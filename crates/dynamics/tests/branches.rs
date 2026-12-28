@@ -81,3 +81,27 @@ fn with_the_other_modes_it_turns_with_its_children() {
         assert!(settled(&forked(mode)).1, "{mode:?}");
     }
 }
+
+#[test]
+fn a_hand_holds_a_branch_and_not_the_bone_that_is_fixed_to_the_fork() {
+    let a = forked(MultiChild::Ignore);
+    let rig = Rig::new(&a);
+    let mut s = State::new(&rig);
+    let rest: Vec<_> = a.hierarchy.nodes.iter().map(|n| n.rest).collect();
+    s.step(&rig, Pose::IDENTITY, &mut rest.clone(), 0.0);
+    // Particles count from Base: 3 is Left, 4 its tip.
+    let left = [0.25, 1.0, 0.1];
+    let near = s.nearest(&rig, &world(&a, &rest), 0, left, left).expect("a bone");
+    assert_eq!(near.particle, 4);
+    assert!(!s.grab(&rig, 0, 3, left));
+    assert!(s.grab(&rig, 0, 4, [0.25, 1.1, 0.1]));
+    let mut locals = rest;
+    s.step(&rig, Pose::IDENTITY, &mut locals, 1.0 / 60.0);
+    let w = world(&a, &locals);
+    // Straight up from where the fork holds it, as far as the bone is long.
+    assert!(
+        length(sub(w[5].pos, [w[4].pos[0], w[4].pos[1] + 0.1, w[4].pos[2]])) < 0.02,
+        "{:?}",
+        w[5].pos
+    );
+}

@@ -30,15 +30,13 @@ impl State {
             shapes: &[],
         };
         let range = ch.first as usize..(ch.first + ch.count) as usize;
-        let bones = range.filter(|&k| !rig.pinned[k]).map(|k| {
+        // What is fixed to a branching bone goes along with that one (ADR 0267).
+        let free = |k: usize| !rig.pinned[k] && !rig.fixed[k];
+        let bones = range.filter(|&k| free(k)).map(|k| {
             let p = rig.parent[k] as usize;
             let (a, b) = (self.out.pos[p], self.out.pos[k]);
             let (x, y) = closest_between(from, to, a, b);
-            let end = if closest_on(a, b, y).1 < 0.5 && !rig.pinned[p] {
-                p
-            } else {
-                k
-            };
+            let end = if closest_on(a, b, y).1 < 0.5 && free(p) { p } else { k };
             Near {
                 particle: end as u32 - ch.first,
                 gap: length(sub(x, y)) - world_radius(rig, world, k),
@@ -67,10 +65,11 @@ impl State {
 
     /// Holds chain `chain`'s particle `particle` (counted from the chain root, 0) at world position `target`,
     /// moving it there each step until [`State::release`]. Refused (false) if the chain disallows grabbing or the
-    /// particle is pinned. Grabbing clears a pose.
+    /// particle is pinned or fixed. Grabbing clears a pose.
     pub fn grab(&mut self, rig: &Rig, chain: usize, particle: u32, target: Vec3) -> bool {
         let ch = &rig.chains[chain];
-        if !ch.allow_grab || particle >= ch.count || rig.pinned[(ch.first + particle) as usize] {
+        let k = (ch.first + particle.min(ch.count)) as usize;
+        if !ch.allow_grab || particle >= ch.count || rig.pinned[k] || rig.fixed[k] {
             return false;
         }
         self.grab[chain] = Some((ch.first + particle, target));
