@@ -77,11 +77,13 @@ public class A : UdonSharpBehaviour
         b = `new B(); //! new of a script class
         Vector3 v = `new Vector3 { x = 1f }; //! object initializer
         s = `a.Length.ToString("g"); //! format "g"
-        s = "a" + `v; //! boxing
+        s = "a" + `Matrix4x4.identity; //! boxing
         s = `KeyCode.A.ToString("D"); //! format "D"
         s = `x.ToString("e2"); //! format "e2"
         s = x.ToString(`s); //! format that is not constant
         s = string.Format(`s); //! format that is not constant
+        s = `new Duo().ToString(); //! ToString of Duo
+        s = $"{`new Duo()}"; //! boxing
         s = string.Format(`"{1}", x); //! format item {1} without an argument
         s = string.Format(`"{0,5}", x); //! format "{0,5}"
         s = `string.Format("{0}", new object[0]); //! an array for string.Format

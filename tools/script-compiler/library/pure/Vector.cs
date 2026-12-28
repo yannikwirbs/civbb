@@ -6,6 +6,7 @@ namespace UnityEngine
         public float x;
         public float y;
         public Vector2(float x, float y) { this.x = x; this.y = y; }
+        public override string ToString() { return "(" + x.ToString("F2") + ", " + y.ToString("F2") + ")"; }
 
         public static Vector2 zero { get { return new Vector2(0f, 0f); } }
         public static Vector2 one { get { return new Vector2(1f, 1f); } }
@@ -43,6 +44,7 @@ namespace UnityEngine
         public float y;
         public float z;
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+        public override string ToString() { return "(" + x.ToString("F2") + ", " + y.ToString("F2") + ", " + z.ToString("F2") + ")"; }
         public Vector3(float x, float y) { this.x = x; this.y = y; this.z = 0f; }
 
         public static Vector3 zero { get { return new Vector3(0f, 0f, 0f); } }

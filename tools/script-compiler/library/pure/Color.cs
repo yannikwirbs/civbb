@@ -9,6 +9,7 @@ namespace UnityEngine
         public float a;
         public Color(float r, float g, float b, float a) { this.r = r; this.g = g; this.b = b; this.a = a; }
         public Color(float r, float g, float b) { this.r = r; this.g = g; this.b = b; this.a = 1f; }
+        public override string ToString() { return "RGBA(" + r.ToString("F3") + ", " + g.ToString("F3") + ", " + b.ToString("F3") + ", " + a.ToString("F3") + ")"; }
 
         public static Color white { get { return new Color(1f, 1f, 1f, 1f); } }
         public static Color black { get { return new Color(0f, 0f, 0f, 1f); } }

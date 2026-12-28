@@ -8,6 +8,7 @@ namespace UnityEngine
         public float z;
         public float w;
         public Quaternion(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; }
+        public override string ToString() { return "(" + x.ToString("F5") + ", " + y.ToString("F5") + ", " + z.ToString("F5") + ", " + w.ToString("F5") + ")"; }
 
         public static Quaternion identity { get { return new Quaternion(0f, 0f, 0f, 1f); } }
 

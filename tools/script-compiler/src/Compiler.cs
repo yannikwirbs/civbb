@@ -253,7 +253,8 @@ public sealed partial class Compiler
         var pure = new List<string>();
         if (exportPure)
             foreach (var t in Declared(Layer.Pure))
-                foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => IsCompiled(m) && !m.IsImplicitlyDeclared))
+                foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => IsCompiled(m) && !m.IsImplicitlyDeclared
+                    && m.ReturnType.SpecialType != SpecialType.System_String))
                 {
                     var name = ExportName(m);
                     exports.Add((name, Use(m).Func));

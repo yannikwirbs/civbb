@@ -53,6 +53,15 @@ public class Interpolation : UdonSharpBehaviour
         Debug.Log(string.Format("{0}{1}{2}{3}{4}", n, yes, unset, big, 1.25f));
         Debug.Log(string.Format("{0:N1} {0:F0} {0:0.##}", 100f) + 3f.ToString(Places));
 
+        Vector3 v = new Vector3(1f, 2.5f, -3f);
+        Vector2 flat = new Vector2(0.5f, -100f);
+        Quaternion q = new Quaternion(0f, 0.5f, -1f, 1f);
+        Color color = new Color(1f, 0.5f, 0f);
+        Debug.Log(v.ToString());
+        Debug.Log($"{v} {flat} {q} {color}" + v + flat);
+        Debug.Log(string.Format("{0} {1}", Vector3.one * 100f, color));
+        Debug.Log(1.25f); Debug.Log(-3f); Debug.LogWarning("warn " + 7); Debug.LogError(0.5f); Debug.LogWarning(c); Debug.LogError(yes); Debug.LogWarning(big);
+
         Debug.Log($"{Next()} {Next()} {calls}");
         Debug.Log(string.Format("{1} {0} {1} {2}", Next(), Next(), calls));
         Debug.Log(string.Format("{0}", Next(), Next()));
