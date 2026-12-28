@@ -162,3 +162,4 @@ run that takes minutes.
 - Script compiler: `==` on a library class without an operator reaches it as a comparison of two `object`s, with a conversion on each side: look under the conversions for the type (#340).
 - Script compiler tests: one test compiles all of `tests/scripts/*.cs` together, so class names must differ between the cases (#340).
 - A case of the script compiler's tests plays 5 frames and the collector starts at 256 KB: a test about collection must allocate more than that itself, or it tests nothing (#340).
+- Script compiler tests: the comparison with .NET proves only what a case triggers. Take each new call out once and see a case fail; what changes from outside the scripts, the test's loop has to change (#340).

@@ -8,11 +8,11 @@ recheck (#174) only.
 
 ## Next
 
-**First: session 99 ended before its three branches were merged.** All are finished and committed; none is on `main`, so no `slot.sh --merged` on them before that. Merge in this order, each after its review,
+**First: session 99 ended before its three branches were merged.** All are finished and committed; none is on `main`, so no `slot.sh --merged` on them before that. Merge in this order,
 then `dotnet test tools/script-compiler/tests` on `main` with both compiler branches in it. Lessons, ADR list lines and issues for them are on `main` already.
-1. `sprint/slot-c` (#340, ADR 0301: `OnEnable`, `OnDisable`, `LateUpdate`, `PostLateUpdate`, `DefaultExecutionOrder`). Brief `scratch/340/brief-events.md`. Its review was still running: start a `sprint-planner` for it again.
-2. `sprint/slot-a` (#340, ADR 0302: string functions, `Array.Copy`). Reviewed: merge. Its worker was still changing two test files (`ArrayCopy.cs` has to allocate enough for the collector to run; U+200B and U+FEFF in
-   `StringFunctions.cs`): look at `git -C .claude/worktrees/slot-a status` and finish that. Conflicts with slot-c in STATE.md's "Supported" line (keep both) and in the code map.
+1. `sprint/slot-c` (#340, ADR 0301: `OnEnable`, `OnDisable`, `LateUpdate`, `PostLateUpdate`, `DefaultExecutionOrder`). Brief `scratch/340/brief-events.md`. Reviewed: merge. Two checks that no test would miss, for a small follow-up:
+   the one at the start of `update` (`src/Start.cs:154`; let `ScriptTests.Play` switch an object off on both `Scene`s between frames) and `LateUpdate` running a pending `Start` first (`Start.cs:173`; a script with both, earlier in the order than the one that switches it on).
+2. `sprint/slot-a` (#340, ADR 0302: string functions, `Array.Copy`). Reviewed: merge. Conflicts with slot-c in STATE.md's "Supported" line (keep both) and in the code map.
 3. `sprint/slot-b` (#346, the last part: scripts over the network). Brief `scratch/346/brief-final.md`. **Reviewed, not to be merged yet**: two defects leave clients apart for good, and two are small; all with their fixes in
    `scratch/346/review.md` and #346's last comment. One worker in that worktree with both files, then a review of the fixes. After the merge close #346; the load test, alone, is still to be run. What it leaves: #357, #358.
 
