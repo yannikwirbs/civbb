@@ -243,7 +243,6 @@ impl WorldMesh {
     }
 }
 
-/// `bounds` grown by `by` on every side.
 /// How far from `from` along the unit vector `along` it meets the triangle, up to `max` metres.
 fn meets(from: Vec3, along: Vec3, max: f32, [a, b, c]: [Vec3; 3]) -> Option<f32> {
     // Moller and Trumbore's: where the ray meets the plane, in the triangle's own coordinates.
@@ -260,6 +259,7 @@ fn meets(from: Vec3, along: Vec3, max: f32, [a, b, c]: [Vec3; 3]) -> Option<f32>
     (u >= -EDGE && v >= -EDGE && u + v <= 1.0 + EDGE && t >= 0.0 && t <= max).then_some(t)
 }
 
+/// `bounds` grown by `by` on every side.
 fn widened([lo, hi]: moving::Bounds, by: f32) -> moving::Bounds {
     [lo.map(|v| v - by), hi.map(|v| v + by)]
 }
