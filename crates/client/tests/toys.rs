@@ -22,7 +22,7 @@ use civbb_client::toys::marks::Says;
 use civbb_client::toys::shape::{Shape, held, lying, palm};
 use civbb_client::toys::{Folder, Toy, Toys};
 use civbb_client::vr::{Haptics, HeadsetPoses, Vr};
-use civbb_core::math::{Pose, from_to, length, normalize, rotate, sub};
+use civbb_core::math::{Pose, conj, from_to, length, mul, normalize, rotate, sub};
 use civbb_corpus::heads::headed;
 use civbb_format::hierarchy::HumanBone;
 use civbb_format::item::{Part as For, Wear};
@@ -375,6 +375,76 @@ fn the_desktop_player_makes_takes_carries_and_puts_down() {
         press(&mut runtime, 6, 4);
     }
     assert_eq!(things(&runtime).len(), 8);
+}
+
+/// `at` as the player's own body sees it.
+fn in_body(runtime: &Runtime, at: Pose) -> Pose {
+    let own = runtime.world.resource::<Player>().island.expect("an island");
+    let body = runtime.world.get::<Island>(own).expect("there").origin;
+    let back = conj(body.rot);
+    Pose {
+        pos: rotate(back, sub(at.pos, body.pos)).map(|x| x / body.scale),
+        rot: mul(back, at.rot),
+        scale: 1.0,
+    }
+}
+
+/// Where the player's right wrist is, as its body sees it.
+fn right_wrist(runtime: &Runtime) -> Pose {
+    let own = runtime.world.resource::<Player>().island.expect("an island");
+    let wrist = runtime.world.get::<Island>(own).expect("there").wrist(1);
+    in_body(runtime, wrist)
+}
+
+#[test]
+fn the_raised_hand_goes_with_the_body_in_the_same_frame() {
+    let dir = Dir::new("same-frame", &[item("Low", 0.0)]);
+    let mut runtime = runtime(Some(&dir.0), None, false);
+    until(&mut [&mut runtime], "the folder is read", |r| offered(r[0]) == 1);
+    // Put away, wear, effects, clear, the item.
+    open_items(&mut runtime);
+    press(&mut runtime, 5, 4);
+    runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
+    until(&mut [&mut runtime], "it is shown", |r| islands(r[0]) == 1);
+    let id = things(&runtime)[0].id;
+    runtime.world.resource_mut::<Player>().pitch = -0.95;
+    pass(&mut runtime, 0.1);
+
+    // The arm starts from where the hand is, though the body turns in that very step.
+    let down = right_wrist(&runtime).pos;
+    runtime.world.resource_mut::<Player>().yaw += 0.5;
+    take(&mut runtime, 1);
+    assert!(
+        matches!(things(&runtime)[0].spot, Spot::Held { .. }),
+        "{:?}",
+        things(&runtime)
+    );
+    let started = right_wrist(&runtime).pos;
+    assert!(close(started, down, 0.05), "{down:?} to {started:?}");
+
+    pass(&mut runtime, 0.5);
+    let thing = shown(&mut runtime, id);
+    let held = in_body(&runtime, thing);
+    let same = |runtime: &mut Runtime, tolerance: f32, what: &str| {
+        let thing = shown(runtime, id);
+        let now = in_body(runtime, thing);
+        assert!(close(now.pos, held.pos, tolerance), "{what}: {held:?} to {now:?}");
+        for axis in [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+            let (a, b) = (rotate(held.rot, axis), rotate(now.rot, axis));
+            assert!(close(a, b, tolerance), "{what}: turned from {a:?} to {b:?}");
+        }
+    };
+    let mut player = runtime.world.resource_mut::<Player>();
+    player.pos[0] += 3.0;
+    player.yaw += 1.0;
+    runtime.step(DT);
+    same(&mut runtime, 0.02, "set aside and turned");
+    // Walking: less than the 3.3 cm that a frame at 2 m/s makes.
+    runtime.world.resource_mut::<Input>().forward = 1.0;
+    for i in 0..30 {
+        runtime.step(DT);
+        same(&mut runtime, 0.02, &format!("step {i} of the walk"));
+    }
 }
 
 #[test]

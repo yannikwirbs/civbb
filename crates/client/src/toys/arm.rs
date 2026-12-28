@@ -51,9 +51,10 @@ pub(crate) fn arms_system(
     }
     let things = toys.things(net.as_deref());
     let down = player.floor_pose == Some(FloorPose::Lying) || player.posture == Posture::Prone;
-    let origin = island.origin;
+    // The head and the wrists are of the last step: into avatar space by where it stood then, not where it stands now.
+    let last = island.stepped;
     let eyes = shows.0.avatar.avatar().map_or(TALL, |a| a.viewpoint[1]);
-    let inside = |p: Vec3| scale(rotate(conj(origin.rot), sub(p, origin.pos)), 1.0 / origin.scale);
+    let inside = |p: Vec3| scale(rotate(conj(last.rot), sub(p, last.pos)), 1.0 / last.scale);
     let head = island.head().map_or([0.0, eyes, 0.0], inside);
     for (h, arm) in arms.iter_mut().enumerate() {
         let (hand, side) = [(Hand::Left, 1.0), (Hand::Right, -1.0)][h];
@@ -78,7 +79,7 @@ pub(crate) fn arms_system(
             let wrist = island.wrist(h);
             let from = Pose {
                 pos: inside(wrist.pos),
-                rot: mul(conj(origin.rot), wrist.rot),
+                rot: mul(conj(last.rot), wrist.rot),
                 scale: 1.0,
             };
             [from; 2]

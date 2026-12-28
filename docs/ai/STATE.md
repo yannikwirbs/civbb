@@ -882,7 +882,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   and despawns, a plain box (`civbb_corpus::items::unknown`) for what is missing or untrusted; `marks_system`. `toys/reach.rs`:
   `reach_system` (`PosesIn`, after the player's and headset's): a `Grasp` per hand with what it wants, the target, put down (ray down),
   spawn in front. `toys/arm.rs`: `arms_system` after it raises the arm that holds something
-  (`Island::reach`), only without `Trackers`. `toys/shape.rs`: grip for a hand of any size. `toys/marks.rs`: rings, drawn by the overlay in world space.
+  (`Island::reach`), only without `Trackers`; head and wrist go into avatar space by `Island::stepped`, where the last step
+  stood, so a moved or turned body brings the arm along in the same frame. `toys/shape.rs`: grip for a hand of any size. `toys/marks.rs`: rings, drawn by the overlay in world space.
   Dressing another (ADR 0244): `net::things::Dressing` per player in `Things::dressing` is what the node says; `toys/wear.rs` `Dresser`
   keeps what the player decided about each and sends `MayDress` until the node agrees, while that player is there. `wear::dress` puts
   on; the menu is Items > Wear > Others (`menu/dressing.rs`, one page of four buttons per player), and the root's Items entry says who

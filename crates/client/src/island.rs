@@ -293,6 +293,8 @@ pub struct Island {
     pub local: bool,
     /// Where the avatar's root parent is in the world.
     pub origin: Pose,
+    /// `origin` as of the last step: what `world` stands on.
+    pub(crate) stepped: Pose,
     /// Drawn for its own first-person view: the head and everything below it shrink to the head (ADR 0106).
     pub hide_head: bool,
     /// The last `InStation` set, whether the avatar reads it or not: whose seat is taken (ADR 0271).
@@ -340,6 +342,7 @@ impl Island {
             id,
             local,
             origin,
+            stepped: origin,
             hide_head: false,
             in_station: false,
             hide_all: false,
@@ -808,6 +811,7 @@ impl Island {
     pub fn step(&mut self, dt: f32, counters: &mut Counters) {
         let Self {
             origin,
+            stepped,
             model,
             animator,
             chains,
@@ -828,6 +832,7 @@ impl Island {
             ..
         } = self;
         let m = &**model;
+        *stepped = *origin;
         mouth.advance(dt);
         counters.time(System::Animator, || {
             let (rest, on) = changed.as_ref().map_or((&m.rest, &m.active), |(rest, on)| (rest, on));
