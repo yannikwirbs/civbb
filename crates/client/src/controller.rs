@@ -2,6 +2,7 @@
 //! jumps, walkable slopes, steps and sliding along walls; Jolt's `CharacterVirtual` takes its place with Jolt.
 
 mod moving;
+pub use moving::Meets;
 
 use std::ops::Range;
 
@@ -118,7 +119,7 @@ impl WorldMesh {
     }
 
     /// The first triangle of a mesh of the world on the way [`WorldMesh::ray`] goes: how far it is, and its mesh's node.
-    pub fn hit(&self, from: Vec3, along: Vec3, max: f32) -> Option<(f32, u32)> {
+    pub fn hit(&self, from: Vec3, along: Vec3, max: f32, skip: impl Fn(u32) -> bool) -> Option<(f32, u32)> {
         let end = add(from, scale(along, max));
         let near = self.near(widened(around([from, end]), SKIN));
         let still = self
@@ -131,7 +132,8 @@ impl WorldMesh {
             let triangles = m.triangles();
             triangles.filter_map(move |t| Some((meets(from, along, max, t)?, m.node())))
         });
-        still.chain(moved).min_by(|a, b| a.0.total_cmp(&b.0))
+        let met = still.chain(moved).filter(|&(_, node)| !skip(node));
+        met.min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
     /// Moves a capsule standing at `pos` by `delta` and pushes it out of the triangles; returns where it ends and what

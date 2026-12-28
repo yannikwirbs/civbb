@@ -1024,7 +1024,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Components::set`/`get`; scripts' writes come out of `take_changes` (state, once each) and `take_deeds`.
   Holding (ADR 0303): kind `Pickup`; `Holder` and `Hand` are `Property::is_hosts` (scripts read them, `set` refuses them);
   `drop` gives `Deed::Drop`; `Frame::moved` (local transforms) and `held` (all of them) go in before anything runs and are
-  no changes of the scripts'. The client fills neither and ignores `Drop` yet (#349).
+  no changes of the scripts'.
 - The client fills them from the world's list (`client/src/scripts/scene.rs`, which also sorts each write) and shows
   renderers, material slot 0, mesh swaps and blendshapes (`island/scripted.rs`) and lets the player through colliders
   that are off or triggers (ADR 0296). Said once, not shown: texts, rigidbodies, probes, box and sphere sizes, material
@@ -1049,7 +1049,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   do not run is said once before the player's eyes (`nameplates::note_system`, #344). Pressing (ADR 0293, `press.rs`): the
   scripts' thread asks `wants` once at load; E (desktop) or a hand's trigger on what `WorldMesh::hit` meets (3 m) rings it
   (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable. Not there:
-  holding things, input events. Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
+  input events. Pickups are held (ADRs 0303, 0306; `pickups.rs` what each hand means, takes, uses and carries,
+  `scripts/holding.rs` what is held and what the scripts hear, `Island::carry` in `island/scripted.rs` the placing): at or
+  below a pickup only rays meet it (`controller::Meets`). Over the node, owners are not told yet, and others see nothing
+  move (#349). Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
   name, VR and places; speeds (`player/speeds.rs`) and controller pulses they set count. Over the network (ADR 0298):
   `scripts/send.rs` (thread: what to save and send, kept bytes), `scripts/wire.rs` (main: what goes into a frame, `scripts/outbox.rs`).
   The master is the node's; without its answer within 5 s the scripts run alone. `Scripts::lines`/`press` for tests

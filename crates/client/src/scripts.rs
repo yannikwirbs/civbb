@@ -26,6 +26,7 @@ use crate::package::{Handle, Module, Package};
 use crate::player::{Input, Player, Speeds};
 use crate::vr::{Haptics, HeadsetPoses};
 
+mod holding;
 mod outbox;
 mod players;
 mod scene;
@@ -33,8 +34,9 @@ mod send;
 mod sound;
 mod wire;
 
+use holding::Holding;
 use players::{Roster, Stance};
-use scene::{Listed, Sorted, Start};
+use scene::{Listed, OFF, Sorted, Start};
 use send::{Outgoing, Sending, Turn};
 use wire::Wire;
 
@@ -42,7 +44,7 @@ use wire::Wire;
 const LOG_LINES: usize = 100;
 /// How long the module has to say what of the world can be pressed.
 const ASKING: Duration = Duration::from_secs(1);
-/// Presses that wait for the next frame at most.
+/// Events that wait for the next frame at most, but for those that end what one of them began.
 const PRESSES: usize = 16;
 
 /// What the thread says: first that it is ready or why not, then one answer per [`Frame`].
@@ -108,8 +110,9 @@ pub struct Scripts {
     fresh: Vec<u32>,
     /// Per node of the world whether it can be pressed.
     pressable: Vec<bool>,
-    /// The nodes pressed since the last frame given.
-    presses: Vec<u32>,
+    /// What was pressed, taken, used and let go of since the last frame given, in order.
+    events: Vec<(Event, u32)>,
+    holding: Holding,
     listed: Listed,
     /// Who of the players they have been told of.
     roster: Roster,
@@ -226,6 +229,13 @@ impl Scripts {
                 fresh.push(node);
             }
         }
+        let kinds = start.as_ref().map_or(&[][..], |start| start.kinds());
+        let mut holding = Holding::new(&world.hierarchy.nodes, kinds);
+        for (node, on) in start.iter().flat_map(|start| listed.pickupable(start)) {
+            holding.set_pickupable(node, on);
+        }
+        // What can be taken along follows its node from the start.
+        fresh.extend(holding.loose());
         let (frames, taken) = channel();
         let (given, answers) = channel();
         let (wasm, cache, limits) = (module.bytes.clone(), module.cache.clone(), module.limits);
@@ -247,7 +257,8 @@ impl Scripts {
             seen: vec![false; world.hierarchy.nodes.len()],
             fresh,
             pressable: vec![false; world.hierarchy.nodes.len()],
-            presses: Vec::with_capacity(PRESSES),
+            events: Vec::new(),
+            holding,
             listed,
             roster: Roster::default(),
             passable,
@@ -276,8 +287,8 @@ impl Scripts {
 
     /// The player has pressed `node`; the scripts hear of it with their next frame.
     pub fn press(&mut self, node: u32) {
-        if self.presses.len() < PRESSES {
-            self.presses.push(node);
+        if self.events.len() < PRESSES {
+            self.events.push((Event::Interact, node));
         }
     }
 
@@ -295,6 +306,11 @@ impl Scripts {
     /// Whether the meshes of `node` block: its collider is neither off nor a trigger.
     pub(crate) fn blocks(&self, node: u32) -> bool {
         self.passable.get(node as usize).is_none_or(|&p| p == 0)
+    }
+
+    /// Whether the meshes of `node` can be met by a ray at all: its collider is not off.
+    pub(crate) fn solid(&self, node: u32) -> bool {
+        self.passable.get(node as usize).is_none_or(|&p| p & OFF == 0)
     }
 
     /// What the scripts have changed that is not shown, by kind.
@@ -323,6 +339,7 @@ impl Scripts {
                         }
                     }
                 }
+                Some(Sorted::Pickupable(node, on)) => self.holding.set_pickupable(node, on),
                 Some(Sorted::NotShown(what)) => self.say(what),
                 None => {}
             }
@@ -350,6 +367,7 @@ impl Scripts {
         self.frames = None;
         self.wire.stop();
         self.pressable.fill(false);
+        self.holding.empty();
     }
 
     fn print(&mut self, log: Log) {
@@ -419,6 +437,7 @@ impl Scripts {
                 for deed in &deeds.list {
                     match *deed {
                         Deed::RenderProbe(_) => self.say("a reflection probe"),
+                        Deed::Drop(object) => self.drop_object(object),
                         Deed::Pulse {
                             hand: hand @ (1 | 2),
                             seconds,
@@ -439,7 +458,9 @@ impl Scripts {
                 }
                 if let Some(mut island) = island {
                     for (node, local, active) in changed {
-                        island.set_node(node, mirrored(local), active);
+                        // What a hand has put somewhere the scripts have yet to hear of.
+                        let local = self.holding.put(node).unwrap_or_else(|| mirrored(local));
+                        island.set_node(node, local, active);
                         if let Some(seen) = self.seen.get_mut(node as usize)
                             && !std::mem::replace(seen, true)
                         {
@@ -489,14 +510,17 @@ impl Scripts {
             return;
         };
         self.since_load += delta;
-        let frame = Frame {
+        let number = players.iter().find(|p| p.local).map(|p| p.number);
+        let mut frame = Frame {
             delta,
             since_load: self.since_load,
             input: controls.map(Controls::take).unwrap_or_default(),
-            events: self.presses.drain(..).map(|node| (Event::Interact, node)).collect(),
+            events: std::mem::take(&mut self.events),
             players,
             ..Frame::default()
         };
+        // Over the node, who owns what is its word (#349).
+        self.holding.give(&mut frame, number, net.is_none());
         let turn = match net {
             Some(net) => self.wire.arrive(net, frame),
             None => Turn::alone(frame),

@@ -119,7 +119,7 @@ impl Dir {
     }
 }
 
-fn lean() -> Handle {
+pub(crate) fn lean() -> Handle {
     named(civbb_corpus::generate(&civbb_corpus::lean()))
 }
 

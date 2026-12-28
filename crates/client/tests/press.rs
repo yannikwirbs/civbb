@@ -21,7 +21,7 @@ use civbb_xr::{Fingers, Poses, xr};
 const DT: f32 = 0.1;
 
 /// The import of one host function, typed as the host writes it, under `$name`.
-fn import(name: &str) -> String {
+pub(crate) fn import(name: &str) -> String {
     let api = interface();
     let line = api.lines().find(|l| l.split('(').next() == Some(name));
     let line = line.unwrap_or_else(|| panic!("no import {name}"));
@@ -34,7 +34,7 @@ fn import(name: &str) -> String {
     )
 }
 
-fn module(imports: &[&str], body: &str) -> Vec<u8> {
+pub(crate) fn module(imports: &[&str], body: &str) -> Vec<u8> {
     let imports: String = imports.iter().map(|n| import(n)).collect();
     let text = format!(r#"(module {imports} (memory (export "memory") 1) {body})"#);
     wat::parse_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
@@ -67,7 +67,7 @@ const WALL: [Vec3; 4] = [[-1.0, 0.0, 0.0], [-1.0, 3.0, 0.0], [1.0, 3.0, 0.0], [1
 
 /// The corpus world's ground; node 1 is the marker of [`counting`], `nodes` follow from node 2, each with where it is
 /// and its parent, and a [`WALL`] on each of `walls`.
-fn document(nodes: &[(Vec3, u32)], walls: &[u32]) -> Document {
+pub(crate) fn document(nodes: &[(Vec3, u32)], walls: &[u32]) -> Document {
     let mut document = civbb_corpus::world();
     let mut all = vec![document.hierarchy.nodes[0].clone()];
     let node = |&(translation, parent): &(Vec3, u32)| Node {
@@ -94,7 +94,7 @@ fn document(nodes: &[(Vec3, u32)], walls: &[u32]) -> Document {
 }
 
 /// A desktop player at the origin of `document`, looking along +Z, with the scripts ready.
-fn runtime(document: Document, wasm: Vec<u8>, limits: Limits) -> Runtime {
+pub(crate) fn runtime(document: Document, wasm: Vec<u8>, limits: Limits) -> Runtime {
     let module = Module {
         bytes: wasm,
         cache: None,
@@ -116,7 +116,7 @@ fn button(update: &str) -> Runtime {
     runtime(document, counting(&[3], update), Limits::default())
 }
 
-fn until(runtime: &mut Runtime, mut done: impl FnMut(&Runtime) -> bool) {
+pub(crate) fn until(runtime: &mut Runtime, mut done: impl FnMut(&Runtime) -> bool) {
     let start = Instant::now();
     runtime.step(DT);
     while !done(runtime) {
@@ -128,7 +128,7 @@ fn until(runtime: &mut Runtime, mut done: impl FnMut(&Runtime) -> bool) {
 }
 
 /// Steps until the scripts have answered for every frame that could have carried something.
-fn settle(runtime: &mut Runtime) {
+pub(crate) fn settle(runtime: &mut Runtime) {
     for _ in 0..10 {
         runtime.step(DT);
         std::thread::sleep(Duration::from_millis(5));
@@ -153,7 +153,7 @@ fn use_key(runtime: &mut Runtime) {
     settle(runtime);
 }
 
-fn put(runtime: &mut Runtime, pos: Vec3, yaw: f32) {
+pub(crate) fn put(runtime: &mut Runtime, pos: Vec3, yaw: f32) {
     let mut player = runtime.world.resource_mut::<Player>();
     (player.pos, player.yaw) = (pos, yaw);
     settle(runtime);
@@ -235,7 +235,7 @@ fn a_station_is_sat_in_only_when_nothing_is_looked_at() {
     assert_eq!(got(&runtime), [1.0, 3.0]);
 }
 
-fn posef([x, y, z]: Vec3) -> xr::Posef {
+pub(crate) fn posef([x, y, z]: Vec3) -> xr::Posef {
     xr::Posef {
         orientation: xr::Quaternionf {
             x: 0.0,

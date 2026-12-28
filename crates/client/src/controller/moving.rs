@@ -27,6 +27,18 @@ pub(super) fn around(points: impl IntoIterator<Item = Vec3>) -> Bounds {
     })
 }
 
+/// What a mesh that moves is in the way of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Meets {
+    /// Nothing: its node is switched off or its collider is (ADR 0296).
+    #[default]
+    Nothing,
+    /// Rays alone: what a hand can take along blocks nobody (ADR 0306).
+    Rays,
+    /// Rays and who walks.
+    All,
+}
+
 /// One rigid mesh whose node, or one above it, a script has changed.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Moving {
@@ -38,8 +50,8 @@ pub(super) struct Moving {
     place: Mat4,
     /// The box around it in the world.
     bounds: Bounds,
-    /// Its node and all above it are active, its collider blocks (ADR 0296), and its place is finite.
-    on: bool,
+    /// What it is in the way of; nothing while its place is not finite.
+    meets: Meets,
 }
 
 impl Moving {
@@ -54,7 +66,7 @@ impl Moving {
             local,
             place: [0.0; 16],
             bounds: EMPTY,
-            on: false,
+            meets: Meets::Nothing,
         }
     }
 
@@ -67,27 +79,28 @@ impl Moving {
         self.local.iter().map(|t| t.map(|p| transform_point(&self.place, p)))
     }
 
-    fn put(&mut self, place: Mat4, on: bool) {
+    fn put(&mut self, place: Mat4, meets: Meets) {
         let [lo, hi] = self.held;
         let corners: [Vec3; 8] = std::array::from_fn(|c| {
             let corner = std::array::from_fn(|k| if c >> k & 1 == 0 { lo[k] } else { hi[k] });
             transform_point(&place, corner)
         });
         let finite = corners.iter().flatten().all(|v| v.is_finite());
-        (self.place, self.bounds, self.on) = (place, around(corners), on && finite);
+        (self.place, self.bounds) = (place, around(corners));
+        self.meets = if finite { meets } else { Meets::Nothing };
     }
 }
 
 impl WorldMesh {
     /// Follows the scripts: the meshes of `document` at or below the `changed` nodes move from now on, and each that
-    /// moves is put where `at` says its node is, on if that node and all above it are active.
-    pub fn follow(&mut self, document: &Document, changed: &[u32], at: impl Fn(u32) -> (Mat4, bool)) {
+    /// moves is put where `at` says its node is, in the way of what `at` says.
+    pub fn follow(&mut self, document: &Document, changed: &[u32], at: impl Fn(u32) -> (Mat4, Meets)) {
         if !changed.is_empty() {
             self.release(document, changed);
         }
         for m in &mut self.moving {
-            let (place, on) = at(m.node);
-            m.put(place, on);
+            let (place, meets) = at(m.node);
+            m.put(place, meets);
         }
     }
 
@@ -118,24 +131,27 @@ impl WorldMesh {
         });
     }
 
-    /// The lowest point of what moves and is on; infinite without any.
+    /// The lowest point of what moves and blocks; infinite without any.
     pub(super) fn lowest_moving(&self) -> f32 {
-        let on = self.moving.iter().filter(|m| m.on);
+        let on = self.moving.iter().filter(|m| m.meets == Meets::All);
         on.fold(f32::INFINITY, |y, m| y.min(m.bounds[0][1]))
     }
 
-    /// The moving meshes that are on and reach into `query`.
+    /// The moving meshes that a ray can meet and that reach into `query`.
     pub(super) fn near(&self, query: Bounds) -> Vec<&Moving> {
         let [lo, hi] = query;
         (self.moving.iter())
-            .filter(|m| m.on && (0..3).all(|k| m.bounds[0][k] <= hi[k] && m.bounds[1][k] >= lo[k]))
+            .filter(|m| m.meets != Meets::Nothing && (0..3).all(|k| m.bounds[0][k] <= hi[k] && m.bounds[1][k] >= lo[k]))
             .collect()
     }
 
-    /// The triangles that stand still, then those of `near`, in the world.
+    /// The triangles that stand still, then those of `near` that block, in the world.
     pub(super) fn solid<'a>(&'a self, near: &'a [&'a Moving]) -> impl Iterator<Item = [Vec3; 3]> + 'a {
         let still = self.still.iter().flat_map(|r| &self.triangles[r.triangles.clone()]);
-        let moved = near.iter().flat_map(|m| m.triangles());
+        let moved = near
+            .iter()
+            .filter(|m| m.meets == Meets::All)
+            .flat_map(|m| m.triangles());
         still.copied().chain(moved)
     }
 }
@@ -154,10 +170,15 @@ pub(crate) fn collision_system(
         return;
     }
     let fresh = scripts.moved();
-    // Only asked for nodes a script has changed or made passable.
+    // Only asked for nodes a script has changed or made passable, and what can be taken along.
     world.follow(&shows.0.avatar, &fresh, |n| {
-        let on = island.active()[n as usize] && scripts.blocks(n);
-        (island.matrix(n), on)
+        let active = island.active()[n as usize];
+        let meets = match scripts.loose(n) {
+            true if active && scripts.solid(n) => Meets::Rays,
+            false if active && scripts.blocks(n) => Meets::All,
+            _ => Meets::Nothing,
+        };
+        (island.matrix(n), meets)
     });
 }
 
@@ -176,7 +197,7 @@ mod tests {
             pos: [100.0, 0.0, 0.0],
             ..Pose::IDENTITY
         };
-        world.follow(&document, &[0], |_| (away.matrix(), true));
+        world.follow(&document, &[0], |_| (away.matrix(), Meets::All));
         let looked = |query| world.solid(&world.near(query)).count();
         // All of the test world moved 100 m along x: nothing stands still, and nothing is left where it was.
         assert_eq!(looked([[-1.0; 3], [1.0; 3]]), 0);
@@ -186,8 +207,8 @@ mod tests {
         );
         assert_eq!(looked([[-200.0; 3], [200.0; 3]]), all);
         // Switched off, or somewhere that is no place, it is never looked at.
-        for (place, on) in [(away.matrix(), false), ([f32::INFINITY; 16], true)] {
-            world.follow(&document, &[], |_| (place, on));
+        for (place, meets) in [(away.matrix(), Meets::Nothing), ([f32::INFINITY; 16], Meets::All)] {
+            world.follow(&document, &[], |_| (place, meets));
             assert!(world.near([[-200.0; 3], [200.0; 3]]).is_empty());
         }
     }

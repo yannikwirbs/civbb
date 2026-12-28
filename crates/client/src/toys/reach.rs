@@ -15,6 +15,7 @@ use crate::extract::Camera;
 use crate::grabs::{Among, Grabs, Islands};
 use crate::net::Network;
 use crate::net::things::Things;
+use crate::pickups::InHands;
 use crate::player::{EYE_MAX, Input, Player, View};
 use crate::safety::Safety;
 use crate::vr::{Haptics, HeadsetPoses, from_play_space};
@@ -85,7 +86,7 @@ pub(crate) fn reach_system(
     (net, headset): (Option<Res<Network>>, Option<Res<HeadsetPoses>>),
     mut haptics: Option<ResMut<Haptics>>,
     (grabs, safety): (Option<Res<Grabs>>, Option<Res<Safety>>),
-    islands: Islands,
+    (in_hands, islands): (InHands, Islands),
 ) {
     // A press that no thing had a use for is left for the bones (`crate::grabs`).
     let taken = input.take;
@@ -127,7 +128,9 @@ pub(crate) fn reach_system(
         }
         g.had = (had, waited);
         g.since += dt.0;
-        let (wanted, holds_bone) = (g.wants.is_some(), grabs.as_ref().is_some_and(|g| g.holds(h)));
+        // A bone or a world's pickup.
+        let full = grabs.as_ref().is_some_and(|g| g.holds(h)) || in_hands.holds(h);
+        let wanted = g.wants.is_some();
         if things.settled && g.wants.is_some_and(|t| !things.all.contains_key(&t)) {
             g.wants = None;
         }
@@ -145,7 +148,7 @@ pub(crate) fn reach_system(
             g.since = 0.0;
         }
         g.target = None;
-        if had.is_none() && g.wants.is_none() && !holds_bone {
+        if had.is_none() && g.wants.is_none() && !full {
             let look = match &headset {
                 Some(poses) => Look {
                     palm: Some(palms[h]),
@@ -158,7 +161,7 @@ pub(crate) fn reach_system(
                 None => body.looks(),
             };
             let found = target(things, shown, me, &look, REACH * body.size.max(1.0));
-            // Hair that is looked at comes before a thing that is only near (ADR 0268).
+            // Hair that is looked at, and a pickup, come before a thing that is only near (ADRs 0268, 0306).
             let hair = || {
                 let among = Among {
                     net,
@@ -166,7 +169,7 @@ pub(crate) fn reach_system(
                     player: &player,
                     islands: &islands,
                 };
-                headset.is_none() && grabs.as_ref().is_some_and(|g| g.looked_at(h, &among))
+                in_hands.means(h) || headset.is_none() && grabs.as_ref().is_some_and(|g| g.looked_at(h, &among))
             };
             g.target = found.filter(|(cost, _)| *cost < ONLY_NEAR || !hair()).map(|(_, id)| id);
         }

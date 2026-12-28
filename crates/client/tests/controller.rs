@@ -2,7 +2,7 @@
 //! the ground all the way, the 60° ramp does not, walls slide, edges drop and stairs lead back down; a prone body
 //! crawls under a low slab and gets up only past it (ADR 0118).
 
-use civbb_client::controller::{Body, RADIUS, WorldMesh};
+use civbb_client::controller::{Body, Meets, RADIUS, WorldMesh};
 use civbb_core::math::Pose;
 use civbb_corpus::world::{FRONT, PLATFORM, STEP};
 use civbb_format::math::{Transform, Vec3};
@@ -226,7 +226,7 @@ fn a_ray_hits_a_moved_mesh_where_it_is() {
         pos: [-2.0, 0.0, 0.0],
         ..Pose::IDENTITY
     };
-    w.follow(&document, &[node], |_| (aside.matrix(), true));
+    w.follow(&document, &[node], |_| (aside.matrix(), Meets::All));
     assert_eq!(ray(&w, 5.0), None);
     assert_eq!(ray(&w, 3.0), Some(1.0));
 }

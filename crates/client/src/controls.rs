@@ -84,6 +84,11 @@ impl Controls {
         }
     }
 
+    /// Whether the key or button `code` is pressed now.
+    pub fn pressed(&self, code: i32) -> bool {
+        self.down.contains(&code)
+    }
+
     /// The mouse moved by raw counts, `y` upwards.
     pub fn moved(&mut self, x: f32, y: f32) {
         self.mouse[0] += x;

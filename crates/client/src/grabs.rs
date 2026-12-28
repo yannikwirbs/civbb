@@ -16,6 +16,7 @@ use crate::island::Island;
 use crate::net::remote::player_of;
 use crate::net::{Network, Status};
 use crate::package::Handle;
+use crate::pickups::InHands;
 use crate::player::{EYE_MAX, Input, Player, View};
 use crate::safety::Safety;
 use crate::toys::reach::{GOT, sight};
@@ -191,7 +192,7 @@ fn me(net: Option<&Network>) -> Option<PlayerId> {
 }
 
 /// How many times as large as grips are made for the one on `island` is.
-fn size_of(island: &Island, shows: &Shows) -> f32 {
+pub(crate) fn size_of(island: &Island, shows: &Shows) -> f32 {
     let eyes = shows.0.avatar.avatar().map_or(TALL, |a| a.viewpoint[1]) * island.origin.scale;
     (eyes / TALL).min(EYE_MAX / TALL)
 }
@@ -209,7 +210,7 @@ fn is_of(player: PlayerId, me: PlayerId, own: Option<Entity>, entity: Entity, id
 pub(crate) fn grab_system(
     dt: Res<Dt>,
     (mut input, player): (ResMut<Input>, Res<Player>),
-    toys: Res<Toys>,
+    (toys, hands): (Res<Toys>, InHands),
     mut grabs: ResMut<Grabs>,
     (net, safety): (Option<Res<Network>>, Option<Res<Safety>>),
     mut haptics: Option<ResMut<Haptics>>,
@@ -281,7 +282,7 @@ pub(crate) fn grab_system(
             own[h].ends(pose);
             asked.push(Request::LetGo { hand, pose });
         }
-        if !takes || !joined || own[h].hold.is_some() || toys.busy(h) {
+        if !takes || !joined || own[h].hold.is_some() || toys.busy(h) || hands.holds(h) {
             continue;
         }
 

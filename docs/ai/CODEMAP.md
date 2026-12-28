@@ -147,12 +147,14 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/net.rs`: The client's network side (design doc §12, ADR 0140): the [`Network`] resource, which holds the network thread's
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
+- `src/pickups.rs`: The world's pickups in the player's hands (ADRs 0303, 0306): which one each hand means, takes, uses, carries and lets
 - `src/player/speeds.rs`: How fast the player walks and how high it jumps: our own values, or what a world's scripts set (ADR 0299).
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/press.rs`: What of a world a script can be pressed (ADR 0293): what the player means by looking or pointing at it, the press
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
+- `src/scripts/holding.rs`: What the player's hands hold of a world's pickups, and what the scripts hear and read of it (ADRs 0303, 0306).
 - `src/scripts/outbox.rs`: What a world's scripts have for the others, waiting for the client's half of the node's limits (ADR 0298).
 - `src/scripts/players.rs`: Who is in the world as its scripts see them: numbers, the master, names and places (ADR 0299).
 - `src/scripts/scene.rs`: What of a world's script list the client works with: what the scripts start from, and what their changes mean
@@ -223,6 +225,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/node_lies.rs`: A node that lies (#249): whatever it announces or says the time is, the client ends the connection and keeps running.
 - `tests/overload.rs`: Real-time tests on a loaded PC (#286): a priority for what stands in for devices, lines and other PCs, and a second and
 - `tests/parity.rs`: FLIP parity scoring without a device (ADR 0033): FLIP of an image against itself is 0, a known perturbation
+- `tests/pickups.rs`: Taking, holding, using and letting go of a world's pickups (ADRs 0303, 0306).
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
 - `tests/press.rs`: Pressing what a world's script can be pressed (ADR 0293).
 - `tests/reconnect.rs`: A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node

@@ -2,9 +2,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use civbb_core::math::{Pose, conj, cross, dot, mat4_mul, mul, sub};
 use civbb_format::Document;
 use civbb_format::hierarchy::NodeIndex;
-use civbb_format::math::Transform;
+use civbb_format::math::{Mat4, Quat, Transform, Vec3};
 use civbb_format::mesh::MeshIndex;
 
 use super::Island;
@@ -20,6 +21,29 @@ pub(crate) enum Change {
     Mesh(NodeIndex, Option<Option<MeshIndex>>),
     /// The weight, 0 to 1, of a blendshape.
     Weight(NodeIndex, u32, f32),
+}
+
+/// `p` in the space that `m` maps from; `None` where `m` is flat or something is not finite.
+pub(crate) fn within(m: &Mat4, p: Vec3) -> Option<Vec3> {
+    let [a, b, c, t] = [0, 4, 8, 12].map(|i| [m[i], m[i + 1], m[i + 2]]);
+    let (d, bc) = (sub(p, t), cross(b, c));
+    let det = dot(a, bc);
+    let q = [dot(d, bc), dot(d, cross(c, a)), dot(d, cross(a, b))].map(|x| x / det);
+    (det.is_normal() && q.iter().all(|x| x.is_finite())).then_some(q)
+}
+
+/// The matrix of a node at `local` under `parent`.
+fn under(parent: &Mat4, local: &Transform) -> Mat4 {
+    let turned = Pose {
+        pos: local.translation,
+        rot: local.rotation,
+        scale: 1.0,
+    };
+    let mut m = turned.matrix();
+    for (column, s) in m.as_chunks_mut::<4>().0.iter_mut().zip(local.scale) {
+        column[..3].iter_mut().for_each(|x| *x *= s);
+    }
+    mat4_mul(parent, &m)
 }
 
 /// The changes to one island so far.
@@ -144,6 +168,43 @@ impl Island {
         let (place, twice) = places(meshes.iter().map(|m| m.0), &s.other);
         s.place = place;
         twice
+    }
+
+    /// Puts `node` at `pos` in the world, turned by `rot`, as a hand holding it does: now, and from the next step on.
+    /// Returns the local transform that does it, the node's own scale kept; `None` before the first step, for a node
+    /// the model does not have, under a flat parent and for what is not finite.
+    pub(crate) fn carry(&mut self, node: NodeIndex, pos: Vec3, rot: Quat) -> Option<Transform> {
+        let node = node as usize;
+        if node >= self.world.len() {
+            return None;
+        }
+        let parent = self.model.parents[node].map(|p| p as usize);
+        let origin = self.origin;
+        let above = parent.map_or_else(|| origin.matrix(), |p| self.matrix(p as NodeIndex));
+        let turned = parent.map_or(origin.rot, |p| self.world[p].rot);
+        let local = Transform {
+            translation: within(&above, pos)?,
+            rotation: mul(conj(turned), rot),
+            scale: self.locals[node].scale,
+        };
+        if !local.rotation.iter().all(|x| x.is_finite()) {
+            return None;
+        }
+        let (rest, _) = (self.changed).get_or_insert_with(|| (self.model.rest.clone(), self.model.active.clone()));
+        rest[node] = local;
+        self.locals[node] = local;
+        // Parents come before children: from the node on, each is placed again under its own.
+        for i in node..self.world.len() {
+            let parent = self.model.parents[i].map(|p| p as usize);
+            self.world[i] = parent.map_or(origin, |p| self.world[p]).then(&self.locals[i]);
+            if !self.matrices.is_empty() {
+                let above = parent.map_or_else(|| origin.matrix(), |p| self.matrices[p]);
+                let m = under(&above, &self.locals[i]);
+                self.world[i].pos = [m[12], m[13], m[14]];
+                self.matrices[i] = m;
+            }
+        }
+        Some(local)
     }
 
     /// The node `mesh` is drawn at instead of its own, or its own, once a script has changed the island.

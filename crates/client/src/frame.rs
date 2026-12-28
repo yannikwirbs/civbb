@@ -31,6 +31,7 @@ use crate::net::remote::player_of;
 use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::{self, Handle, Package};
+use crate::pickups::{Pickups, carry_system, pickups_system};
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::press::{Press, press_marks_system, press_system};
 use crate::reaching::Reaching;
@@ -469,6 +470,15 @@ impl Runtime {
                 .after(menu_system)
                 .before(player_system);
             self.schedule.add_systems(press.in_set(Step::PosesIn));
+            self.world.init_resource::<Pickups>();
+            let pickups = (pickups_system.after(player_system).after(trackers_system))
+                .after(reach_system)
+                .after(stage_system)
+                .after(menu_system)
+                .before(grab_system);
+            self.schedule.add_systems(pickups.in_set(Step::PosesIn));
+            let carry = carry_system.after(islands_system);
+            self.schedule.add_systems(carry.in_set(Step::Avatars));
             let ring = press_marks_system.after(plates_system).before(extract_system);
             self.schedule.add_systems(ring.in_set(Step::Extract));
             let note = note_system.after(plates_system).before(extract_system);

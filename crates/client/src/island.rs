@@ -36,7 +36,7 @@ use crate::sounds::sources::{Emitter, Playing, Sources};
 
 mod scripted;
 
-pub(crate) use scripted::Change;
+pub(crate) use scripted::{Change, within};
 
 /// The number of the first of an author's global colliders among what pushes others' chains: beyond any hand's.
 const FIRST_SHARED: u32 = 64;

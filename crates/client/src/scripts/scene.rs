@@ -20,6 +20,8 @@ pub(super) enum Sorted {
     Island(Change),
     /// Whether this reason ([`OFF`], [`TRIGGER`]) keeps the node from blocking.
     Passable(u32, u8, bool),
+    /// Whether a hand can take the node.
+    Pickupable(u32, bool),
     /// Nothing shows this yet.
     NotShown(&'static str),
 }
@@ -34,6 +36,11 @@ pub(super) struct Start {
 }
 
 impl Start {
+    /// Per node, the mask of its components.
+    pub(super) fn kinds(&self) -> &[u32] {
+        &self.kinds
+    }
+
     /// `scene` with the components and their start values.
     pub(super) fn fill(self, scene: Scene) -> Result<Scene, Error> {
         let mut scene = scene.with_components(self.kinds, self.assets)?;
@@ -140,6 +147,14 @@ impl Listed {
         })
     }
 
+    /// What the start values say about whether nodes can be taken.
+    pub(super) fn pickupable<'a>(&'a self, start: &'a Start) -> impl Iterator<Item = (u32, bool)> + 'a {
+        (start.values.iter()).filter_map(|(target, value)| match self.sort(target, value) {
+            Some(Sorted::Pickupable(node, on)) => Some((node, on)),
+            _ => None,
+        })
+    }
+
     /// What `value` at `target` means; `None` for what needs nothing here.
     pub(super) fn sort(&self, target: &Target, value: &Value) -> Option<Sorted> {
         let (node, property) = match *target {
@@ -188,8 +203,9 @@ impl Listed {
             Property::BoxSize => Sorted::NotShown("a box collider's size"),
             Property::Text => Sorted::NotShown("a text"),
             Property::InteractionText | Property::UseText => Sorted::NotShown("a pickup's text"),
-            // The client's half of holding takes the first (#349); scripts cannot write the last two.
-            Property::Pickupable | Property::DisallowTheft | Property::Holder | Property::Hand => return None,
+            Property::Pickupable => Sorted::Pickupable(node, set),
+            // Theft has no rule here yet, and scripts cannot write the other two.
+            Property::DisallowTheft | Property::Holder | Property::Hand => return None,
         })
     }
 }

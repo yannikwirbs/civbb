@@ -15,6 +15,7 @@ use crate::frame::Shows;
 use crate::grabs::Grabs;
 use crate::island::Island;
 use crate::net::Network;
+use crate::pickups::InHands;
 use crate::player::{FloorPose, Player, Posture};
 use crate::tracking::Trackers;
 
@@ -37,7 +38,7 @@ pub(crate) struct Arm {
 pub(crate) fn arms_system(
     (dt, player): (Res<Dt>, Res<Player>),
     toys: Res<Toys>,
-    (net, grabs): (Option<Res<Network>>, Option<Res<Grabs>>),
+    (net, grabs, in_hands): (Option<Res<Network>>, Option<Res<Grabs>>, InHands),
     trackers: Option<Res<Trackers>>,
     mut islands: Query<(&mut Island, &Shows), Without<Toy>>,
     mut arms: Local<[Arm; 2]>,
@@ -62,7 +63,7 @@ pub(crate) fn arms_system(
         let raised = match held {
             _ if down => None,
             Some(Spot::Held { grip, .. }) => Some(conj(rotation::decode(grip.offset.rot))),
-            _ => grabs.as_ref().filter(|g| g.holds(h)).map(|_| [0.0, 1.0, 0.0, 0.0]),
+            _ => (grabs.as_ref().is_some_and(|g| g.holds(h)) || in_hands.holds(h)).then_some([0.0, 1.0, 0.0, 0.0]),
         };
         let by = if raised.is_some() { dt.0 } else { -dt.0 };
         arm.up = (arm.up + by / RAISE).clamp(0.0, 1.0);
