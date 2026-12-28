@@ -72,3 +72,4 @@ Read before working on parsers of untrusted input, fuzz targets or native (`-sys
 - A `Document` does not come back from a `serde_json` value (blob ids), so `from_value::<Document>(v).is_err()` proves nothing about the
   field under test: read the part alone and check first that the unchanged one reads, or use CBOR (#300).
 - Fuzzing anything that compiles with Cranelift on Windows: run each input on a thread with a big stack (16 MiB); ASan's frames overflow the 1 MiB main thread (#339).
+- A `Document` that holds a `BlobId` does not come back from a `serde_json::Value` ("invalid type: sequence, expected 32 bytes"): read only the part under test, and `Role`, which has the tag, not `World` (#348).
