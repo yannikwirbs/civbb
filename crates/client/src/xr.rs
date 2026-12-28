@@ -939,7 +939,7 @@ mod tests {
                 copies,
                 frames: Some(900),
                 warmup: 90,
-                world: Some(Package::new(civbb_corpus::world(), Vec::new())),
+                world: Some(crate::scripts::test_world(None)),
                 mirror: None,
                 trackers: None,
                 walk: None,

@@ -312,6 +312,8 @@ pub struct Island {
     locals: Vec<Transform>,
     /// Each node's own active flag, before its ancestors are taken into account.
     own_active: Vec<bool>,
+    /// The rest pose and switches this island has in place of the model's, once a script changed one (ADR 0281).
+    changed: Option<(Vec<Transform>, Vec<bool>)>,
     active: Vec<bool>,
     /// Per mesh, whether it is drawn.
     drawn: Vec<bool>,
@@ -345,6 +347,7 @@ impl Island {
             mouth: mouth::State::default(),
             locals: model.rest.clone(),
             own_active: model.active.clone(),
+            changed: None,
             active: vec![false; n],
             drawn: vec![false; model.meshes.len()],
             world: Vec::with_capacity(n),
@@ -402,6 +405,18 @@ impl Island {
     /// Every node's world placement after the last step; its scale is the X axis' ([`Island::matrix`] has them all).
     pub fn world(&self) -> &[Pose] {
         &self.world
+    }
+
+    /// Puts `node` at `local` and switches it, in this island alone, from the next step until set again. A node the
+    /// model does not have is ignored.
+    pub(crate) fn set_node(&mut self, node: NodeIndex, local: Transform, active: bool) {
+        let node = node as usize;
+        if node >= self.model.rest.len() {
+            return;
+        }
+        let (rest, on) = (self.changed).get_or_insert_with(|| (self.model.rest.clone(), self.model.active.clone()));
+        rest[node] = local;
+        on[node] = active;
     }
 
     /// Where `node` is drawn after the last step: its world matrix, with the scale of every axis.
@@ -764,6 +779,7 @@ impl Island {
             contacts,
             locals,
             own_active,
+            changed,
             active,
             drawn,
             world,
@@ -778,8 +794,9 @@ impl Island {
         let m = &**model;
         mouth.advance(dt);
         counters.time(System::Animator, || {
-            locals.copy_from_slice(&m.rest);
-            own_active.copy_from_slice(&m.active);
+            let (rest, on) = changed.as_ref().map_or((&m.rest, &m.active), |(rest, on)| (rest, on));
+            locals.copy_from_slice(rest);
+            own_active.copy_from_slice(on);
             if let (Some(c), Some(a)) = (&m.controller, animator.as_mut()) {
                 for (r, &v) in m.receivers.iter().zip(contacts.values()) {
                     if let &Some((p, kind)) = r {

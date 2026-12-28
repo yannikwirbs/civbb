@@ -867,6 +867,7 @@ dependencies = [
  "civbb-node",
  "civbb-protocol",
  "civbb-render",
+ "civbb-script-host",
  "civbb-texture",
  "civbb-ui",
  "civbb-xr",
@@ -879,6 +880,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "wat",
  "windows-sys 0.61.2",
  "winit",
 ]

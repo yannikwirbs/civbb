@@ -28,6 +28,7 @@ civbb-format = { path = "crates/format" }
 civbb-hub-client = { path = "crates/hub-client" }
 civbb-protocol = { path = "crates/protocol" }
 civbb-render = { path = "crates/render" }
+civbb-script-host = { path = "crates/script-host" }
 civbb-texture = { path = "crates/texture" }
 civbb-ui = { path = "crates/ui" }
 civbb-xr = { path = "crates/xr" }

@@ -25,6 +25,7 @@ mod player;
 mod reconnect;
 mod remote;
 mod safety;
+mod scripts;
 mod settings;
 mod spawn;
 mod stall;

@@ -32,6 +32,7 @@ pub mod player;
 mod reaching;
 mod render_thread;
 pub mod safety;
+pub mod scripts;
 pub mod settings;
 pub mod sounds;
 pub mod spawn;

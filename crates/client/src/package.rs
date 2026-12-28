@@ -13,6 +13,7 @@ use civbb_format::package::{ContentKind, Header, MAX_HEAD, PackageError, Platfor
 use civbb_format::{BlobId, Caps, Document, FORMAT_VERSION, ReadLimits, VerifyingKey, validate};
 use civbb_protocol::AvatarId;
 use civbb_protocol::thing::MAX_ITEMS;
+use civbb_script_host::Limits;
 
 use crate::cache::{InUse, LIMIT};
 use crate::island::Model;
@@ -35,8 +36,20 @@ pub struct Package {
     pub model: Arc<Model>,
     /// Its decoded textures, kept for the next upload after its last island left (ADR 0163).
     pub textures: Vec<Option<TextureImage>>,
+    /// A world's scripts, run while it is shown (ADR 0281).
+    pub scripts: Option<Module>,
     /// Keeps its file in the cache from the hub while it is in use (ADR 0221).
     pub(crate) kept: OnceLock<InUse>,
+}
+
+/// A world's compiled scripts and what may run them.
+pub struct Module {
+    /// The Wasm module, the blob the world's document names. Untrusted.
+    pub bytes: Vec<u8>,
+    /// Where its machine code is kept: a folder of the user's own, never one holding anything from the network.
+    pub cache: Option<PathBuf>,
+    /// What it may use.
+    pub limits: Limits,
 }
 
 impl Package {
@@ -57,15 +70,31 @@ impl Package {
         clips: Vec<Arc<Clip>>,
         content: Option<AvatarId>,
     ) -> Handle {
+        Arc::new(Self::build(avatar, textures, clips, content, None))
+    }
+
+    /// A handle on a validated `world` that `module` moves.
+    pub fn scripted(world: Document, textures: Vec<Option<TextureImage>>, module: Module) -> Handle {
+        Arc::new(Self::build(world, textures, Vec::new(), None, Some(module)))
+    }
+
+    fn build(
+        avatar: Document,
+        textures: Vec<Option<TextureImage>>,
+        clips: Vec<Arc<Clip>>,
+        content: Option<AvatarId>,
+        scripts: Option<Module>,
+    ) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        Arc::new(Self {
+        Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             content,
             model: Arc::new(Model::new(&avatar).with_clips(clips)),
             avatar,
             textures,
+            scripts,
             kept: OnceLock::new(),
-        })
+        }
     }
 }
 

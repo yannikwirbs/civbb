@@ -1,0 +1,256 @@
+//! A world's scripts, run on a thread of their own, and what they do to the world's island (ADR 0281).
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bevy_ecs::prelude::*;
+use civbb_core::schedule::Dt;
+use civbb_format::Document;
+use civbb_format::math::Transform;
+use civbb_script_host::{Actor, Frame, Host, Limits, Log, Object, Scene, Stop};
+
+use crate::island::Island;
+use crate::package::{Handle, Module, Package};
+
+/// Log lines of one world that are printed.
+const LOG_LINES: usize = 100;
+
+/// What the thread says: first that it is ready or why not, then one answer per [`Frame`].
+enum Message {
+    Ready,
+    Failed(String),
+    Answer {
+        /// Changed nodes: index, local transform in Unity's axes, own active flag.
+        changed: Vec<(u32, Transform, bool)>,
+        log: Log,
+        stop: Option<Stop>,
+    },
+}
+
+/// The test world with its turntable ([`civbb_corpus::scripted`]), its machine code kept in `cache`.
+pub fn test_world(cache: Option<PathBuf>) -> Handle {
+    let module = Module {
+        bytes: civbb_corpus::TURNTABLE.to_vec(),
+        cache,
+        limits: Limits::default(),
+    };
+    Package::scripted(civbb_corpus::scripted(), Vec::new(), module)
+}
+
+/// The scripts of the world shown. Dropping it ends their thread, which nothing waits for.
+#[derive(Resource)]
+pub struct Scripts {
+    /// The world's island.
+    island: Entity,
+    /// `None` once they are stopped.
+    frames: Option<Sender<Frame>>,
+    answers: Mutex<Receiver<Message>>,
+    ready: bool,
+    /// An answer is outstanding: of the loading, then of a frame.
+    waiting: bool,
+    /// Seconds not given to the scripts yet.
+    pending: f32,
+    since_load: f32,
+    logged: usize,
+    /// Why they do not run, and the short words for it.
+    trouble: Option<(&'static str, String)>,
+}
+
+/// Unity's left-handed axes from ours and back, as the exporter mirrors x: signs only, so values return bit for bit.
+fn mirrored(t: Transform) -> Transform {
+    let ([x, y, z], [i, j, k, w]) = (t.translation, t.rotation);
+    Transform {
+        translation: [-x, y, z],
+        rotation: [i, -j, -k, w],
+        scale: t.scale,
+    }
+}
+
+/// `text` from a module for a terminal: without its control characters.
+fn printable(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// The thread: loads, then one `update` for each frame until the other end is dropped.
+fn run(
+    wasm: Vec<u8>,
+    cache: Option<PathBuf>,
+    limits: Limits,
+    objects: Vec<Object>,
+    frames: Receiver<Frame>,
+    answers: Sender<Message>,
+) {
+    let seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |t| t.as_nanos() as u64);
+    // The host stays: its clock holds the module to its time.
+    let loaded = Host::new(limits).and_then(|host| {
+        let loaded = host.load(&wasm, cache.as_deref())?;
+        let actor = Actor::new(&host, &loaded, Scene::new(objects)?, seed)?;
+        Ok((host, actor))
+    });
+    let (_host, mut actor) = match loaded {
+        Ok(loaded) => loaded,
+        Err(e) => {
+            // Nobody is told once the world is gone.
+            let _ = answers.send(Message::Failed(e.to_string()));
+            return;
+        }
+    };
+    if answers.send(Message::Ready).is_err() {
+        return;
+    }
+    let mut started = false;
+    for frame in frames {
+        if !std::mem::replace(&mut started, true) {
+            actor.start(frame.clone());
+        }
+        actor.update(frame);
+        let changed = actor.scene_mut().take_changed();
+        let changed = (changed.into_iter())
+            .filter_map(|i| actor.scene().object(i).map(|o| (i, o.local, o.active)))
+            .collect();
+        let answer = Message::Answer {
+            changed,
+            log: actor.take_log(),
+            stop: actor.stopped().cloned(),
+        };
+        if answers.send(answer).is_err() {
+            return;
+        }
+    }
+}
+
+impl Scripts {
+    /// Starts to load `module` for `world`, whose island is `island`.
+    pub(crate) fn new(island: Entity, world: &Document, module: &Module) -> Self {
+        let objects = (world.hierarchy.nodes.iter())
+            .map(|n| Object {
+                parent: n.parent,
+                local: mirrored(n.rest),
+                active: n.active,
+            })
+            .collect();
+        let (frames, taken) = channel();
+        let (given, answers) = channel();
+        let (wasm, cache, limits) = (module.bytes.clone(), module.cache.clone(), module.limits);
+        let spawned = std::thread::Builder::new()
+            .name("civbb scripts".into())
+            .spawn(move || run(wasm, cache, limits, objects, taken, given));
+        let mut scripts = Self {
+            island,
+            frames: Some(frames),
+            answers: Mutex::new(answers),
+            ready: false,
+            waiting: true,
+            pending: 0.0,
+            since_load: 0.0,
+            logged: 0,
+            trouble: None,
+        };
+        if let Err(e) = spawned {
+            scripts.fail("scripts not loaded", &e.to_string());
+        }
+        scripts
+    }
+
+    /// The module is loaded.
+    pub fn ready(&self) -> bool {
+        self.ready
+    }
+
+    /// Why the scripts do not run, once they do not.
+    pub fn trouble(&self) -> Option<&str> {
+        self.trouble.as_ref().map(|(_, why)| why.as_str())
+    }
+
+    /// What the player is told of it, without words of the module's.
+    pub fn note(&self) -> Option<&'static str> {
+        self.trouble.as_ref().map(|&(note, _)| note)
+    }
+
+    /// Stops them for good and says so, once.
+    fn fail(&mut self, note: &'static str, why: &str) {
+        if self.trouble.is_none() {
+            let why = printable(why);
+            eprintln!("civbb-client: the world's {note}: {why}");
+            self.trouble = Some((note, why));
+        }
+        self.frames = None;
+    }
+
+    fn print(&mut self, log: Log) {
+        let more = log.lines.len() as u64 + log.dropped;
+        if more == 0 || self.logged > LOG_LINES {
+            return;
+        }
+        let shown = log.lines.len().min(LOG_LINES - self.logged);
+        for line in &log.lines[..shown] {
+            eprintln!("world: {}", printable(line));
+        }
+        self.logged += shown;
+        if shown as u64 != more {
+            eprintln!("world: more lines follow unseen");
+            self.logged = LOG_LINES + 1;
+        }
+    }
+
+    /// Takes the answer, if there is one, into `island`.
+    fn take(&mut self, island: Option<Mut<'_, Island>>) {
+        let message = match self.answers.get_mut() {
+            Ok(answers) => answers.try_recv(),
+            Err(_) => Err(TryRecvError::Disconnected),
+        };
+        match message {
+            Ok(Message::Ready) => (self.ready, self.waiting) = (true, false),
+            Ok(Message::Failed(why)) => self.fail("scripts not loaded", &why),
+            Ok(Message::Answer { changed, log, stop }) => {
+                self.waiting = false;
+                if let Some(mut island) = island {
+                    for (node, local, active) in changed {
+                        island.set_node(node, mirrored(local), active);
+                    }
+                }
+                self.print(log);
+                if let Some(stop) = stop {
+                    self.fail("scripts stopped", &stop.to_string());
+                }
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => self.fail("scripts stopped", "their thread ended"),
+        }
+    }
+
+    /// Gives the scripts the time since the last frame they got, unless they are still busy with that one.
+    fn give(&mut self, delta: f32) {
+        if !self.ready {
+            return;
+        }
+        self.pending += delta;
+        if self.waiting {
+            return;
+        }
+        let Some(frames) = &self.frames else { return };
+        let delta = std::mem::take(&mut self.pending);
+        self.since_load += delta;
+        let frame = Frame {
+            delta,
+            since_load: self.since_load,
+            ..Frame::default()
+        };
+        // A thread that is gone shows as a closed channel of answers.
+        self.waiting = frames.send(frame).is_ok();
+    }
+}
+
+/// The system of [`civbb_core::schedule::Step::Scripts`]: what the scripts did with one frame shows in the next.
+pub(crate) fn scripts_system(mut scripts: ResMut<Scripts>, mut islands: Query<&mut Island>, dt: Res<Dt>) {
+    if scripts.frames.is_none() {
+        return;
+    }
+    let island = islands.get_mut(scripts.island).ok();
+    scripts.take(island);
+    scripts.give(dt.0);
+}

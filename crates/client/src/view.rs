@@ -26,7 +26,6 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{CursorGrabMode, WindowId};
 
 use crate::comfort::Comfort;
-use crate::controller::WorldMesh;
 use crate::extract::{Camera, Snapshot};
 use crate::frame::Runtime;
 use crate::gamepad::{self, Pad, Turning};
@@ -38,13 +37,13 @@ use crate::mirror::Mirror;
 use crate::net::remote::{Library, Loader};
 use crate::net::{Connect, INTERVAL, Link, Network};
 use crate::package::{Handle, Package};
-use crate::player::{Input, Player, RESIZE, View, WorldRules};
+use crate::player::{Input, Player, RESIZE, View};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::safety::{self, People};
+use crate::scripts::Scripts;
 use crate::settings::Kept;
 use crate::sounds::AvatarSounds;
 use crate::start::screen::Screen;
-use crate::station::Station;
 use crate::toys;
 use crate::tracking::Scripted;
 use crate::voice::{Talk, Voice};
@@ -289,10 +288,7 @@ impl Viewer {
     fn linked(cfg: Config, link: Option<std::io::Result<Link>>) -> Self {
         let mut runtime = Runtime::default();
         if let Some(world) = &cfg.world {
-            (runtime.world).insert_resource(WorldMesh::from_document(&world.avatar, Pose::IDENTITY));
-            runtime.spawn_package(world, u64::MAX, false, Pose::IDENTITY);
-            runtime.world.insert_resource(WorldRules::of(&world.avatar));
-            runtime.world.spawn_batch(Station::all(&world.avatar));
+            runtime.add_world(world);
         }
         runtime.add_player();
         runtime.world.resource_mut::<Comfort>().vignette = cfg.vignette;
@@ -733,6 +729,9 @@ impl Viewer {
             );
             if world.contains_resource::<Screen>() {
                 title = format!("{}{net}", start::TITLE);
+            }
+            if let Some(note) = world.get_resource::<Scripts>().and_then(Scripts::note) {
+                title = format!("{title}, {note}");
             }
             if let Some(window) = &self.window {
                 window.set_title(&title);

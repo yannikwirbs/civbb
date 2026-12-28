@@ -1,0 +1,273 @@
+//! A world's scripts in the client (ADR 0281).
+
+use std::time::{Duration, Instant};
+
+use civbb_client::frame::Runtime;
+use civbb_client::package::{Handle, Module, Package};
+use civbb_client::player::Input;
+use civbb_client::scripts::{Scripts, test_world};
+use civbb_core::math::{rotate, transform_point};
+use civbb_format::hierarchy::{Hierarchy, Node};
+use civbb_format::math::{Transform, Vec3};
+use civbb_format::world::World;
+use civbb_format::{Document, Role};
+use civbb_script_host::{Limits, MODULE, interface};
+
+const DT: f32 = 0.1;
+
+/// The import of one host function, typed as the host writes it, under `$name`.
+fn import(name: &str) -> String {
+    let api = interface();
+    let line = api.lines().find(|l| l.split('(').next() == Some(name));
+    let line = line.unwrap_or_else(|| panic!("no import {name}"));
+    let (params, results) = line[name.len()..].split_once(" -> ").expect("a signature");
+    let types = |list: &str| list.trim_matches(['(', ')']).replace(',', "");
+    format!(
+        r#"(import "{MODULE}" "{name}" (func ${name} (param {}) (result {})))"#,
+        types(params),
+        types(results)
+    )
+}
+
+fn module(imports: &[&str], body: &str) -> Vec<u8> {
+    let imports: String = imports.iter().map(|n| import(n)).collect();
+    let text = format!(r#"(module {imports} (memory (export "memory") 1) {body})"#);
+    wat::parse_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+}
+
+/// The corpus world's ground with `nodes` under its root, moved by `wasm` within `limits`.
+fn world_of(nodes: Vec<Node>, wasm: Vec<u8>, limits: Limits) -> Handle {
+    let mut document = civbb_corpus::world();
+    let mut all = vec![document.hierarchy.nodes[0].clone()];
+    all.extend(nodes);
+    document.hierarchy = Hierarchy { nodes: all };
+    document.meshes.truncate(1);
+    document.role = Role::World(World::default());
+    scripted(document, wasm, limits)
+}
+
+fn scripted(document: Document, wasm: Vec<u8>, limits: Limits) -> Handle {
+    let module = Module {
+        bytes: wasm,
+        cache: None,
+        limits,
+    };
+    Package::scripted(document, Vec::new(), module)
+}
+
+fn node(translation: Vec3, parent: u32) -> Node {
+    Node {
+        name: "node".into(),
+        parent: Some(parent),
+        rest: Transform {
+            translation,
+            ..Transform::IDENTITY
+        },
+        active: true,
+    }
+}
+
+fn runtime(world: &Handle) -> Runtime {
+    let mut runtime = Runtime::default();
+    runtime.add_world(world);
+    runtime.add_player();
+    runtime
+}
+
+fn scripts(runtime: &Runtime) -> &Scripts {
+    runtime.world.resource::<Scripts>()
+}
+
+/// Steps `dt` seconds at a time until `done`, for several seconds at most.
+fn until(runtime: &mut Runtime, dt: f32, mut done: impl FnMut(&Runtime) -> bool) {
+    let start = Instant::now();
+    // At least one step: an island stands nowhere before it.
+    runtime.step(dt);
+    while !done(runtime) {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "not in time: {:?}",
+            scripts(runtime).trouble()
+        );
+        runtime.step(dt);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Where `local`, a point of `node`, is in the world.
+fn point(runtime: &Runtime, node: usize, local: Vec3) -> Vec3 {
+    transform_point(&runtime.islands()[0].matrix(node as u32), local)
+}
+
+fn close(a: Vec3, b: Vec3) -> bool {
+    a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-3)
+}
+
+#[test]
+fn a_script_moves_its_object() {
+    let world = test_world(None);
+    let nodes = &world.avatar.hierarchy.nodes;
+    let turntable = nodes.len() - 1;
+    let mut runtime = runtime(&world);
+    until(&mut runtime, 0.0, |r| scripts(r).ready());
+    for _ in 0..20 {
+        runtime.step(DT);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // 45 degrees a second for 2 s. Unity turns a positive angle about +Y from +Z towards its +X, which is our -X.
+    let ahead = |r: &Runtime| {
+        let origin = point(r, turntable, [0.0; 3]);
+        let tip = point(r, turntable, [0.0, 0.0, 1.0]);
+        [tip[0] - origin[0], tip[1] - origin[1], tip[2] - origin[2]]
+    };
+    let angle = 90f32.to_radians();
+    let expected = rotate([0.0, -(angle / 2.0).sin(), 0.0, (angle / 2.0).cos()], [0.0, 0.0, 1.0]);
+    assert!(close(expected, [-1.0, 0.0, 0.0]), "{expected:?}");
+    // What the scripts have not been given yet follows with the next frames.
+    until(&mut runtime, 0.0, |r| close(ahead(r), expected));
+    for _ in 0..20 {
+        runtime.step(0.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(close(ahead(&runtime), expected), "{:?}", ahead(&runtime));
+    assert!(close(point(&runtime, turntable, [0.0; 3]), civbb_corpus::TURNTABLE_AT));
+    for (i, n) in nodes.iter().enumerate().take(turntable).skip(1) {
+        assert!(close(point(&runtime, i, [0.0; 3]), n.rest.translation));
+        assert!(close(point(&runtime, i, [1.0, 0.0, 0.0]), {
+            let [x, y, z] = n.rest.translation;
+            [x + 1.0, y, z]
+        }));
+    }
+    assert_eq!(scripts(&runtime).trouble(), None);
+}
+
+#[test]
+fn scripts_see_unitys_axes() {
+    // Handles 2, 3 and 4 are nodes 1, 2 and 3. Node 2 is put at what node 1 shows, shifted, so a mirrored x shows in
+    // where it lands; node 3 gets the quaternion node 1 has.
+    let wasm = module(
+        &[
+            "local_position",
+            "set_local_position",
+            "local_rotation",
+            "set_local_rotation",
+        ],
+        r#"(func (export "update") (local $x f32) (local $y f32) (local $z f32) (local $w f32)
+             (call $local_position (i32.const 2))
+             local.set $z local.set $y local.set $x
+             (call $set_local_position (i32.const 3)
+               (f32.add (local.get $x) (f32.const 10)) (local.get $y) (local.get $z))
+             (call $local_rotation (i32.const 2))
+             local.set $w local.set $z local.set $y local.set $x
+             (call $set_local_rotation (i32.const 4) (local.get $x) (local.get $y) (local.get $z) (local.get $w))
+             (call $set_local_position (i32.const 5) (f32.const 5) (f32.const 6) (f32.const 7))
+             (call $set_local_rotation (i32.const 5)
+               (f32.const 0.5) (f32.const 0.5) (f32.const 0.5) (f32.const 0.5)))"#,
+    );
+    let mut source = node([1.0, 2.0, 3.0], 0);
+    source.rest.rotation = [0.5, -0.5, 0.5, 0.5];
+    let nodes = vec![source.clone(), node([0.0; 3], 0), node([0.0; 3], 0), node([0.0; 3], 0)];
+    let mut runtime = runtime(&world_of(nodes, wasm, Limits::default()));
+    until(&mut runtime, DT, |r| close(point(r, 4, [0.0; 3]), [-5.0, 6.0, 7.0]));
+    // It saw (-1, 2, 3), put (9, 2, 3) in Unity's axes.
+    assert!(
+        close(point(&runtime, 2, [0.0; 3]), [-9.0, 2.0, 3.0]),
+        "{:?}",
+        point(&runtime, 2, [0.0; 3])
+    );
+    let turned = |r: &Runtime, i: usize, q: [f32; 4]| {
+        let origin = point(r, i, [0.0; 3]);
+        for axis in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            let v = rotate(q, axis);
+            let expected = [origin[0] + v[0], origin[1] + v[1], origin[2] + v[2]];
+            assert!(close(point(r, i, axis), expected), "node {i}: {:?}", point(r, i, axis));
+        }
+    };
+    turned(&runtime, 3, source.rest.rotation);
+    turned(&runtime, 4, [0.5, -0.5, -0.5, 0.5]);
+}
+
+#[test]
+fn a_script_switches_a_node_off() {
+    let wasm = module(
+        &["set_active"],
+        r#"(func (export "update") (call $set_active (i32.const 2) (i32.const 0)))"#,
+    );
+    let mut document = civbb_corpus::world();
+    document.role = Role::World(World::default());
+    document.hierarchy.nodes = vec![
+        document.hierarchy.nodes[0].clone(),
+        node([0.0; 3], 0),
+        node([0.0; 3], 1),
+    ];
+    document.meshes.truncate(3);
+    document.meshes[1].node = 1;
+    document.meshes[2].node = 2;
+    let mut runtime = runtime(&scripted(document, wasm, Limits::default()));
+    runtime.step(DT);
+    assert_eq!(runtime.islands()[0].drawn(), [true; 3]);
+    until(&mut runtime, DT, |r| r.islands()[0].drawn() == [true, false, false]);
+}
+
+#[test]
+fn a_script_that_never_ends_holds_no_frame_up() {
+    // Two seconds of looping before the host stops it: a frame that waited for it would show.
+    let limits = Limits {
+        update_fuel: u64::MAX / 2,
+        update_time: Duration::from_secs(2),
+        ..Limits::default()
+    };
+    let wasm = module(&[], r#"(func (export "update") (loop $on (br $on)))"#);
+    let mut runtime = runtime(&world_of(Vec::new(), wasm, limits));
+    until(&mut runtime, DT, |r| scripts(r).ready());
+    let (start, mut longest, mut frames) = (Instant::now(), Duration::ZERO, 0);
+    while scripts(&runtime).trouble().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20), "it is never stopped");
+        let frame = Instant::now();
+        runtime.step(DT);
+        longest = longest.max(frame.elapsed());
+        frames += 1;
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(start.elapsed() > Duration::from_secs(1), "it ran to its time limit");
+    assert!(longest < Duration::from_secs(1), "a frame took {longest:?}");
+    assert!(frames > 10, "{frames} frames while it ran");
+    assert_eq!(scripts(&runtime).trouble(), Some("out of time"));
+    assert_eq!(scripts(&runtime).note(), Some("scripts stopped"));
+    assert_eq!(runtime.islands()[0].drawn(), [true]);
+    let at = runtime.islands()[0].origin.pos;
+    runtime.world.resource_mut::<Input>().forward = 1.0;
+    for _ in 0..10 {
+        runtime.step(DT);
+    }
+    assert_eq!(runtime.islands()[0].origin.pos, at, "the world stays");
+    assert!(walked(&runtime) > 0.5, "the player walks: {}", walked(&runtime));
+}
+
+/// How far the player is from the origin.
+fn walked(runtime: &Runtime) -> f32 {
+    let [x, _, z] = runtime.world.resource::<civbb_client::player::Player>().pos;
+    x.hypot(z)
+}
+
+#[test]
+fn a_world_shows_before_its_scripts_are_ready() {
+    let world = test_world(None);
+    let mut shown = runtime(&world);
+    shown.step(DT);
+    assert_eq!(shown.islands()[0].drawn().len(), world.avatar.meshes.len());
+    assert!(shown.islands()[0].drawn().iter().all(|&d| d));
+
+    let garbage = world_of(vec![node([1.0, 0.0, 0.0], 0)], b"not wasm".to_vec(), Limits::default());
+    let mut runtime = runtime(&garbage);
+    runtime.step(DT);
+    assert_eq!(runtime.islands()[0].drawn(), [true]);
+    until(&mut runtime, DT, |r| scripts(r).trouble().is_some());
+    assert_eq!(scripts(&runtime).note(), Some("scripts not loaded"));
+    assert!(!scripts(&runtime).ready());
+    for _ in 0..3 {
+        runtime.step(DT);
+    }
+    assert_eq!(runtime.islands()[0].drawn(), [true]);
+    assert!(close(point(&runtime, 1, [0.0; 3]), [1.0, 0.0, 0.0]));
+}

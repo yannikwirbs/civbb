@@ -33,10 +33,12 @@ use crate::package::{self, Handle, Package};
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::reaching::Reaching;
 use crate::safety::{self, Safety, safety_system, space_system};
+use crate::scripts::{Scripts, scripts_system};
 use crate::settings::{Kept, give_system, notice_system};
 use crate::sounds::{AvatarSounds, sounds_system};
 use crate::spawn::return_system;
 use crate::start::screen::{Screen, screen_system};
+use crate::station::Station;
 use crate::touch::touch_system;
 use crate::toys::arm::arms_system;
 use crate::toys::effects::effects_system;
@@ -434,6 +436,20 @@ impl Runtime {
         self.spawned += 1;
         self.order.push(e);
         e
+    }
+
+    /// Puts `world` at the origin: its island, what to walk on, its rules, its stations and its scripts (ADR 0281).
+    /// Before [`Self::add_player`].
+    pub fn add_world(&mut self, world: &Handle) -> Entity {
+        (self.world).insert_resource(WorldMesh::from_document(&world.avatar, Pose::IDENTITY));
+        let island = self.spawn_package(world, u64::MAX, false, Pose::IDENTITY);
+        self.world.insert_resource(WorldRules::of(&world.avatar));
+        self.world.spawn_batch(Station::all(&world.avatar));
+        if let Some(module) = &world.scripts {
+            (self.world).insert_resource(Scripts::new(island, &world.avatar, module));
+            self.schedule.add_systems(scripts_system.in_set(Step::Scripts));
+        }
+        island
     }
 
     /// Spawns an island showing `package`, after every island already spawned.

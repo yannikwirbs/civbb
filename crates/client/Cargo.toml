@@ -24,6 +24,8 @@ civbb-format.workspace = true
 civbb-hub-client.workspace = true
 civbb-protocol.workspace = true
 civbb-render.workspace = true
+# A world's scripts, run in its sandbox (ADR 0281).
+civbb-script-host.workspace = true
 civbb-texture.workspace = true
 civbb-ui.workspace = true
 civbb-xr.workspace = true
@@ -50,6 +52,8 @@ civbb-node = { path = "../node" }
 # A hub whose tokens that node takes (#274), and the keys of accounts there; tests only.
 civbb-hub = { path = "../hub" }
 ed25519-dalek = "2"
+# The script tests write their modules as text.
+wat = "1"
 
 [features]
 default = ["parity"]

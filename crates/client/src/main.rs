@@ -19,7 +19,7 @@ use civbb_client::toys::Folder;
 use civbb_client::tracking::Scripted;
 use civbb_client::voice::Talk;
 use civbb_client::vr::Steer;
-use civbb_client::{data, parity, view};
+use civbb_client::{data, parity, scripts, view};
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
 use civbb_hub_client::{Hub, device_key};
 use civbb_protocol::InstanceId;
@@ -259,6 +259,7 @@ fn run_start(args: &[String]) -> ExitCode {
         eprintln!("civbb-client: this system names no folder for the user's data: use --data <dir>");
         return ExitCode::FAILURE;
     };
+    let scripts = data.join("scripts");
     let place = move |kept: Option<&mut Kept>| {
         let set = Flags::default().over(kept, xr);
         view::Config {
@@ -266,7 +267,7 @@ fn run_start(args: &[String]) -> ExitCode {
             copies: 1,
             frames: None,
             warmup: 0,
-            world: Some(Package::new(civbb_corpus::world(), Vec::new())),
+            world: Some(scripts::test_world(Some(scripts.clone()))),
             mirror: Some(test_mirror(None)),
             trackers: None,
             walk: None,
@@ -523,6 +524,7 @@ fn run_view(args: &[String]) -> ExitCode {
     };
     // Runs of so many frames are for measuring and looking (all --offscreen ones are): the same on every PC.
     let data = data.or_else(|| frames.is_none().then(data::folder).flatten());
+    let scripts = data.as_ref().map(|d| d.join("scripts"));
     let mut kept = data.map(Kept::open);
     let set = flags.over(kept.as_mut(), xr);
     let cfg = view::Config {
@@ -530,7 +532,7 @@ fn run_view(args: &[String]) -> ExitCode {
         copies,
         frames,
         warmup,
-        world: world.then(|| Package::new(civbb_corpus::world(), Vec::new())),
+        world: world.then(|| scripts::test_world(scripts)),
         mirror: world.then(|| test_mirror(mirror)),
         trackers,
         walk,
