@@ -183,7 +183,7 @@ fn input_time_activity_and_math_reach_the_module() {
             delta: 0.1,
             since_load: 7.0,
             input: input.clone(),
-            events: Vec::new(),
+            ..Frame::default()
         });
         assert_eq!(actor.stopped(), None);
         actor

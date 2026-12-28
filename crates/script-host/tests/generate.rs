@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use civbb_format::math::Transform;
 use civbb_script_host::{
-    Actor, AssetKind, Event, Frame, Host, Input, Kind, Limits, MODULE, Object, Scene, Stop, interface,
+    Actor, AssetKind, Event, Frame, Host, Input, Kind, Limits, MODULE, Object, Player, Scene, Stop, interface,
 };
 
 /// How a module ended.
@@ -139,8 +139,22 @@ pub fn script(data: &[u8]) -> String {
                 "play" | "stop" | "play_one_shot" | "render_probe" | "blend_shape" | "set_blend_shape"
             );
         let mut property = 0;
+        // Calls whose first number is a player's.
+        let of_player = name.starts_with("player_") && !matches!(*name, "player_at" | "player_count")
+            || *name == "set_player_number";
         for (i, &param) in params.iter().enumerate() {
             let value = match param {
+                // One of the two players the frames have.
+                "i32" if (of_player && i == 0) || (*name, i) == ("set_owner", 1) => {
+                    bytes.pick(|b| (b % 2 + 1).to_string(), &["0", "3", "-1"])
+                }
+                "i32" if (*name, i) == ("player_name", 1) => {
+                    bytes.pick(|b| (b % 32 * 2).to_string(), &["1", "65534", "65536", "-2"])
+                }
+                // A value's number.
+                "i32" if of_player && name.ends_with("number") && i == 1 => {
+                    bytes.pick(|b| (b % 9).to_string(), &["9", "-1"])
+                }
                 "i32" if needs_component && i == 0 => {
                     bytes.pick(|b| (b % 2 + 1).to_string(), &["0", "3", "-1", "1073741825"])
                 }
@@ -189,7 +203,7 @@ pub fn script(data: &[u8]) -> String {
         r#"(module {imports} (memory (export "memory") 1 64) (data (i32.const 0) "J\00u\00m\00p\00")
            (func (export "start") i32.const 0 i32.const 4 call $name_id drop i32.const 0 i32.const 2 call $name_id drop
              {start}) (func (export "update") {update})
-           (func (export "event") (param i32 i32) {start}))"#
+           (func (export "event") (param i32 i32) {start}) (func (export "player_event") (param i32 i32) {start}))"#
     )
 }
 
@@ -212,11 +226,23 @@ pub fn run(host: &Host, wasm: &[u8]) -> Outcome {
         since_load: 1.0,
         input,
         events: vec![(Event::Interact, 0)],
+        players: [(1, "Ann"), (2, "Bob")]
+            .map(|(number, name)| Player {
+                number,
+                name: name.into(),
+                local: number == 1,
+                master: number == 1,
+                vr: false,
+                places: vec![(0, [1.0, 2.0, 3.0], [0.0, 0.0, 0.0, 1.0])],
+            })
+            .into(),
+        owners: vec![(1, 2)],
     };
     actor.start(frame.clone());
     actor.update(frame.clone());
     actor.update(frame);
     let _ = (actor.wants(0), actor.scene_mut().take_changed(), actor.take_log());
+    let _ = (actor.take_owners(), actor.take_speeds());
     let components = actor.scene_mut().components_mut();
     let _ = (components.take_changes(), components.take_deeds());
     actor

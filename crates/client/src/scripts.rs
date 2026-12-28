@@ -306,6 +306,7 @@ impl Scripts {
             since_load: self.since_load,
             input: controls.map(Controls::take).unwrap_or_default(),
             events: self.presses.drain(..).map(|node| (Event::Interact, node)).collect(),
+            ..Frame::default()
         };
         // A thread that is gone shows as a closed channel of answers.
         self.waiting = frames.send(frame).is_ok();

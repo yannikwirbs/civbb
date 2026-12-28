@@ -267,6 +267,17 @@ pub enum Deed {
     },
     /// `ReflectionProbe.RenderProbe` on this object.
     RenderProbe(u32),
+    /// `VRCPlayerApi.PlayHapticEventInHand` for the local player.
+    Pulse {
+        /// 1 left, 2 right.
+        hand: u32,
+        /// How long.
+        seconds: f32,
+        /// How strong.
+        amplitude: f32,
+        /// How fast it shakes, in Hz.
+        frequency: f32,
+    },
 }
 
 /// The deeds since they were last taken.
@@ -388,6 +399,12 @@ impl Components {
         let finite = match deed {
             Deed::OneShot { volume, .. } => volume.is_finite(),
             Deed::PlayAt { at, volume, .. } => volume.is_finite() && at.iter().all(|c| c.is_finite()),
+            Deed::Pulse {
+                seconds,
+                amplitude,
+                frequency,
+                ..
+            } => [seconds, amplitude, frequency].iter().all(|v| v.is_finite()),
             Deed::Play(_) | Deed::Stop(_) | Deed::RenderProbe(_) => true,
         };
         if !finite {

@@ -129,6 +129,32 @@ fn quat(q: Quat) -> (f32, f32, f32, f32) {
     (q[0], q[1], q[2], q[3])
 }
 
+/// Copies `text` as UTF-16 units to `ptr` in the module's memory.
+fn put_text(memory: &mut [u8], name: &str, ptr: i32, text: &str) -> wasmtime::Result<()> {
+    let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let start = ptr as u32 as usize;
+    if !start.is_multiple_of(2) {
+        return fault(format!("{name}: string at the odd address {start}"));
+    }
+    let Some(target) = memory.get_mut(start..).and_then(|m| m.get_mut(..units.len())) else {
+        return fault(format!(
+            "{name}: {} bytes at {start} reach past the memory",
+            units.len()
+        ));
+    };
+    target.copy_from_slice(&units);
+    Ok(())
+}
+
+/// A place of a player; zero and unturned where it is not known.
+fn place(c: &Caller<'_, Ctx>, player: i32, number: i32) -> (Vec3, Quat) {
+    c.data()
+        .players
+        .get(player as u32)
+        .and_then(|p| p.places.iter().find(|(n, ..)| *n == number as u32))
+        .map_or(([0.0; 3], [0.0, 0.0, 0.0, 1.0]), |&(_, at, turn)| (at, turn))
+}
+
 /// An asset's handle is its index + 1 with this added, so that none equals an object's.
 const ASSET: u32 = 1 << 30;
 
@@ -387,16 +413,7 @@ imports! {
         let (i, property, kind) = property(&c, "get_text", h, p)?;
         let Type::Text = kind else { return wrong_type("get_text", property) };
         let (memory, ctx) = memory(&mut c, "get_text")?;
-        let units: Vec<u8> = ctx.scene.components().text(i, property).encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let start = ptr as u32 as usize;
-        if !start.is_multiple_of(2) {
-            return fault(format!("get_text: string at the odd address {start}"));
-        }
-        let Some(target) = memory.get_mut(start..).and_then(|m| m.get_mut(..units.len())) else {
-            return fault(format!("get_text: {} bytes at {start} reach past the memory", units.len()));
-        };
-        target.copy_from_slice(&units);
-        Ok(())
+        put_text(memory, "get_text", ptr, ctx.scene.components().text(i, property))
     }
     fn set_text(c, h: i32, p: i32, ptr: i32, len: i32) -> () {
         let (i, property, kind) = property(&c, "set_text", h, p)?;
@@ -508,6 +525,49 @@ imports! {
     fn render_probe(c, h: i32) -> () {
         let i = component(&c, "render_probe", h, Kind::ReflectionProbe.bit())?;
         deed(&mut c, Deed::RenderProbe(i));
+        Ok(())
+    }
+
+    fn player_count(c) -> (i32) { Ok(c.data().players.count() as i32) }
+    fn player_at(c, n: i32) -> (i32) {
+        // Below 0 is a huge index, past the end like any other.
+        Ok(c.data().players.at(n as u32 as usize).map_or(0, |p| p.number as i32))
+    }
+    fn player_number(c, p: i32, what: i32) -> (f32) {
+        match c.data().players.value(p as u32, what as u32) {
+            Some(value) => Ok(value),
+            None => fault(format!("player_number: no value {what}")),
+        }
+    }
+    fn set_player_number(c, p: i32, what: i32, value: f32) -> () {
+        if !c.data_mut().players.set_value(p as u32, what as u32, value) {
+            return fault(format!("set_player_number: no value {what}"));
+        }
+        Ok(())
+    }
+    fn player_name_length(c, p: i32) -> (i32) {
+        Ok(c.data().players.get(p as u32).map_or(0, |p| p.name.encode_utf16().count() as i32))
+    }
+    fn player_name(c, p: i32, ptr: i32) -> () {
+        let (memory, ctx) = memory(&mut c, "player_name")?;
+        let name = ctx.players.get(p as u32).map_or("", |p| p.name.as_str());
+        put_text(memory, "player_name", ptr, name)
+    }
+    fn player_point(c, p: i32, number: i32) -> (f32, f32, f32) { Ok(vec3(place(&c, p, number).0)) }
+    fn player_turn(c, p: i32, number: i32) -> (f32, f32, f32, f32) { Ok(quat(place(&c, p, number).1)) }
+    fn pulse(c, hand: i32, seconds: f32, amplitude: f32, frequency: f32) -> () {
+        if let hand @ (1 | 2) = hand as u32 {
+            deed(&mut c, Deed::Pulse { hand, seconds, amplitude, frequency });
+        }
+        Ok(())
+    }
+    fn owner(c, h: i32) -> (i32) {
+        let i = object(&c, "owner", h)?;
+        Ok(c.data().players.owner(i as u32) as i32)
+    }
+    fn set_owner(c, h: i32, p: i32) -> () {
+        let i = object(&c, "set_owner", h)?;
+        c.data_mut().players.set_owner(i as u32, p as u32);
         Ok(())
     }
 

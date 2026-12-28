@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use wasmtime::{ResourceLimiter, Store, Trap, TypedFunc, WasmParams, WasmResults};
 
-use crate::{Error, Host, Limits, Loaded, Scene, TICK};
+use crate::players::Players;
+use crate::{Error, Host, Limits, Loaded, Player, Scene, TICK};
 
 /// Held, went down this frame and went up this frame are bits 1, 2 and 4 of a key's or button's value.
 const STATE_BITS: u8 = 7;
@@ -55,6 +56,10 @@ pub struct Frame {
     pub input: Input,
     /// What happened to which object (by index), in order. Scripts get it before their update, within its limits.
     pub events: Vec<(Event, u32)>,
+    /// Everybody who is there, all of them in every frame: an empty list means nobody is.
+    pub players: Vec<Player>,
+    /// Owners the host changed since the last frame: object index and player's number.
+    pub owners: Vec<(u32, u32)>,
 }
 
 /// What the module logged since the last [`Actor::take_log`].
@@ -154,6 +159,7 @@ impl ResourceLimiter for Limiter {
 pub(crate) struct Ctx {
     pub scene: Scene,
     pub frame: Frame,
+    pub players: Players,
     pub random: u64,
     pub log: Log,
     pub log_lines: usize,
@@ -167,6 +173,7 @@ pub struct Actor {
     start: Option<TypedFunc<(), ()>>,
     update: Option<TypedFunc<(), ()>>,
     event: Option<TypedFunc<(i32, i32), ()>>,
+    player_event: Option<TypedFunc<(i32, i32), ()>>,
     wants: Option<TypedFunc<i32, i32>>,
     limits: Limits,
     started: bool,
@@ -186,6 +193,7 @@ impl Actor {
         let ctx = Ctx {
             scene,
             frame: Frame::default(),
+            players: Players::default(),
             random: seed,
             log: Log::default(),
             log_lines: limits.log_lines,
@@ -215,11 +223,14 @@ impl Actor {
                 .map_err(failed)
         };
         let (start, update) = (export("start")?, export("update")?);
-        let event = instance
-            .get_func(&mut store, "event")
-            .map(|f| f.typed::<(i32, i32), ()>(&store))
-            .transpose()
-            .map_err(failed)?;
+        let mut two = |name| {
+            instance
+                .get_func(&mut store, name)
+                .map(|f| f.typed::<(i32, i32), ()>(&store))
+                .transpose()
+                .map_err(failed)
+        };
+        let (event, player_event) = (two("event")?, two("player_event")?);
         let wants = instance
             .get_func(&mut store, "wants")
             .map(|f| f.typed::<i32, i32>(&store))
@@ -230,6 +241,7 @@ impl Actor {
             start,
             update,
             event,
+            player_event,
             wants,
             limits,
             started: false,
@@ -242,12 +254,13 @@ impl Actor {
         if std::mem::replace(&mut self.started, true) || self.stopped.is_some() {
             return;
         }
-        self.store.data_mut().frame = frame;
+        self.take_in(frame);
         self.store.set_epoch_deadline(ticks(self.limits.start_time));
         self.run(self.start.clone(), ());
     }
 
-    /// Runs `event` for each of the frame's events, then `update`. Does nothing once stopped.
+    /// Runs `player_event` for who joined and left, `event` for each of the frame's events, then `update`. Does
+    /// nothing once stopped.
     pub fn update(&mut self, mut frame: Frame) {
         if self.stopped.is_some() {
             return;
@@ -258,8 +271,14 @@ impl Actor {
             return;
         }
         let events = std::mem::take(&mut frame.events);
-        self.store.data_mut().frame = frame;
+        self.take_in(frame);
+        let news = self.store.data_mut().players.news();
         self.store.set_epoch_deadline(ticks(self.limits.update_time));
+        for (event, player) in news {
+            if self.stopped.is_none() {
+                self.run(self.player_event.clone(), (event, player as i32));
+            }
+        }
         for (event, object) in events {
             if self.stopped.is_none() && (object as usize) < self.scene().len() {
                 self.run(self.event.clone(), (event as i32, object as i32 + 1));
@@ -268,6 +287,15 @@ impl Actor {
         if self.stopped.is_none() {
             self.run(self.update.clone(), ());
         }
+    }
+
+    /// Keeps the frame for the imports; its players and owners go to what lives across frames.
+    fn take_in(&mut self, mut frame: Frame) {
+        let ctx = self.store.data_mut();
+        let players = std::mem::take(&mut frame.players);
+        let owners = std::mem::take(&mut frame.owners);
+        ctx.players.take_in(players, owners, ctx.scene.len());
+        ctx.frame = frame;
     }
 
     /// Which events a script on this object has a method for, a bit for each [`Event`] by its number. 0 without the
@@ -311,6 +339,16 @@ impl Actor {
     /// Why the module was stopped, if it was. What it changed before stays.
     pub fn stopped(&self) -> Option<&Stop> {
         self.stopped.as_ref()
+    }
+
+    /// The owners the scripts changed since the last call, each object once: object index and player's number.
+    pub fn take_owners(&mut self) -> Vec<(u32, u32)> {
+        self.store.data_mut().players.take_owners()
+    }
+
+    /// The local player's values the scripts set since the last call, by their numbers, 4 to 8 (ADR 0295).
+    pub fn take_speeds(&mut self) -> Vec<(u32, f32)> {
+        self.store.data_mut().players.take_speeds()
     }
 
     /// The log so far; call once a frame.

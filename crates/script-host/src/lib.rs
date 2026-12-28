@@ -7,6 +7,7 @@ mod actor;
 mod api;
 mod cache;
 mod components;
+mod players;
 mod scene;
 
 use std::fmt;
@@ -19,6 +20,7 @@ use wasmtime::{Config, Engine, ExternType, FuncType, Linker, Module, OptLevel};
 pub use actor::{Actor, Event, Frame, Input, Log, Stop};
 pub use api::{MODULE, interface};
 pub use components::{AssetKind, Components, Deed, Deeds, Kind, Property, Target, Value};
+pub use players::Player;
 pub use scene::{MAX_DEPTH, MAX_OBJECTS, Object, Scene};
 
 /// How often the epoch advances; the time limits are counted in these.
@@ -172,6 +174,7 @@ impl Host {
             ("start", "() -> ()"),
             ("update", "() -> ()"),
             ("event", "(i32, i32) -> ()"),
+            ("player_event", "(i32, i32) -> ()"),
             ("wants", "(i32) -> (i32)"),
         ] {
             match module.get_export(name) {
