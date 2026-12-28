@@ -211,7 +211,7 @@ impl Players {
 
     /// A script's change of an object's owner; ignored for a player who is not there.
     pub(crate) fn set_owner(&mut self, object: u32, number: u32) {
-        if self.get(number).is_none() || self.owner(object) == number {
+        if self.get(number).is_none() || self.owners.get(&object) == Some(&number) {
             return;
         }
         self.owners.insert(object, number);

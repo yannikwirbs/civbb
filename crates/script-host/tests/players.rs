@@ -202,6 +202,30 @@ fn an_unknown_place_is_zero_and_unturned() {
 }
 
 #[test]
+fn who_counts_as_master_can_take_an_object() {
+    // A delta of 1 takes object 1 for player 1.
+    let body = format!(
+        "call $time_delta f32.const 1 f32.eq if i32.const 1 i32.const 1 call $set_owner end
+         i32.const 3 {} f32.const 0 f32.const 0 call $put",
+        number("i32.const 1 call $owner"),
+    );
+    let mut actor = updating(&["time_delta", "owner", "set_owner"], 3, &body);
+    let mut update = |delta: f32, master: u32| {
+        let mut frame = frame(&[1, 2]);
+        frame.delta = delta;
+        for player in &mut frame.players {
+            player.master = player.number == master;
+        }
+        actor.update(frame);
+        assert_eq!(actor.stopped(), None);
+        (seen(&actor, 2)[0] as u32, actor.take_owners())
+    };
+    assert_eq!(update(1.0, 1), (1, vec![(0, 1)]));
+    assert_eq!(update(1.0, 1), (1, vec![]));
+    assert_eq!(update(0.0, 2), (1, vec![]));
+}
+
+#[test]
 fn an_object_belongs_to_the_master_until_taken() {
     let set = |handle: i32, player: i32| format!("i32.const {handle} i32.const {player} call $set_owner");
     // A delta of 1 takes object 1 for player 2 (and tries one for nobody), of 2 for player 3 and then 2.

@@ -158,7 +158,9 @@ impl Wire {
             }
             self.alone.remove(&object);
             let player = owner.checked_sub(1).and_then(|id| u16::try_from(id).ok()).map(PlayerId);
+            // What the node has so already is not asked for again.
             if let Some(player) = player
+                && net.shared.owner(object) != Some(player)
                 && (self.you == Some(player) || net.players.contains_key(&player))
             {
                 self.outbox.own(object, player);
@@ -243,6 +245,17 @@ mod tests {
         let turn = wire.arrive(&mut net, frame);
         assert!(turn.shared && turn.fresh);
         assert_eq!(turn.frame.owners, [(3, 0)]);
+    }
+
+    #[test]
+    fn an_owner_the_node_has_already_is_not_sent() {
+        for (master, sent) in [(PlayerId(0), 0), (SOMEBODY, 1)] {
+            let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
+            wire.look(&net);
+            net.shared.world(Answer { shared: true, master });
+            wire.leave(given(3, true), &mut net);
+            assert_eq!(wire.outbox.owners().count(), sent, "{master:?}");
+        }
     }
 
     #[test]
