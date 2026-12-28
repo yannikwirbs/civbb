@@ -25,3 +25,4 @@ Read before working on Booth archives, Blender conversions, GLB files, meshes or
   `MToon.shader` and `MToonCore.cginc` (#266).
 - The Unity dialect fixture's UVs are all 0, so tangent tests on it need another UV accessor (#266).
 - `unity_dialect::emission_file` keeps the fixture's first clip, which animates `_Color.r`: empty `X_animator.clips[0].curves` when testing colour curves (#321).
+- `civbb_corpus::world()` has all its meshes on node 0, and `to_glb`/`to_source_glb` take one mesh per node: give each a child node first, appended last so that the numbers of the others hold (#343).
