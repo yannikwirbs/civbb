@@ -47,6 +47,7 @@ public sealed partial class Compiler
     readonly Dictionary<IFieldSymbol, int> offsets = new(SymbolEqualityComparer.Default);
     readonly Queue<Method> todo = new();
     readonly List<Func> funcs = new();
+    readonly Dictionary<INamedTypeSymbol, Func> enumTexts = new(SymbolEqualityComparer.Default);
     readonly Dictionary<string, Func> imports = new(StringComparer.Ordinal);
     readonly List<(string name, Func f)> exports = new();
     internal readonly Types Types = new();
@@ -188,6 +189,19 @@ public sealed partial class Compiler
     }
 
     internal Func HostImport(string name) => Import(comp.GetTypeByMetadataName("UnityEngine.Host").GetMembers(name).OfType<IMethodSymbol>().Single());
+
+    // A struct's own ToString(), or null.
+    internal IMethodSymbol TextMethod(ITypeSymbol t) => !Types.IsStruct(t) ? null : t.GetMembers("ToString")
+        .OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.Length == 0 && m.IsOverride && IsCompiled(m));
+
+    // The function that gives the text of a value of the enum t.
+    internal Func EnumText(INamedTypeSymbol t)
+    {
+        if (enumTexts.TryGetValue(t, out var f)) return f;
+        f = enumTexts[t] = NewFunc("text of " + t.ToDisplayString(), Types.Vals(t), new[] { V.I32 });
+        new Body(this, new Method { Func = f }).EnumName(t);
+        return f;
+    }
 
     internal int FieldOffset(IFieldSymbol f) => offsets[f.OriginalDefinition];
 

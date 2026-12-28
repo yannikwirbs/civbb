@@ -56,7 +56,6 @@ sealed class Check
             SyntaxKind.ThrowStatement or SyntaxKind.ThrowExpression => "throw",
             SyntaxKind.SimpleLambdaExpression or SyntaxKind.ParenthesizedLambdaExpression or SyntaxKind.AnonymousMethodExpression => "lambda",
             SyntaxKind.LocalFunctionStatement => "local function",
-            SyntaxKind.InterpolatedStringExpression => "string interpolation",
             SyntaxKind.ConditionalAccessExpression => "?.",
             SyntaxKind.CoalesceExpression => "??",
             SyntaxKind.CoalesceAssignmentExpression => "??=",
@@ -184,6 +183,10 @@ sealed class Check
                     break;
                 case ICompoundAssignmentOperation a when a.Type?.SpecialType == SpecialType.System_String: Text(a.Value); break;
                 case IInvocationOperation i: Invocation(i); break;
+                case IInterpolationOperation hole:
+                    if (hole.Alignment != null) No(at, "alignment");
+                    else Value(hole.Expression, (string)hole.FormatString?.ConstantValue.Value);
+                    break;
                 case IPropertyReferenceOperation p when c.LayerOf(p.Property) == null:
                     var type = p.Property.ContainingType.SpecialType;
                     if (!(type == SpecialType.System_Array && p.Property.Name == "Length"
@@ -252,7 +255,12 @@ sealed class Check
         if (conv.IsNullable) { No(v.Syntax, "nullable"); return; }
         if (conv.IsUnboxing) { No(v.Syntax, "unboxing"); return; }
         // what a concatenation boxes is looked at there
-        bool concat = v.Parent is IBinaryOperation { Type.SpecialType: SpecialType.System_String } or ICompoundAssignmentOperation { Type.SpecialType: SpecialType.System_String }
+        // and so what a hole of an interpolation or string.Format would
+        bool concat = (v.Parent is IBinaryOperation { Type.SpecialType: SpecialType.System_String } or ICompoundAssignmentOperation { Type.SpecialType: SpecialType.System_String }
+            or IInterpolationOperation
+            || v.Parent is IArgumentOperation { Parent: { } call } && Formats.IsStringFormat(call)
+            || v.Parent is IArrayInitializerOperation { Parent.Parent: IArgumentOperation { ArgumentKind: ArgumentKind.ParamArray, Parent: { } many } }
+                && Formats.IsStringFormat(many))
             && v.Type.SpecialType == SpecialType.System_Object;
         if (concat) return;
         if (conv.IsBoxing) { No(v.Syntax, "boxing"); return; }
@@ -267,24 +275,44 @@ sealed class Check
             No(v.Syntax, "a script as " + v.Type.ToDisplayString());
     }
 
-    void Text(IOperation op)
+    void Text(IOperation op) => Value(op, null);
+
+    void Value(IOperation op, string format)
     {
-        while (op is IConversionOperation v && v.OperatorMethod == null && v.Type.SpecialType == SpecialType.System_Object) op = v.Operand;
-        if (op.Type != null) Textual(op.Syntax, op.Type, null);
+        op = Formats.Unboxed(op);
+        if (op.Type != null) Textual(op.Syntax, op.Type, format);
     }
 
     // Whether a value of type t has a text in that format; Body.ToText makes it.
     void Textual(SyntaxNode at, ITypeSymbol t, string format)
     {
         var st = t.SpecialType;
-        var what = t.TypeKind == TypeKind.Enum ? "enum to text"
+        var what = t.TypeKind == TypeKind.Enum
+                ? t.GetAttributes().Any(a => a.AttributeClass.Name == "FlagsAttribute") ? "text of a flags enum"
+                    : format == null ? null : Format(format)
             : Formats.Number(st) ? Formats.Parse(format, st) == null ? Format(format) : null
-            : st is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean
+            : st is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean || c.TextMethod(t) != null
                 ? format == null ? null : Format(format)
             : st == SpecialType.System_Double ? null // said above
             : "boxing";
         if (what != null) No(at, what);
         static string Format(string f) => "format \"" + f + "\"";
+    }
+
+    void StringFormat(IInvocationOperation i)
+    {
+        if (i.TargetMethod.Parameters[0].Type.SpecialType != SpecialType.System_String) { No(i.Syntax, "string.Format with a culture"); return; }
+        if (!Constant(i.Arguments[0].Value, out var format)) return;
+        var values = Formats.Arguments(i);
+        if (values == null) { No(i.Syntax, "an array for string.Format"); return; }
+        var pieces = Formats.Split(format);
+        if (pieces == null) { No(i.Arguments[0].Value.Syntax, "format \"" + format + "\""); return; }
+        var used = new bool[values.Count];
+        foreach (var p in pieces.Where(p => p.Text == null))
+            if (p.Index >= values.Count) No(i.Arguments[0].Value.Syntax, $"format item {{{p.Index}}} without an argument");
+            else { used[p.Index] = true; Value(values[p.Index], p.Format); }
+        for (int k = 0; k < values.Count; k++)
+            if (!used[k]) Value(values[k], null);
     }
 
     // A format is read at compile time.
@@ -320,7 +348,7 @@ sealed class Check
             else Textual(i.Syntax, t, format);
             return;
         }
-        if (type == SpecialType.System_String && s.Name == "Format") { No(i.Syntax, "string.Format"); return; }
+        if (type == SpecialType.System_String && s.Name == "Format") { StringFormat(i); return; }
         if (s.ContainingType.ToDisplayString() == "System.Math") return; // double, found above
         No(i.Syntax, s.ContainingType.ToDisplayString() + "." + s.Name);
     }

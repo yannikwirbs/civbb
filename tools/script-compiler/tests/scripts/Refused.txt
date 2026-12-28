@@ -56,7 +56,7 @@ public class A : UdonSharpBehaviour
     void Expressions(int[] a, string s, float x)
     {
         f = `f switch { _ => 1 }; //! switch
-        s = `$"{f}"; //! string interpolation
+        s = $"{`this}"; //! boxing
         s = `s?.ToString(); //! ?.
         s = `s ?? "x"; //! ??
         `s ??= "x"; //! ??=
@@ -78,10 +78,15 @@ public class A : UdonSharpBehaviour
         Vector3 v = `new Vector3 { x = 1f }; //! object initializer
         s = `a.Length.ToString("g"); //! format "g"
         s = "a" + `v; //! boxing
-        s = "a" + `KeyCode.A.ToString(); //! enum to text
+        s = `KeyCode.A.ToString("D"); //! format "D"
         s = `x.ToString("e2"); //! format "e2"
         s = x.ToString(`s); //! format that is not constant
-        s = `string.Format("a"); //! string.Format
+        s = string.Format(`s); //! format that is not constant
+        s = string.Format(`"{1}", x); //! format item {1} without an argument
+        s = string.Format(`"{0,5}", x); //! format "{0,5}"
+        s = `string.Format("{0}", new object[0]); //! an array for string.Format
+        s = $"`{x,5}"; //! alignment
+        s = $"{`x:P}"; //! format "P"
         s = `s.Trim(); //! string.Trim
         f = `a.GetHashCode(); //! object.GetHashCode
         c = `t.Equals(t); //! Object.Equals

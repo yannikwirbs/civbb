@@ -33,6 +33,7 @@ sealed partial class Body
         if (name is "UnityEngine.Component" or "UnityEngine.GameObject" && s.Name == "GetComponent") { GetComponent(i); return; }
         if (c.IsCompiled(s)) { Own(i); return; }
         if (name == "System.Math") { MathCall(i); return; }
+        if (owner.SpecialType == SpecialType.System_String && s.Name == "Format") { StringFormat(i); return; }
         if (s.Name == "ToString" && i.Instance != null)
         {
             var t = i.Instance.Type;

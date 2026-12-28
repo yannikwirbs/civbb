@@ -21,6 +21,7 @@ sealed partial class Body
             case IArrayElementReferenceOperation e: Element(e).Load(); break;
             case IPropertyReferenceOperation p: PropertyLoad(p); break;
             case IInvocationOperation i: Invoke(i); break;
+            case IInterpolatedStringOperation s: Interpolated(s); break;
             case IConversionOperation v: Conversion(v); break;
             case IIsTypeOperation t: Expr(t.ValueOperand); ClassIs(t.TypeOperand); break;
             case IIsPatternOperation p: IsDeclaration(p); break;
@@ -239,64 +240,6 @@ sealed partial class Body
         Expr(l); Expr(r);
         Arithmetic(b, b.OperatorKind, t, r);
         if (b.OperatorKind is >= BinaryOperatorKind.Add and <= BinaryOperatorKind.RightShift) Narrow(Types.Under(b.Type).SpecialType);
-    }
-
-    // Pushes op as a string: itself, or what C#'s concatenation makes of it.
-    void Text(IOperation op)
-    {
-        while (op is IConversionOperation v && v.OperatorMethod == null && v.Type.SpecialType == SpecialType.System_Object) op = v.Operand;
-        Expr(op);
-        if (op.Type != null) ToText(op, op.Type);
-    }
-
-    // The value of type t on the stack becomes a string. What has a text, and in which format, Check.Textual says.
-    void ToText(IOperation at, ITypeSymbol t, string format = null)
-    {
-        if (t.TypeKind == TypeKind.Enum) throw Fail(at, "enum to text");
-        var st = t.SpecialType;
-        if (Formats.Number(st))
-        {
-            NumberText(t, Formats.Parse(format, st) ?? throw Fail(at, "format"));
-            return;
-        }
-        switch (st)
-        {
-            case SpecialType.System_String: break;
-            case SpecialType.System_Char: f.Call(c.Runtime("Strings", "FromChar")); break;
-            case SpecialType.System_Boolean: f.Call(c.Runtime("Strings", "FromBool")); break;
-            default: throw Fail(at, "boxing");
-        }
-    }
-
-    void NumberText(ITypeSymbol t, NumberFormat n)
-    {
-        var st = t.SpecialType;
-        if (st == SpecialType.System_Single)
-        {
-            if (n.Kind == 'G') { f.Call(c.Runtime("Numbers", "General")); return; }
-            Layout(n);
-            f.Call(c.Runtime("Numbers", "Fixed"));
-            return;
-        }
-        var leaf = c.Types.Of(t)[0];
-        if (n.Kind is 'X' or 'x')
-        {
-            // two's complement at the type's own width
-            if (leaf.T == V.I32) f.Op(0xAD);
-            if (leaf.Size < 4) { f.I64((1L << (8 * leaf.Size)) - 1); f.Op(0x83); }
-            f.I32(n.Min); f.I32(n.Kind == 'x' ? 1 : 0);
-            f.Call(c.Runtime("Numbers", "Hex"));
-            return;
-        }
-        if (leaf.T == V.I32) f.Op((byte)(Unsigned(st) ? 0xAD : 0xAC));
-        if (n.Kind == 'G') { f.Call(c.Runtime("Strings", st == SpecialType.System_UInt64 ? "FromULong" : "FromLong")); return; }
-        Layout(n);
-        f.Call(c.Runtime("Numbers", st == SpecialType.System_UInt64 ? "Unsigned" : "Integer"));
-    }
-
-    void Layout(NumberFormat n)
-    {
-        f.I32(n.Min); f.I32(n.Places); f.I32(n.Optional); f.I32(n.Commas ? 1 : 0);
     }
 
     // The two operands are on the stack; t is the type they are computed in.
