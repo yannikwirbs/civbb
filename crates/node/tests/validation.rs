@@ -5,7 +5,7 @@
 
 use crate::client;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use civbb_node::{Clock, Config, Dropped, Node, dev};
 use civbb_protocol::message::MAX_ACKS;
@@ -288,6 +288,69 @@ async fn silences_do_not_add_up_to_flight() {
     }
     assert!((3..=7).contains(&hops), "{hops} hops in some 7 s");
     assert!(node.dropped().flight >= 7);
+}
+
+/// Says that `a` runs a script module and waits for the answer: a pose could overtake the request.
+async fn runs_scripts(a: &mut Client) {
+    a.control(ClientControl::World { module: [1; 32] }).await;
+    loop {
+        match a.next().await {
+            Some(ServerControl::World { shared: true, .. }) => return,
+            Some(ServerControl::World { .. }) | None => panic!("the world is not shared"),
+            Some(_) => {}
+        }
+    }
+}
+
+/// Rises from the floor at `speed` metres per second for `seconds`, one pose at a time. Returns which the node
+/// acknowledged and the height reached.
+async fn rise(a: &Client, tx: &mut pose::Sender, speed: f32, seconds: f32) -> (Vec<bool>, f32) {
+    let (start, mut acked) = (Instant::now(), Vec::new());
+    loop {
+        let t = start.elapsed().as_secs_f32();
+        acked.push(passes(a, tx, 0.0, speed * t).await);
+        if t >= seconds {
+            return (acked, speed * t);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_lift_carries_who_rides_it_where_scripts_run() {
+    for scripts in [true, false] {
+        let node = node(false);
+        let mut a = Client::join(&node).await;
+        let mut tx = pose::Sender::default();
+        if scripts {
+            runs_scripts(&mut a).await;
+        }
+        let (acked, _) = rise(&a, &mut tx, 3.0, 3.0).await;
+        let dropped = node.dropped();
+        if scripts {
+            assert!(acked.iter().all(|&a| a), "{acked:?}");
+            assert_eq!((dropped.flight, dropped.speed), (0, 0));
+        } else {
+            assert!(dropped.flight > 0);
+        }
+    }
+}
+
+#[tokio::test]
+async fn rising_faster_than_a_lift_costs_teleports() {
+    let node = node(false);
+    let mut a = Client::join(&node).await;
+    let mut tx = pose::Sender::default();
+    runs_scripts(&mut a).await;
+    let (acked, height) = rise(&a, &mut tx, 20.0, 4.0).await;
+    let hops = acked.iter().filter(|&&a| a).count();
+    assert!((3..=6).contains(&hops), "{hops} poses passed");
+    assert!(node.dropped().speed > 0);
+    // Still up there: a teleport comes back.
+    let start = Instant::now();
+    while !passes(&a, &mut tx, 0.0, height).await {
+        assert!(start.elapsed() < Duration::from_secs(3), "frozen");
+    }
+    assert_eq!(node.dropped().flight, 0);
 }
 
 #[tokio::test]

@@ -675,6 +675,8 @@ pub async fn run(
                 // teleport left (ADR 0146) and climbs past walking and jumping where flight is forbidden (ADR 0147)
                 // are dropped unacknowledged. The first pose and a teleport start a new climb. Who comes back or was silent
                 // may have climbed a stair unseen: that takes a teleport, so silences allow no more than jumps do.
+                // Where scripts run, floors may carry players up (ADR 0309); who rises faster than those takes a
+                // teleport too, so that it is shown in hops rather than left where it was until it comes down.
                 let Some(pose) = sender.poses.peek(&update) else {
                     counters.count(Reason::Stale);
                     continue;
@@ -684,9 +686,15 @@ pub async fn run(
                 let climb = match sender.newest.as_ref().map(|n| &*n.pose) {
                     None => Climb::at(&pose),
                     Some(old) => {
-                        let climb = sender.climb.step(old, &pose);
-                        let climbed = sender.unseen && climb.is_none() && !rules.flight;
-                        if climbed || validate::too_fast(old, &pose, sender.moved.elapsed()) {
+                        let (rides, elapsed) = (shared.world.runs(), sender.moved.elapsed());
+                        let carried = if rides {
+                            validate::RIDE * elapsed.as_secs_f64()
+                        } else {
+                            0.0
+                        };
+                        let climb = sender.climb.step(old, &pose, carried);
+                        let climbed = (sender.unseen || rides) && climb.is_none() && !rules.flight;
+                        if climbed || validate::too_fast(old, &pose, elapsed) {
                             if !sender.teleports.take(1.0) {
                                 counters.count(Reason::Speed);
                                 continue;

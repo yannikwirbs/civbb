@@ -77,6 +77,11 @@ pub struct World {
 }
 
 impl World {
+    /// Whether a player here runs a script module.
+    pub fn runs(&self) -> bool {
+        self.module.is_some()
+    }
+
     /// `player` has the script module `module` and says so: whether it shares the world. If it does, everything is news
     /// for it. Who was in with another module leaves first.
     pub fn enter(&mut self, player: PlayerId, module: [u8; 32]) -> bool {
@@ -353,6 +358,17 @@ mod tests {
 
     fn script(object: u32) -> Script {
         Script { object, script: 0 }
+    }
+
+    #[test]
+    fn scripts_run_from_the_first_who_says_so_until_the_last_has_left() {
+        let mut w = World::default();
+        assert!(!w.runs());
+        assert!(w.enter(A, M));
+        w.forget(A);
+        assert!(w.runs());
+        w.leave(A);
+        assert!(!w.runs());
     }
 
     #[test]

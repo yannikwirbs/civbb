@@ -1119,7 +1119,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   --flight`, off by default; the client's test world flies, so manual tests need it); without it `validate::Climb`
   drops poses whose height minus horizontal path rises more than `(0.46 + 0.3) × scale + 0.5 m` above its lowest
   (scale = eye height / 1 m, at least 1); the first pose and teleports restart the climb. A rise past it after
-  `validate::SILENCE` (0.5 s without any pose, #292) or a lost line costs a teleport instead. Catches rising steeper than
+  `validate::SILENCE` (0.5 s without any pose, #292) or a lost line costs a teleport instead. Where a player in the instance
+  runs a script module (`World::runs`), floors may carry one up at `validate::RIDE` (5 m/s, not saved up while standing),
+  and a faster rise costs a teleport and counts as `speed`, not `flight` (ADR 0309). Catches rising steeper than
   45° only (no world geometry on the node). Tests: `tests/validation.rs`.
   Limits (ADR 0149): `connection::transport()` (one bidirectional stream, 64 KiB windows and datagram queues), `JOIN`
   (5 s outside an instance closes the connection), connections capped at capacity + 64; relays share one `Arc<Pose>`
@@ -1167,7 +1169,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   and `LetGo` before a changed `Avatar` or a parting's `PlayerLeft` (a leaver's by `PlayerLeft` alone). Rates: two buckets in
   `connection.rs` (grab; let go and shake off). Tests: `grabs.rs`, `node/tests/grabs.rs`, `tests/apart.rs`.
 - Client side of shared scripts (ADR 0298): `net/shared.rs` `Shared` on `Network`: the node's answer, owners, waiting states and calls, bounded; `take()` gives what is new once the node has answered. `Network::share(hash)` names the
-  module at every join, `Network::script(request)` asks. Tests: in the file, `client/tests/shared.rs` (real node). The scripts call `share` once they are loaded, if the module has a script.
+  module at every join, `Network::script(request)` asks. Tests: in the file, `client/tests/shared.rs` (real node). The scripts call `share` once they are loaded, also if they share nothing (ADR 0309).
   World scripts (ADR 0298, wire 10; node only so far): `node/src/world.rs` `World` (pure): the module's hash (the first decides until all
   have left), members in order of arrival (the first is master), owners by object and state by script (4,096, 4,096, 1 MiB; past that new
   ones are dropped), and each member's news. `instance/scripts.rs`: `World` is answered at once (`Owners`, `World`), owners, master and

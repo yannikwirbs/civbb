@@ -18,6 +18,8 @@ pub(super) struct Wire {
     /// Each script's object.
     objects: BTreeMap<u32, u32>,
     named: bool,
+    /// The module is loaded and runs.
+    started: bool,
     outbox: Outbox,
     /// The local player's id at the last join, and the [`Link::numbering`](crate::net::Link::numbering) of then.
     you: Option<PlayerId>,
@@ -43,6 +45,7 @@ impl Wire {
             module,
             objects: BTreeMap::new(),
             named: false,
+            started: false,
             outbox: Outbox::default(),
             you: None,
             numbering: 0,
@@ -56,6 +59,7 @@ impl Wire {
     /// The module is loaded and has these scripts.
     pub(super) fn ready(&mut self, scripts: &[Synced]) {
         self.objects = scripts.iter().map(|s| (s.script, s.object)).collect();
+        self.started = true;
     }
 
     /// Whether there is anything to share.
@@ -65,7 +69,8 @@ impl Wire {
 
     /// Looks at the connection once a frame: names the module, and forgets what waits under an earlier id.
     pub(super) fn look(&mut self, net: &mut Network) {
-        if self.shares() && !std::mem::replace(&mut self.named, true) {
+        // Also with nothing to share: the node lets floors that scripts move carry players up (ADR 0309).
+        if self.started && !std::mem::replace(&mut self.named, true) {
             net.share(self.module);
         }
         if let Status::Joined(you) = net.status {
@@ -239,6 +244,16 @@ mod tests {
             shared,
             ..Outgoing::default()
         }
+    }
+
+    #[test]
+    fn a_module_that_shares_nothing_is_named_too() {
+        let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
+        wire.look(&mut net);
+        assert!(!wire.named, "not started yet");
+        wire.ready(&[]);
+        wire.look(&mut net);
+        assert!(wire.named && !wire.shares());
     }
 
     #[test]

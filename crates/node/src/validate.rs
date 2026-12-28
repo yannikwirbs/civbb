@@ -175,10 +175,13 @@ pub const STEP: f64 = 0.3;
 pub const EYE_AT_SCALE_1: f64 = 1.0;
 /// Rise allowed on top of a jump and a step, in metres.
 pub const CLIMB_SLACK: f64 = 0.5;
+/// Metres per second that a floor moved by scripts may carry a player up, where scripts run (ADR 0309).
+pub const RIDE: f64 = 5.0;
 
 /// Where a player without flight may climb (ADR 0147). Walking rises at most as far as it goes horizontally (the
 /// client's walkable slope is 45°), plus a jump and a step: over any stretch of applied poses, height minus
-/// horizontal path rises by no more than that. `low` is the lowest height minus path so far.
+/// horizontal path rises by no more than that. `low` is the lowest height minus path so far, raised by what floors may
+/// have carried the player since.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Climb {
     path: f64,
@@ -195,15 +198,17 @@ impl Climb {
     }
 
     /// The climb after moving from `from` to `to`, or `None` when that rises more than walking and a jump at the
-    /// player's scale allow: flying.
-    pub fn step(&self, from: &Pose, to: &Pose) -> Option<Climb> {
+    /// player's scale allow: flying. `carried` is how far a floor may have carried the player up on the way (ADR 0309);
+    /// what is not used is gone with the next pose, so standing saves nothing up.
+    pub fn step(&self, from: &Pose, to: &Pose, carried: f64) -> Option<Climb> {
         let d = |i: usize| (f64::from(to.root[i]) - f64::from(from.root[i])) * f64::from(ROOT_STEP);
         let path = self.path + (d(0) * d(0) + d(2) * d(2)).sqrt();
         let height = f64::from(to.root[1]) * f64::from(ROOT_STEP) - path;
         let scale = (f64::from(to.platform.eye_height) / 1000.0 / EYE_AT_SCALE_1).max(1.0);
-        (height - self.low <= (JUMP_HEIGHT + STEP) * scale + CLIMB_SLACK).then_some(Climb {
+        let low = self.low + carried;
+        (height - low <= (JUMP_HEIGHT + STEP) * scale + CLIMB_SLACK).then_some(Climb {
             path,
-            low: self.low.min(height),
+            low: low.min(height),
         })
     }
 }
@@ -280,5 +285,50 @@ impl Counters {
             flight,
             muted,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(height: f64) -> Pose {
+        Pose {
+            root: Pose::root_from_metres([0.0, height as f32, 0.0]),
+            ..Pose::default()
+        }
+    }
+
+    /// Rises at `speed` in poses at 30 Hz for `seconds`, each step carried by `carried`: the height reached when a
+    /// pose is refused, if one is.
+    fn rise(speed: f64, seconds: f64, carried: f64) -> Option<f64> {
+        let (mut climb, mut from) = (Climb::at(&at(0.0)), at(0.0));
+        for i in 1..=(seconds * 30.0) as u32 {
+            let height = speed * f64::from(i) / 30.0;
+            let to = at(height);
+            let Some(next) = climb.step(&from, &to, carried) else {
+                return Some(height);
+            };
+            (climb, from) = (next, to);
+        }
+        None
+    }
+
+    #[test]
+    fn a_rise_at_a_lifts_speed_never_ends() {
+        assert_eq!(rise(4.0, 30.0, RIDE / 30.0), None);
+        let refused = rise(8.0, 30.0, RIDE / 30.0).expect("faster than a lift") / 8.0;
+        assert!((0.3..0.6).contains(&refused), "after {refused} s");
+        let refused = rise(1.0, 30.0, 0.0).expect("flying");
+        assert!((1.2..1.4).contains(&refused), "at {refused} m");
+    }
+
+    #[test]
+    fn standing_saves_nothing_up() {
+        let mut climb = Climb::at(&at(0.0));
+        for _ in 0..60 * 30 {
+            climb = climb.step(&at(0.0), &at(0.0), RIDE / 30.0).expect("standing");
+        }
+        assert!(climb.step(&at(0.0), &at(2.0), RIDE / 30.0).is_none());
     }
 }
