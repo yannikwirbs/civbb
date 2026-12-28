@@ -64,3 +64,13 @@ Read before working in `civbb-client` or `civbb-xr`.
   so its size is 0 and its hands reach nothing (#261).
 - `Island::matrix` panics before the island's first step, its world placements are empty: step once before asking where a node is (#341).
 - The test world's role names nodes (its station's): a test that cuts its hierarchy short has to reset the role, or `Station::all` panics (#342).
+- Q, R and the grip are shared by toys, pickups and hair, one system after the other: each has to ask whether the hand is full with any of the others' before it takes, and
+  the press that lets go of one must not take another. A test per pair, or a hand ends up holding two things (#349).
+- At a desk one button stands for both hands: say which hand it means, and test with both hands full (#349).
+- Scripts answer a frame or more late. Where the client overrides what they wrote (a held object's place), say for each answer whether it was written before or after the
+  client's change: `Drop()` followed by setting the position in one method has to end at that position (#349).
+- What must sit on something that scripts move is placed in `Step::CommandApply` (after `Scripts`, before `Avatars`) from `Island::put`; `Island::world` and `matrix` are the last frame's until the
+  island's step. Whoever moves the player there also sets island, camera and play space again (`player::place`, `vr::set_stage`) (#337).
+- Two features that each move the player or a node can feed each other: a chair in the own hand carries the sitter, who carries the hand, and both fly off. For everything that carries, ask what happens
+  if it carries itself (#337, #349).
+- `remote::online` in the client's tests wants a package with a content id: `remote::lean()`, not one made with `Package::new` (#337).
