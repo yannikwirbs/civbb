@@ -52,6 +52,8 @@ impl Start {
                 Item::Text("People meet in instances, which a hub opens for them. Who invited you knows its address.".into()),
                 self.field("The hub's address, or an invite link", Field::Address),
                 Item::Buttons(vec![button("Go on", Act::SignIn)]),
+                // `cargo xtask pack` puts them there (ADR 0181).
+                Item::Text("The work of others in CIVBB and its licences are in the folder \"licences\" beside the program.".into()),
             ]),
             Page::New => page.extend([
                 Item::Title("Who are you?".into()),
