@@ -169,6 +169,7 @@ sealed class ManagedRun
     {
         Scene.NextFrame();
         Switch();
+        Each("FixedUpdate");
         delayed.Invoke(null, null);
         foreach (int i in order)
         {
@@ -176,12 +177,17 @@ sealed class ManagedRun
             Begin(i);
             Message(scripts[i], "Update")?.Invoke(scripts[i], null);
         }
-        foreach (var name in new[] { "LateUpdate", "PostLateUpdate" })
+        Each("LateUpdate");
+        Each("PostLateUpdate");
+
+        void Each(string name)
+        {
             foreach (int i in order)
             {
                 if (Message(scripts[i], name) is not { } m || !Active(i)) continue;
                 Begin(i);
                 m.Invoke(scripts[i], null);
             }
+        }
     }
 }

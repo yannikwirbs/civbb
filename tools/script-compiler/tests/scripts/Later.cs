@@ -27,6 +27,11 @@ public class Later : UdonSharpBehaviour
         Debug.Log("sent");
     }
 
+    void FixedUpdate()
+    {
+        if (frame < 6) Debug.Log("fixed " + frame + " " + (Time.fixedDeltaTime == Time.deltaTime));
+    }
+
     void Update()
     {
         frame++;

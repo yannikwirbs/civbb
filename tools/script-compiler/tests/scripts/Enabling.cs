@@ -42,6 +42,7 @@ public class Watched : UdonSharpBehaviour
     void OnEnable() { Debug.Log("on " + tag0); }
     void OnDisable() { Debug.Log("off " + tag0); }
     void Start() { Debug.Log("start " + tag0); }
+    void FixedUpdate() { Debug.Log("fixed " + tag0); }
     void Update() { Debug.Log("update " + tag0); }
 }
 
@@ -74,4 +75,5 @@ public class LateOnly : UdonSharpBehaviour
 public class OnlyOff : UdonSharpBehaviour
 {
     void OnDisable() { Debug.Log("only off"); }
+    void OnDestroy() { Debug.Log("destroyed"); }
 }

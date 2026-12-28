@@ -1,5 +1,5 @@
-// The exports: start makes the instances, gives them their values and calls Start; update calls Update, then LateUpdate, then
-// PostLateUpdate; event calls what the player did to an object; player_event says who joined or left; wants says which events an
+// The exports: start makes the instances, gives them their values and calls Start; update calls FixedUpdate, then Update, then
+// LateUpdate, then PostLateUpdate; event calls what the player did to an object; player_event says who joined or left; wants says which events an
 // object has a method for. These calls are only on active objects, and Start once, before the first of them. OnEnable and
 // OnDisable follow whether the object is active: before the Starts, at the start of update and after each SetActive (ADR 0301).
 using System.Text.Json;
@@ -152,6 +152,8 @@ sealed partial class Body
     public void Update()
     {
         if (c.Switches) f.Call(c.Switched());
+        foreach (int i in Ordered())
+            if (Message(i, "FixedUpdate") is { } step) Tell(i, () => Call(i, step));
         if (c.Delayed) RunDelayed();
         foreach (int i in Ordered())
         {

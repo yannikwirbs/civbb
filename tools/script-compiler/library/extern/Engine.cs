@@ -80,6 +80,7 @@ namespace UnityEngine
     public static class Time
     {
         public static float deltaTime => Host.TimeDelta();
+        public static float fixedDeltaTime => Host.TimeDelta(); // FixedUpdate runs once a frame (ADR 0308)
         public static float time => Host.TimeSinceLoad();
         public static float timeSinceLevelLoad => Host.TimeSinceLoad();
     }

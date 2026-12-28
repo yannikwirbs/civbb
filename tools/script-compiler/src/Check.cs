@@ -8,10 +8,10 @@ namespace Civbb.ScriptCompiler;
 
 sealed class Check
 {
-    // Unity and Udon events that would silently not happen.
+    // Unity and Udon events that would silently not happen. OnDestroy is not among them, nothing is ever destroyed (ADR 0308).
     static readonly HashSet<string> Events = new(StringComparer.Ordinal)
     {
-        "Awake", "OnDestroy", "FixedUpdate", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnCollisionEnter",
+        "Awake", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnCollisionEnter",
         "OnCollisionStay", "OnCollisionExit", "OnAnimatorMove", "OnAudioFilterRead",
     };
 

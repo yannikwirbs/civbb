@@ -36,7 +36,7 @@ public class A : UdonSharpBehaviour
     [`UdonSynced] int[][] deep; //! synced field of type int[][]
     int f; B b; Transform t; A[] many;
     `A() { } //! constructor of a script
-    `void FixedUpdate() { } //! event FixedUpdate
+    `void Awake() { } //! event Awake
     void Generic`<T>() { } //! generics
     `ref int Ref() { return ref f; } //! ref return
     int Two(int a, int b) { return a - b; }
