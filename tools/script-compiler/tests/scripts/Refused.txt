@@ -112,6 +112,7 @@ public class A : UdonSharpBehaviour
         c = o is int and `var n; //! pattern
         switch (o) { case `1: break; } //! pattern
         `o += "x"; //! compound assignment to an object
+        string y = $"{`o:F2}"; //! format "F2"
     }
     bool c;
 }

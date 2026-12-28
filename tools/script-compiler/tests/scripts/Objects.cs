@@ -11,6 +11,12 @@ public struct Duplet
     public string s;
 }
 
+public struct Named
+{
+    public int n;
+    public override string ToString() { object o = (short)n; return "named " + o; }
+}
+
 public class Objects : UdonSharpBehaviour
 {
     public Objects friend;
@@ -64,6 +70,24 @@ public class Objects : UdonSharpBehaviour
         Transform back = (Transform)nothing;
         Debug.Log("back " + (back == null));
 
+        Named named;
+        named.n = 3;
+        Describe(named);
+        Describe((byte)200);
+        Describe((sbyte)-3);
+        Describe((ushort)65535);
+        Describe(4000000000u);
+        Describe(18000000000000000000ul);
+        Describe((Hue)9);
+        Debug.Log((object)new int[1][]);
+        Describe(new Duplet[1]);
+        Debug.LogWarning(slots[1]);
+        Debug.LogError(Box(5));
+        Debug.Log(Hue.Red);
+        Debug.Log(new Vector3(1, 2, 3));
+        string word = null;
+        Debug.Log(word + "|" + (object)word + "|");
+
         Debug.Log("casts " + Unbox(slots[0]) + " " + (float)slots[1] + " " + (bool)slots[2] + " " + (char)slots[3] + " " + (long)slots[4]);
         Debug.Log("casts " + (Hue)slots[5] + " " + ((Vector3)slots[6]).y + " " + ((Duplet)slots[7]).s + " " + (string)slots[8]);
         Debug.Log("casts " + ((Objects)slots[9]).id + " " + ((int[])slots[10])[1] + " " + (((Transform)slots[11]) == transform));
@@ -91,6 +115,9 @@ public class Objects : UdonSharpBehaviour
 
     void Describe(object o)
     {
+        Debug.Log("[" + o + "]" + $"<{o}>" + string.Format("({0}{1})", o, 1));
+        Debug.Log(o);
+        if (o != null) Debug.Log(o.ToString() + " is its text");
         if (o == null) Debug.Log("null");
         if (o is object) Debug.Log("object");
         if (o is int) Debug.Log("int " + (int)o);

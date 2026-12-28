@@ -27,6 +27,7 @@ sealed partial class Body
         switch (st)
         {
             case SpecialType.System_String: break;
+            case SpecialType.System_Object: f.Call(c.ObjectText()); break;
             case SpecialType.System_Char: f.Call(c.Runtime("Strings", "FromChar")); break;
             case SpecialType.System_Boolean: f.Call(c.Runtime("Strings", "FromBool")); break;
             default:
@@ -115,6 +116,42 @@ sealed partial class Body
             f.Call(c.Runtime("Strings", "Concat"));
         }
     }
+
+    // A function of one parameter, an object: the text of what it is, by its class number; of null "". What has no
+    // text of its own gives the name of its type, as .NET's Type.ToString() writes it.
+    public void ObjectName()
+    {
+        f.Get(0); f.Op(0x45);
+        Open(0x04);
+        f.I32(c.Memory.String(""));
+        f.Op(0x0F);
+        End();
+        int kind = f.Local(V.I32);
+        f.Get(0); f.Load32(); f.Load32(8); f.Set(kind);
+        void Case(int number, Action text)
+        {
+            f.Get(kind); f.I32(number); f.Op(0x46);
+            Open(0x04);
+            text();
+            f.Op(0x0F);
+            End();
+        }
+        Case(Memory.StringKind, () => f.Get(0));
+        foreach (var (t, number) in c.Kinds())
+            Case(number, () =>
+            {
+                if (!c.HasText(t)) { f.I32(c.Memory.String(TypeName(t))); return; }
+                new MemPlace(this, t, 0, 4).Load(); // out of its box
+                ToText(null, t);
+            });
+        foreach (var t in c.World.Select(i => i.Class).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default))
+            Case(c.Numbers(t).First, () => f.I32(c.Memory.String(TypeName(t))));
+        f.Op(0x00);
+    }
+
+    static string TypeName(ITypeSymbol t) => t is IArrayTypeSymbol a ? TypeName(a.ElementType) + "[]"
+        : (t.ContainingType != null ? TypeName(t.ContainingType) + "+"
+            : t.ContainingNamespace is { IsGlobalNamespace: false } n ? n.ToDisplayString() + "." : "") + t.MetadataName;
 
     // A function of one parameter, the value: its name, else the number.
     public void EnumName(INamedTypeSymbol t)

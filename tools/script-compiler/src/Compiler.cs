@@ -235,6 +235,16 @@ public sealed partial class Compiler
         return k;
     }
 
+    internal IEnumerable<(ITypeSymbol Type, int Number)> Kinds() => kinds.Select(k => (k.Key, k.Value)).ToList();
+
+    // Whether the text of a value of type t, out of a box, is more than the type's name.
+    internal bool HasText(ITypeSymbol t) => Formats.Number(t.SpecialType) || TextMethod(t) != null
+        || t.TypeKind == TypeKind.Enum || t.SpecialType is SpecialType.System_Char or SpecialType.System_Boolean;
+
+    // The function that gives the text of any object. Its body comes last, when all kinds of objects are known.
+    Func objectText;
+    internal Func ObjectText() => objectText ??= NewFunc("text of object", new[] { V.I32 }, new[] { V.I32 });
+
     // A value type as an object: the entry, then the value. An engine object is its number.
     internal (int type, int size) Box(ITypeSymbol t)
     {
@@ -286,10 +296,27 @@ public sealed partial class Compiler
                     pure.Add(name);
                 }
 
-        while (todo.Count > 0)
+        void Drain()
         {
-            var m = todo.Dequeue();
-            Guard(errors, () => new Body(this, m).Emit());
+            while (todo.Count > 0)
+            {
+                var m = todo.Dequeue();
+                Guard(errors, () => new Body(this, m).Emit());
+            }
+        }
+        Drain();
+        if (objectText != null)
+        {
+            // a struct's own ToString may make kinds of objects that were not there before
+            var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            for (bool more = true; more; Drain())
+            {
+                more = false;
+                foreach (var (t, _) in Kinds())
+                    if (seen.Add(t) && TextMethod(t) is { } own) { Use(own); more = true; }
+            }
+            Guard(errors, () => new Body(this, new Method { Func = objectText }).ObjectName());
+            Drain(); // what the numbers' texts need
         }
         return pure;
     }

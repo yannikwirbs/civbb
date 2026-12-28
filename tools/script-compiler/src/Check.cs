@@ -106,6 +106,9 @@ sealed class Check
             case ForEachStatementSyntax e: TypeAt(e.Type, model); break;
             case MethodDeclarationSyntax m:
                 TypeAt(m.ReturnType, model);
+                // the text of a script as an object is its type's name
+                if (m.Parent is ClassDeclarationSyntax && m.Identifier.Text == "ToString" && m.ParameterList.Parameters.Count == 0
+                    && m.Modifiers.Any(SyntaxKind.OverrideKeyword)) No(m, "ToString of a script");
                 if (m.Parent is ClassDeclarationSyntax && Events.Contains(m.Identifier.Text)) No(m, "event " + m.Identifier.Text);
                 break;
             case ConstructorDeclarationSyntax k when k.Modifiers.Any(SyntaxKind.StaticKeyword): No(k, "static constructor"); break;
@@ -410,6 +413,7 @@ sealed class Check
             : st is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean || c.TextMethod(t) != null
                 ? format == null ? null : Format(format)
             : st == SpecialType.System_Double ? null // said above
+            : st == SpecialType.System_Object ? format == null ? null : Format(format)
             : "boxing";
         if (what != null) No(at, what);
         static string Format(string f) => "format \"" + f + "\"";
@@ -461,7 +465,7 @@ sealed class Check
         {
             string format = null;
             if (s.Parameters.Length == 1 && !Constant(i.Arguments[0].Value, out format)) return;
-            if (t.TypeKind != TypeKind.Enum && t.SpecialType is SpecialType.None or SpecialType.System_Object)
+            if (t.TypeKind != TypeKind.Enum && t.SpecialType == SpecialType.None)
                 No(i.Syntax, "ToString of " + t.ToDisplayString());
             else Textual(i.Syntax, t, format);
             return;

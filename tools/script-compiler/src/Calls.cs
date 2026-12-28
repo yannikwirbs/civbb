@@ -38,6 +38,7 @@ sealed partial class Body
         {
             var t = i.Instance.Type;
             if (t.SpecialType == SpecialType.System_String) { f.Get(Address(i.Instance)); return; }
+            if (t.SpecialType == SpecialType.System_Object) { f.Get(Address(i.Instance)); ToText(i, t); return; }
             Expr(i.Instance);
             ToText(i, t, i.Arguments.Length > 0 ? (string)i.Arguments[0].Value.ConstantValue.Value : null);
             return;
