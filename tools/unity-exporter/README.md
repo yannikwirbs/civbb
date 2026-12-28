@@ -8,6 +8,8 @@ links no VRChat SDK code.
   and `WorldWindow.cs` say what is exported.
 - `Editor/AvatarExport.cs`: the avatar's steps: find it, write a copy of it that stands at the origin, run `civbb build`.
 - `Editor/WorldExport.cs`: a scene as a world: its GLB and the settings file of `civbb build --world` (ADR 0288).
+- `Editor/ScriptExport.cs`: the scene's UdonSharp scripts: `world.json`, the project's sources and the run of
+  `tools/script-compiler` (ADR 0292).
 - `Editor/Batch.cs`: batch entry points `Civbb.Exporter.Batch.Import` and `Civbb.Exporter.Batch.Export`.
 - `Editor/UnityPackage.cs`: lists a `.unitypackage`'s asset paths so the import step can refuse packages with code.
 - `Editor/StandInPackage.cs`: without the VRChat SDK, the import takes a copy of the package whose VRChat components are our
@@ -59,8 +61,12 @@ application data folder `CIVBB` (keep it secret; whoever sees the avatar needs `
 
 Save the scene and choose *Tools > CIVBB > Export world*, then as above. Every object of the scene but `EditorOnly` ones is
 in it; players stand on and bump into what is drawn (not colliders) and start around the origin. `VRCStation`s are seats.
-Add *CIVBB > World rules* to any object to allow flight or limit eye height. **Check** lists what is left out (scripts,
-lights, lightmaps, skybox among it).
+Add *CIVBB > World rules* to any object to allow flight or limit eye height. **Check** lists what is left out (lights,
+lightmaps, skybox among it).
+
+UdonSharp scripts come along, compiled by our script compiler, which has to lie beside the `civbb` program:
+`dotnet publish tools/script-compiler -c Release -o <folder of civbb>/script-compiler`. Without it, or when a script does
+not compile (the console has each error with its place), the world is exported without its scripts, and **Check** says so.
 
 ## Local runs on the Booth corpus (sessions)
 

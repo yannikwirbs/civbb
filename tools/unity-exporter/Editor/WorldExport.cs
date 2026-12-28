@@ -19,9 +19,14 @@ namespace Civbb.Exporter
         static readonly HashSet<string> Known = new HashSet<string> { "Transform", "MeshFilter", "MeshRenderer",
             "SkinnedMeshRenderer", "LODGroup", "AudioSource", "VRCStation", "VRCSceneDescriptor", "PipelineManager", nameof(WorldRules) };
 
-        /// The GLB and the settings of the scene, which is the active one, a one-line summary of what went in and what was
-        /// left out, by kind.
-        public static (byte[] glb, string toml, string report, List<(string what, int count)> dropped) Write(Scene scene)
+        /// The name under which the settings file expects the module of the scripts.
+        public const string ModuleFile = "scripts.wasm";
+
+        /// The GLB and the settings of the scene, which is the active one, the module of its scripts (null if there is
+        /// none), a one-line summary of what went in and what was left out, by kind. `compiler` is `script-compiler.dll`,
+        /// without which scripts are left out (ADR 0292).
+        public static (byte[] glb, string toml, byte[] module, string report, List<(string what, int count)> dropped) Write(
+            Scene scene, string compiler = null)
         {
             var name = string.IsNullOrEmpty(scene.path) ? "World" : scene.name;
             var roots = scene.GetRootGameObjects().Select(o => o.transform).ToList();
@@ -50,6 +55,8 @@ namespace Civbb.Exporter
             int? spawn = null;
             foreach (var t in exported)
             {
+                // UdonSharp has beside each script an `UdonBehaviour` that only runs it
+                int runners = t.GetComponents<Component>().Count(ScriptExport.IsScript);
                 foreach (var c in t.GetComponents<Component>())
                 {
                     if (c == null)
@@ -80,6 +87,9 @@ namespace Civbb.Exporter
                         Skip("further spawn point", spawns.Count - (spawn == null ? 1 : 0));
                         spawn = spawn ?? spawns[0];
                     }
+                    else if (ScriptExport.IsScript(c) || type.Name == "UdonBehaviour" && runners-- > 0)
+                    {
+                    }
                     else if (!(c is Collider) && !Known.Contains(type.Name))
                     {
                         Skip(type.Name);
@@ -92,6 +102,19 @@ namespace Civbb.Exporter
                     Skip("mesh of a lower LOD level");
                 }
             }
+            var scripts = ScriptExport.Collect(exported, w.NodeIndex, Skip);
+            byte[] module = null;
+            if (scripts.Count > 0)
+            {
+                if (compiler == null)
+                {
+                    Skip("script (no compiler beside the civbb program)", scripts.Count);
+                }
+                else
+                {
+                    module = scripts.Compile(compiler);
+                }
+            }
             Skip("lightmap", LightmapSettings.lightmaps.Length);
             Skip("skybox", RenderSettings.skybox != null ? 1 : 0);
             w.Lost(Skip);
@@ -100,8 +123,9 @@ namespace Civbb.Exporter
                 w.Dropped = $"{{{string.Join(",", dropped.Select(d => $"{Str(d.Key)}:{d.Value}"))}}}";
             }
             var report = $"{w.Report()}; {audio.Report()}; {stations.Count} stations" +
+                (module != null ? $"; {scripts.Count} scripts" : "") +
                 (dropped.Count > 0 ? $"; skipped {string.Join(", ", dropped.Select(d => $"{d.Key} {d.Value}"))}" : "");
-            return (w.Finish(), Settings(name, spawn, rules, stations), report, dropped.Select(d => (d.Key, d.Value)).ToList());
+            return (w.Finish(), Settings(name, spawn, rules, stations, module != null), module, report, dropped.Select(d => (d.Key, d.Value)).ToList());
         }
 
         /// The renderers that show only farther away: of each `LODGroup` those of a later level that level 0 lacks.
@@ -167,13 +191,19 @@ namespace Civbb.Exporter
             so.FindProperty(path) ?? throw new MissingFieldException(so.targetObject.GetType().Name, path);
 
         /// The settings file the compiler reads (`crates/pipeline/src/world.rs`).
-        static string Settings(string name, int? spawn, WorldRules rules, List<(int seat, int exit, bool seated)> stations)
+        static string Settings(string name, int? spawn, WorldRules rules, List<(int seat, int exit, bool seated)> stations,
+            bool scripted)
         {
             // A JSON string is a TOML string but for U+007F.
             var toml = new StringBuilder($"name = {Str(name).Replace("\u007f", "\\u007f")}\n");
             if (spawn != null)
             {
                 toml.Append($"spawn = {spawn}\n");
+            }
+            // keys of the top level come before the first table
+            if (scripted)
+            {
+                toml.Append($"scripts = \"{ModuleFile}\"\n");
             }
             if (rules != null && (rules.flight || rules.limitEyeHeight))
             {

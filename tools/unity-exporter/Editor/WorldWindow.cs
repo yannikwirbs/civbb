@@ -1,4 +1,5 @@
 // The window of Tools > CIVBB > Export world (ADR 0288): the open scene; the steps are `WorldExport`'s.
+using System.IO;
 using UnityEditor;
 using UnityEngine.SceneManagement;
 
@@ -33,8 +34,11 @@ namespace Civbb.Exporter
         protected override Written Write()
         {
             var active = SceneManager.GetActiveScene();
-            var (glb, toml, _, dropped) = WorldExport.Write(active);
-            return new Written { name = active.name, glb = glb, toml = toml, dropped = dropped };
+            // our script compiler lies beside the civbb program
+            var compiler = string.IsNullOrEmpty(Program) ? null
+                : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Program)), "script-compiler", "script-compiler.dll");
+            var (glb, toml, module, _, dropped) = WorldExport.Write(active, File.Exists(compiler) ? compiler : null);
+            return new Written { name = active.name, glb = glb, toml = toml, module = module, dropped = dropped };
         }
     }
 }

@@ -21,9 +21,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   writes a copy of the chosen avatar at the origin (its own scale), runs `civbb build` as a separate program and shows what
   was left out and the report. Key `signing.key` and texture cache in `%LOCALAPPDATA%/CIVBB`. Test: `ExportWindowCase.Run`
   `-civbbExe <civbb.exe>` (`tools/unity-truth`); the window itself has not been clicked through by a person.
-- Worlds (#343, ADR 0288): *Export world* (`Editor/WorldExport.cs`) writes the open scene (stations, spawn, `WorldRules`, audio,
-  level 0 of LOD groups; no scripts yet) and runs `civbb build --world`. Test: `WorldExportCase.Run -civbbExe <abs> -civbbOut
-  <abs>`, whose output is `crates/pipeline/tests/unity/world.glb`/`.toml` (`tests/unity_world.rs`).
+- Worlds (#343, ADRs 0288, 0292): *Export world* (`Editor/WorldExport.cs`) writes the open scene (stations, spawn, `WorldRules`, audio,
+  level 0 of LOD groups, UdonSharp scripts) and runs `civbb build --world`. Scripts (`Editor/ScriptExport.cs`): `world.json` from the
+  C# components, compiled with Unity's .NET by `script-compiler.dll --reach` (`src/Reach.cs`), which has to lie in `script-compiler/`
+  beside `civbb`; asset references are null and counted. Tests: `WorldExportCase.Run -civbbExe <abs> -civbbOut <abs>` and
+  `WorldScriptsCase.Run` with `-civbbCompiler <abs script-compiler.dll>` besides, on `Assets/WorldScripts` (our own stand-ins, no SDK);
+  their outputs are `crates/pipeline/tests/unity/world.*` and `scripted.*` (`tests/unity_world.rs`).
 - Without the SDK (#217, ADR 0258): `Batch.Import` imports a rewritten copy of the package (`Editor/StandInPackage.cs`: script references whose fileID is
   the MD4 rule's for a class we know now name ours), and `Runtime/` has those classes with VRChat's simple and field names; `VrcExport.TypeName` gives
   the name each stands for. The rewriting also adds the SDK's `proxy_*` clips (empty), three blend trees (ours) and three masks that the package refers to

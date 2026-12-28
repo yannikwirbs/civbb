@@ -112,3 +112,23 @@ fn a_unity_scene_becomes_a_world() {
     assert_eq!(source.node, index("Radio"));
     assert!(source.looping && source.clip.is_some());
 }
+
+/// `scripted.*` is what `WorldScriptsCase` of `tools/unity-truth` wrote (ADR 0292): the module under the name the
+/// exporter's settings file gives it.
+#[test]
+fn a_unity_scene_brings_its_scripts() {
+    let dir = scratch("unity-scripted-world");
+    let keys = keys(&dir);
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/unity");
+    for (file, as_) in [
+        ("scripted.glb", "scripted.glb"),
+        ("scripted.toml", "scripted.toml"),
+        ("scripted.wasm", "scripts.wasm"),
+    ] {
+        std::fs::copy(fixtures.join(file), dir.join(as_)).unwrap();
+    }
+    stdout(&build(&dir, "scripted.glb", "scripted.toml"));
+    let world = load_world(&dir.join("scripted.civpkg"), &keys, None).unwrap();
+    let module = std::fs::read(fixtures.join("scripted.wasm")).unwrap();
+    assert_eq!(world.scripts.as_ref().map(|s| &s.bytes), Some(&module));
+}

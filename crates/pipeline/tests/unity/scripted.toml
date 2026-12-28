@@ -1,0 +1,2 @@
+name = "Scripted world"
+scripts = "scripts.wasm"

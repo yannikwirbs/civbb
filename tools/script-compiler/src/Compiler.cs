@@ -38,7 +38,7 @@ sealed class Method
 
 public sealed partial class Compiler
 {
-    static readonly string[] Symbols = { "COMPILER_UDONSHARP", "UDONSHARP", "VRC_SDK_VRCSDK3", "UNITY_2019_4_OR_NEWER",
+    internal static readonly string[] Symbols = { "COMPILER_UDONSHARP", "UDONSHARP", "VRC_SDK_VRCSDK3", "UNITY_2019_4_OR_NEWER",
         "UNITY_2022_3_OR_NEWER", "UNITY_STANDALONE_WIN" };
 
     CSharpCompilation comp;

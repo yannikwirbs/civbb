@@ -163,9 +163,9 @@ public static class WorldExportCase
             var scene = Make();
             int Objects() => Resources.FindObjectsOfTypeAll<GameObject>().Length;
             var before = (scene.isDirty, Objects());
-            var world = ((byte[] glb, string toml, string report, List<(string what, int count)> dropped))
+            var world = ((byte[] glb, string toml, byte[] module, string report, List<(string what, int count)> dropped))
                 Type.GetType("Civbb.Exporter.WorldExport, Civbb.Exporter.Editor", true).GetMethod("Write")
-                    .Invoke(null, new object[] { scene });
+                    .Invoke(null, new object[] { scene, null });
             Debug.Log($"CIVBB world: {world.report}");
             Check(!before.isDirty && (scene.isDirty, Objects()) == before, "the scene is as before the export");
 

@@ -12,11 +12,12 @@ namespace Civbb.Exporter
     {
         const string ExePref = "civbb.exporter.exe", OutPref = "civbb.exporter.out";
 
-        /// What an export writes: the files' name, the GLB, of a world also the settings file, and what was left out.
+        /// What an export writes: the files' name, the GLB, of a world also the settings file and the module of its
+        /// scripts, and what was left out.
         protected sealed class Written
         {
             public string name, toml;
-            public byte[] glb;
+            public byte[] glb, module;
             public List<(string what, int count)> dropped;
         }
 
@@ -38,6 +39,9 @@ namespace Civbb.Exporter
         protected abstract Written Write();
 
         protected bool Busy => build != null;
+
+        /// The chosen civbb program, or an empty string.
+        protected string Program => exe;
 
         protected void Clear()
         {
@@ -186,6 +190,10 @@ namespace Civbb.Exporter
                     {
                         settings = Path.Combine(temporary, "export.toml");
                         File.WriteAllText(settings, written.toml);
+                    }
+                    if (written.module != null)
+                    {
+                        File.WriteAllBytes(Path.Combine(temporary, WorldExport.ModuleFile), written.module);
                     }
                     package = Path.GetFullPath(Path.Combine(folder, AvatarExport.FileName(written.name) + ".civpkg"));
                     build = AvatarExport.Compile(exe, Key, glb, package, settings);
