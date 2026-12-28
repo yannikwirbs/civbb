@@ -680,12 +680,15 @@ fn over_a_node_both_see_who_holds_what_and_how_it_ends() {
         by: pb,
         hand: Hand::Left,
     };
-    let (mut had, mut shaken) = (false, false);
+    // A stands still until B has seen its hold: else its end can come in the same step.
+    until(&mut [&mut b], "B holds it", |r| {
+        told(r[0]) == [((pb, Hand::Left), hold(2))]
+    });
+    let mut shaken = false;
     until(&mut [&mut a, &mut b], "B is shaken off", |r| {
-        had |= !told(r[1]).is_empty();
         shaken |= r[0].world.resource::<Grabs>().asked().contains(&shake);
         assert!(is(pulled(r[0], 0), 0.0));
-        had && shaken && r.iter().all(|r| told(r).is_empty())
+        shaken && r.iter().all(|r| told(r).is_empty())
     });
     std::fs::remove_dir_all(&empty).expect("removed");
 }
