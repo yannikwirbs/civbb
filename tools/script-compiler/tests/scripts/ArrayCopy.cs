@@ -53,9 +53,11 @@ public class ArrayCopy : UdonSharpBehaviour
 
     void Update()
     {
-        // what was copied is all that holds these now; the collector has run since
+        // What was copied is all that holds these now. 400 KB that nobody keeps: over the threshold, so the collector
+        // runs after this frame and the next ones read what it moved, with the old places written over.
+        int[] garbage = new int[100000];
         string junk = "junk " + frame++;
-        string all = junk;
+        string all = junk + garbage.Length;
         for (int i = 0; i < words.Length; i++) all += "," + words[i];
         for (int i = 0; i < pairs.Length; i++) all += "," + pairs[i].small + " " + pairs[i].big + " " + pairs[i].name;
         Debug.Log(all);

@@ -62,6 +62,10 @@ public class StringFunctions : UdonSharpBehaviour
             for (int i = 0; i < copy.Length; i++) back += copy[i];
             Debug.Log(copy.Length + " " + (back == s));
         }
+        // Not white space to .NET. Culture-aware search skips them, so they are not among the texts above.
+        string[] unseen = { "\u200b", "\ufeff", "\u200b x \ufeff", " \ufeff\u200b " };
+        for (int i = 0; i < unseen.Length; i++)
+            Debug.Log(i + " " + string.IsNullOrWhiteSpace(unseen[i]) + " [" + unseen[i].Trim() + "][" + unseen[i].TrimStart() + "][" + unseen[i].TrimEnd() + "] " + unseen[i].Split().Length);
         string nothing = null;
         Debug.Log("" + string.IsNullOrEmpty(nothing) + string.IsNullOrWhiteSpace(nothing) + string.Join(", ", new string[] { "a", null, "b" })
             + string.Join(", ", "x", "y") + string.Join(", ", new string[0]));
