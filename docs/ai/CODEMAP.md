@@ -986,6 +986,7 @@ Internal deps: none
 - `docs/adr/0304-planners-read-the-coordinator-does-not.md`: 0304: Planners read for a sprint, the coordinator does not
 - `docs/adr/0306-hands-on-a-worlds-pickups.md`: 0306: Hands on a world's pickups
 - `docs/adr/0307-seats-go-with-what-scripts-move.md`: 0307: Seats go with what scripts move, and one of two who sit down at once gets up
+- `docs/adr/0308-fixed-update-each-frame-and-letters-without-case-tables.md`: 0308. FixedUpdate runs once a frame, and lower case ends at Armenian
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
