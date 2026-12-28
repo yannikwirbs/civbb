@@ -43,6 +43,9 @@ Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corp
 
 - [ ] **PS5 pad (#195):** switch the pad on, click into the window, press every button, move both sticks. Copy what the terminal says about "gamepad"; nothing at all is an answer too.
 - [ ] **A turning thing in the world (#341):** in the test world look up to the front right: a yellow bar above head height turns steadily, clockwise seen from above. Note any judder.
+- [ ] **A button in the world (#349):** under the yellow bar, ahead to the right, stands a red post about 1 m high. Look at it from within 3 m: a white ring, but not from
+  farther or through a wall. E stops the bar, E again starts it; at the bench E still sits. In the headset: point a hand at the post, pull the trigger: a short pulse and the bar
+  stops; holding the trigger does nothing more. Is the ring's size right?
 - [ ] With a pad that works: menu, Locomotion, "Snap turning", restart: still on (#155).
 - [ ] **Emotes (#151):** with Cokoro, Inuinu, KohzieBoi or Tessakuchan, standing: wave, clap, point, cheer, dance, sad kick, backflip, die and getting up. Seated also drum, laugh, disbelief,
   disapprove, shake fist. Should "disapprove" stretch out the index finger?
