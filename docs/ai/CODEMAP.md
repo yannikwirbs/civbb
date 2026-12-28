@@ -912,3 +912,4 @@ Internal deps: none
 - `docs/design-doc.md`: CIVBB — Design Doc
 - `docs/iteration-baseline.md`: Iteration baseline
 - `docs/load-test.md`: Load test of a full instance
+- `docs/owner-checks.md`: Things to check by hand
