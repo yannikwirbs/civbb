@@ -341,3 +341,60 @@ fn a_hub_that_starts_anew_keeps_the_packages_and_nothing_else() {
     let keys = [&first, &second].map(|hub| hub.send(Request::new("GET", "/v1/package-key")));
     assert_eq!(keys[0], keys[1]);
 }
+
+/// Runs `sql` on the hub's database, as no request can.
+fn change(hub: &Server, sql: &str, values: impl rusqlite::Params) {
+    let database = rusqlite::Connection::open(hub.data.join("hub.db")).unwrap();
+    assert!(database.execute(sql, values).unwrap() > 0, "{sql}");
+}
+
+#[test]
+fn an_outdated_package_is_marked_and_takes_no_room() {
+    let first = Server::start(|c| c.packages.per_account = 1);
+    let (_, anna) = first.signed_in("Anna");
+    let (status, old) = upload(&first, &anna, &built(&[]));
+    assert_eq!((status, &old["outdated"]), (201, &json!(false)), "{old}");
+    change(&first, "UPDATE packages SET format = ?1", [FORMAT_VERSION - 1]);
+
+    let second = Server::start(|c| {
+        c.data = first.data.clone();
+        c.packages.per_account = 1;
+    });
+    assert_eq!(list(&second, &anna)[0]["outdated"], json!(true));
+    let (status, new) = upload(&second, &anna, &built(&[png(8, 1)]));
+    assert_eq!((status, &new["outdated"]), (201, &json!(false)), "{new}");
+    let listed = list(&second, &anna);
+    let mut marks: Vec<_> = (listed.as_array().unwrap().iter())
+        .map(|p| (text(&p["id"]), p["outdated"] == json!(true)))
+        .collect();
+    marks.sort_by_key(|m| m.1);
+    assert_eq!(marks, [(text(&new["id"]), false), (text(&old["id"]), true)]);
+    assert_eq!(upload(&second, &anna, &built(&[png(8, 2)])), (409, error("full")));
+}
+
+#[test]
+fn a_hub_reads_the_versions_that_its_database_does_not_note_from_the_files() {
+    let first = Server::start(|_| ());
+    let (_, anna) = first.signed_in("Anna");
+    let [current, garbage, gone] = [1, 2, 3].map(|grey| {
+        let (status, stored) = upload(&first, &anna, &built(&[png(8, grey)]));
+        assert_eq!(status, 201, "{stored}");
+        text(&stored["id"])
+    });
+    // As the step of the database that added the column leaves it.
+    change(&first, "UPDATE packages SET format = NULL", []);
+    let folder = first.data.join("packages");
+    std::fs::write(folder.join(format!("{garbage}.civpkg")), "garbage").unwrap();
+    std::fs::remove_file(folder.join(format!("{gone}.civpkg"))).unwrap();
+
+    let second = Server::start(|c| c.data = first.data.clone());
+    let listed = list(&second, &anna);
+    let outdated = |id: &str| {
+        let all = listed.as_array().unwrap();
+        all.iter().find(|p| text(&p["id"]) == id).unwrap()["outdated"].clone()
+    };
+    assert_eq!(
+        [&current, &garbage, &gone].map(|id| outdated(id)),
+        [json!(false), json!(true), json!(true)]
+    );
+}

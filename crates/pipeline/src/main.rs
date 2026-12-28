@@ -250,13 +250,22 @@ fn uploads(hub: &Hub) -> Result<(), Error> {
     let all = hub.packages().map_err(|e| e.to_string())?;
     all.iter().for_each(|p| println!("{}", line(p)));
     let bytes: u64 = all.iter().map(|p| p.bytes).sum();
-    println!("{} packages, {bytes} bytes", all.len());
+    let outdated = match all.iter().filter(|p| p.outdated).count() {
+        0 => String::new(),
+        n => format!(", {n} outdated"),
+    };
+    println!("{} packages, {bytes} bytes{outdated}", all.len());
     Ok(())
 }
 
 /// One package; its name could hold anything.
 fn line(p: &civbb_hub_client::Package) -> String {
-    format!("{} {:?} ({}, {} bytes)", p.id, p.name, p.platform, p.bytes)
+    let outdated = if p.outdated {
+        " outdated: build and upload it again"
+    } else {
+        ""
+    };
+    format!("{} {:?} ({}, {} bytes){outdated}", p.id, p.name, p.platform, p.bytes)
 }
 
 fn keygen(path: &Path) -> Result<(), Error> {

@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use civbb_format::FORMAT_VERSION;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::Value;
@@ -24,6 +25,8 @@ pub struct Package {
     pub cost: Value,
     /// When the account uploaded it.
     pub created: i64,
+    /// Of another format version than this hub's: no client reads it, and it takes no room (ADR 0269).
+    pub outdated: bool,
 }
 
 /// What an account may keep.
@@ -38,8 +41,9 @@ pub struct Quota {
 /// Whether `account` may have another package of `bytes`.
 fn room(db: &Connection, account: &str, bytes: u64, quota: Quota) -> Result<(), Error> {
     let sql = "SELECT COUNT(*), COALESCE(SUM(p.bytes), 0) FROM package_owners o JOIN packages p ON p.id = o.package
-        WHERE o.account = ?1";
-    let (packages, taken): (u32, i64) = db.query_row(sql, [account], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        WHERE o.account = ?1 AND p.format = ?2";
+    let row = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));
+    let (packages, taken): (u32, i64) = db.query_row(sql, params![account, FORMAT_VERSION], row)?;
     let fits = (taken as u64).saturating_add(bytes) <= quota.bytes;
     (packages < quota.packages && fits).then_some(()).ok_or(Error::Full)
 }
@@ -64,9 +68,11 @@ impl Db {
         if !exists(&tx, has, params![p.id, account])? {
             room(&tx, account, p.bytes as u64, quota)?;
         }
-        let sql =
-            "INSERT INTO packages (id, name, platform, bytes, cost) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING";
-        tx.execute(sql, params![p.id, p.name, p.platform, p.bytes, p.cost.to_string()])?;
+        // The checker lets no other version pass.
+        let sql = "INSERT INTO packages (id, name, platform, bytes, cost, format) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            ON CONFLICT DO NOTHING";
+        let cost = p.cost.to_string();
+        tx.execute(sql, params![p.id, p.name, p.platform, p.bytes, cost, FORMAT_VERSION])?;
         let sql = "INSERT INTO package_owners (package, account, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING";
         tx.execute(sql, params![p.id, account, p.created])?;
         place()?;
@@ -75,7 +81,7 @@ impl Db {
 
     /// The packages `account` has, newest first.
     pub fn packages(&self, account: &str) -> Result<Vec<Package>, Error> {
-        let sql = "SELECT p.id, p.name, p.platform, p.bytes, p.cost, o.created FROM package_owners o
+        let sql = "SELECT p.id, p.name, p.platform, p.bytes, p.cost, o.created, p.format FROM package_owners o
             JOIN packages p ON p.id = o.package WHERE o.account = ?1 ORDER BY o.created DESC, p.name, p.id";
         let mut query = self.0.prepare(sql)?;
         let rows = query.query_map([account], |r| {
@@ -86,6 +92,7 @@ impl Db {
                 bytes: r.get(3)?,
                 cost: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
                 created: r.get(5)?,
+                outdated: r.get::<_, Option<u32>>(6)? != Some(FORMAT_VERSION),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -98,6 +105,20 @@ impl Db {
             0 => Err(Error::NotFound),
             _ => Ok(()),
         }
+    }
+
+    /// The packages whose format version is not noted yet.
+    pub fn unversioned(&self) -> Result<Vec<String>, Error> {
+        let mut query = self.0.prepare("SELECT id FROM packages WHERE format IS NULL")?;
+        let rows = query.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Notes the format version of the package `id`; 0 for a file that says none.
+    pub fn set_version(&self, id: &str, version: u32) -> Result<(), Error> {
+        let sql = "UPDATE packages SET format = ?2 WHERE id = ?1";
+        self.0.execute(sql, params![id, version])?;
+        Ok(())
     }
 
     /// Forgets the packages that nobody has any more; the ids of those that are left.
@@ -129,6 +150,7 @@ mod tests {
             bytes,
             cost: serde_json::json!({ "cpu": 1 }),
             created: 5,
+            outdated: false,
         }
     }
 
@@ -147,6 +169,22 @@ mod tests {
         assert_eq!(db.packages(&ids[1]).unwrap(), [package("a", 60)]);
         assert_eq!(db.packages(&ids[0]).unwrap().len(), 2);
         assert!(matches!(db.package_room(&ids[1], 41, QUOTA), Err(Error::Full)));
+    }
+
+    #[test]
+    fn outdated_packages_take_no_room() {
+        let mut db = empty();
+        let me = accounts(&mut db, 1).remove(0).id;
+        let add = |db: &mut Db, id, bytes| db.add_package(&me, &package(id, bytes), QUOTA, || Ok(()));
+        add(&mut db, "a", 60).unwrap();
+        add(&mut db, "b", 40).unwrap();
+        db.set_version("a", FORMAT_VERSION - 1).unwrap();
+        // Neither its bytes nor its place; those of the current one count.
+        assert!(matches!(db.package_room(&me, 61, QUOTA), Err(Error::Full)));
+        add(&mut db, "c", 60).unwrap();
+        assert!(matches!(add(&mut db, "d", 0), Err(Error::Full)));
+        let outdated: Vec<_> = db.packages(&me).unwrap().into_iter().filter(|p| p.outdated).collect();
+        assert_eq!(outdated.iter().map(|p| &p.id).collect::<Vec<_>>(), ["a"]);
     }
 
     #[test]

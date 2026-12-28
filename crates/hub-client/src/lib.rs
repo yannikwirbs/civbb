@@ -163,6 +163,9 @@ pub struct Package {
     pub cost: Value,
     /// When it was uploaded, in seconds since 1970.
     pub created: i64,
+    /// Compiled for another format version than the hub's: no client reads it (ADR 0269). Older hubs don't say.
+    #[serde(default)]
+    pub outdated: bool,
 }
 
 /// What a new device shows, to be typed on one that the account has.

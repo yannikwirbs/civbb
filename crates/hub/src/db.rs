@@ -254,6 +254,10 @@ CREATE TABLE untold_blocks (
     PRIMARY KEY (account, node)
 );
 ",
+    "
+-- The format version of the file; NULL until the hub has looked (ADR 0269).
+ALTER TABLE packages ADD COLUMN format BIGINT;
+",
 ];
 
 /// An account as others see it.

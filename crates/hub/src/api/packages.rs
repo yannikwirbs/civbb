@@ -71,6 +71,7 @@ pub async fn upload(
         bytes: bytes as i64,
         cost: serde_json::to_value(&checked.cost).map_err(|e| Error::Internal(e.to_string()))?,
         created: now(),
+        outdated: false,
     };
     let signer = hub.clone();
     let signed = tokio::task::spawn_blocking(move || Ok((upload.sign(&signer.package_key)?, upload))).await;

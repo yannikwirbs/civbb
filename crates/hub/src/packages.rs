@@ -75,6 +75,14 @@ impl PackageConfig {
     }
 }
 
+/// The start of a package's file, which reaches to the end of its manifest.
+fn head(file: impl Read) -> io::Result<Vec<u8>> {
+    let mut head = Vec::new();
+    let most = 16 + ReadLimits::default().max_manifest_bytes as u64;
+    file.take(most).read_to_end(&mut head)?;
+    Ok(head)
+}
+
 /// How long `bytes` may take to cross the network.
 pub fn transfer(bytes: u64) -> Duration {
     Duration::from_secs(bytes / SLOWEST)
@@ -142,6 +150,15 @@ impl Store {
         Ok(upload)
     }
 
+    /// The format version of the package `id`, as its file says; 0 if that can't be read.
+    pub fn version(&self, id: &str) -> u32 {
+        let version = || {
+            let file = fs::File::open(self.path(id)?).ok()?;
+            Package::peek_version(&head(file).ok()?).ok()
+        };
+        version().unwrap_or(0)
+    }
+
     /// Removes the files of packages that are not in `keep`.
     pub fn sweep(&self, keep: &HashSet<String>) -> Result<(), Error> {
         for entry in fs::read_dir(&self.folder).map_err(failed(&self.folder))? {
@@ -166,9 +183,7 @@ impl Upload {
     pub fn sign(&self, key: &SigningKey) -> Result<String, Error> {
         let wrong = failed(&self.0);
         let mut file = (fs::OpenOptions::new().read(true).write(true).open(&self.0)).map_err(&wrong)?;
-        let mut head = Vec::new();
-        let most = 16 + ReadLimits::default().max_manifest_bytes as u64;
-        (&mut file).take(most).read_to_end(&mut head).map_err(&wrong)?;
+        let head = head(&file).map_err(&wrong)?;
         let signed = Package::sign_head(&head, key);
         let (id, signed) = signed.map_err(|e| Error::Internal(format!("signing a checked package: {e}")))?;
         file.rewind().map_err(&wrong)?;

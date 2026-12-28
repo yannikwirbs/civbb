@@ -881,6 +881,7 @@ Internal deps: none
 - `docs/adr/0266-grabbing-physbones.md`: 0266: Hands grab PhysBones
 - `docs/adr/0267-branching-bones-do-not-turn.md`: 0267: A branching bone inside a chain does not turn
 - `docs/adr/0268-hair-looked-at-before-near-things.md`: 0268: Hair that is looked at comes before a thing that is only near
+- `docs/adr/0269-outdated-packages-take-no-room.md`: 0269: Outdated packages stay and take no room
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

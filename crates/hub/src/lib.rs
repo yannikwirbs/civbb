@@ -103,6 +103,10 @@ impl Hub {
         config.nodes.iter().try_for_each(|n| db.unwatched(&n.name))?;
         let store = packages::Store::open(&config.data)?;
         store.sweep(&db.owned_packages()?)?;
+        // Packages from before the database noted versions (ADR 0269).
+        for id in db.unversioned()? {
+            db.set_version(&id, store.version(&id))?;
+        }
         Ok(Hub {
             host,
             trusted_proxies: config.trusted_proxies.iter().map(IpAddr::to_canonical).collect(),

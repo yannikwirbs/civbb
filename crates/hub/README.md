@@ -85,7 +85,8 @@ civbb-client view --avatar lean --world --ticket out/anna.ticket                
 
 An account uploads avatars that `civbb build` made. The hub starts itself once more for each (`civbb-hub check`), in a process that limits
 its memory and time before it reads the file, and signs what passes. `[packages]` in `hub.toml` sets how much accounts may keep and
-what a check may take. The files are in `packages` in the data folder. A proxy must let bodies of `mib` pass (Caddy does; nginx needs
+what a check may take. A package of an older format version than the hub's stays, is listed as `outdated` (no client reads it: build and
+upload again) and does not count against what an account may keep. The files are in `packages` in the data folder. A proxy must let bodies of `mib` pass (Caddy does; nginx needs
 `client_max_body_size` and `proxy_request_buffering off`).
 
 ```sh

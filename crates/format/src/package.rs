@@ -251,6 +251,23 @@ impl Package {
         Ok((BlobId::of(bytes), Manifest::read(bytes, &limits)?.header.kind))
     }
 
+    /// The format version that the package starting with `head` says it has, whatever that version is: its header may have
+    /// other fields than this one's. `head` reaches at least to the end of the manifest. Nothing is verified.
+    pub fn peek_version(head: &[u8]) -> Result<u32, PackageError> {
+        #[derive(Deserialize)]
+        struct Manifest {
+            header: Header,
+        }
+        #[derive(Deserialize)]
+        struct Header {
+            format_version: u32,
+        }
+        let limits = ReadLimits::default();
+        let bytes = Reader(head).manifest(limits.max_manifest_bytes)?;
+        let manifest: Manifest = cbor::from_slice(bytes, limits.max_manifest_bytes, limits.max_decoded_bytes)?;
+        Ok(manifest.header.format_version)
+    }
+
     /// The content id of the package that starts with `head`, and that start signed with `key` instead: magic, version,
     /// manifest and signature, to write over the old one. `head` reaches at least to the end of the manifest. Nothing is
     /// verified; the signer has to know what it signs.
@@ -459,6 +476,20 @@ mod tests {
         long.extend((MAX_HEAD as u32).to_le_bytes());
         long.resize(2 * MAX_HEAD, 0);
         assert!(matches!(Package::peek(&long), Err(PackageError::TooLarge(_))));
+    }
+
+    #[test]
+    fn a_head_says_its_format_version() {
+        let (mut pkg, bytes) = sample();
+        let manifest = cbor::to_vec(&pkg.manifest()).len();
+        assert_eq!(Package::peek_version(&bytes).unwrap(), crate::FORMAT_VERSION);
+        for len in 0..HEAD + manifest {
+            assert!(Package::peek_version(&bytes[..len]).is_err(), "{len} bytes");
+        }
+        assert!(Package::peek_version(&[7; 64]).is_err());
+        pkg.header.format_version = crate::FORMAT_VERSION + 1;
+        let other = pkg.encode_signed(&key());
+        assert_eq!(Package::peek_version(&other).unwrap(), crate::FORMAT_VERSION + 1);
     }
 
     #[test]

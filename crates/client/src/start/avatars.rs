@@ -11,11 +11,13 @@ use super::{Act, ENTRIES, Order, Page, Start, sentence, tidy};
 /// The most that is read of why an avatar can't be worn.
 const WHY: usize = 200;
 
-/// An avatar of the account that this client can wear.
+/// An avatar of the account for this platform.
 struct Owned {
     id: AvatarId,
     name: String,
     bytes: u64,
+    /// For another format version: this client can't read it.
+    outdated: bool,
 }
 
 /// What is known of the avatars.
@@ -91,6 +93,7 @@ impl Start {
                     id: AvatarId(hex::array(&p.id)?),
                     name: if name.is_empty() { "Without a name".into() } else { name },
                     bytes: p.bytes,
+                    outdated: p.outdated,
                 })
             })
             .collect();
@@ -108,19 +111,24 @@ impl Start {
             first,
             chosen,
         } = &self.avatars;
-        let entry = |title: &str, id: Option<AvatarId>, about: String| Item::Entry {
+        let entry = |title: &str, id: Option<AvatarId>, about: String, can: bool| Item::Entry {
             title: title.to_owned(),
             detail: if *chosen == id {
                 format!("chosen, {about}")
             } else {
                 about
             },
-            press: (!busy).then_some(Act::Wear(id)),
+            press: (can && !busy).then_some(Act::Wear(id)),
         };
-        let plain = std::iter::once(entry("The plain avatar", None, "comes with CIVBB".into()));
-        let owned = all
-            .iter()
-            .map(|a| entry(&a.name, Some(a.id), format!("{} MB", a.bytes.div_ceil(1_000_000))));
+        let plain = std::iter::once(entry("The plain avatar", None, "comes with CIVBB".into(), true));
+        let owned = all.iter().map(|a| {
+            let about = if a.outdated {
+                "for an older version: build and upload it again".into()
+            } else {
+                format!("{} MB", a.bytes.div_ceil(1_000_000))
+            };
+            entry(&a.name, Some(a.id), about, !a.outdated)
+        });
         page.push(Item::Title("Avatars".into()));
         page.extend(plain.chain(owned).skip(*first).take(ENTRIES));
         if all.is_empty() && *listed && !busy {
@@ -225,6 +233,28 @@ mod tests {
         start.undressed(AvatarId([99; 32]), "gone");
         assert!(read(&start).contains(&"Your avatar can't be worn: gone.".into()));
         assert_eq!(start.chosen(), Some(AvatarId([2; 32])));
+    }
+
+    #[test]
+    fn an_outdated_avatar_says_so_and_cannot_be_chosen() {
+        let mut old = package(2, "Old", "desktop");
+        old.outdated = true;
+        let mut start = listed(vec![old, package(3, "New", "desktop")]);
+        start.wears(Some(AvatarId([2; 32])));
+        assert_eq!(
+            read(&start)[2..4],
+            [
+                "Old: chosen, for an older version: build and upload it again",
+                "New: 12 MB"
+            ]
+        );
+        let pressable: Vec<bool> = (start.items().iter())
+            .filter_map(|i| match i {
+                Item::Entry { press, .. } => Some(press.is_some()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pressable, [true, false, true]);
     }
 
     #[test]

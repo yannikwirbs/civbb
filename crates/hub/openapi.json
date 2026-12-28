@@ -777,14 +777,15 @@
       "Package": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name", "platform", "bytes", "cost", "created"],
+        "required": ["id", "name", "platform", "bytes", "cost", "created", "outdated"],
         "properties": {
           "id": { "$ref": "#/components/schemas/ContentId" },
           "name": { "type": "string", "description": "The avatar's, as its creator wrote it: any text" },
           "platform": { "type": "string", "enum": ["desktop", "quest"] },
           "bytes": { "type": "integer", "description": "Size of the file" },
           "cost": { "type": "object", "description": "What the hub counted: `cpu`, `gpu`, `memory` and `network` of `CostProfile` in crates/format/src/cost.rs. Nothing in it is measured" },
-          "created": { "type": "integer", "description": "When the caller uploaded it, in seconds since 1970" }
+          "created": { "type": "integer", "description": "When the caller uploaded it, in seconds since 1970" },
+          "outdated": { "type": "boolean", "description": "Compiled for another format version than the hub's: no client reads it, and it does not count against the quota" }
         }
       },
       "Packages": {
