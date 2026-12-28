@@ -930,6 +930,7 @@ Internal deps: none
 - `docs/adr/0282-text-in-world-scripts.md`: 0282. Text in world scripts
 - `docs/adr/0283-scripts-get-the-players-keys.md`: 0283: World scripts get the player's keys, buttons and axes
 - `docs/adr/0284-worlds-from-plain-models.md`: 0284: Worlds from plain models
+- `docs/adr/0286-foreach-switch-and-null-operators-in-world-scripts.md`: 0286. foreach, switch and the null operators in world scripts
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
