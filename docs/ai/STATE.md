@@ -1056,8 +1056,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   name, VR and places; speeds (`player/speeds.rs`) and controller pulses they set count. Over the network (ADR 0298):
   `scripts/send.rs` (thread: what to save and send, kept bytes), `scripts/wire.rs` (main: what goes into a frame, `scripts/outbox.rs`).
   The master is the node's; without its answer within 5 s the scripts run alone. `Scripts::lines`/`press` for tests
-  (`tests/shared_scripts.rs`). A call can reach others before the state sent before it (calls at once, states by 50 ms
-  ticks); a network event sent into a dead line before the loss showed is lost; an owner the node
+  (`tests/shared_scripts.rs`). A call brings its script's owner and state with it (ADR 0310),
+  except under load; a network event sent into a dead line before the loss showed is lost; an owner the node
   never answered is given out again after the rejoin unless it names a newer one (`Shared::unheard`), and the state follows.
   A client whose scripts have stopped stays a member: as master its continuous objects freeze until somebody takes them.
   The node gives a member its own state back once if it had told it another in between.
@@ -1171,7 +1171,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   World scripts (ADR 0298, wire 10; node only so far): `node/src/world.rs` `World` (pure): the module's hash (the first decides until all
   have left), members in order of arrival (the first is master), owners by object and state by script (4,096, 4,096, 1 MiB; past that new
   ones are dropped), and each member's news. `instance/scripts.rs`: `World` is answered at once (`Owners`, `World`), owners, master and
-  states (8 KiB each time, only while half of the queue is free) with the things' tick (`TELL`), `Called` at once; who is apart is named
+  states (8 KiB each time, only while half of the queue is free) with the things' tick (`TELL`), `Called` at once after its script's owner and state (`World::ahead`); who is apart is named
   `SOMEBODY`, and `turn` makes it news. A kept seat stays in but gets and says nothing until it says `World` again; who leaves or names
   another module frees its objects, which the others are told. `connection.rs`: buckets `STATE_BYTES_*`, `SCRIPT_*`, `WORLD_*`
   (`validate.rs`). Tests: `world.rs`, `node/tests/world.rs`.

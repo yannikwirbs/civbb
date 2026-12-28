@@ -189,6 +189,26 @@ async fn a_call_goes_to_the_others_or_the_owner() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_call_comes_after_the_state_sent_before_it() {
+    let node = node(0);
+    let [(mut a, _), (mut b, pb)] = sharing(&node).await;
+    own(&mut b, 1, pb).await;
+    // A few rounds: a tick between the state and the call would put them in order anyway.
+    for round in 0..5 {
+        write(&mut b, 1, &[round]).await;
+        call(&mut b, 1, To::Others).await;
+        if round == 0 {
+            b.expect(owners(&[(1, pb)])).await;
+            a.expect(owners(&[(1, pb)])).await;
+        }
+        a.expect(states(&[state(1, &[round])])).await;
+        a.expect(called(1)).await;
+    }
+    quiet(&mut a).await;
+    quiet(&mut b).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn who_is_lost_stays_master_and_gets_all_again() {
     let node = node(0);
     let (mut a, pa) = frail(&node, key()).await.enter().await;

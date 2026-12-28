@@ -992,6 +992,7 @@ Internal deps: none
 - `docs/adr/0307-seats-go-with-what-scripts-move.md`: 0307: Seats go with what scripts move, and one of two who sit down at once gets up
 - `docs/adr/0308-fixed-update-each-frame-and-letters-without-case-tables.md`: 0308. FixedUpdate runs once a frame, and lower case ends at Armenian
 - `docs/adr/0309-lifts-are-not-flight.md`: 0309: Where a world's scripts run, the node lets players be carried up
+- `docs/adr/0310-a-call-brings-its-scripts-state.md`: 0310: A call brings its script's state
 - `docs/adr/0311-material-values-by-unitys-names.md`: 0311: What a world's scripts set on a material by Unity's property names
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

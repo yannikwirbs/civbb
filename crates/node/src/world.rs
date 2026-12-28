@@ -43,11 +43,22 @@ struct Member {
     master: bool,
     /// The last script whose state it was given: the next one is after it, so that none waits for ever.
     cursor: Option<Script>,
+    /// Bytes of states it was given ahead of calls since the last [`World::take`] of states.
+    early: usize,
 }
 
 impl Member {
     fn has_news(&self) -> bool {
-        self.master || !self.owners.is_empty() || !self.states.is_empty()
+        // What went ahead counts as news until a `take` has ended it, which nothing else might call.
+        self.master || !self.owners.is_empty() || !self.states.is_empty() || self.early > 0
+    }
+
+    /// It is told the state of `of` now: that is news no more.
+    fn given(&mut self, of: Script) {
+        if !self.echoes.remove(&of) {
+            self.told.insert(of);
+        }
+        self.states.remove(&of);
     }
 }
 
@@ -85,6 +96,7 @@ impl World {
                 echoes: BTreeSet::new(),
                 master: false,
                 cursor: None,
+                early: 0,
             });
             self.members.len() - 1
         });
@@ -131,6 +143,7 @@ impl World {
             m.told.clear();
             m.echoes.clear();
             m.master = false;
+            m.early = 0;
         }
     }
 
@@ -210,6 +223,33 @@ impl World {
             .collect()
     }
 
+    /// What `player` is to be told before a call of `of`, so that the method runs with what its sender had: the owner of
+    /// its object and its state, if those are news. States that go this way are up to `bytes` of [`State::cost`] until the
+    /// next [`World::take`] of states, at least one unless `bytes` is 0, which gives nothing at all.
+    pub fn ahead(&mut self, player: PlayerId, of: Script, bytes: usize) -> News {
+        let Some(at) = self.at(player).filter(|&at| self.members[at].asked && bytes > 0) else {
+            return News::default();
+        };
+        let owner = self.owner(of.object);
+        let m = &mut self.members[at];
+        let mut news = News::default();
+        if m.owners.remove(&of.object) {
+            news.owners.push(Owner {
+                object: of.object,
+                player: owner,
+            });
+        }
+        if m.states.contains(&of)
+            && let Some(state) = kept(&self.states, of)
+            && (m.early == 0 || m.early + state.cost() <= bytes)
+        {
+            m.early += state.cost();
+            m.given(of);
+            news.states.push(state);
+        }
+        news
+    }
+
     /// How `a` may name `b` has changed: what `b` owns, and the master if that is `b`, is news for `a`.
     pub fn named(&mut self, a: PlayerId, b: PlayerId) {
         let master = self.members.first().is_some_and(|m| m.player == b);
@@ -227,7 +267,7 @@ impl World {
     }
 
     /// Takes what `player` is to be told: all owners, the master, and states up to `bytes` of [`State::cost`], at least
-    /// one unless `bytes` is 0. The rest stays news.
+    /// one unless `bytes` is 0. The rest stays news. What went [`World::ahead`] counts against `bytes`.
     pub fn take(&mut self, player: PlayerId, bytes: usize) -> News {
         let Some(at) = self.at(player).filter(|&at| self.members[at].asked) else {
             return News::default();
@@ -246,27 +286,22 @@ impl World {
         if bytes == 0 {
             return news;
         }
-        let mut left = bytes;
+        let mut left = bytes.saturating_sub(std::mem::take(&mut m.early));
         loop {
             let after = m.cursor.and_then(|c| m.states.range((Excluded(c), Unbounded)).next());
             let Some(&of) = after.or_else(|| m.states.first()) else {
                 break;
             };
-            if let Some(kept) = self.states.get(&of) {
-                let state = State {
-                    of,
-                    bytes: kept.clone(),
-                };
+            if let Some(state) = kept(&self.states, of) {
                 if state.cost() > left && !news.states.is_empty() {
                     break;
                 }
                 left = left.saturating_sub(state.cost());
                 news.states.push(state);
-                if !m.echoes.remove(&of) {
-                    m.told.insert(of);
-                }
+                m.given(of);
+            } else {
+                m.states.remove(&of);
             }
-            m.states.remove(&of);
             m.cursor = Some(of);
         }
         news
@@ -286,6 +321,12 @@ impl World {
         let master = || self.members.first().map_or(SOMEBODY, |m| m.player);
         self.owners.get(&object).copied().unwrap_or_else(master)
     }
+}
+
+/// The state of `of` as it is kept in `states`.
+fn kept(states: &BTreeMap<Script, Vec<u8>>, of: Script) -> Option<State> {
+    let bytes = states.get(&of)?.clone();
+    Some(State { of, bytes })
 }
 
 #[cfg(test)]
@@ -338,6 +379,57 @@ mod tests {
             w.state(player, state(3, &[byte]));
         }
         assert_eq!(w.take(B, usize::MAX).states, [state(3, &[4])]);
+    }
+
+    #[test]
+    fn a_call_takes_its_owner_and_state_along() {
+        let mut w = table(&[A, B, C]);
+        w.own(B, owner(1, B));
+        w.state(B, state(1, b"one"));
+        w.state(A, state(2, b"two"));
+        w.own(B, owner(2, B));
+        w.state(B, state(2, b"new"));
+        let told = w.ahead(A, script(1), usize::MAX);
+        assert_eq!((told.owners, told.states), (vec![owner(1, B)], vec![state(1, b"one")]));
+        assert_eq!(w.ahead(A, script(1), usize::MAX), News::default());
+        let told = w.take(A, usize::MAX);
+        assert_eq!((told.owners, told.states), (vec![owner(2, B)], vec![state(2, b"new")]));
+        let told = w.take(C, usize::MAX);
+        assert_eq!(told.owners, [owner(1, B), owner(2, B)]);
+        assert_eq!(told.states, [state(1, b"one"), state(2, b"new")]);
+    }
+
+    #[test]
+    fn a_state_given_ahead_counts_as_told() {
+        let mut w = table(&[A, B]);
+        w.state(A, state(3, &[1]));
+        assert_eq!(w.ahead(B, script(3), usize::MAX).states, [state(3, &[1])]);
+        w.own(B, owner(3, B));
+        w.state(B, state(3, &[2]));
+        w.state(B, state(3, &[3]));
+        assert_eq!(w.take(B, usize::MAX).states, [state(3, &[3])]);
+        w.state(B, state(3, &[4]));
+        assert_eq!(w.take(B, usize::MAX).states, []);
+    }
+
+    #[test]
+    fn what_goes_ahead_has_a_limit_that_ends_with_the_next_take() {
+        let mut w = table(&[A, B]);
+        let room = state(1, b"1").cost() + 1;
+        w.state(A, state(1, b"1"));
+        w.state(A, state(2, b"2"));
+        assert_eq!(w.ahead(B, script(1), 0), News::default());
+        assert_eq!(w.ahead(B, script(1), room).states, [state(1, b"1")]);
+        assert_eq!(w.ahead(B, script(2), room).states, []);
+        assert_eq!(w.take(B, usize::MAX).states, [state(2, b"2")]);
+        w.state(A, state(1, b"3"));
+        assert_eq!(w.ahead(B, script(1), room).states, [state(1, b"3")]);
+        // All is told, and still a `take` is due.
+        assert!(w.has_news());
+        assert_eq!(w.take(B, room), News::default());
+        assert!(!w.has_news());
+        w.state(A, state(2, b"4"));
+        assert_eq!(w.ahead(B, script(2), room).states, [state(2, b"4")]);
     }
 
     fn state(object: u32, bytes: &[u8]) -> State {

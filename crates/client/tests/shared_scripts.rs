@@ -132,10 +132,8 @@ fn two_clients_keep_a_script_in_step() {
         said(all[1], "ding 1") && said(all[1], &owner) && dings(all[0]) == 1 && said(all[0], "got 1 turn 1 2 1")
     });
     assert_eq!(lines(&b), ["score 2", "saving", owner.as_str(), "ding 1"]);
-    // The call goes at once, the state with the node's next tick (ADR 0298): which comes first is open, and so is what
-    // `Ding` counts.
-    let others: Vec<_> = lines(&a).iter().filter(|l| !l.starts_with("ding ")).collect();
-    assert_eq!(others, [owner.as_str(), "score 2", "got 1 turn 1 2 1"]);
+    // The call brings the state sent before it (ADR 0310), so `Ding` runs behind it.
+    assert_eq!(lines(&a), [owner.as_str(), "score 2", "got 1 turn 1 2 1", "ding 1"]);
 
     press(&mut a);
     together(&mut [&mut a, &mut b], |all| {

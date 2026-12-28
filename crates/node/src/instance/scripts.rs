@@ -7,7 +7,7 @@ use civbb_protocol::script::{MAX_OWNERS, MAX_STATES, MAX_STATES_BYTES, Owner, Re
 use civbb_protocol::{PlayerId, ServerControl};
 
 use super::Player;
-use crate::world::World;
+use crate::world::{News, World};
 
 /// Bytes of states a player is told each time, unless one alone is longer.
 pub(super) const TELL_STATES: usize = 8 * 1024;
@@ -24,7 +24,11 @@ impl Player {
         if bytes > 0 && self.out.capacity() * 2 < self.out.max_capacity() {
             return;
         }
-        let news = world.take(me, bytes);
+        self.tell_news(world.take(me, bytes));
+    }
+
+    /// Tells it `news`, naming each player as it may.
+    fn tell_news(&self, news: News) {
         for owners in news.owners.chunks(MAX_OWNERS) {
             let owners = owners.iter().map(|&Owner { object, player }| Owner {
                 object,
@@ -65,7 +69,8 @@ pub(super) fn enter(players: &BTreeMap<PlayerId, Player>, world: &mut World, me:
     }
 }
 
-/// What player `me`, who is here, asks for of the others' scripts. Calls go at once.
+/// What player `me`, who is here, asks for of the others' scripts. Calls go at once, behind their script's owner and state
+/// (ADR 0310), of which none goes early while half of the receiver's queue waits.
 pub(super) fn script(players: &BTreeMap<PlayerId, Player>, world: &mut World, me: PlayerId, request: Request) {
     match request {
         Request::State(state) => world.state(me, state),
@@ -74,6 +79,8 @@ pub(super) fn script(players: &BTreeMap<PlayerId, Player>, world: &mut World, me
             let called = ServerControl::Called { of, name };
             for to in world.calls(me, of, to) {
                 if let Some(p) = players.get(&to) {
+                    let busy = p.out.capacity() * 2 < p.out.max_capacity();
+                    p.tell_news(world.ahead(to, of, if busy { 0 } else { TELL_STATES }));
                     p.tell(called.clone());
                 }
             }
