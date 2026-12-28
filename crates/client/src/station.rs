@@ -185,7 +185,9 @@ pub(crate) fn follow_system(
     // What the player sits in before and after, once one of the stations was it.
     let mut ridden = None;
     for (mut station, mut nodes) in &mut stations {
-        let (new, at) = nodes.station(station.seated, Some(station.yaw), |n| world.put(n));
+        let (new, mut at) = nodes.station(station.seated, Some(station.yaw), |n| world.put(n));
+        // A seat in the own hand is as good as switched off: who sat on it would be carried along by their own hand.
+        at.on &= !scripts.in_hand(at.seat);
         if !new.finite() || (new, at) == (*station, *nodes) {
             continue;
         }

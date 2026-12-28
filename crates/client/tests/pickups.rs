@@ -14,7 +14,7 @@ use civbb_client::toys::{Folder, Toys};
 use civbb_client::vr::{HeadsetPoses, Vr};
 use civbb_core::math::{Pose, add, conj, length, mul, rotate, sub};
 use civbb_format::math::Vec3;
-use civbb_format::world::{ScriptObject, Scripts as Listed, StartValue};
+use civbb_format::world::{ScriptObject, Scripts as Listed, StartValue, Station};
 use civbb_format::{BlobId, Document, Role};
 use civbb_protocol::thing::Spot;
 use civbb_script_host::Limits;
@@ -595,4 +595,47 @@ fn a_script_that_drops_it_and_puts_it_elsewhere_has_it_there() {
         let [x, y, z] = at(&runtime, node);
         assert!(close([x.abs(), y, z], [0.5, 1.0, 1.0]), "{node}: {x} {y} {z}");
     }
+}
+
+#[test]
+fn a_chair_in_the_own_hand_is_no_seat() {
+    // The chair 1 m ahead, its seat and its exit below it.
+    let mut document = document(
+        &[([0.0, 0.0, 1.0], 0), ([0.0, 0.0, -0.6], 2), ([1.0, 0.0, -0.6], 2)],
+        &[],
+    );
+    board(&mut document, 2, [-0.1, 1.2], [0.1, 1.8]);
+    scripted(&mut document, &[2], Vec::new());
+    let Role::World(world) = &mut document.role else {
+        unreachable!("a world")
+    };
+    world.stations = vec![Station {
+        seat: 3,
+        exit: 4,
+        seated: false,
+    }];
+    let mut runtime = player(document, watching(""), Limits::default());
+    let seated = |r: &Runtime| r.world.resource::<Player>().station.is_some();
+    let sit = |r: &mut Runtime| {
+        r.world.resource_mut::<Input>().interact = true;
+        settle(r);
+    };
+    sit(&mut runtime);
+    assert!(seated(&runtime));
+    runtime.world.resource_mut::<Input>().take[1] = true;
+    runtime.step(DT);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    assert!(!seated(&runtime));
+    let off = runtime.world.resource::<Player>().pos;
+    for _ in 0..30 {
+        runtime.step(DT);
+        let pos = runtime.world.resource::<Player>().pos;
+        assert!(close(pos, off), "{pos:?} {off:?}");
+    }
+    sit(&mut runtime);
+    assert!(!seated(&runtime));
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), None);
+    sit(&mut runtime);
+    assert!(seated(&runtime));
 }

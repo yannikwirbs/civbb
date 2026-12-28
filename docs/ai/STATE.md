@@ -680,7 +680,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   (grows with the scale, never less), jump or E leaves to the exit; seated the body neither moves nor turns, the view
   pitches. Seats go with what scripts move (ADR 0307): a world's stations have `Nodes`; `follow_system`
   (`CommandApply`, with scripts) puts seat and exit where the nodes are drawn and takes the sitter, camera and play
-  space along (turn about +Y only); a seat switched off is not sat in and lets its sitter go at the exit.
+  space along (turn about +Y only); a seat switched off, or in the own hand, is not sat in and lets its sitter go at the exit.
   `clash_system`: of two who sit down in one seat within 2 s the higher player number gets up. Test world bench
   (`civbb_corpus::world::{SEAT, EXIT}`, 0.45 m, behind the player) is in that world's document. Not built: others
   shown on a moving seat (they trail it), scripts and stations, station animations. Floor poses (ADR 0119): `Player::floor_pose`
