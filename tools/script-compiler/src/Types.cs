@@ -28,6 +28,15 @@ sealed class Types
         return false;
     }
 
+    // An engine object that is no part of the scene: its number is the asset's (ADR 0291).
+    public static bool IsAsset(ITypeSymbol t)
+    {
+        if (!IsEngine(t) || t.ToDisplayString() == "UnityEngine.Object") return false;
+        for (var b = t; b != null; b = b.BaseType)
+            if (b.ToDisplayString() is "UnityEngine.Component" or "UnityEngine.GameObject") return false;
+        return true;
+    }
+
     static bool IsUdon(ITypeSymbol t)
     {
         for (var b = t; b != null; b = b.BaseType)

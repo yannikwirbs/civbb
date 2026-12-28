@@ -451,7 +451,8 @@ sealed class Check
             if (i.Arguments[k].Parameter.Ordinal != k) { No(i.Syntax, "named arguments out of order"); break; }
         if (s.Name == "GetComponent" && s.IsGenericMethod && c.LayerOf(s) == Layer.Extern)
         {
-            if (!c.IsScript(s.TypeArguments[0])) No(i.Syntax, "GetComponent of an engine type");
+            var of = s.TypeArguments[0];
+            if (!c.IsScript(of) && c.KindMask(of) == 0 && !Compiler.IsTransform(of)) No(i.Syntax, "GetComponent of an engine type");
             return;
         }
         if (s.MethodKind == MethodKind.Constructor) return; // of the base class

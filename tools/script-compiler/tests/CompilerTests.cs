@@ -61,6 +61,8 @@ public class CompilerTests
     [InlineData("Transform t = null; t.position = Vector3.one;", "null reference")]
     [InlineData("GameObject g = null; Transform t = g.transform;", "null reference")]
     [InlineData("Transform t = null; A a = t.GetComponent<A>();", "null reference")]
+    [InlineData("MeshRenderer r = null; r.enabled = true;", "null reference")]
+    [InlineData("Material m = GetComponent<Renderer>() == null ? null : null; m.SetFloat(\"_X\", 1f);", "null reference")]
     public void a_failure_says_where(string code, string what)
     {
         using var m = Run("public A other; public int n;\npublic void Start() {\n" + code + "\nDebug.Log(\"after\"); }");
@@ -159,6 +161,39 @@ public class CompilerTests
         Assert.Contains("class B: no such script", Compile(source, "{\"scripts\":[{\"class\":\"B\",\"object\":1}]}").Errors.Single());
         Assert.Single(Compile(source, "{").Errors);
         Assert.Single(Compile(source, "{\"scripts\":[7]}").Errors);
+    }
+
+    [Fact]
+    public void an_asset_is_not_an_object_of_the_scene()
+    {
+        var source = Class("public Material m; public Transform t; public UnityEngine.Object any; public Mesh[] meshes;");
+        string One(string fields) => string.Join("\n", Compile(source, "{\"scripts\":[{\"class\":\"A\",\"object\":1,\"fields\":{" + fields + "}}]}").Errors);
+        Assert.Equal("", One("\"m\":{\"asset\":1},\"t\":{\"object\":1},\"any\":{\"asset\":2},\"meshes\":[{\"asset\":3},null]"));
+        Assert.Equal("", One("\"any\":{\"object\":2}"));
+        Assert.Contains("A.m: ", One("\"m\":{\"object\":1}"));
+        Assert.Contains("A.t: ", One("\"t\":{\"asset\":1}"));
+        Assert.Contains("A.meshes[0]: ", One("\"meshes\":[{\"object\":1}]"));
+        Assert.Contains("A.m: ", One("\"m\":{\"asset\":0}"));
+    }
+
+    [Fact]
+    public void the_module_says_which_events_an_object_wants()
+    {
+        var source = Usings + "public class A : UdonSharpBehaviour { public override void Interact() { } }\n"
+            + "public class B : A { void OnDrop() { } }\n"
+            + "public class C : UdonSharpBehaviour { private void OnPickup() { } }\n"
+            + "public class D : UdonSharpBehaviour { void Update() { } }\n";
+        string On(string name, int target) => "{\"class\":\"" + name + "\",\"object\":" + target + "}";
+        ModuleRun Of(params string[] scripts)
+        {
+            var o = Compile(source, "{\"scripts\":[" + string.Join(",", scripts) + "]}");
+            Assert.True(o.Errors.Count == 0, string.Join("\n", o.Errors));
+            return new ModuleRun(o.Wasm);
+        }
+        using var m = Of(On("A", 1), On("B", 2), On("C", 3), On("A", 3), On("D", 4));
+        Assert.Equal(new[] { 0, 1, 5, 3, 0, 0 }, new[] { 0, 1, 2, 3, 4, 5 }.Select(i => (int)m.Invoke("wants", i)));
+        using var none = Of(On("D", 4));
+        Assert.Null(none.Instance.GetFunction("wants"));
     }
 
     [Fact]

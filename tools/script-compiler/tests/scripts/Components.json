@@ -1,0 +1,8 @@
+{"scripts": [
+    {"class": "Components", "object": 1, "fields": {
+        "mesh": {"object": 2}, "filter": {"object": 2}, "skin": {"object": 3}, "box": {"object": 4}, "ball": {"object": 4},
+        "body": {"object": 4}, "source": {"object": 5}, "probe": {"object": 5}, "label": {"object": 6},
+        "meshes": [{"object": 2}, null, {"object": 3}], "colliders": [{"object": 4}], "none": null, "anything": {"object": 4},
+        "two": {"object": 2}, "three": {"object": 3}, "four": {"object": 4}, "five": {"object": 5}, "six": {"object": 6}
+    }}
+]}

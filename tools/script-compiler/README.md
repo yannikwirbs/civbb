@@ -17,7 +17,8 @@ in which those on one object get its events (`Interact`, `OnPickup` and so on, A
 ```
 
 `object` is the number of a GameObject in the world, `script` the index of an instance in this list; structs are objects
-of their fields, enums numbers, chars strings of one character. Errors go to stderr as `file(line,col): error: what`, all
+of their fields, enums numbers, chars strings of one character. A component is its object's `{"object": n}`; a material,
+mesh, texture or clip is `{"asset": n}`, numbered from 1 (ADR 0291). Errors go to stderr as `file(line,col): error: what`, all
 of one run, and the exit code is 1. Fields of type `object` or `object[]` are not in it (ADR 0287).
 
 Text (ADR 0282): floats print as Unity's Mono prints them (7 significant digits), format strings must be constant, and the
@@ -32,7 +33,7 @@ culture is the invariant one.
   `Types` and `Memory` describe how values and static data lie in memory.
 - `library/pure`: `Vector3`, `Quaternion`, `Mathf` and so on, in C#, compiled into the module.
 - `library/runtime`: the allocator and collector, strings, numbers as text, float remainder.
-- `library/extern`: `Host` declares the imports; `Engine` and `Udon` are what scripts see of Unity and UdonSharp, written
+- `library/extern`: `Host` declares the imports; `Engine`, `Components` and `Udon` are what scripts see of Unity and UdonSharp, written
   from public documentation, only what is supported.
 - The imports with their signatures are in `crates/script-host/api.txt`, which the host writes.
 - `crates/script-host/tests/data/spinner.wasm` is `tests/scripts/Spinner.cs` compiled, for the host's own test. When the compiler's output changes, a

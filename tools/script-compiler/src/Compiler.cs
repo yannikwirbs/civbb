@@ -127,6 +127,12 @@ public sealed partial class Compiler
             .Select(n => (INamedTypeSymbol)comp.GetSemanticModel(t).GetDeclaredSymbol(n)))
         .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 
+    // The kinds GetComponent<T> looks for when T is an engine's component, else 0.
+    internal int KindMask(ITypeSymbol t) => LayerOf(t) != Layer.Extern ? 0 : t.GetAttributes()
+        .FirstOrDefault(a => a.AttributeClass.Name == "KindsAttribute")?.ConstructorArguments[0].Value as int? ?? 0;
+
+    internal static bool IsTransform(ITypeSymbol t) => t.ToDisplayString() == "UnityEngine.Transform";
+
     internal static bool IsMessage(IMethodSymbol m, string name) =>
         m.Name == name && m.MethodKind == MethodKind.Ordinary && !m.IsStatic && m.ReturnsVoid && m.Parameters.Length == 0;
 
@@ -289,6 +295,9 @@ public sealed partial class Compiler
             var happened = NewFunc("event", new[] { V.I32, V.I32 }, Array.Empty<byte>());
             exports.Add(("event", happened));
             Guard(errors, () => new Body(this, new Method { Func = happened }).Event());
+            var wants = NewFunc("wants", new[] { V.I32 }, new[] { V.I32 });
+            exports.Add(("wants", wants));
+            Guard(errors, () => new Body(this, new Method { Func = wants }).Wants());
         }
 
         var pure = new List<string>();

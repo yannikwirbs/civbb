@@ -1,5 +1,6 @@
 // The exports: start makes the instances, gives them their values and calls Start; update calls Update; event calls what
-// the player did to an object. All only on active objects, and Start once, before the first Update or event.
+// the player did to an object; wants says which events an object has a method for. The calls are only on active objects,
+// and Start once, before the first Update or event.
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -9,6 +10,8 @@ namespace Civbb.ScriptCompiler;
 
 sealed partial class Body
 {
+    const int Asset = 0x40000000; // an asset's handle is this bit and its number
+
     static int Root(int i) => Memory.Roots + 4 * i;
 
     // Pushes the address of instance i.
@@ -146,6 +149,23 @@ sealed partial class Body
         f.Call(c.Runtime("Heap", "Collect"));
     }
 
+    // Parameter: the object's number. Gives bit e for event e if a script on it, active or not, has a method for it.
+    public void Wants()
+    {
+        foreach (var on in world.Where(i => i.Object != 0).GroupBy(i => i.Object))
+        {
+            int bits = 0;
+            for (int e = 0; e < Events.Length; e++)
+                if (on.Any(i => Message(i, Events[e]) != null)) bits |= 1 << e;
+            if (bits == 0) continue;
+            f.Get(0); f.I32(on.Key); f.Op(0x46);
+            Open(0x04);
+            f.I32(bits); f.Op(0x0F);
+            End();
+        }
+        f.I32(0);
+    }
+
     IMethodSymbol Message(int i, string name) => Message(world[i], name);
 
     // The most derived method of that name, private ones too, and only that one.
@@ -238,7 +258,17 @@ sealed partial class Body
                 case SpecialType.System_Single: f.F32((float)v.GetDouble()); break;
                 case SpecialType.System_String: f.I32(c.Memory.String(v.GetString())); break;
                 default:
-                    if (Types.IsEngine(t)) f.I32(v.GetProperty("object").GetInt32());
+                    if (Types.IsEngine(t))
+                    {
+                        // a field of type UnityEngine.Object takes either
+                        if (Types.IsAsset(t) || t.ToDisplayString() == "UnityEngine.Object" && v.TryGetProperty("asset", out _))
+                        {
+                            int n = v.GetProperty("asset").GetInt32();
+                            if (n < 1 || n >= Asset) throw Bad();
+                            f.I32(Asset + n);
+                        }
+                        else f.I32(v.GetProperty("object").GetInt32());
+                    }
                     else
                     {
                         int k = v.GetProperty("script").GetInt32();

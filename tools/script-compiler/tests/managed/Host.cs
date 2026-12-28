@@ -3,6 +3,15 @@ using System;
 using System.Collections.Generic;
 using Scene = Civbb.ScriptCompiler.Tests.Scene;
 
+namespace Civbb.Library
+{
+    sealed class KindsAttribute : Attribute
+    {
+        public readonly int Mask;
+        public KindsAttribute(int mask) { Mask = mask; }
+    }
+}
+
 namespace UnityEngine
 {
     public static class Host
@@ -25,6 +34,9 @@ namespace UnityEngine
         public static T Same<T>(Object o) => (T)(object)Get(o.handle, typeof(T));
         public static T Find<T>(Object o)
         {
+            if (typeof(T) == typeof(Transform)) return Same<T>(o);
+            if (Attribute.GetCustomAttribute(typeof(T), typeof(Civbb.Library.KindsAttribute), false) is Civbb.Library.KindsAttribute kinds)
+                return (T)(object)Get(I("component", o.handle, kinds.Mask), typeof(T));
             foreach (var s in scripts) if (s.handle == o.handle && s is T t) return t;
             return default;
         }
@@ -83,5 +95,39 @@ namespace UnityEngine
         public static double Log_(double x) => M("log", x);
         public static double Log10(double x) => M("log10", x);
         public static double Pow(double x, double y) => M("pow", x, y);
+
+        static int Id(Object o) => o == null ? 0 : o.handle;
+        static T A<T>(string name, params object[] a) where T : Object => (T)Get(I(name, a), typeof(T));
+        public static float GetNumber(Object h, int property) => F("get_number", h.handle, property);
+        public static void SetNumber(Object h, int property, float v) => Call("set_number", h.handle, property, v);
+        public static Vector3 GetVector(Object h, int property) => V("get_vector", h.handle, property);
+        public static void SetVector(Object h, int property, Vector3 v) => Call("set_vector", h.handle, property, v.x, v.y, v.z);
+        public static Material GetMaterial(Object h, int property) => A<Material>("get_asset", h.handle, property);
+        public static Mesh GetMesh(Object h, int property) => A<Mesh>("get_asset", h.handle, property);
+        public static AudioClip GetClip(Object h, int property) => A<AudioClip>("get_asset", h.handle, property);
+        public static void SetAsset(Object h, int property, Object asset) => Call("set_asset", h.handle, property, Id(asset));
+        public static string GetText(Object h, int property) => scene.Text(h.handle, property);
+        public static void SetText(Object h, int property, string text) => Call("set_text", h.handle, property, text ?? "");
+        public static int NameId(string name) => I("name_id", name ?? "");
+        public static float GetMaterialNumber(Object m, int name) => F("material_number", m.handle, name);
+        public static void SetMaterialNumber(Object m, int name, float v) => Call("set_material_number", m.handle, name, v);
+        public static Vector4 GetMaterialVector(Object m, int name)
+        {
+            var r = Call("material_vector", m.handle, name);
+            return new Vector4((float)r[0], (float)r[1], (float)r[2], (float)r[3]);
+        }
+        public static Color GetMaterialColor(Object m, int name) => GetMaterialVector(m, name);
+        public static void SetMaterialVector(Object m, int name, Vector4 v) => Call("set_material_vector", m.handle, name, v.x, v.y, v.z, v.w);
+        public static void SetMaterialColor(Object m, int name, Color v) => SetMaterialVector(m, name, v);
+        public static Texture GetMaterialTexture(Object m, int name) => A<Texture>("material_asset", m.handle, name);
+        public static void SetMaterialAsset(Object m, int name, Object asset) => Call("set_material_asset", m.handle, name, Id(asset));
+        public static void SetMaterialColumn(Object m, int name, int column, Vector4 v) => Call("set_material_matrix", m.handle, name, column, v.x, v.y, v.z, v.w);
+        public static float GetBlendShape(Object h, int index) => F("blend_shape", h.handle, index);
+        public static void SetBlendShape(Object h, int index, float v) => Call("set_blend_shape", h.handle, index, v);
+        public static void Play(Object h) => Call("play", h.handle);
+        public static void Stop(Object h) => Call("stop", h.handle);
+        public static void PlayOneShot(Object h, Object clip, float volume) => Call("play_one_shot", h.handle, Id(clip), volume);
+        public static void PlayAt(Object clip, Vector3 p, float volume) => Call("play_at", Id(clip), p.x, p.y, p.z, volume);
+        public static void RenderProbe(Object h) => Call("render_probe", h.handle);
     }
 }

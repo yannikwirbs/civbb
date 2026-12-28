@@ -96,7 +96,9 @@ public class A : UdonSharpBehaviour
         c = `t.Equals(t); //! Object.Equals
         c = `t == gameObject; //! comparing Transform with GameObject
         c = `b == t; //! comparing B with Transform
-        t = `GetComponent<Transform>(); //! GetComponent of an engine type
+        `GetComponent<Component>(); //! GetComponent of an engine type
+        `GetComponent<GameObject>(); //! GetComponent of an engine type
+        `GetComponent<Material>(); //! GetComponent of an engine type
         f = a[`^1]; //! index or range
     }
     void Untyped(object o, string[] names, Transform t, Mask m)

@@ -33,6 +33,14 @@ namespace Civbb.Runtime
             return true;
         }
 
+        // The host's text: its length first, then its units into a new string. Nothing collects in between.
+        public static string FromHost(int h, int property)
+        {
+            int p = New(UnityEngine.Host.TextLength(h, property));
+            UnityEngine.Host.ReadText(h, property, p + 8);
+            return String(p);
+        }
+
         public static string FromChar(char c)
         {
             int p = New(1);

@@ -84,6 +84,7 @@ sealed class ManagedRun
             return o;
         }
         if (v.TryGetProperty("script", out var k)) return scripts[k.GetInt32()];
+        if (v.TryGetProperty("asset", out var n)) return get.Invoke(null, new object[] { 0x40000000 + n.GetInt32(), t });
         return get.Invoke(null, new object[] { v.GetProperty("object").GetInt32(), t });
     }
 

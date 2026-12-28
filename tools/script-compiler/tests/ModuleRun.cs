@@ -43,14 +43,27 @@ sealed class ModuleRun : IDisposable
             {
                 var args = new object[p.Length];
                 for (int i = 0; i < p.Length; i++) args[i] = Unbox(a[i], p[i]);
-                if (name is "log" or "button" or "axis")
-                    args = new object[] { new string(MemoryMarshal.Cast<byte, char>(caller.GetMemory("memory").GetSpan((int)args[0], (int)args[1] * 2))) };
+                int at = Text(name);
+                if (at >= 0)
+                {
+                    var text = new string(MemoryMarshal.Cast<byte, char>(caller.GetMemory("memory").GetSpan((int)args[at], (int)args[at + 1] * 2)));
+                    args = args.Take(at).Append(text).Concat(args.Skip(at + 2)).ToArray();
+                }
+                if (name == "get_text")
+                {
+                    var text = Scene.Text((int)args[0], (int)args[1]);
+                    text.AsSpan().CopyTo(MemoryMarshal.Cast<byte, char>(caller.GetMemory("memory").GetSpan((int)args[2], text.Length * 2)));
+                    return;
+                }
                 var got = Scene.Call(name, args);
                 for (int i = 0; i < r.Length; i++) results[i] = Box(got[i]);
             }, p, r);
         store.Fuel = Fuel;
         Instance = linker.Instantiate(store, module);
     }
+
+    // Where among an import's parameters a string's address and length are, or -1.
+    static int Text(string name) => name switch { "log" or "button" or "axis" or "name_id" => 0, "set_text" => 2, _ => -1 };
 
     static object Unbox(ValueBox v, ValueKind k) => k switch
     {

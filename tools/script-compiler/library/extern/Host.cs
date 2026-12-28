@@ -7,6 +7,12 @@ namespace Civbb.Library
     {
         public ImportAttribute(string name) { }
     }
+
+    // On an engine's component class: the kinds (ADR 0291) GetComponent looks for.
+    sealed class KindsAttribute : System.Attribute
+    {
+        public KindsAttribute(int mask) { }
+    }
 }
 
 namespace UnityEngine
@@ -17,6 +23,7 @@ namespace UnityEngine
         public static extern T Same<T>(Object o);
         public static extern T Find<T>(Object o);
         public static extern void Send(UdonSharp.UdonSharpBehaviour to, string name);
+        public static extern string GetText(Object h, int property);
         [Import("time_delta")] public static extern float TimeDelta();
         [Import("time_since_load")] public static extern float TimeSinceLoad();
         [Import("random")] public static extern int Random();
@@ -53,5 +60,34 @@ namespace UnityEngine
         [Import("math_log")] public static extern double Log_(double x);
         [Import("math_log10")] public static extern double Log10(double x);
         [Import("math_pow")] public static extern double Pow(double x, double y);
+        [Import("component")] public static extern int FindComponent(Object h, int kinds);
+        [Import("get_number")] public static extern float GetNumber(Object h, int property);
+        [Import("set_number")] public static extern void SetNumber(Object h, int property, float v);
+        [Import("get_vector")] public static extern Vector3 GetVector(Object h, int property);
+        [Import("set_vector")] public static extern void SetVector(Object h, int property, Vector3 v);
+        [Import("get_asset")] public static extern Material GetMaterial(Object h, int property);
+        [Import("get_asset")] public static extern Mesh GetMesh(Object h, int property);
+        [Import("get_asset")] public static extern AudioClip GetClip(Object h, int property);
+        [Import("set_asset")] public static extern void SetAsset(Object h, int property, Object asset);
+        [Import("text_length")] public static extern int TextLength(int h, int property);
+        [Import("get_text")] public static extern void ReadText(int h, int property, int address);
+        [Import("set_text")] public static extern void SetText(Object h, int property, string text);
+        [Import("name_id")] public static extern int NameId(string name);
+        [Import("material_number")] public static extern float GetMaterialNumber(Object m, int name);
+        [Import("set_material_number")] public static extern void SetMaterialNumber(Object m, int name, float v);
+        [Import("material_vector")] public static extern Color GetMaterialColor(Object m, int name);
+        [Import("set_material_vector")] public static extern void SetMaterialColor(Object m, int name, Color v);
+        [Import("material_vector")] public static extern Vector4 GetMaterialVector(Object m, int name);
+        [Import("set_material_vector")] public static extern void SetMaterialVector(Object m, int name, Vector4 v);
+        [Import("material_asset")] public static extern Texture GetMaterialTexture(Object m, int name);
+        [Import("set_material_asset")] public static extern void SetMaterialAsset(Object m, int name, Object asset);
+        [Import("set_material_matrix")] public static extern void SetMaterialColumn(Object m, int name, int column, Vector4 v);
+        [Import("blend_shape")] public static extern float GetBlendShape(Object h, int index);
+        [Import("set_blend_shape")] public static extern void SetBlendShape(Object h, int index, float v);
+        [Import("play")] public static extern void Play(Object h);
+        [Import("stop")] public static extern void Stop(Object h);
+        [Import("play_one_shot")] public static extern void PlayOneShot(Object h, Object clip, float volume);
+        [Import("play_at")] public static extern void PlayAt(Object clip, Vector3 position, float volume);
+        [Import("render_probe")] public static extern void RenderProbe(Object h);
     }
 }

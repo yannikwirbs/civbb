@@ -9,6 +9,18 @@ public sealed class Scene
     sealed class Node { public Vector3 P; public Quaternion R = Quaternion.Identity; public Vector3 S = Vector3.One; public int Parent; public bool Active = true; }
 
     readonly Dictionary<int, Node> nodes = new();
+    // the kinds of ADR 0291 each object has
+    static readonly Dictionary<int, int> Kinds = new() { [2] = 0b101, [3] = 0b10, [4] = 0b11111000, [5] = 0b1100000000, [6] = 0b10000000000 };
+    // by (object or material, property or name), what has been written
+    readonly Dictionary<(int, int), float> numbers = new();
+    readonly Dictionary<(int, int), Vector3> vectors = new();
+    readonly Dictionary<(int, int), int> assets = new();
+    readonly Dictionary<(int, int), string> texts = new();
+    readonly Dictionary<(int, int), float> shapes = new();
+    readonly Dictionary<(int, int), float> materialNumbers = new();
+    readonly Dictionary<(int, int), object[]> materialVectors = new();
+    readonly Dictionary<(int, int), int> materialAssets = new();
+    readonly Dictionary<string, int> names = new(StringComparer.Ordinal);
     public readonly List<string> Trace = new();
     public readonly List<string> Logs = new();
     int frame;
@@ -26,7 +38,7 @@ public sealed class Scene
     static object[] Q(Quaternion q) => new object[] { q.X, q.Y, q.Z, q.W };
     static object[] One(object x) => new[] { x };
     static readonly object[] None = Array.Empty<object>();
-    static string Text(object x) => x is float f ? BitConverter.SingleToInt32Bits(f).ToString("X8") : x.ToString();
+    static string Show(object x) => x is float f ? BitConverter.SingleToInt32Bits(f).ToString("X8") : x.ToString();
 
     Vector3 ToWorld(int h, Vector3 v, bool point)
     {
@@ -48,10 +60,58 @@ public sealed class Scene
         return q;
     }
 
+    public string Text(int h, int property) => texts.GetValueOrDefault((h, property), "");
+
+    // The defaults of ADR 0291's table that are not 0.
+    static float Number(int property) => property is 0 or 1 or 4 or 5 ? 1f : property == 10 ? 0.5f : 0f;
+
+    // What goes to no object of the scene: assets, names and material values.
+    object[] Other(string name, object[] a)
+    {
+        (int, int) Key() => ((int)a[0], (int)a[1]);
+        switch (name)
+        {
+            case "name_id":
+                if (!names.TryGetValue((string)a[0], out var id)) names[(string)a[0]] = id = names.Count + 1;
+                return One(id);
+            case "material_number": return One(materialNumbers.GetValueOrDefault(Key()));
+            case "material_vector": return materialVectors.GetValueOrDefault(Key()) ?? new object[] { 0f, 0f, 0f, 0f };
+            case "material_asset": return One(materialAssets.GetValueOrDefault(Key()));
+            case "set_material_number": materialNumbers[Key()] = (float)a[2]; return None;
+            case "set_material_vector": materialVectors[Key()] = a[2..]; return None;
+            case "set_material_asset": materialAssets[Key()] = (int)a[2]; return None;
+            case "set_material_matrix": case "play_at": return None;
+        }
+        return null;
+    }
+
+    // What the components of an object hold.
+    object[] Component(string name, object[] a)
+    {
+        int h = (int)a[0];
+        int At() => (int)a[1];
+        switch (name)
+        {
+            case "component": return One((Kinds.GetValueOrDefault(h) & At()) != 0 ? h : 0);
+            case "get_number": return One(numbers.TryGetValue((h, At()), out var x) ? x : Number(At()));
+            case "set_number": numbers[(h, At())] = (float)a[2]; return None;
+            case "get_vector": return V(vectors.TryGetValue((h, At()), out var v) ? v : At() == 14 ? Vector3.One : Vector3.Zero);
+            case "set_vector": vectors[(h, At())] = new((float)a[2], (float)a[3], (float)a[4]); return None;
+            case "get_asset": return One(assets.GetValueOrDefault((h, At())));
+            case "set_asset": assets[(h, At())] = (int)a[2]; return None;
+            case "text_length": return One(Text(h, At()).Length);
+            case "set_text": texts[(h, At())] = (string)a[2]; return None;
+            case "blend_shape": return One(shapes.GetValueOrDefault((h, At())));
+            case "set_blend_shape": shapes[(h, At())] = (float)a[2]; return None;
+            case "play": case "stop": case "play_one_shot": case "render_probe": return None;
+        }
+        return null;
+    }
+
     // One import of api.txt; text arrives as a string.
     public object[] Call(string name, object[] a)
     {
-        if (name.StartsWith("set_") || name == "log") Trace.Add(name + " " + string.Join(" ", a.Select(Text)));
+        if (name == "log" || new[] { "set_", "play", "stop", "render_" }.Any(name.StartsWith)) Trace.Add(name + " " + string.Join(" ", a.Select(Show)));
         if (name.StartsWith("math_"))
         {
             double x = (double)a[0], y = a.Length > 1 ? (double)a[1] : 0;
@@ -72,6 +132,7 @@ public sealed class Scene
             case "button": return One((((string)a[0]).Length + frame) % 8);
             case "axis": return One(((string)a[0]).Length * 0.1f - frame * 0.01f);
         }
+        if ((Other(name, a) ?? Component(name, a)) is { } known) return known;
         int h = (int)a[0];
         var n = nodes[h];
         Vector3 v() => new((float)a[1], (float)a[2], (float)a[3]);
@@ -107,7 +168,7 @@ public sealed class Scene
     {
         var d = new List<string>(Trace);
         foreach (var (h, n) in nodes)
-            d.Add($"object {h}: {string.Join(" ", V(n.P).Concat(Q(n.R)).Concat(V(n.S)).Select(Text))} {n.Active}");
+            d.Add($"object {h}: {string.Join(" ", V(n.P).Concat(Q(n.R)).Concat(V(n.S)).Select(Show))} {n.Active}");
         return d;
     }
 }

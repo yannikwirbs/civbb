@@ -1,0 +1,8 @@
+{"scripts": [
+    {"class": "Assets", "object": 2, "fields": {
+        "red": {"asset": 1}, "blue": {"asset": 2}, "none": null, "materials": [{"asset": 1}, null, {"asset": 2}],
+        "ball": {"asset": 3}, "cube": {"asset": 4}, "picture": {"asset": 5}, "pictures": [{"asset": 5}, {"asset": 6}],
+        "click": {"asset": 7}, "bang": {"asset": 8}, "anything": {"asset": 1}, "scenery": {"object": 3},
+        "renderer": {"object": 2}, "filter": {"object": 2}, "source": {"object": 5}, "held": {"material": {"asset": 2}, "clip": null}
+    }}
+]}

@@ -68,6 +68,12 @@ sealed partial class Body
 
     void HostCall(IInvocationOperation i)
     {
+        if (i.TargetMethod.Name == "GetText")
+        {
+            foreach (var a in i.Arguments) Expr(a.Value);
+            f.Call(c.Runtime("Strings", "FromHost"));
+            return;
+        }
         if (i.TargetMethod.Name == "Send")
         {
             foreach (var a in i.Arguments) Expr(a.Value);
@@ -112,12 +118,21 @@ sealed partial class Body
         else f.Call(c.HostImport(import));
     }
 
-    // The script of type T on the same object, or null: a search of the instances, which are all known.
+    // Of a script type: the one on the same object, or null, by a search of the instances, which are all known.
+    // Of an engine type: the object, if it has such a component.
     void GetComponent(IInvocationOperation i)
     {
         var t = i.TargetMethod.TypeArguments[0];
-        if (!c.IsScript(t)) throw Fail(i, "GetComponent of an engine type");
+        int mask = c.KindMask(t);
+        if (!c.IsScript(t) && mask == 0 && !Compiler.IsTransform(t)) throw Fail(i, "GetComponent of an engine type");
         int of = Handle(i.Instance);
+        if (!c.IsScript(t))
+        {
+            f.Get(of);
+            if (mask == 0) return;
+            f.I32(mask); f.Call(c.HostImport("FindComponent"));
+            return;
+        }
         int found = f.Local(V.I32);
         f.I32(0); f.Set(found);
         for (int k = world.Count - 1; k >= 0; k--)
