@@ -35,6 +35,10 @@ struct Member {
     owners: BTreeSet<u32>,
     /// Scripts whose state it has yet to be told.
     states: BTreeSet<Script>,
+    /// Scripts whose state it was told since its last accepted one of them.
+    told: BTreeSet<Script>,
+    /// Those of `states` that only give its own word back to it.
+    echoes: BTreeSet<Script>,
     /// Whether it has yet to be told the master.
     master: bool,
     /// The last script whose state it was given: the next one is after it, so that none waits for ever.
@@ -77,6 +81,8 @@ impl World {
                 asked: false,
                 owners: BTreeSet::new(),
                 states: BTreeSet::new(),
+                told: BTreeSet::new(),
+                echoes: BTreeSet::new(),
                 master: false,
                 cursor: None,
             });
@@ -86,6 +92,8 @@ impl World {
         m.asked = true;
         m.owners = self.owners.keys().copied().collect();
         m.states = self.states.keys().copied().collect();
+        m.told.clear();
+        m.echoes.clear();
         m.master = true;
         true
     }
@@ -120,6 +128,8 @@ impl World {
             m.asked = false;
             m.owners.clear();
             m.states.clear();
+            m.told.clear();
+            m.echoes.clear();
             m.master = false;
         }
     }
@@ -166,11 +176,16 @@ impl World {
         self.used = used;
         self.states.insert(of, bytes);
         for m in self.members.iter_mut().filter(|m| m.asked) {
-            if m.player == from {
+            if m.player != from {
+                m.echoes.remove(&of);
+                m.states.insert(of);
+            } else if m.told.remove(&of) || m.echoes.contains(&of) {
+                // It may have taken the one it was told for the newest: its own comes back to it.
+                m.echoes.insert(of);
+                m.states.insert(of);
+            } else {
                 // Its word is the newer one.
                 m.states.remove(&of);
-            } else {
-                m.states.insert(of);
             }
         }
     }
@@ -244,6 +259,9 @@ impl World {
                 }
                 left = left.saturating_sub(state.cost());
                 news.states.push(state);
+                if !m.echoes.remove(&of) {
+                    m.told.insert(of);
+                }
             }
             m.states.remove(&of);
             m.cursor = Some(of);
@@ -291,6 +309,20 @@ mod tests {
 
     fn script(object: u32) -> Script {
         Script { object, script: 0 }
+    }
+
+    #[test]
+    fn ones_own_state_comes_back_once_after_another_was_told() {
+        let mut w = table(&[A, B]);
+        w.state(A, state(3, &[1]));
+        assert_eq!(w.take(B, usize::MAX).states, [state(3, &[1])]);
+        // B took the object and wrote before it heard that.
+        w.own(B, Owner { object: 3, player: B });
+        w.state(B, state(3, &[2]));
+        w.state(B, state(3, &[3]));
+        assert_eq!(w.take(B, usize::MAX).states, [state(3, &[3])]);
+        w.state(B, state(3, &[4]));
+        assert_eq!(w.take(B, usize::MAX).states, []);
     }
 
     fn state(object: u32, bytes: &[u8]) -> State {

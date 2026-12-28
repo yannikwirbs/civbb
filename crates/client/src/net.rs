@@ -150,6 +150,11 @@ impl Network {
         self.present
     }
 
+    /// The [`Link::numbering`] that `players` go by.
+    pub(crate) fn numbering(&self) -> u32 {
+        self.numbering
+    }
+
     /// Names the avatar the local player wears; the network thread sends it once joined and on every change.
     pub fn set_avatar(&self, avatar: AvatarId) {
         self.link.set_avatar(avatar);

@@ -143,19 +143,12 @@ impl Outbox {
         self.calls = 0;
     }
 
-    /// Gives `send` what may go at `now`, in order, until it takes one no more. `mine` says whether an object is the
-    /// local player's: the state of another's is dropped, unless it waits before the change of owner.
-    pub(super) fn drain(&mut self, now: Instant, mine: impl Fn(u32) -> bool, mut send: impl FnMut(&Request) -> bool) {
+    /// Gives `send` what may go at `now`, in order, until it takes one no more. The state of an object that is another's
+    /// by now goes too: the node drops it and tells this client the state it has.
+    pub(super) fn drain(&mut self, now: Instant, mut send: impl FnMut(&Request) -> bool) {
         while let Some(front) = self.queue.front() {
             let (budget, cost) = match front {
-                Request::State(state) => {
-                    let object = state.of.object;
-                    if !mine(object) && !self.queue.iter().any(|r| is_own(r, object)) {
-                        self.queue.pop_front();
-                        continue;
-                    }
-                    (&mut self.bytes, state.cost() as f64)
-                }
+                Request::State(state) => (&mut self.bytes, state.cost() as f64),
                 Request::Own(_) | Request::Call { .. } => (&mut self.requests, 1.0),
             };
             if !budget.has(cost, now) || !send(front) {
@@ -191,17 +184,13 @@ mod tests {
         Request::Own(Owner { object, player })
     }
 
-    /// Everything that goes at `now`, if all objects are this player's or none is.
-    fn drained(outbox: &mut Outbox, now: Instant, mine: bool) -> Vec<Request> {
+    /// Everything that goes at `now`.
+    fn drained(outbox: &mut Outbox, now: Instant) -> Vec<Request> {
         let mut sent = Vec::new();
-        outbox.drain(
-            now,
-            |_| mine,
-            |r| {
-                sent.push(r.clone());
-                true
-            },
-        );
+        outbox.drain(now, |r| {
+            sent.push(r.clone());
+            true
+        });
         sent
     }
 
@@ -211,8 +200,8 @@ mod tests {
         outbox.state(script(3), vec![1]);
         outbox.state(script(4), vec![2]);
         outbox.state(script(3), vec![3]);
-        assert_eq!(drained(&mut outbox, now, true), [state(3, &[3]), state(4, &[2])]);
-        assert_eq!(drained(&mut outbox, now, true), []);
+        assert_eq!(drained(&mut outbox, now), [state(3, &[3]), state(4, &[2])]);
+        assert_eq!(drained(&mut outbox, now), []);
     }
 
     #[test]
@@ -224,12 +213,12 @@ mod tests {
         outbox.own(3, BEN);
         outbox.own(3, ME);
         outbox.state(script(3), vec![2]);
-        assert_eq!(drained(&mut outbox, now, true), [own(3, ME), state(3, &[2])]);
+        assert_eq!(drained(&mut outbox, now), [own(3, ME), state(3, &[2])]);
         // A call for the owner goes to who it was then.
         outbox.own(3, BEN);
         outbox.call(script(3), To::Owner, "Ding".into());
         outbox.own(3, ME);
-        let sent = drained(&mut outbox, now, true);
+        let sent = drained(&mut outbox, now);
         assert_eq!((sent.len(), &sent[0], &sent[2]), (3, &own(3, BEN), &own(3, ME)));
         // However often it changes hands while nothing can be sent.
         for i in 0..100 {
@@ -237,18 +226,7 @@ mod tests {
             outbox.own(3, ME);
             outbox.state(script(3), vec![i]);
         }
-        assert_eq!(drained(&mut outbox, now, true), [own(3, ME), state(3, &[99])]);
-    }
-
-    #[test]
-    fn a_state_of_somebody_elses_object_is_not_sent() {
-        let (mut outbox, now) = (Outbox::default(), Instant::now());
-        outbox.state(script(3), vec![1]);
-        assert_eq!(drained(&mut outbox, now, false), []);
-        // Written before it was given away: that is still this player's word.
-        outbox.state(script(3), vec![1]);
-        outbox.own(3, BEN);
-        assert_eq!(drained(&mut outbox, now, false), [state(3, &[1]), own(3, BEN)]);
+        assert_eq!(drained(&mut outbox, now), [own(3, ME), state(3, &[99])]);
     }
 
     #[test]
@@ -259,19 +237,19 @@ mod tests {
             outbox.state(script(object), long.clone());
         }
         // 64 KiB at once, each state counted with 12 bytes more; then 16 KiB a second.
-        assert_eq!(drained(&mut outbox, now, true).len(), 7);
-        assert_eq!(drained(&mut outbox, now, true).len(), 0);
+        assert_eq!(drained(&mut outbox, now).len(), 7);
+        assert_eq!(drained(&mut outbox, now).len(), 0);
         let later = now + Duration::from_secs(2);
-        assert_eq!(drained(&mut outbox, later, true).len(), 4);
+        assert_eq!(drained(&mut outbox, later).len(), 4);
         outbox.clear();
         for _ in 0..100 {
             outbox.call(script(3), To::Others, "Ding".into());
         }
         // What waits longer than it takes to fill gives no more.
         let later = now + Duration::from_secs(1000);
-        assert_eq!(drained(&mut outbox, later, true).len(), 50);
+        assert_eq!(drained(&mut outbox, later).len(), 50);
         let later = later + Duration::from_secs(1);
-        assert_eq!(drained(&mut outbox, later, true).len(), 25);
+        assert_eq!(drained(&mut outbox, later).len(), 25);
     }
 
     #[test]
@@ -284,7 +262,7 @@ mod tests {
         assert!(outbox.said);
         let mut sent = Vec::new();
         for _ in 0..20 {
-            sent.extend(drained(&mut outbox, now, true));
+            sent.extend(drained(&mut outbox, now));
             now += Duration::from_secs(1);
         }
         assert_eq!(sent.len(), CALLS);
@@ -296,7 +274,7 @@ mod tests {
         assert_eq!((&sent[0], &sent[255]), (&call("Ding0"), &call("Ding255")));
         // There is room again.
         outbox.call(script(3), To::Owner, "Dong".into());
-        assert_eq!(drained(&mut outbox, now, true), [call("Dong")]);
+        assert_eq!(drained(&mut outbox, now), [call("Dong")]);
     }
 
     #[test]
@@ -305,12 +283,12 @@ mod tests {
         outbox.own(3, ME);
         outbox.state(script(3), vec![1]);
         for _ in 0..100 {
-            outbox.drain(now, |_| true, |_| false);
+            outbox.drain(now, |_| false);
         }
         assert_eq!(outbox.owners().count(), 1);
-        assert_eq!(drained(&mut outbox, now, true), [own(3, ME), state(3, &[1])]);
+        assert_eq!(drained(&mut outbox, now), [own(3, ME), state(3, &[1])]);
         outbox.own(3, ME);
         outbox.clear();
-        assert_eq!(drained(&mut outbox, now, true), []);
+        assert_eq!(drained(&mut outbox, now), []);
     }
 }

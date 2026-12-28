@@ -489,7 +489,7 @@ impl Scripts {
             return;
         };
         self.since_load += delta;
-        let mut frame = Frame {
+        let frame = Frame {
             delta,
             since_load: self.since_load,
             input: controls.map(Controls::take).unwrap_or_default(),
@@ -497,9 +497,12 @@ impl Scripts {
             players,
             ..Frame::default()
         };
-        let (shared, fresh) = net.map_or((false, false), |net| self.wire.arrive(net, &mut frame));
+        let turn = match net {
+            Some(net) => self.wire.arrive(net, frame),
+            None => Turn::alone(frame),
+        };
         // A thread that is gone shows as a closed channel of answers.
-        self.waiting = frames.send(Turn { frame, shared, fresh }).is_ok();
+        self.waiting = frames.send(turn).is_ok();
     }
 }
 

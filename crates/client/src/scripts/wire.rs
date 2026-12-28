@@ -8,7 +8,7 @@ use civbb_protocol::script::{SOMEBODY, Script};
 use civbb_script_host::{Frame, Synced};
 
 use super::outbox::Outbox;
-use super::send::Outgoing;
+use super::send::{Outgoing, Turn};
 use crate::net::{Network, Status};
 
 /// What lives across frames between the scripts and the node.
@@ -19,8 +19,9 @@ pub(super) struct Wire {
     objects: BTreeMap<u32, u32>,
     named: bool,
     outbox: Outbox,
-    /// The local player's id at the last join.
+    /// The local player's id at the last join, and the [`Link::numbering`](crate::net::Link::numbering) of then.
     you: Option<PlayerId>,
+    numbering: u32,
     /// The frame the scripts have was made under another id.
     stale: bool,
     /// Objects given away while nothing was shared.
@@ -42,6 +43,7 @@ impl Wire {
             named: false,
             outbox: Outbox::default(),
             you: None,
+            numbering: 0,
             stale: false,
             alone: BTreeSet::new(),
             unknown: BTreeSet::new(),
@@ -63,17 +65,20 @@ impl Wire {
         if self.shares() && !std::mem::replace(&mut self.named, true) {
             net.share(self.module);
         }
-        if let Status::Joined(you) = net.status
-            && self.you.replace(you).is_some_and(|before| before != you)
-        {
-            self.outbox.clear();
-            self.stale = true;
+        if let Status::Joined(you) = net.status {
+            let before = self.you.replace(you);
+            // A node that started anew numbers its players anew.
+            let numbering = std::mem::replace(&mut self.numbering, net.numbering());
+            if before.is_some_and(|before| before != you || numbering != self.numbering) {
+                self.outbox.clear();
+                self.stale = true;
+            }
         }
     }
 
-    /// Puts what the node says into `frame`, which goes out; whether the scripts are shared and the node has answered
-    /// anew.
-    pub(super) fn arrive(&mut self, net: &mut Network, frame: &mut Frame) -> (bool, bool) {
+    /// Puts what the node says into `frame`, which goes out in the turn this returns.
+    pub(super) fn arrive(&mut self, net: &mut Network, mut frame: Frame) -> Turn {
+        let mut ours = BTreeSet::new();
         self.stale = false;
         let shared = !matches!(net.status, Status::Ended(_)) && net.shared.answer().is_some_and(|a| a.shared);
         if shared && net.shared.fresh() {
@@ -84,9 +89,15 @@ impl Wire {
         }
         let news = net.shared.take();
         if !shared {
-            return (false, false);
+            return Turn {
+                frame,
+                shared,
+                fresh: false,
+                ours,
+            };
         }
-        let there = |player: PlayerId| frame.players.iter().any(|p| p.number == number(player));
+        let players = &frame.players;
+        let there = |player: PlayerId| players.iter().any(|p| p.number == number(player));
         if news.fresh {
             for object in std::mem::take(&mut self.alone) {
                 if !news.owners.iter().any(|&(named, _)| named == object) {
@@ -117,12 +128,21 @@ impl Wire {
                 owner => owner.is_some(),
             }
         });
-        let ours = |of: Script| self.objects.get(&of.script) == Some(&of.object);
-        let states = news.states.into_iter().filter(|s| ours(s.of));
-        frame.states.extend(states.map(|s| (s.of.script, s.bytes)));
-        let calls = news.calls.into_iter().filter(|(of, _)| ours(*of));
+        let known = |of: Script| self.objects.get(&of.script) == Some(&of.object);
+        for state in news.states.into_iter().filter(|s| known(s.of)) {
+            if self.you.is_some() && net.shared.owner(state.of.object) == self.you {
+                ours.insert(state.of.script);
+            }
+            frame.states.push((state.of.script, state.bytes));
+        }
+        let calls = news.calls.into_iter().filter(|(of, _)| known(*of));
         frame.received.extend(calls.map(|(of, name)| (of.script, name)));
-        (true, news.fresh)
+        Turn {
+            frame,
+            shared,
+            fresh: news.fresh,
+            ours,
+        }
     }
 
     /// Takes what a frame of the scripts had for the others.
@@ -158,19 +178,84 @@ impl Wire {
 
     /// Sends what may go now. Nothing while the line is lost, or before the node's new table has been taken.
     pub(super) fn send(&mut self, net: &Network) {
-        let Status::Joined(you) = net.status else { return };
+        if !matches!(net.status, Status::Joined(_)) {
+            return;
+        }
         if !net.shared.answer().is_some_and(|a| a.shared) || net.shared.fresh() {
             return;
         }
-        self.outbox.drain(
-            Instant::now(),
-            |object| net.shared.owner(object) == Some(you),
-            |request| net.script(request.clone()),
-        );
+        self.outbox.drain(Instant::now(), |request| net.script(request.clone()));
     }
 
     /// The scripts are stopped for good.
     pub(super) fn stop(&mut self) {
         self.outbox.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use civbb_protocol::InstanceId;
+    use civbb_script_host::Player;
+
+    use super::*;
+    use crate::net::shared::Answer;
+    use crate::net::{Connect, Link};
+
+    /// A connection to nobody, which this test speaks for.
+    fn network(you: u16) -> Network {
+        let (certificate, _) = civbb_node::dev::server_config(None).expect("a certificate");
+        let link = Link::connect(Connect {
+            addr: "127.0.0.1:9".parse().expect("address"),
+            certificate: certificate.as_ref().to_vec(),
+            place: InstanceId(1).into(),
+        });
+        let mut net = Network::new(link.expect("network thread"));
+        net.status = Status::Joined(PlayerId(you));
+        net
+    }
+
+    fn given(object: u32, shared: bool) -> Outgoing {
+        Outgoing {
+            owners: vec![(object, 1)],
+            shared,
+            ..Outgoing::default()
+        }
+    }
+
+    #[test]
+    fn what_was_given_away_alone_is_the_masters_again_with_the_answer() {
+        let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
+        wire.look(&net);
+        wire.leave(given(3, false), &mut net);
+        net.shared.world(Answer {
+            shared: true,
+            master: PlayerId(0),
+        });
+        let frame = Frame {
+            players: vec![Player {
+                number: 1,
+                local: true,
+                ..Player::default()
+            }],
+            ..Frame::default()
+        };
+        let turn = wire.arrive(&mut net, frame);
+        assert!(turn.shared && turn.fresh);
+        assert_eq!(turn.frame.owners, [(3, 0)]);
+    }
+
+    #[test]
+    fn another_id_after_a_rejoin_forgets_what_waits() {
+        let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
+        wire.look(&net);
+        wire.leave(given(3, true), &mut net);
+        assert_eq!(wire.outbox.owners().count(), 1);
+        net.status = Status::Joined(PlayerId(5));
+        wire.look(&net);
+        assert_eq!(wire.outbox.owners().count(), 0);
+        // Nor does the frame made under the old id count.
+        wire.leave(given(4, true), &mut net);
+        assert_eq!(wire.outbox.owners().count(), 0);
     }
 }

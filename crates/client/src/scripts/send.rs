@@ -18,6 +18,20 @@ pub(super) struct Turn {
     pub(super) shared: bool,
     /// The node has answered on a new connection.
     pub(super) fresh: bool,
+    /// Scripts with a state in `frame` whose object the node says is the player's.
+    pub(super) ours: BTreeSet<u32>,
+}
+
+impl Turn {
+    /// A frame without a node.
+    pub(super) fn alone(frame: Frame) -> Self {
+        Self {
+            frame,
+            shared: false,
+            fresh: false,
+            ours: BTreeSet::new(),
+        }
+    }
 }
 
 /// What one frame of the scripts has for the others.
@@ -74,38 +88,30 @@ impl Sending {
             mut frame,
             shared,
             fresh,
+            ours,
         } = turn;
         let (own, delta) = (local(&frame), frame.delta);
         let mut out = Outgoing {
             shared,
             ..Outgoing::default()
         };
-        self.keep_ours(actor, &mut frame, own, &mut out);
+        self.keep_ours(&mut frame, &ours, &mut out);
         actor.update(frame);
         self.gather(actor, own, delta, shared, fresh, &mut out);
         out
     }
 
-    /// Takes out of `frame` the states of objects that stay the player's and whose script it has sent: it has the newer
-    /// word, which is sent again if the node's differs.
-    fn keep_ours(&mut self, actor: &Actor, frame: &mut Frame, own: u32, out: &mut Outgoing) {
-        if frame.states.is_empty() {
-            return;
-        }
-        let master = frame.players.iter().find(|p| p.master).map_or(0, |p| p.number);
-        let owners = &frame.owners;
+    /// Takes out of `frame` the states of the player's objects, `ours`, whose script it has sent: it has the newer
+    /// word, which is sent again if the node's differs. Any other state replaces what was sent.
+    fn keep_ours(&mut self, frame: &mut Frame, ours: &BTreeSet<u32>, out: &mut Outgoing) {
         frame.states.retain(|(script, bytes)| {
+            if !ours.contains(script) {
+                self.kept.remove(script);
+                return true;
+            }
             let (Some(of), Some(kept)) = (self.of(*script), self.kept.get(script)) else {
                 return true;
             };
-            let owner = match owners.iter().rfind(|(object, _)| *object == of.object) {
-                Some(&(_, 0)) => master,
-                Some(&(_, number)) => number,
-                None => actor.owner(of.object),
-            };
-            if owner != own {
-                return true;
-            }
             if kept != bytes {
                 out.states.push((of, kept.clone()));
             }
@@ -216,11 +222,11 @@ mod tests {
             frame,
             shared: true,
             fresh,
+            ours: BTreeSet::new(),
         }
     }
 
-    #[test]
-    fn equal_bytes_are_not_sent_again_but_are_after_a_new_answer() {
+    fn started() -> (Actor, Sending) {
         let limits = Limits {
             start_time: Duration::from_secs(60),
             update_time: Duration::from_secs(60),
@@ -237,8 +243,13 @@ mod tests {
         let scene = Scene::new(vec![object]).expect("a scene");
         let mut actor = Actor::new(&host, &loaded, scene, 0).expect("an actor");
         actor.start(turn(&[], false).frame);
-        let mut sending = Sending::new(&actor.scripts());
+        let sending = Sending::new(&actor.scripts());
+        (actor, sending)
+    }
 
+    #[test]
+    fn equal_bytes_are_not_sent_again_but_are_after_a_new_answer() {
+        let (mut actor, mut sending) = started();
         let first = sending.run(&mut actor, turn(&[Event::Interact], false));
         let [(of, bytes)] = &first.states[..] else {
             panic!("{first:?}");
@@ -252,6 +263,47 @@ mod tests {
         // The node's older word is not loaded over it, and it is told the newer one.
         let mut old = turn(&[], false);
         old.frame.states = vec![(0, vec![0; bytes.len()])];
+        old.ours = BTreeSet::from([0]);
         assert_eq!(sending.run(&mut actor, old).states, [(*of, bytes.clone())]);
+
+        // The object is another's and its word is loaded; the object comes back, and the node gives the own word back.
+        let (older, newer) = two_states(&mut actor, &mut sending);
+        let mut lost = turn(&[], false);
+        lost.frame.players.push(Player {
+            number: 2,
+            ..Player::default()
+        });
+        let mut back = turn(&[], false);
+        back.frame.players = lost.frame.players.clone();
+        lost.frame.owners = vec![(0, 2)];
+        lost.frame.states = vec![(0, older.clone())];
+        assert_eq!(sending.run(&mut actor, lost).states, []);
+        assert_eq!(actor.save(0), Some(older));
+        back.frame.owners = vec![(0, 1)];
+        back.frame.states = vec![(0, newer.clone())];
+        back.ours = BTreeSet::from([0]);
+        sending.run(&mut actor, back);
+        assert_eq!(actor.save(0), Some(newer));
+    }
+
+    /// Two states one after the other, the second one the script's now.
+    fn two_states(actor: &mut Actor, sending: &mut Sending) -> (Vec<u8>, Vec<u8>) {
+        let [older, newer] = [(); 2].map(|()| {
+            sending.run(actor, turn(&[Event::Interact], false));
+            actor.save(0).expect("a state")
+        });
+        assert_ne!(older, newer);
+        (older, newer)
+    }
+
+    #[test]
+    fn a_master_loads_the_state_of_an_owner_it_is_not_told_of_yet() {
+        let (mut actor, mut sending) = started();
+        let (older, _) = two_states(&mut actor, &mut sending);
+        // The scripts take the object for the master's; the node does not say it is this player's.
+        let mut theirs = turn(&[], false);
+        theirs.frame.states = vec![(0, older.clone())];
+        assert_eq!(sending.run(&mut actor, theirs).states, []);
+        assert_eq!(actor.save(0), Some(older));
     }
 }

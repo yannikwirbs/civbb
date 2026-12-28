@@ -92,7 +92,7 @@ impl Shared {
     }
 
     /// Joined on a new connection: the node tells everything anew.
-    pub(super) fn join(&mut self) {
+    pub(crate) fn join(&mut self) {
         let mut changed = std::mem::take(&mut self.changed);
         changed.extend(self.owners.keys());
         *self = Shared {
@@ -101,7 +101,7 @@ impl Shared {
         };
     }
 
-    pub(super) fn world(&mut self, now: Answer) {
+    pub(crate) fn world(&mut self, now: Answer) {
         match self.answer.replace(now) {
             None => self.fresh = true,
             // A master ends by leaving the world: what it was named as the owner of goes to the next. Of a master who is

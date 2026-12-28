@@ -1048,6 +1048,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   The master is the node's; without its answer within 5 s the scripts run alone. `Scripts::lines`/`press` for tests
   (`tests/shared_scripts.rs`). A call can reach others before the state sent before it (calls at once, states by 50 ms
   ticks); what was sent into a dead line before the loss showed may be lost, an ownership taken then included.
+  A client whose scripts have stopped stays a member: as master its continuous objects freeze until somebody takes them.
+  The node gives a member its own state back once if it had told it another in between.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
   Its `scripts.assets`/`objects` (ADR 0294) come from the GLB's `X_scripts` (`gltf_import/scripts.rs`); compiler stages keep
   the listed materials, textures and skinned meshes' blend shapes as they are (`tests/world_scripts.rs`).
