@@ -1,0 +1,69 @@
+using UnityEngine; using UdonSharp; using System;
+`interface I { } //! interface
+`delegate void D(); //! delegate
+`class Plain { } //! class that is not a script
+`class Derived : B { } //! inheritance
+`struct Empty { } //! struct without fields
+public class B : UdonSharpBehaviour { public int n; }
+public class A : UdonSharpBehaviour
+{
+    `static int shared; //! static field
+    `int Property { get; set; } //! property
+    `int this[int i] { get { return i; } } //! indexer
+    `event Action Happened; //! event
+    `Exception wrong; //! type System.Exception
+    `double exact; //! double
+    `decimal money; //! decimal
+    `object any; //! type object
+    int f; B b; Transform t; A[] many;
+    `A() { } //! constructor of a script
+    `void Interact() { } //! event Interact
+    void Generic`<T>() { } //! generics
+    `ref int Ref() { return ref f; } //! ref return
+    int Two(int a, int b) { return a - b; }
+    void Statements(int[] a)
+    {
+        `switch (f) { default: break; } //! switch
+        `foreach (int x in a) f++; //! foreach
+        `goto end; //! goto
+        `end: f++; //! label
+        `try { f++; } finally { f--; } //! try
+        `throw null; //! throw
+    }
+    void Statements2(int[] a)
+    {
+        `lock (a) { } //! lock
+        `checked { f++; } //! checked
+        `int Local() { return 1; } //! local function
+        f = Local();
+        `ref int r = ref f; //! ref local
+        int`[,] grid = null; //! multi-dimensional array
+    }
+    void Expressions(int[] a, string s, float x)
+    {
+        f = `f switch { _ => 1 }; //! switch
+        s = `$"{f}"; //! string interpolation
+        s = `s?.ToString(); //! ?.
+        s = `s ?? "x"; //! ??
+        `s ??= "x"; //! ??=
+        bool c = `b is B; //! is
+        b = `b as B; //! as
+        `int? maybe = null; //! nullable
+        f = Two(`(1, 2).Item1, 3); //! tuple
+        f = `Two(b: 1, a: 2); //! named arguments out of order
+        b = `new B(); //! new of a script class
+        Vector3 v = `new Vector3 { x = 1f }; //! object initializer
+        s = "a" + `x; //! float to text
+        s = "a" + `v; //! boxing
+        s = "a" + `KeyCode.A.ToString(); //! enum to text
+        s = `x.ToString(); //! float to text
+        s = `string.Format("a"); //! string.Format
+        s = `s.Trim(); //! string.Trim
+        f = `a.GetHashCode(); //! object.GetHashCode
+        c = `t.Equals(t); //! Object.Equals
+        c = `t == gameObject; //! comparing Transform with GameObject
+        c = `b == t; //! comparing B with Transform
+        t = `GetComponent<Transform>(); //! GetComponent of an engine type
+        f = a[`^1]; //! index or range
+    }
+}

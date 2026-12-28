@@ -8,7 +8,7 @@ sealed record Instance(INamedTypeSymbol Class, int Object, Dictionary<string, Js
 
 static class World
 {
-    public static CompileError Fail(string path, string what) => new($"{path}(1,1): error: {what}");
+    public static CompileError Fail(string path, string what) => new(path, 1, 1, what);
 
     public static List<Instance> Read(string path, string json, List<INamedTypeSymbol> scripts)
     {

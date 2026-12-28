@@ -1,0 +1,66 @@
+// A compiled module in Wasmtime, its imports made from api.txt and answered by a scene.
+using System.Runtime.InteropServices;
+using Wasmtime;
+
+namespace Civbb.ScriptCompiler.Tests;
+
+sealed class ModuleRun : IDisposable
+{
+    const ulong Fuel = 2_000_000_000; // per call: ends an endless loop
+
+    static readonly Engine Engine = new(new Config().WithFuelConsumption(true));
+
+    // name -> parameters and results, as api.txt has them
+    public static readonly Dictionary<string, (ValueKind[] P, ValueKind[] R)> Api = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "api.txt"))
+        .Where(l => l.Length > 0).ToDictionary(l => l[..l.IndexOf('(')], l =>
+        {
+            var parts = l[l.IndexOf('(')..].Split(" -> ");
+            return (Kinds(parts[0]), Kinds(parts[1]));
+        });
+
+    static ValueKind[] Kinds(string s) => s.Trim('(', ')').Split(", ", StringSplitOptions.RemoveEmptyEntries)
+        .Select(t => t switch { "i32" => ValueKind.Int32, "i64" => ValueKind.Int64, "f32" => ValueKind.Float32, "f64" => ValueKind.Float64, _ => throw new FormatException(t) }).ToArray();
+
+    readonly Store store = new(Engine);
+    readonly Module module;
+    public readonly Instance Instance;
+    public readonly Scene Scene = new();
+    public Memory Memory => Instance.GetMemory("memory");
+
+    public static Module Load(byte[] wasm)
+    {
+        var error = Module.Validate(Engine, wasm);
+        if (error != null) throw new InvalidOperationException("not a valid module: " + error);
+        return Module.FromBytes(Engine, "world", wasm);
+    }
+
+    public ModuleRun(byte[] wasm)
+    {
+        module = Load(wasm);
+        using var linker = new Linker(Engine);
+        foreach (var (name, (p, r)) in Api)
+            linker.DefineFunction("civbb:world@0", name, (Caller caller, ReadOnlySpan<ValueBox> a, Span<ValueBox> results) =>
+            {
+                var args = new object[p.Length];
+                for (int i = 0; i < p.Length; i++) args[i] = Unbox(a[i], p[i]);
+                if (name is "log" or "button" or "axis")
+                    args = new object[] { new string(MemoryMarshal.Cast<byte, char>(caller.GetMemory("memory").GetSpan((int)args[0], (int)args[1] * 2))) };
+                var got = Scene.Call(name, args);
+                for (int i = 0; i < r.Length; i++) results[i] = Box(got[i]);
+            }, p, r);
+        store.Fuel = Fuel;
+        Instance = linker.Instantiate(store, module);
+    }
+
+    static object Unbox(ValueBox v, ValueKind k) => k switch
+    {
+        ValueKind.Int32 => (object)v.AsInt32(), ValueKind.Int64 => v.AsInt64(), ValueKind.Float32 => v.AsSingle(), _ => v.AsDouble()
+    };
+    public static ValueBox Box(object o) => o switch { int i => i, long l => l, float f => f, double d => d, _ => throw new InvalidCastException() };
+
+    public object Invoke(string name, params ValueBox[] a) { store.Fuel = Fuel; return Instance.GetFunction(name).Invoke(a); }
+    public void Start() => Invoke("start");
+    public void Update() { Scene.NextFrame(); Invoke("update"); }
+
+    public void Dispose() { store.Dispose(); module.Dispose(); }
+}

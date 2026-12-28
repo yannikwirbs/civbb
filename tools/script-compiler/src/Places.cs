@@ -248,7 +248,18 @@ sealed partial class Body
         if (a.DimensionSizes.Length != 1 || a.Type is not IArrayTypeSymbol at) throw Fail(a, "multi-dimensional array");
         int size = c.Types.Size(at.ElementType);
         int p = f.Local(V.I32);
-        NewArray(at, () => Expr(a.DimensionSizes[0]));
+        NewArray(at, () =>
+        {
+            var length = a.DimensionSizes[0];
+            Expr(length);
+            if (c.Types.Of(length.Type)[0].T != V.I64) return;
+            // what does not fit an int is too large: -1 is that too
+            int wide = f.Local(V.I64);
+            f.Set(wide);
+            f.Get(wide); f.Op(0xA7); f.I32(-1);
+            f.Get(wide); f.I64(int.MaxValue); f.Op(0x58);
+            f.Op(0x1B);
+        });
         f.Set(p);
         if (a.Initializer != null)
             for (int i = 0; i < a.Initializer.ElementValues.Length; i++)

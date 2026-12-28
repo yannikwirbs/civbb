@@ -11,6 +11,8 @@
     <RootNamespace>Civbb.ScriptCompiler</RootNamespace>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <RollForward>Major</RollForward>
+    <!-- Roslyn's own dependencies say so of net6.0; they run on it. -->
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="library/**;tests/**" />

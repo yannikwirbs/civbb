@@ -13,7 +13,7 @@ sealed partial class Body
     // Pushes the address of instance i.
     void Instance(int i) { f.I32(Root(i)); f.Load32(); }
 
-    public void Start(Dictionary<INamedTypeSymbol, (int type, int size)> layouts)
+    public void Start(Dictionary<INamedTypeSymbol, (int type, int size)> layouts, Action<Action> guard)
     {
         for (int i = 0; i < world.Count; i++)
         {
@@ -32,19 +32,24 @@ sealed partial class Body
             foreach (var field in fields)
             {
                 if (field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax { Initializer: { } init }) continue;
-                if (c.Model(init).GetOperation(init) is not IFieldInitializerOperation fi) throw new CompileError(Errors.At(init.GetLocation(), "initializer not bound"));
-                var place = new MemPlace(this, field.Type, self, c.FieldOffset(field));
-                place.BeginStore();
-                Expr(fi.Value);
-                place.EndStore();
+                guard(() =>
+                {
+                    if (c.Model(init).GetOperation(init) is not IFieldInitializerOperation fi) throw CompileError.At(init.GetLocation(), "initializer not bound");
+                    var place = new MemPlace(this, field.Type, self, c.FieldOffset(field));
+                    place.BeginStore();
+                    Expr(fi.Value);
+                    place.EndStore();
+                });
             }
+            var script = world[i].Class.Name;
             foreach (var (name, value) in world[i].Fields.OrderBy(p => p.Key, StringComparer.Ordinal))
-            {
-                var field = fields.FirstOrDefault(x => x.Name == name);
-                if (field == null || !ScriptCompiler.World.Serialized(field))
-                    throw ScriptCompiler.World.Fail(worldPath, $"{world[i].Class.Name} has no inspector field {name}");
-                Value(field.Type, self, c.FieldOffset(field), value, world[i].Class.Name + "." + name);
-            }
+                guard(() =>
+                {
+                    var field = fields.FirstOrDefault(x => x.Name == name);
+                    if (field == null || !ScriptCompiler.World.Serialized(field))
+                        throw ScriptCompiler.World.Fail(worldPath, $"{script} has no inspector field {name}");
+                    Value(field.Type, self, c.FieldOffset(field), value, script + "." + name);
+                });
             // an array in the inspector is never null
             foreach (var field in fields.Where(x => x.Type is IArrayTypeSymbol && ScriptCompiler.World.Serialized(x)))
             {

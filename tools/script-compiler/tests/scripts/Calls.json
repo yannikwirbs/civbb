@@ -1,0 +1,4 @@
+{"scripts": [
+  {"class": "Caller", "object": 1, "fields": {"counter": {"script": 1}, "missing": null, "thing": {"object": 2}, "other": {"object": 1}}},
+  {"class": "Counter", "object": 2, "fields": {"count": 11}},
+  {"class": "Counter", "object": 3}]}

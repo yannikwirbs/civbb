@@ -20,7 +20,7 @@ sealed partial class Body
     string worldPath => c.WorldPath;
 
     static CompileError Fail(IOperation op, string what) =>
-        new(Errors.At(op.Syntax.GetLocation(), $"not supported: {what} `{op.Syntax.ToString().Split('\n')[0].Trim()}`"));
+        CompileError.At(op.Syntax.GetLocation(), $"not supported: {what} `{op.Syntax.ToString().Split('\n')[0].Trim()}`");
 
     int[] Temps(IEnumerable<byte> types) => types.Select(t => f.Local(t)).ToArray();
     void Gets(int[] l) { foreach (var i in l) f.Get(i); }
@@ -50,20 +50,11 @@ sealed partial class Body
         f.Call(c.Runtime("Trapper", "At"));
     }
 
-    // The i32 on the stack is not 0 (else: trap) and stays there.
-    void NotZero(IOperation at, string what)
-    {
-        int t = f.Local(V.I32);
-        f.Tee(t);
-        f.Op(0x45);
-        Open(0x04);
-        Trap(at, what);
-        End();
-        f.Get(t);
-    }
+    public static bool WritesThis(Compiler c, IMethodSymbol m) => WritesThis(c, m, new(SymbolEqualityComparer.Default));
 
-    public static bool WritesThis(Compiler c, IMethodSymbol m)
+    static bool WritesThis(Compiler c, IMethodSymbol m, HashSet<ISymbol> seen)
     {
+        if (!seen.Add(m)) return false; // looked at further up
         var n = m.DeclaringSyntaxReferences[0].GetSyntax();
         var op = c.Model(n).GetOperation(n);
         static bool Rooted(IOperation o) => o is IInstanceReferenceOperation || o is IFieldReferenceOperation { Instance: { } i } && Rooted(i);
@@ -73,7 +64,7 @@ sealed partial class Body
             || o is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } r && Rooted(r.Value)
             // a call of another method of the struct may write too
             || o is IInvocationOperation { Instance: { } i } call && Types.IsStruct(call.TargetMethod.ContainingType) && Rooted(i)
-                && !SymbolEqualityComparer.Default.Equals(call.TargetMethod, m) && c.IsCompiled(call.TargetMethod) && WritesThis(c, call.TargetMethod));
+                && c.IsCompiled(call.TargetMethod) && WritesThis(c, call.TargetMethod, seen));
     }
 
     public void Emit()
@@ -95,7 +86,7 @@ sealed partial class Body
                 if (k.Initializer != null) throw Fail(k.Initializer, "constructor chaining");
                 Stmt(k.BlockBody ?? k.ExpressionBody); break;
             case IBlockOperation b: Stmt(b); break;
-            default: throw new CompileError(Errors.At(syntax.GetLocation(), "not supported: a method body of this form"));
+            default: throw CompileError.At(syntax.GetLocation(), "not supported: a method body of this form");
         }
         if (ctor) Gets(self);
         else if (s.ReturnsVoid) CopyOuts();
@@ -105,7 +96,7 @@ sealed partial class Body
     void CopyOuts()
     {
         if (m.ThisByRef) Gets(self);
-        if (m.Symbol != null) foreach (var p in m.CopyOut) Gets(vars[p]);
+        foreach (var p in m.CopyOut) Gets(vars[p]);
     }
 
     void Stmt(IOperation op)
@@ -147,7 +138,7 @@ sealed partial class Body
             case IReturnOperation r:
                 if (r.Kind != OperationKind.Return) throw Fail(r, "yield");
                 if (r.ReturnedValue != null) Expr(r.ReturnedValue);
-                CopyOuts();
+                if (m.Symbol.MethodKind == MethodKind.Constructor) Gets(self); else CopyOuts();
                 f.Op(0x0F);
                 break;
             default: throw Fail(op, "statement " + op.Kind);

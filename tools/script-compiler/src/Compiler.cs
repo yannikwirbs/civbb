@@ -7,9 +7,20 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace Civbb.ScriptCompiler;
 
+// An error with its place, found while a function is emitted: the rest of that function is not looked at.
 sealed class CompileError : Exception
 {
-    public CompileError(string message) : base(message) { }
+    public readonly string File;
+    public readonly int Line, Column;
+    public CompileError(string file, int line, int column, string what) : base($"{file}({line},{column}): error: {what}")
+    {
+        (File, Line, Column) = (file, line, column);
+    }
+    public static CompileError At(Location at, string what)
+    {
+        var s = at.GetLineSpan();
+        return new(s.Path ?? "", s.StartLinePosition.Line + 1, s.StartLinePosition.Character + 1, what);
+    }
 }
 
 // Wasm is null when there are errors. Exports: the pure library's functions, when they were asked for.
@@ -43,7 +54,7 @@ public sealed partial class Compiler
     internal List<Instance> World;
     internal string WorldPath;
 
-    // The library's pure part as source, for whoever wants to compile the same with .NET.
+    // The library's sources, for whoever wants to compile the same with .NET.
     public static IEnumerable<(string Path, string Text)> Library()
     {
         var a = typeof(Compiler).Assembly;
@@ -71,7 +82,7 @@ public sealed partial class Compiler
             foreach (var f in c.funcs.Where(f => !f.Imported)) Optimize.Run(f);
             return new Output(Wasm.Write(c.funcs, c.exports, c.Memory.Finish()), Array.Empty<string>(), pure);
         }
-        catch (CompileError e) { return new Output(null, new[] { e.Message }, Array.Empty<string>()); }
+        catch (CompileError e) { return new Output(null, new[] { e.Message }, Array.Empty<string>()); } // of world.json
     }
 
     void Load(IEnumerable<(string Path, string Text)> scripts)
@@ -189,10 +200,10 @@ public sealed partial class Compiler
 
     internal int ArrayType(ITypeSymbol element) => Memory.TypeEntry(Types.Size(element), 0, Types.Refs(element).ToList());
 
-    void Guard(Errors errors, Action a)
+    static void Guard(Errors errors, Action a)
     {
         try { a(); }
-        catch (CompileError e) { errors.Add(e.Message); }
+        catch (CompileError e) { errors.Add(e); }
     }
 
     List<string> Emit(string worldPath, string worldJson, bool exportPure, Errors errors)
@@ -212,7 +223,7 @@ public sealed partial class Compiler
         var update = NewFunc("update", Array.Empty<byte>(), Array.Empty<byte>());
         exports.Add(("start", start));
         exports.Add(("update", update));
-        Guard(errors, () => new Body(this, new Method { Func = start }).Start(layouts));
+        Guard(errors, () => new Body(this, new Method { Func = start }).Start(layouts, a => Guard(errors, a)));
         Guard(errors, () => new Body(this, new Method { Func = update }).Update());
 
         var pure = new List<string>();
@@ -248,19 +259,8 @@ sealed class Errors
     readonly Dictionary<string, (string file, int line, int col)> all = new(StringComparer.Ordinal);
     public int Count => all.Count;
 
-    public static string At(Location at, string what)
-    {
-        var s = at.GetLineSpan();
-        return $"{s.Path}({s.StartLinePosition.Line + 1},{s.StartLinePosition.Character + 1}): error: {what}";
-    }
-
-    public void Add(Location at, string what)
-    {
-        var s = at.GetLineSpan();
-        all[At(at, what)] = (s.Path ?? "", s.StartLinePosition.Line, s.StartLinePosition.Character);
-    }
-
-    public void Add(string formatted) => all[formatted] = ("", 0, 0);
+    public void Add(Location at, string what) => Add(CompileError.At(at, what));
+    public void Add(CompileError e) => all[e.Message] = (e.File, e.Line, e.Column);
 
     public List<string> Sorted() => all.OrderBy(e => e.Value.file, StringComparer.Ordinal).ThenBy(e => e.Value.line)
         .ThenBy(e => e.Value.col).ThenBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key).ToList();

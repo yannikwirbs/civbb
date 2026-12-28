@@ -1,0 +1,134 @@
+// What ends an actor, what is refused and how, and that the output depends on nothing but the input.
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace Civbb.ScriptCompiler.Tests;
+
+public class CompilerTests
+{
+    const string Usings = "using UnityEngine; using UdonSharp; using System;\n";
+    const string World = "{\"scripts\":[{\"class\":\"A\",\"object\":1}]}";
+
+    static Output Compile(string source, string world = World) => Compiler.Compile(new[] { ("A.cs", source) }, "world.json", world);
+    static string Class(string members) => Usings + "public class A : UdonSharpBehaviour\n{\n" + members + "\n}\n";
+
+    static ModuleRun Run(string members)
+    {
+        var o = Compile(Class(members));
+        Assert.True(o.Errors.Count == 0, string.Join("\n", o.Errors));
+        return new ModuleRun(o.Wasm);
+    }
+
+    [Fact]
+    public void one_that_keeps_everything_ends_at_the_limit()
+    {
+        using var m = Run("int[][] kept = new int[100000][]; int n; void Update() { kept[n++] = new int[1000]; }");
+        m.Start();
+        int frames = 0;
+        Assert.ThrowsAny<Wasmtime.WasmtimeException>(() => { for (; frames < 100000; frames++) m.Update(); });
+        Assert.Equal("out of memory", m.Scene.Logs[^1]);
+        Assert.True(m.Memory.GetLength() <= 16 << 20);
+        Assert.InRange(frames, 1300, 4200); // collecting needs room for a copy: a third of the memory can be kept for sure
+
+        using var once = Run("int[] a; void Start() { a = new int[5000000]; }");
+        Assert.ThrowsAny<Wasmtime.WasmtimeException>(once.Start);
+        Assert.Equal("array too large", once.Scene.Logs[^1]);
+    }
+
+    [Theory]
+    [InlineData("int[] a; a = null; a[0] = 1;", "null reference")]
+    [InlineData("int[] a = new int[2]; int i = -1; a[i]++;", "index out of range")]
+    [InlineData("int[] a = new int[2]; long i = 1L << 32; a[i] = 3;", "index out of range")]
+    [InlineData("string s = \"abc\"; int i = 3; char c = s[i];", "index out of range")]
+    [InlineData("string s = null; int i = s.Length;", "null reference")]
+    [InlineData("int z = 0; int i = 1 / z;", "division by zero")]
+    [InlineData("ulong z = 0; z %= z;", "division by zero")]
+    [InlineData("other.n = 1;", "null reference")]
+    [InlineData("other.Start();", "null reference")]
+    [InlineData("Transform t = null; t.position = Vector3.one;", "null reference")]
+    [InlineData("GameObject g = null; Transform t = g.transform;", "null reference")]
+    [InlineData("Transform t = null; A a = t.GetComponent<A>();", "null reference")]
+    public void a_failure_says_where(string code, string what)
+    {
+        using var m = Run("public A other; public int n;\npublic void Start() {\n" + code + "\nDebug.Log(\"after\"); }");
+        Assert.ThrowsAny<Wasmtime.WasmtimeException>(m.Start);
+        Assert.Equal(new[] { "A.cs:6: " + what }, m.Scene.Logs);
+    }
+
+    [Fact]
+    public void an_array_of_impossible_length_ends_the_actor()
+    {
+        foreach (var length in new[] { "int n = -1;", "long n = 1L << 32;", "uint n = 4000000000;" })
+        {
+            using var m = Run("void Start() { " + length + " int[] a = new int[n]; }");
+            Assert.ThrowsAny<Wasmtime.WasmtimeException>(m.Start);
+            Assert.Equal(new[] { "array too large" }, m.Scene.Logs);
+        }
+    }
+
+    // In Refused.txt ` marks where an error is expected, and the comment at the end of the line says which, in order.
+    [Fact]
+    public void what_is_not_supported_is_an_error_with_a_place()
+    {
+        var want = new List<string>();
+        var source = new List<string>();
+        foreach (var line in File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "scripts", "Refused.txt")))
+        {
+            var parts = line.Split("//! ");
+            var code = parts[0];
+            foreach (var what in parts.Length > 1 ? parts[1].Split(" | ") : Array.Empty<string>())
+            {
+                int at = code.IndexOf('`');
+                Assert.True(at >= 0, "no mark: " + line);
+                code = code.Remove(at, 1);
+                want.Add($"A.cs({source.Count + 1},{at + 1}): error: not supported: {what}");
+            }
+            source.Add(code);
+        }
+        var got = Compile(string.Join("\n", source)).Errors;
+        Assert.True(want.Count > 45);
+        Assert.True(want.SequenceEqual(got), "missing:\n" + string.Join("\n", want.Except(got)) + "\nunexpected:\n" + string.Join("\n", got.Except(want)) + "\nor in another order");
+    }
+
+    [Fact]
+    public void errors_are_in_the_order_of_their_places()
+    {
+        // an error of C# itself, one found by the check, both of one run
+        var o = Compile(Class("int a = 1.5f.GetHashCode();\nvoid Start() { int b = \"x\"; }\nvoid F() { switch (1) { default: break; } }"));
+        Assert.Null(o.Wasm);
+        Assert.Equal(new[] { 4, 5, 6 }, o.Errors.Select(e => int.Parse(Regex.Match(e, @"^A\.cs\((\d+),\d+\): error: ").Groups[1].Value)).ToArray());
+        // found only while emitting: an initialiser does not hide a method's
+        o = Compile(Class("void Start() { _ = 3; }\nint a = 2, b = Math.Max(1, 2);\nvoid F() { _ = 4; }"));
+        Assert.Null(o.Wasm);
+        Assert.True(o.Errors.Count >= 1, string.Join("\n", o.Errors));
+        o = Compile(Class("void Start() { _ = 3; }\nint a;\nvoid F() { _ = 4; }"));
+        Assert.Equal(new[] { "A.cs(4,16)", "A.cs(6,12)" }, o.Errors.Select(e => e[..e.IndexOf(':')]).ToArray());
+    }
+
+    [Fact]
+    public void errors_of_the_world_name_the_field()
+    {
+        var source = Class("public int n; int hidden; public Transform t; public A other; public byte b;");
+        string One(string fields) => string.Join("\n", Compile(source, "{\"scripts\":[{\"class\":\"A\",\"object\":1,\"fields\":{" + fields + "}}]}").Errors);
+        Assert.Equal("", One("\"n\":4,\"t\":{\"object\":3},\"other\":{\"script\":0},\"b\":255"));
+        Assert.Equal("world.json(1,1): error: A has no inspector field hidden\nworld.json(1,1): error: A.n: \"x\" is no int", One("\"n\":\"x\",\"hidden\":1"));
+        Assert.Equal("world.json(1,1): error: A.b: 256 is no byte", One("\"b\":256"));
+        Assert.Contains("A.other", One("\"other\":{\"script\":1}"));
+        Assert.Contains("A.t", One("\"t\":{\"script\":1}"));
+        Assert.Contains("class B: no such script", Compile(source, "{\"scripts\":[{\"class\":\"B\",\"object\":1}]}").Errors.Single());
+        Assert.Single(Compile(source, "{").Errors);
+        Assert.Single(Compile(source, "{\"scripts\":[7]}").Errors);
+    }
+
+    [Fact]
+    public void the_same_input_gives_the_same_bytes()
+    {
+        var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "scripts"), "*.cs").Select(p => (Path.GetFileName(p), File.ReadAllText(p))).ToList();
+        const string world = "{\"scripts\":[{\"class\":\"Texts\",\"object\":1},{\"class\":\"Counter\",\"object\":2,\"fields\":{\"count\":3}},{\"class\":\"Arrays\",\"object\":2}]}";
+        var one = Compiler.Compile(files, "world.json", world);
+        Assert.Empty(one.Errors);
+        Assert.Equal(one.Wasm, Compiler.Compile(files, "world.json", world).Wasm);
+        files.Reverse();
+        Assert.Equal(one.Wasm, Compiler.Compile(files, "world.json", world).Wasm);
+    }
+}

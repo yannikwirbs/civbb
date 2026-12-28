@@ -97,7 +97,7 @@ sealed partial class Body
         m?.ContainingType is { Name: "Object", ContainingNamespace.Name: "UnityEngine" };
 
     // The reference under the implicit conversions to a base class.
-    static IOperation Bare(IOperation op)
+    public static IOperation Bare(IOperation op)
     {
         while (op is IConversionOperation { Type.IsReferenceType: true, Operand.Type.IsReferenceType: true } v
             && (v.OperatorMethod == null) && v.Conversion.IsImplicit) op = v.Operand;

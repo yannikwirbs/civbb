@@ -1,0 +1,90 @@
+// The same scripts and library compiled and run by .NET.
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text.Json;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Civbb.ScriptCompiler.Tests;
+
+sealed class ManagedRun
+{
+    const BindingFlags All = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    public readonly Assembly Assembly;
+    public readonly Scene Scene = new();
+    readonly List<object> scripts = new();
+    readonly MethodInfo get;
+
+    public ManagedRun(IEnumerable<(string Path, string Text)> files, string worldJson)
+    {
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp9);
+        var sources = files.Concat(Compiler.Library().Where(l => !l.Path.StartsWith("library/runtime/") && l.Path != "library/extern/Host.cs"))
+            .Append(("Host.cs", File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "managed", "Host.cs"))));
+        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator)
+            .Where(p => Path.GetFileName(p).StartsWith("System.")).Append(typeof(Scene).Assembly.Location).Distinct()
+            .Select(p => MetadataReference.CreateFromFile(p));
+        var comp = CSharpCompilation.Create("managed" + Guid.NewGuid().ToString("N"), sources.Select(s => CSharpSyntaxTree.ParseText(s.Item2, parse, s.Item1)),
+            refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        var image = new MemoryStream();
+        var result = comp.Emit(image);
+        if (!result.Success) throw new InvalidOperationException(string.Join("\n", result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Take(10)));
+        image.Position = 0;
+        Assembly = AssemblyLoadContext.Default.LoadFromStream(image);
+
+        var host = Assembly.GetType("UnityEngine.Host", true);
+        host.GetField("scene").SetValue(null, Scene);
+        get = host.GetMethod("Get");
+        var all = (System.Collections.IList)host.GetField("scripts").GetValue(null);
+        var world = JsonDocument.Parse(worldJson).RootElement.GetProperty("scripts").EnumerateArray().ToList();
+        foreach (var s in world)
+        {
+            var o = Activator.CreateInstance(Assembly.GetType(s.GetProperty("class").GetString(), true));
+            Assembly.GetType("UnityEngine.Object").GetField("handle", All).SetValue(o, s.GetProperty("object").GetInt32());
+            scripts.Add(o);
+            all.Add(o);
+        }
+        for (int i = 0; i < world.Count; i++)
+        {
+            if (world[i].TryGetProperty("fields", out var fields))
+                foreach (var f in fields.EnumerateObject())
+                {
+                    var field = scripts[i].GetType().GetField(f.Name, All);
+                    field.SetValue(scripts[i], Value(field.FieldType, f.Value));
+                }
+            foreach (var f in scripts[i].GetType().GetFields(All))
+                if (f.FieldType.IsArray && f.GetValue(scripts[i]) == null && (f.IsPublic || f.CustomAttributes.Any(a => a.AttributeType.Name == "SerializeFieldAttribute")))
+                    f.SetValue(scripts[i], Array.CreateInstance(f.FieldType.GetElementType(), 0));
+        }
+    }
+
+    object Value(Type t, JsonElement v)
+    {
+        if (v.ValueKind == JsonValueKind.Null) return null;
+        if (t.IsArray)
+        {
+            var a = Array.CreateInstance(t.GetElementType(), v.GetArrayLength());
+            for (int i = 0; i < a.Length; i++) a.SetValue(Value(t.GetElementType(), v[i]), i);
+            return a;
+        }
+        if (t.IsEnum) return Enum.ToObject(t, v.GetInt32());
+        if (t == typeof(char)) return v.GetString()[0];
+        if (t.IsPrimitive || t == typeof(string)) return JsonSerializer.Deserialize(v.GetRawText(), t);
+        if (t.IsValueType)
+        {
+            var o = Activator.CreateInstance(t);
+            foreach (var p in v.EnumerateObject()) { var f = t.GetField(p.Name, All); f.SetValue(o, Value(f.FieldType, p.Value)); }
+            return o;
+        }
+        if (v.TryGetProperty("script", out var k)) return scripts[k.GetInt32()];
+        return get.Invoke(null, new object[] { v.GetProperty("object").GetInt32(), t });
+    }
+
+    void Send(string message)
+    {
+        foreach (var s in scripts) s.GetType().GetMethod(message, All, Type.EmptyTypes)?.Invoke(s, null);
+    }
+
+    public void Start() => Send("Start");
+    public void Update() { Scene.NextFrame(); Send("Update"); }
+}

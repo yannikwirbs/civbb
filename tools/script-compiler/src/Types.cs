@@ -53,7 +53,7 @@ sealed class Types
             case SpecialType.System_UInt64: return new Leaf[] { new(V.I64, 8, false) };
             case SpecialType.System_Single: return new Leaf[] { new(V.F32, 4, true) };
             case SpecialType.System_Double: return new Leaf[] { new(V.F64, 8, true) };
-            case SpecialType.System_Decimal: throw new CompileError("decimal");
+            case SpecialType.System_Decimal: throw new InvalidOperationException("decimal");
         }
         if (!IsStruct(t)) return new Leaf[] { new(V.I32, 4, false, !IsEngine(t)) };
         if (!cache.TryGetValue(t, out var l)) cache[t] = l = Fields(t).SelectMany(f => Of(f.Type)).ToArray();
@@ -84,6 +84,6 @@ sealed class Types
             leaf += Of(f.Type).Length;
             off += Size(f.Type);
         }
-        throw new CompileError("field " + field.Name);
+        throw new InvalidOperationException("field " + field.Name);
     }
 }

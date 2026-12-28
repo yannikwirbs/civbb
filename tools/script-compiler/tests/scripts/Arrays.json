@@ -1,0 +1,2 @@
+{"scripts": [{"class": "Arrays", "object": 2, "fields": {
+  "numbers": [1, -2, 2147483647], "words": ["a", null, "", "Größe 中 😀"], "objects": [{"object": 3}, null, {"object": 1}]}}]}

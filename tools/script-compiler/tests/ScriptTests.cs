@@ -1,0 +1,82 @@
+// The scripts of tests/scripts, one per topic: run by .NET and as a module, with the same log and the same scene afterwards.
+using Xunit;
+
+namespace Civbb.ScriptCompiler.Tests;
+
+public class ScriptTests
+{
+    const int Frames = 5;
+    static readonly string Dir = Path.Combine(AppContext.BaseDirectory, "scripts");
+
+    public static IEnumerable<object[]> Names() => Directory.GetFiles(Dir, "*.cs").Select(Path.GetFileNameWithoutExtension)
+        .OrderBy(x => x, StringComparer.Ordinal).Select(n => new object[] { n });
+
+    static ((string, string)[] files, string world) Read(string name)
+    {
+        var json = Path.Combine(Dir, name + ".json");
+        return (new[] { (name + ".cs", File.ReadAllText(Path.Combine(Dir, name + ".cs"))) },
+            File.Exists(json) ? File.ReadAllText(json) : $"{{\"scripts\":[{{\"class\":\"{name}\",\"object\":1}}]}}");
+    }
+
+    [Fact]
+    public void garbage_is_freed()
+    {
+        var (files, world) = Read("Garbage");
+        var managed = new ManagedRun(files, world);
+        using var module = new ModuleRun(Build("Garbage"));
+        managed.Start();
+        module.Start();
+        for (int i = 0; i < 100_000; i++) { managed.Update(); module.Update(); }
+        Assert.True(managed.Scene.Logs.Count > 100);
+        Assert.Equal(managed.Scene.Logs, module.Scene.Logs);
+        Assert.True(module.Memory.GetLength() < 1 << 20, $"{module.Memory.GetLength()} bytes");
+    }
+
+    static byte[] Build(string name)
+    {
+        var (files, world) = Read(name);
+        var output = Compiler.Compile(files, name + ".json", world);
+        Assert.True(output.Errors.Count == 0, string.Join("\n", output.Errors));
+        return output.Wasm;
+    }
+
+    [Theory, MemberData(nameof(Names))]
+    public void scripts_equal_dotnet(string name)
+    {
+        var (files, world) = Read(name);
+        var managed = new ManagedRun(files, world);
+        managed.Start();
+        for (int i = 0; i < Frames; i++) managed.Update();
+        var want = managed.Scene.Dump();
+
+        using var module = new ModuleRun(Build(name));
+        string end = "";
+        try
+        {
+            module.Start();
+            for (int i = 0; i < Frames; i++) module.Update();
+        }
+        catch (Wasmtime.WasmtimeException e) { end = e.Message; }
+        var got = module.Scene.Dump();
+        Assert.True(managed.Scene.Trace.Count > 0, "the script did nothing");
+        for (int i = 0; i < want.Count; i++)
+            if (i >= got.Count || got[i] != want[i])
+                Assert.Fail($"step {i}, after {(i > 0 ? want[i - 1] : "nothing")}:\nwant {want[i]}\ngot  {(i < got.Count ? got[i] : "nothing")}\n{end}");
+        Assert.Equal("", end);
+        Assert.Equal(want.Count, got.Count);
+    }
+
+    [Theory, MemberData(nameof(Names))]
+    public void only_known_imports(string name)
+    {
+        using var module = ModuleRun.Load(Build(name));
+        foreach (var import in module.Imports)
+        {
+            Assert.Equal("civbb:world@0", import.ModuleName);
+            var f = Assert.IsType<Wasmtime.FunctionImport>(import);
+            Assert.True(ModuleRun.Api.TryGetValue(f.Name, out var api), "not in api.txt: " + f.Name);
+            Assert.Equal(api.P, f.Parameters);
+            Assert.Equal(api.R, f.Results);
+        }
+    }
+}

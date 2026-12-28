@@ -1,0 +1,4 @@
+{"scripts": [{"class": "Structs", "object": 1, "fields": {
+  "inspector": {"x": 0.1, "y": 1e-3, "z": -7},
+  "field": {"n": 12, "a": {"small": 3, "name": "f"}, "list": [1]},
+  "inners": [{"small": 255, "v": {"y": 2}, "name": "zero"}, {"v": {"x": 1.5, "z": 3}}]}}]}

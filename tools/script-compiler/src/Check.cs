@@ -104,6 +104,8 @@ sealed class Check
                 if (m.Parent is ClassDeclarationSyntax && Events.Contains(m.Identifier.Text)) No(m, "event " + m.Identifier.Text);
                 break;
             case ConstructorDeclarationSyntax k when k.Modifiers.Any(SyntaxKind.StaticKeyword): No(k, "static constructor"); break;
+            case ConstructorDeclarationSyntax { Parent: ClassDeclarationSyntax }: No(n, "constructor of a script"); break;
+            case StructDeclarationSyntax s when !Types.Fields((INamedTypeSymbol)model.GetDeclaredSymbol(s)).Any(): No(s, "struct without fields"); break;
         }
     }
 
@@ -155,6 +157,7 @@ sealed class Check
                 case IConversionOperation v: Conversion(v); break;
                 case IBinaryOperation b:
                     if (b.IsLifted) No(at, "nullable");
+                    else if (Mixed(b)) No(at, $"comparing {Body.Bare(b.LeftOperand).Type.Name} with {Body.Bare(b.RightOperand).Type.Name}");
                     else if (b.Type?.SpecialType == SpecialType.System_String) { Text(b.LeftOperand); Text(b.RightOperand); }
                     break;
                 case ICompoundAssignmentOperation a when a.Type?.SpecialType == SpecialType.System_String: Text(a.Value); break;
@@ -165,7 +168,7 @@ sealed class Check
                         || type == SpecialType.System_String && (p.Property.Name == "Length" || p.Property.IsIndexer)))
                         No(at, p.Property.ContainingType.ToDisplayString() + "." + p.Property.Name);
                     break;
-                case IFieldReferenceOperation r when c.LayerOf(r.Field) == null && !r.Field.IsConst:
+                case IFieldReferenceOperation r when c.LayerOf(r.Field) == null && !r.Field.IsConst && !r.Field.ContainingType.IsTupleType:
                     if (!(r.Field.ContainingType.SpecialType == SpecialType.System_String && r.Field.Name == "Empty"))
                         No(at, r.Field.ContainingType.ToDisplayString() + "." + r.Field.Name);
                     break;
@@ -179,6 +182,21 @@ sealed class Check
         }
     }
 
+    // An object and its Transform have one number, and a script has an address: only references of one type compare.
+    bool Mixed(IBinaryOperation b)
+    {
+        if (b.OperatorMethod?.ContainingType is not { Name: "Object", ContainingNamespace.Name: "UnityEngine" }) return false;
+        var l = Body.Bare(b.LeftOperand).Type;
+        var r = Body.Bare(b.RightOperand).Type;
+        if (l == null || r == null || b.LeftOperand.ConstantValue.HasValue || b.RightOperand.ConstantValue.HasValue) return false; // null
+        return c.IsScript(l) != c.IsScript(r) || !(Is(l, r) || Is(r, l));
+        static bool Is(ITypeSymbol t, ITypeSymbol of)
+        {
+            for (; t != null; t = t.BaseType) if (SymbolEqualityComparer.Default.Equals(t, of)) return true;
+            return false;
+        }
+    }
+
     void Conversion(IConversionOperation v)
     {
         var from = v.Operand.Type;
@@ -187,7 +205,7 @@ sealed class Check
         if (conv.IsNullable) { No(v.Syntax, "nullable"); return; }
         if (conv.IsUnboxing) { No(v.Syntax, "unboxing"); return; }
         // what a concatenation boxes is looked at there
-        bool concat = v.Parent is IBinaryOperation { Type.SpecialType: SpecialType.System_String }
+        bool concat = v.Parent is IBinaryOperation { Type.SpecialType: SpecialType.System_String } or ICompoundAssignmentOperation { Type.SpecialType: SpecialType.System_String }
             && v.Type.SpecialType == SpecialType.System_Object;
         if (concat) return;
         if (conv.IsBoxing) { No(v.Syntax, "boxing"); return; }
@@ -225,6 +243,8 @@ sealed class Check
             if (!c.IsScript(s.TypeArguments[0])) No(i.Syntax, "GetComponent of an engine type");
             return;
         }
+        if (s.MethodKind == MethodKind.Constructor) return; // of the base class
+        if (s.ContainingType is { Name: "Object", ContainingNamespace.Name: "UnityEngine" } && s.Name is "Equals" or "GetHashCode") { No(i.Syntax, "Object." + s.Name); return; }
         if (c.LayerOf(s) != null) return;
         if (i.Arguments.Any(a => a.Parameter.RefKind is RefKind.Ref or RefKind.Out)) { No(i.Syntax, "ref or out to the host"); return; }
         var type = s.ContainingType.SpecialType;
