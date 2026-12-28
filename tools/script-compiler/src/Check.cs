@@ -43,6 +43,15 @@ sealed class Check
         }
     }
 
+    // The one place `typeof` may stand in code: the argument of GetComponent.
+    static bool SoughtType(SyntaxNode n) => n.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call }
+        && (call.Expression switch
+        {
+            MemberAccessExpressionSyntax m => m.Name,
+            MemberBindingExpressionSyntax b => b.Name,
+            var e => e as SimpleNameSyntax
+        })?.Identifier.ValueText == "GetComponent";
+
     void Syntax(SyntaxNode n, SemanticModel model)
     {
         var what = n.Kind() switch
@@ -66,7 +75,7 @@ sealed class Check
             SyntaxKind.QueryExpression => "query expression",
             SyntaxKind.RangeExpression or SyntaxKind.IndexExpression => "index or range",
             SyntaxKind.AnonymousObjectCreationExpression => "anonymous object",
-            SyntaxKind.TypeOfExpression when n.FirstAncestorOrSelf<AttributeSyntax>() == null => "typeof",
+            SyntaxKind.TypeOfExpression when n.FirstAncestorOrSelf<AttributeSyntax>() == null && !SoughtType(n) => "typeof",
             SyntaxKind.InterfaceDeclaration => "interface",
             SyntaxKind.RecordDeclaration => "record",
             SyntaxKind.InitAccessorDeclaration => "init accessor",
@@ -388,6 +397,7 @@ sealed class Check
 
     void Conversion(IConversionOperation v)
     {
+        if (c.FoundScript(v)) return;
         var from = v.Operand.Type;
         var conv = v.GetConversion();
         bool toObject = v.Type.SpecialType == SpecialType.System_Object;
@@ -482,10 +492,13 @@ sealed class Check
         var s = i.TargetMethod;
         for (int k = 0; k < i.Arguments.Length; k++)
             if (i.Arguments[k].Parameter.Ordinal != k) { No(i.Syntax, "named arguments out of order"); break; }
-        if (s.Name == "GetComponent" && s.IsGenericMethod && c.LayerOf(s) == Layer.Extern)
+        if (s.Name == "GetComponent" && c.LayerOf(s) == Layer.Extern)
         {
-            var of = s.TypeArguments[0];
-            if (!c.IsScript(of) && c.KindMask(of) == 0 && !Compiler.IsTransform(of)) No(i.Syntax, "GetComponent of an engine type");
+            var of = Compiler.Sought(i);
+            if (of == null) No(i.Syntax, "GetComponent of a type that is no typeof");
+            else if (!c.IsScript(of) && c.KindMask(of) == 0 && !Compiler.IsTransform(of)) No(i.Syntax, "GetComponent of an engine type");
+            else if (!s.IsGenericMethod && c.IsScript(of) && !(i.Parent is IConversionOperation p && c.FoundScript(p)))
+                No(i.Syntax, "GetComponent(typeof) of a script without a cast to it");
             return;
         }
         if (s.MethodKind == MethodKind.Constructor) return; // of the base class
@@ -506,6 +519,10 @@ sealed class Check
             return;
         }
         if (type == SpecialType.System_String && s.Name == "Format") { StringFormat(i); return; }
+        if (type == SpecialType.System_String && s.Name == "Equals"
+            && s.Parameters.All(p => p.Type.SpecialType == SpecialType.System_String)) return;
+        if (s.ContainingType.ToDisplayString() == "System.Convert" && s.Name is "ToBase64String" or "FromBase64String"
+            && s.Parameters.Length == 1) return;
         if (s.ContainingType.ToDisplayString() == "System.Math") return; // double, found above
         No(i.Syntax, s.ContainingType.ToDisplayString() + "." + s.Name);
     }

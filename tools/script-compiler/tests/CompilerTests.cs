@@ -82,6 +82,14 @@ public class CompilerTests
     [InlineData("GameObject g = null; Transform t = g.transform;", "null reference")]
     [InlineData("Transform t = null; A a = t.GetComponent<A>();", "null reference")]
     [InlineData("MeshRenderer r = null; r.enabled = true;", "null reference")]
+    [InlineData("string s = null; bool b = s.Equals(\"a\");", "null reference")]
+    [InlineData("byte[] d = null; string s = Convert.ToBase64String(d);", "null reference")]
+    [InlineData("byte[] d = Convert.FromBase64String(null);", "null reference")]
+    [InlineData("byte[] d = Convert.FromBase64String(\"QUJ\");", "not base64")]
+    [InlineData("byte[] d = Convert.FromBase64String(\"QU=J\");", "not base64")]
+    [InlineData("byte[] d = Convert.FromBase64String(\"Q===\");", "not base64")]
+    [InlineData("byte[] d = Convert.FromBase64String(\"QU!=\");", "not base64")]
+    [InlineData("byte[] d = Convert.FromBase64String(\"QUJD\\f\");", "not base64")]
     [InlineData("Material m = GetComponent<Renderer>() == null ? null : null; m.SetFloat(\"_X\", 1f);", "null reference")]
     public void a_failure_says_where(string code, string what)
     {

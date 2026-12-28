@@ -1,0 +1,3 @@
+{"scripts": [
+  {"class": "Members", "object": 1, "fields": {"gadget": {"script": 1}}},
+  {"class": "Gadget", "object": 2}]}

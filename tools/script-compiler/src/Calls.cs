@@ -33,6 +33,14 @@ sealed partial class Body
         if (name is "UnityEngine.Component" or "UnityEngine.GameObject" && s.Name == "GetComponent") { GetComponent(i); return; }
         if (c.IsCompiled(s)) { Own(i); return; }
         if (name == "System.Math") { MathCall(i); return; }
+        if (name == "System.Convert" && s.Name is "ToBase64String" or "FromBase64String") { Base64(i); return; }
+        if (owner.SpecialType == SpecialType.System_String && s.Name == "Equals")
+        {
+            if (i.Instance != null) f.Get(Address(i.Instance));
+            foreach (var a in i.Arguments) Expr(a.Value);
+            f.Call(c.Runtime("Strings", "Equal"));
+            return;
+        }
         if (owner.SpecialType == SpecialType.System_String && s.Name == "Format") { StringFormat(i); return; }
         if (s.Name == "ToString" && i.Instance != null)
         {
@@ -44,6 +52,21 @@ sealed partial class Body
             return;
         }
         throw Fail(i, name + "." + s.Name);
+    }
+
+    // library/runtime/Base64.cs; where .NET throws, the module ends.
+    void Base64(IInvocationOperation i)
+    {
+        bool from = i.TargetMethod.Name == "FromBase64String";
+        f.Get(Address(i.Arguments[0].Value));
+        f.Call(c.Runtime("Base64", from ? "From" : "To"));
+        if (!from) return;
+        int data = f.Local(V.I32);
+        f.Tee(data); f.Op(0x45);
+        Open(0x04);
+        Trap(i, "not base64");
+        End();
+        f.Get(data);
     }
 
     void Intrinsic(IInvocationOperation i)
@@ -143,7 +166,7 @@ sealed partial class Body
     // Of an engine type: the object, if it has such a component.
     void GetComponent(IInvocationOperation i)
     {
-        var t = i.TargetMethod.TypeArguments[0];
+        var t = Compiler.Sought(i);
         int mask = c.KindMask(t);
         if (!c.IsScript(t) && mask == 0 && !Compiler.IsTransform(t)) throw Fail(i, "GetComponent of an engine type");
         int of = Handle(i.Instance);

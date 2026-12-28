@@ -19,6 +19,7 @@ namespace UnityEngine
         public GameObject gameObject => Host.Same<GameObject>(this);
         public Transform transform => Host.Same<Transform>(this);
         public T GetComponent<T>() => Host.Find<T>(this);
+        public Component GetComponent(System.Type type) => Host.FindType(this, type);
     }
 
     public sealed class GameObject : Object
@@ -26,6 +27,7 @@ namespace UnityEngine
         public GameObject gameObject => this;
         public Transform transform => Host.Same<Transform>(this);
         public T GetComponent<T>() => Host.Find<T>(this);
+        public Component GetComponent(System.Type type) => Host.FindType(this, type);
         public bool activeSelf => Host.Active(this);
         public bool activeInHierarchy => Host.ActiveInScene(this);
         public void SetActive(bool value) => Host.SetActive(this, value);

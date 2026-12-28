@@ -23,6 +23,7 @@ namespace UnityEngine
         // No imports: a module needs no call for these, the compiler handles their callers itself.
         public static extern T Same<T>(Object o);
         public static extern T Find<T>(Object o);
+        public static extern Component FindType(Object o, System.Type type);
         public static extern void Send(UdonSharp.UdonSharpBehaviour to, string name);
         public static extern void Delay(UdonSharp.UdonSharpBehaviour to, string name, float seconds);
         public static extern void DelayFrames(UdonSharp.UdonSharpBehaviour to, string name, int frames);

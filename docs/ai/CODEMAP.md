@@ -974,6 +974,7 @@ Internal deps: none
 - `docs/adr/0297-synced-fields-as-bytes-and-who-hears-of-an-owner.md`: 0297: Synced fields as bytes, and who hears of a new owner
 - `docs/adr/0298-a-worlds-scripts-between-players.md`: 0298: A world's scripts between players
 - `docs/adr/0299-what-scripts-see-of-players.md`: 0299: What scripts see of players
+- `docs/adr/0300-delayed-events-queue-in-the-module.md`: 0300. Delayed script events wait in a queue the module keeps
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

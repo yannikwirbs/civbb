@@ -137,6 +137,7 @@ sealed partial class Body
             CallStatic(v, op);
             return;
         }
+        if (c.FoundScript(v)) { Expr(v.Operand); return; }
         if (from == null) { if (v.Operand is IDefaultValueOperation || v.Operand.ConstantValue.HasValue) { Zeros(to); return; } throw Fail(v, "untyped operand"); }
         if (v.IsTryCast) { TryCast(v); return; }
         var conv = v.GetConversion();

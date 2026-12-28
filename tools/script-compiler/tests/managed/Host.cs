@@ -42,6 +42,9 @@ namespace UnityEngine
             return default;
         }
 
+        public static Component FindType(Object o, Type type) =>
+            (Component)typeof(Host).GetMethod("Find").MakeGenericMethod(type).Invoke(null, new object[] { o });
+
         public static void Send(UdonSharp.UdonSharpBehaviour to, string name)
         {
             for (var t = to.GetType(); name != null && t != typeof(UdonSharp.UdonSharpBehaviour); t = t.BaseType)

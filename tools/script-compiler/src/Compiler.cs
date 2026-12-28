@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
 namespace Civbb.ScriptCompiler;
@@ -132,6 +133,16 @@ public sealed partial class Compiler
     // The kinds GetComponent<T> looks for when T is an engine's component, else 0.
     internal int KindMask(ITypeSymbol t) => LayerOf(t) != Layer.Extern ? 0 : t.GetAttributes()
         .FirstOrDefault(a => a.AttributeClass.Name == "KindsAttribute")?.ConstructorArguments[0].Value as int? ?? 0;
+
+    // What a GetComponent call looks for: its type argument, or its constant typeof; else null.
+    internal static ITypeSymbol Sought(IInvocationOperation i) => i.TargetMethod.IsGenericMethod
+        ? i.TargetMethod.TypeArguments[0] : (i.Arguments[0].Value as ITypeOfOperation)?.TypeOperand;
+
+    // `(T)GetComponent(typeof(T))` or `as T` of a script class: the call is typed Component, but what it finds is a
+    // script already, so the conversion does nothing.
+    internal bool FoundScript(IConversionOperation v) =>
+        v.Operand is IInvocationOperation { TargetMethod: { Name: "GetComponent", IsGenericMethod: false, Parameters.Length: 1 } } i
+        && Sought(i) is { } t && IsScript(t) && IsScript(v.Type) && IsA(t, v.Type);
 
     // The number asset_kind gives an asset of type t, or 0 for a type that is no kind of asset.
     internal static int AssetNumber(ITypeSymbol t)
