@@ -63,9 +63,9 @@ namespace Civbb.Exporter
             return file.Length > 0 ? file : "avatar";
         }
 
-        /// Starts `civbb build`, and first makes the key if there is none. Throws if the program cannot be started or no key
+        /// Starts `civbb build`, of a world if `settings` names its file, and first makes the key if there is none. Throws if the program cannot be started or no key
         /// can be made.
-        public static Build Compile(string civbb, string key, string glb, string package)
+        public static Build Compile(string civbb, string key, string glb, string package, string settings = null)
         {
             if (!File.Exists(key))
             {
@@ -79,8 +79,13 @@ namespace Civbb.Exporter
             }
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(package)));
             var report = Path.ChangeExtension(package, null) + ".report.json";
-            return new Build(civbb, Path.ChangeExtension(report, "md"), "build", glb, "--key", key, "-o", package,
-                "--report", report, "--texture-cache", Path.Combine(UserFolder, "textures"));
+            var args = new List<string> { "build", glb, "--key", key, "-o", package, "--report", report, "--texture-cache",
+                Path.Combine(UserFolder, "textures") };
+            if (settings != null)
+            {
+                args.AddRange(new[] { "--world", settings });
+            }
+            return new Build(civbb, Path.ChangeExtension(report, "md"), args.ToArray());
         }
 
         /// A running `civbb`.

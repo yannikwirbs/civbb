@@ -1,0 +1,15 @@
+name = "Test world"
+
+[rules]
+flight = true
+eye_height = [0.5,2]
+
+[[stations]]
+seat = 13
+exit = 14
+seated = true
+
+[[stations]]
+seat = 15
+exit = 15
+seated = false

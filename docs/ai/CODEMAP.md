@@ -504,6 +504,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/unity_export.rs`: The Unity exporter's output against Unity itself (#36): clips sampled by civbb-anim on an exported GLB match
 - `tests/unity_layers.rs`: What dialect 1's animator layers mean in VRChat: the group that adds (ADR 0197) and the mask FX gets (ADR 0262).
 - `tests/unity_material.rs`: Unity materials from `X_toon_material` (ADR 0043): shader families fingerprinted by GUID, name and markers, and
+- `tests/unity_world.rs`: The world the Unity exporter wrote (ADR 0288; `tools/unity-truth`, `WorldExportCase`, makes `unity/world.glb` and
 - `tests/world.rs`: Worlds (ADR 0284) from a model and a settings file through `civbb build --world` to what the client loads and runs, and
 
 ## `crates/protocol` (civbb-protocol)

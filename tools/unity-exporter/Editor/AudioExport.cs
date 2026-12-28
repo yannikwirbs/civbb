@@ -21,7 +21,7 @@ namespace Civbb.Exporter
 
         static readonly string[] Platforms = { "Standalone", "Android", "iOS" };
 
-        readonly Transform root;
+        readonly IReadOnlyList<Transform> roots;
         readonly Func<byte[], int> view;
         readonly Action<string> skip;
         readonly List<string> clips = new List<string>(), sources = new List<string>();
@@ -31,10 +31,10 @@ namespace Civbb.Exporter
 
         /// `node` gives a transform's glTF node, `view` stores bytes and gives their buffer view, `skip` counts what is
         /// left out.
-        public AudioExport(Transform root, Func<Transform, int> node, Func<byte[], int> view, Action<string> skip)
+        public AudioExport(IReadOnlyList<Transform> roots, Func<Transform, int> node, Func<byte[], int> view, Action<string> skip)
         {
-            (this.root, this.view, this.skip) = (root, view, skip);
-            foreach (var s in root.GetComponentsInChildren<AudioSource>(true).Where(s => node(s.transform) >= 0))
+            (this.roots, this.view, this.skip) = (roots, view, skip);
+            foreach (var s in roots.SelectMany(r => r.GetComponentsInChildren<AudioSource>(true)).Where(s => node(s.transform) >= 0))
             {
                 if (s.mute)
                 {
@@ -55,10 +55,10 @@ namespace Civbb.Exporter
         public string Extension() => sources.Count == 0 ? null
             : $"{{\"clips\":[{string.Join(",", clips)}],\"sources\":[{string.Join(",", sources)}]}}";
 
-        /// The first source on the object at `path` below the avatar root, or -1.
+        /// The first source on the object at `path` below the avatar root (the first root), or -1.
         public int SourceAt(string path)
         {
-            var t = string.IsNullOrEmpty(path) ? root : root.Find(path);
+            var t = string.IsNullOrEmpty(path) ? roots[0] : roots[0].Find(path);
             return t != null && sourceIndex.TryGetValue(t, out int i) ? i : -1;
         }
 

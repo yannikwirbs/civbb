@@ -1,0 +1,111 @@
+//! The world the Unity exporter wrote (ADR 0288; `tools/unity-truth`, `WorldExportCase`, makes `unity/world.glb` and
+//! `.toml`) through `civbb build --world` to what the client loads.
+
+use std::path::{Path, PathBuf};
+
+use civbb_client::package::load_world;
+use civbb_core::math::{Pose, transform_point, world_matrices};
+use civbb_format::world::{EyeHeights, Rules, Station};
+
+use crate::cli::{civbb, scratch, stdout};
+
+fn build(dir: &Path, model: &str, settings: &str) -> std::process::Output {
+    civbb(dir, &["build", model, "--world", settings, "--key", "host.key"])
+}
+
+fn keys(dir: &Path) -> PathBuf {
+    stdout(&civbb(dir, &["keygen", "host.key"]));
+    dir.join("host.key.pub")
+}
+
+/// Every object of the scene but the `EditorOnly` one: its name, its parent's and where it stands, in glTF's space.
+const OBJECTS: &[(&str, &str, [f32; 3])] = &[
+    ("Ground", "Test world", [0.0, 0.0, 0.0]),
+    ("Turned", "Test world", [-1.0, 0.0, 2.0]),
+    ("Below", "Turned", [-1.0, 1.0, 0.0]),
+    ("Twin A", "Test world", [3.0, 0.5, 0.0]),
+    ("Twin B", "Test world", [3.0, 0.5, 2.0]),
+    ("Off", "Test world", [-3.0, 0.5, 0.0]),
+    ("Unseen", "Test world", [-3.0, 0.5, 2.0]),
+    ("Levels", "Test world", [0.0, 0.5, 5.0]),
+    ("Near", "Levels", [0.0, 0.5, 5.0]),
+    ("Far", "Levels", [0.0, 0.5, 5.0]),
+    ("Wall", "Test world", [-5.0, 1.0, 0.0]),
+    ("Pyramid", "Test world", [5.0, 0.0, 0.0]),
+    ("Chair", "Test world", [0.0, 0.0, -3.0]),
+    ("Chair exit", "Chair", [0.0, 0.0, -2.0]),
+    ("Bench", "Test world", [-2.0, 0.0, -3.0]),
+    ("Stool", "Test world", [-4.0, 0.0, -3.0]),
+    ("Rules", "Test world", [0.0, 0.0, 0.0]),
+    ("Radio", "Test world", [0.0, 1.0, 3.0]),
+    ("Lamp", "Test world", [0.0, 3.0, 0.0]),
+];
+
+#[test]
+fn a_unity_scene_becomes_a_world() {
+    let dir = scratch("unity-world");
+    let keys = keys(&dir);
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/unity");
+    for file in ["world.glb", "world.toml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    stdout(&build(&dir, "world.glb", "world.toml"));
+    let world = load_world(&dir.join("world.civpkg"), &keys, None).unwrap();
+    let document = &world.avatar;
+    assert_eq!(document.name, "Test world");
+
+    let nodes = &document.hierarchy.nodes;
+    let index = |name: &str| nodes.iter().position(|n| n.name == name).unwrap() as u32;
+    assert_eq!(nodes.len(), OBJECTS.len() + 1);
+    assert_eq!((nodes[0].name.as_str(), nodes[0].parent), ("Test world", None));
+    let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
+    let locals: Vec<_> = nodes.iter().map(|n| n.rest).collect();
+    let at = world_matrices(&parents, Pose::IDENTITY, &locals);
+    for &(name, parent, place) in OBJECTS {
+        let i = index(name) as usize;
+        let above = nodes[i].parent.unwrap();
+        assert!(above < i as u32, "{name}");
+        assert_eq!(nodes[above as usize].name, parent, "{name}");
+        let stands = transform_point(&at[i], [0.0; 3]);
+        assert!(
+            stands.iter().zip(place).all(|(a, b)| (a - b).abs() < 1e-4),
+            "{name}: {stands:?}"
+        );
+        assert_eq!(nodes[i].active, name != "Off", "{name}");
+    }
+
+    // Each drawn object has its own mesh, shared or not; the lower LOD level has none.
+    let mut drawn: Vec<(&str, bool)> = (document.meshes.iter())
+        .map(|m| (nodes[m.node as usize].name.as_str(), m.hidden))
+        .collect();
+    drawn.sort_unstable();
+    let meshes = [
+        "Below", "Ground", "Near", "Off", "Pyramid", "Twin A", "Twin B", "Unseen",
+    ];
+    assert_eq!(drawn, meshes.map(|name| (name, name == "Unseen")));
+    assert!(
+        document
+            .meshes
+            .iter()
+            .all(|m| m.skin.is_none() && !m.indices.is_empty())
+    );
+
+    let role = document.world().unwrap();
+    let rules = Rules {
+        flight: true,
+        eye_height: Some(EyeHeights { min: 0.5, max: 2.0 }),
+    };
+    assert_eq!(role.rules, rules);
+    let station = |seat, exit, seated| Station {
+        seat: index(seat),
+        exit: index(exit),
+        seated,
+    };
+    let stations = [station("Chair", "Chair exit", true), station("Bench", "Bench", false)];
+    assert_eq!(role.stations, stations);
+    let [source] = &document.audio.sources[..] else {
+        panic!("{:?}", document.audio)
+    };
+    assert_eq!(source.node, index("Radio"));
+    assert!(source.looping && source.clip.is_some());
+}

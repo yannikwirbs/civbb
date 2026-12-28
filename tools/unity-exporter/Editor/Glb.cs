@@ -34,7 +34,7 @@ namespace Civbb.Exporter
             w.Viewpoint = vrc.Viewpoint();
             w.Face = vrc.Face();
             w.Humanoid(root.transform);
-            var audio = new AudioExport(root.transform, w.NodeIndex, bytes => w.View(bytes, null), vrc.Skip);
+            var audio = new AudioExport(new[] { root.transform }, w.NodeIndex, bytes => w.View(bytes, null), vrc.Skip);
             var animator = AnimatorExport.Write(root.transform, layers, vrc.Skip, vrc.Masks, w.MaterialFor, w.Submesh, audio);
             // What works in Unity from the start: components that are off, and that no clip switches on, do nothing there.
             vrc.SwitchedOn = animator.switchedOn;
@@ -59,7 +59,7 @@ namespace Civbb.Exporter
             return (w.Finish(), $"{w.Report()}; {animator.report}; {constraints.report}; {audio.Report()}; {vrc.Report()}");
         }
 
-        sealed class Writer
+        internal sealed class Writer
         {
             const int Float = 5126, UnsignedShort = 5123, UnsignedInt = 5125;
             const int ArrayBuffer = 34962, ElementArrayBuffer = 34963;
@@ -83,9 +83,37 @@ namespace Civbb.Exporter
             {
                 var order = new List<Transform>();
                 Collect(root, order);
+                Put(order, root, _ => true);
+            }
+
+            /// A world: a node 0 named `name` above the roots, then every object at its place; only the renderers `drawn`
+            /// names give their node a mesh.
+            public void RunWorld(string name, IEnumerable<Transform> roots, Func<Renderer, bool> drawn)
+            {
+                var order = new List<Transform>();
+                var tops = new List<int>();
+                foreach (var r in roots)
+                {
+                    if (r.CompareTag("EditorOnly"))
+                    {
+                        editorOnly++;
+                        continue;
+                    }
+                    tops.Add(order.Count + 1);
+                    Collect(r, order);
+                }
+                var children = tops.Count > 0 ? $",\"children\":[{string.Join(",", tops)}]" : "";
+                nodes.Add($"{{\"name\":{Str(name)}{children}}}");
+                Put(order, null, drawn);
+            }
+
+            /// The nodes of `order`, after those already there. `root` is the avatar's, null for a world.
+            void Put(List<Transform> order, Transform root, Func<Renderer, bool> drawn)
+            {
+                int first = nodes.Count;
                 for (int i = 0; i < order.Count; i++)
                 {
-                    nodeIndex[order[i]] = i;
+                    nodeIndex[order[i]] = first + i;
                 }
                 foreach (var t in order)
                 {
@@ -94,16 +122,16 @@ namespace Civbb.Exporter
                     var smr = t.GetComponent<SkinnedMeshRenderer>();
                     var filter = t.GetComponent<MeshFilter>();
                     var renderer = t.GetComponent<MeshRenderer>();
-                    if (smr != null && smr.sharedMesh != null)
+                    if (smr != null && smr.sharedMesh != null && drawn(smr))
                     {
                         mesh = Mesh(t, smr.sharedMesh, smr.sharedMaterials, smr);
                         hidden = !smr.enabled;
                         if (smr.sharedMesh.bindposes.Length > 0 && smr.bones.Length > 0)
                         {
-                            skin = Skin(smr, root);
+                            skin = Skin(smr, root == null ? 0 : nodeIndex[root]);
                         }
                     }
-                    else if (filter != null && renderer != null && filter.sharedMesh != null)
+                    else if (filter != null && renderer != null && filter.sharedMesh != null && drawn(renderer))
                     {
                         mesh = Mesh(t, filter.sharedMesh, renderer.sharedMaterials, null);
                         hidden = !renderer.enabled;
@@ -322,7 +350,8 @@ namespace Civbb.Exporter
                 return meshes.Count - 1;
             }
 
-            int Skin(SkinnedMeshRenderer smr, Transform root)
+            /// Bones outside what is exported are taken by node `fallback`.
+            int Skin(SkinnedMeshRenderer smr, int fallback)
             {
                 var bones = smr.bones;
                 var binds = smr.sharedMesh.bindposes;
@@ -340,7 +369,7 @@ namespace Civbb.Exporter
                     else
                     {
                         missingBones++;
-                        joints.Add(nodeIndex[root]);
+                        joints.Add(fallback);
                     }
                 }
                 var sign = new[] { -1f, 1f, 1f, 1f };

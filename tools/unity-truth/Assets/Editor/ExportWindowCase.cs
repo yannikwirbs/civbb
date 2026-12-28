@@ -96,7 +96,7 @@ public static class ExportWindowCase
             File.WriteAllBytes(glb, Write(avatar));
             (string error, object build) Compile()
             {
-                var build = Call("Compile", civbb, key, glb, package);
+                var build = Call("Compile", civbb, key, glb, package, null);
                 build.GetType().GetMethod("Wait").Invoke(build, null);
                 return ((string)Get(build, "Error"), build);
             }
