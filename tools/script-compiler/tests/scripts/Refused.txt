@@ -76,10 +76,11 @@ public class A : UdonSharpBehaviour
         f = `Two(b: 1, a: 2); //! named arguments out of order
         b = `new B(); //! new of a script class
         Vector3 v = `new Vector3 { x = 1f }; //! object initializer
-        s = "a" + `x; //! float to text
+        s = `a.Length.ToString("g"); //! format "g"
         s = "a" + `v; //! boxing
         s = "a" + `KeyCode.A.ToString(); //! enum to text
-        s = `x.ToString(); //! float to text
+        s = `x.ToString("e2"); //! format "e2"
+        s = x.ToString(`s); //! format that is not constant
         s = `string.Format("a"); //! string.Format
         s = `s.Trim(); //! string.Trim
         f = `a.GetHashCode(); //! object.GetHashCode

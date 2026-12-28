@@ -7,7 +7,7 @@ namespace Civbb.Runtime
     {
         const int StringType = 8; // the word holding the string's type entry (src/Memory.cs)
 
-        static int New(int length) => Heap.Array(Load(StringType), 2, length);
+        public static int New(int length) => Heap.Array(Load(StringType), 2, length);
 
         public static string Concat(string a, string b)
         {

@@ -33,12 +33,12 @@ sealed partial class Body
         if (name is "UnityEngine.Component" or "UnityEngine.GameObject" && s.Name == "GetComponent") { GetComponent(i); return; }
         if (c.IsCompiled(s)) { Own(i); return; }
         if (name == "System.Math") { MathCall(i); return; }
-        if (s.Name == "ToString" && s.Parameters.Length == 0 && i.Instance != null)
+        if (s.Name == "ToString" && i.Instance != null)
         {
             var t = i.Instance.Type;
             if (t.SpecialType == SpecialType.System_String) { f.Get(Address(i.Instance)); return; }
             Expr(i.Instance);
-            ToText(i, t);
+            ToText(i, t, i.Arguments.Length > 0 ? (string)i.Arguments[0].Value.ConstantValue.Value : null);
             return;
         }
         throw Fail(i, name + "." + s.Name);
@@ -58,6 +58,7 @@ sealed partial class Body
             case "MemorySize": f.Op(0x3F); break;
             case "Grow": f.Op(0x40); break;
             case "Trap": f.Op(0x00); break;
+            case "Bits": f.Op(0xBC); break;
             case "Address" or "String": break; // a string is its address
             default: throw Fail(i, "intrinsic");
         }

@@ -12,6 +12,7 @@ namespace Civbb.Runtime
         public static extern int MemorySize();
         public static extern int Grow(int pages);
         public static extern void Trap();
+        public static extern int Bits(float v); // the float's bits
         public static extern int Address(string s);
         public static extern string String(int address);
     }

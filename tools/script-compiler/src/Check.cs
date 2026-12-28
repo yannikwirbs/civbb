@@ -270,16 +270,29 @@ sealed class Check
     void Text(IOperation op)
     {
         while (op is IConversionOperation v && v.OperatorMethod == null && v.Type.SpecialType == SpecialType.System_Object) op = v.Operand;
-        if (op.Type == null) return;
-        if (op.Type.TypeKind == TypeKind.Enum) { No(op.Syntax, "enum to text"); return; }
-        switch (op.Type.SpecialType)
-        {
-            case SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean or SpecialType.System_SByte
-                or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
-                or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64: break;
-            case SpecialType.System_Single or SpecialType.System_Double: No(op.Syntax, "float to text"); break;
-            default: No(op.Syntax, "boxing"); break;
-        }
+        if (op.Type != null) Textual(op.Syntax, op.Type, null);
+    }
+
+    // Whether a value of type t has a text in that format; Body.ToText makes it.
+    void Textual(SyntaxNode at, ITypeSymbol t, string format)
+    {
+        var st = t.SpecialType;
+        var what = t.TypeKind == TypeKind.Enum ? "enum to text"
+            : Formats.Number(st) ? Formats.Parse(format, st) == null ? Format(format) : null
+            : st is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean
+                ? format == null ? null : Format(format)
+            : st == SpecialType.System_Double ? null // said above
+            : "boxing";
+        if (what != null) No(at, what);
+        static string Format(string f) => "format \"" + f + "\"";
+    }
+
+    // A format is read at compile time.
+    bool Constant(IOperation format, out string s)
+    {
+        s = format.ConstantValue.HasValue ? format.ConstantValue.Value as string : null;
+        if (!format.ConstantValue.HasValue) No(format.Syntax, "format that is not constant");
+        return format.ConstantValue.HasValue;
     }
 
     void Invocation(IInvocationOperation i)
@@ -297,11 +310,14 @@ sealed class Check
         if (c.LayerOf(s) != null) return;
         if (i.Arguments.Any(a => a.Parameter.RefKind is RefKind.Ref or RefKind.Out)) { No(i.Syntax, "ref or out to the host"); return; }
         var type = s.ContainingType.SpecialType;
-        if (s.Name == "ToString" && s.Parameters.Length == 0 && i.Instance?.Type is { } t)
+        if (s.Name == "ToString" && i.Instance?.Type is { } t && (s.Parameters.Length == 0
+            || s.Parameters.Length == 1 && s.Parameters[0].Type.SpecialType == SpecialType.System_String))
         {
-            if (t.SpecialType is SpecialType.System_Single or SpecialType.System_Double) No(i.Syntax, "float to text");
-            else if (t.TypeKind == TypeKind.Enum) No(i.Syntax, "enum to text");
-            else if (t.SpecialType is SpecialType.None or SpecialType.System_Object) No(i.Syntax, "ToString of " + t.ToDisplayString());
+            string format = null;
+            if (s.Parameters.Length == 1 && !Constant(i.Arguments[0].Value, out format)) return;
+            if (t.TypeKind != TypeKind.Enum && t.SpecialType is SpecialType.None or SpecialType.System_Object)
+                No(i.Syntax, "ToString of " + t.ToDisplayString());
+            else Textual(i.Syntax, t, format);
             return;
         }
         if (type == SpecialType.System_String && s.Name == "Format") { No(i.Syntax, "string.Format"); return; }
