@@ -1,4 +1,4 @@
-// The imports of a module: what the host of a world provides (api.txt).
+// The imports of a module: what the host of a world provides (crates/script-host/api.txt).
 using Civbb.Library;
 
 namespace Civbb.Library

@@ -3,9 +3,9 @@ name: script-compiler
 on:
   push:
     branches: [main]
-    paths: ["tools/script-compiler/**", ".github/workflows/script-compiler.yml"]
+    paths: ["tools/script-compiler/**", "crates/script-host/api.txt", "crates/script-host/tests/data/**", ".github/workflows/script-compiler.yml"]
   pull_request:
-    paths: ["tools/script-compiler/**", ".github/workflows/script-compiler.yml"]
+    paths: ["tools/script-compiler/**", "crates/script-host/api.txt", "crates/script-host/tests/data/**", ".github/workflows/script-compiler.yml"]
 permissions:
   contents: read
 jobs:

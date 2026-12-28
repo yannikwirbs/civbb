@@ -20,6 +20,18 @@ public class CompilerTests
     }
 
     [Fact]
+    public void the_script_hosts_module_is_this_compilers()
+    {
+        var o = Compiler.Compile(new[] { ("Spinner.cs", File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "scripts", "Spinner.cs"))) },
+            "world.json", "{\"scripts\":[{\"class\":\"Spinner\",\"object\":1,\"fields\":{\"speed\":1.0}}]}");
+        Assert.Empty(o.Errors);
+        if (Environment.GetEnvironmentVariable("CIVBB_BLESS") == "1")
+            File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory, "../../../../../../crates/script-host/tests/data/spinner.wasm"), o.Wasm);
+        else
+            Assert.True(o.Wasm.SequenceEqual(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "spinner.wasm"))), "see README.md");
+    }
+
+    [Fact]
     public void one_that_keeps_everything_ends_at_the_limit()
     {
         using var m = Run("int[][] kept = new int[100000][]; int n; void Update() { kept[n++] = new int[1000]; }");

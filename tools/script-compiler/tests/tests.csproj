@@ -18,7 +18,8 @@
     <!-- compiled by the tests: with .NET, and to a module -->
     <Compile Remove="scripts/**;managed/**" />
     <None Include="scripts/**;managed/**" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../api.txt" Link="api.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../crates/script-host/api.txt" Link="api.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../crates/script-host/tests/data/spinner.wasm" Link="spinner.wasm" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />

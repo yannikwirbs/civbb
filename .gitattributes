@@ -3,3 +3,4 @@
 *.glb binary
 *.civpkg binary
 *.spv binary
+*.wasm binary

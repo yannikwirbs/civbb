@@ -28,7 +28,9 @@ of one run, and the exit code is 1.
 - `library/runtime`: the allocator and collector, strings, float remainder.
 - `library/extern`: `Host` declares the imports; `Engine` and `Udon` are what scripts see of Unity and UdonSharp, written
   from public documentation, only what is supported.
-- `api.txt`: the imports with their signatures. `crates/script-host/api.txt` is the same file.
+- The imports with their signatures are in `crates/script-host/api.txt`, which the host writes.
+- `crates/script-host/tests/data/spinner.wasm` is `tests/scripts/Spinner.cs` compiled, for the host's own test. When the compiler's output changes, a
+  test here fails: run `dotnet test` once with `CIVBB_BLESS=1`.
 
 ## Tests
 

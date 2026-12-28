@@ -1,6 +1,7 @@
 //! The script host's tests (ADR 0208), with the helpers they share: modules written as WAT text.
 
 mod cache;
+mod compiled;
 mod generate;
 mod imports;
 mod limits;
