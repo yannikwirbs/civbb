@@ -1,6 +1,5 @@
 //! What players share of their world's scripts in one instance (ADR 0298): who owns which object, each script's newest
 //! state, and what each player has yet to be told. No network and no clock.
-#![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Excluded, Unbounded};

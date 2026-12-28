@@ -21,6 +21,20 @@ pub const AVATARS_PER_SECOND: f64 = 1.0;
 pub const THING_BURST: f64 = 10.0;
 /// Requests about things per second after the burst: more than two hands do. Those past it are dropped.
 pub const THINGS_PER_SECOND: f64 = 4.0;
+/// Bytes of script states a client may send per second (ADR 0298), each state counted as [`State::cost`].
+///
+/// [`State::cost`]: civbb_protocol::script::State::cost
+pub const STATE_BYTES_PER_SECOND: f64 = 32.0 * 1024.0;
+/// Bytes of script states a client may send at once.
+pub const STATE_BYTES_BURST: f64 = 128.0 * 1024.0;
+/// Changes of owner and calls of scripts together that a client may send at once; each is told to many.
+pub const SCRIPT_BURST: f64 = 100.0;
+/// Changes of owner and calls per second after the burst.
+pub const SCRIPTS_PER_SECOND: f64 = 50.0;
+/// Times a client may say which script module its world runs at once: each is answered with the whole table.
+pub const WORLD_BURST: f64 = 5.0;
+/// Such times per second after the burst.
+pub const WORLDS_PER_SECOND: f64 = 1.0;
 /// Pings a client may send at once (ADR 0148); it sends one a second.
 pub const PING_BURST: f64 = 5.0;
 /// Pings per second after the burst; those past it get no pong.

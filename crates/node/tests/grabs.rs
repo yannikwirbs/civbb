@@ -29,7 +29,7 @@ pub fn let_go(by: PlayerId, hand: Hand, pose: bool) -> ServerControl {
     ServerControl::LetGo { by, hand, pose }
 }
 
-async fn all_told(all: &mut [&mut Client], m: ServerControl) {
+pub async fn all_told(all: &mut [&mut Client], m: ServerControl) {
     for c in all {
         c.expect(m.clone()).await;
     }
@@ -37,14 +37,14 @@ async fn all_told(all: &mut [&mut Client], m: ServerControl) {
 
 /// Nothing is queued for `c`: the next it is told answers its ping. What the instance queued for it before it answered somebody
 /// else is ahead of that.
-async fn quiet(c: &mut Client) {
+pub async fn quiet(c: &mut Client) {
     c.send(ClientControl::Ping { time: 0 }).await;
     let m = c.next().await;
     assert!(matches!(m, Some(ServerControl::Pong { .. })), "{m:?}");
 }
 
 /// Reads that `count` players are here.
-async fn here(c: &mut Client, count: usize) {
+pub async fn here(c: &mut Client, count: usize) {
     for _ in 0..count {
         let m = c.next().await;
         assert!(matches!(m, Some(ServerControl::PlayerJoined { .. })), "{m:?}");

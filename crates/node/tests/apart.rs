@@ -24,13 +24,13 @@ use crate::things::{GRIP, ask, held, items, place, stands, thing};
 use crate::tokens::{api, ask as join, ask_as, host, hub, node};
 use crate::voice::{Someone, talk};
 
-const ANNA: AccountId = AccountId([0xa; 16]);
-const BEN: AccountId = AccountId([0xb; 16]);
-const CEM: AccountId = AccountId([0xc; 16]);
+pub const ANNA: AccountId = AccountId([0xa; 16]);
+pub const BEN: AccountId = AccountId([0xb; 16]);
+pub const CEM: AccountId = AccountId([0xc; 16]);
 const DEE: AccountId = AccountId([0xd; 16]);
 
 /// Tells the node whom `account` has blocked.
-async fn block(
+pub async fn block(
     api: &impl AsyncFn(&'static str, &str, String) -> (u16, String),
     account: AccountId,
     changes: u64,
@@ -42,13 +42,17 @@ async fn block(
     assert_eq!(api("PUT", &path, body).await, (204, String::new()));
 }
 
-async fn open(node: &Node, hub: &SigningKey, api: &impl AsyncFn(&'static str, &str, String) -> (u16, String)) -> Ready {
+pub async fn open(
+    node: &Node,
+    hub: &SigningKey,
+    api: &impl AsyncFn(&'static str, &str, String) -> (u16, String),
+) -> Ready {
     let (status, answer) = api("PUT", "/instances/5", host(node, hub)).await;
     assert_eq!(status, 200, "{answer}");
     serde_json::from_str(&answer).expect("JSON")
 }
 
-fn enter(node: &Node, at: &Ready, account: AccountId, key: SeatKey) -> ClientControl {
+pub fn enter(node: &Node, at: &Ready, account: AccountId, key: SeatKey) -> ClientControl {
     static ID: AtomicU8 = AtomicU8::new(1);
     let claims = Claims {
         node: NodeId::of(&node.certificate),
@@ -65,7 +69,7 @@ fn enter(node: &Node, at: &Ready, account: AccountId, key: SeatKey) -> ClientCon
 }
 
 /// Who was answered with a seat, standing `x` metres along.
-async fn inside((c, answer): (Client, ServerControl), x: f32) -> Someone {
+pub async fn inside((c, answer): (Client, ServerControl), x: f32) -> Someone {
     let ServerControl::Joined { you: id, .. } = answer else {
         panic!("{answer:?}");
     };
@@ -79,7 +83,7 @@ async fn inside((c, answer): (Client, ServerControl), x: f32) -> Someone {
 }
 
 /// Everything `c` is told until 300 ms pass without anything.
-async fn told(c: &mut Client) -> Vec<ServerControl> {
+pub async fn told(c: &mut Client) -> Vec<ServerControl> {
     let mut all = Vec::new();
     while let Ok(Some(m)) = timeout(Duration::from_millis(300), c.next()).await {
         all.push(m);

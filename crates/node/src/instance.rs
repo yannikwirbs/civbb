@@ -1,6 +1,7 @@
 //! One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 //! every tick acknowledged and relayed to the players they are due for, against each one's acknowledged state. What becomes of
-//! things is decided in [`things`](crate::things), who holds whose bone in [`grabs`](crate::grabs).
+//! things is decided in [`things`](crate::things), who holds whose bone in [`grabs`](crate::grabs), what world scripts
+//! share in [`world`](crate::world).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use civbb_protocol::grab;
 use civbb_protocol::pose::{self, Pose, Update};
+use civbb_protocol::script;
 use civbb_protocol::thing::{Item, Request};
 use civbb_protocol::{
     AccountId, AvatarId, Identity, InstanceId, Message, PlayerId, Refusal, SeatKey, ServerControl, ServerDatagram,
@@ -26,9 +28,11 @@ use crate::metrics::Metrics;
 use crate::things::{Change, Stand, Table, is_host};
 use crate::validate::{self, Bucket, Climb, Reason};
 use crate::voice;
+use crate::world::World;
 
 mod apart;
 mod holds;
+mod scripts;
 
 use apart::block;
 use holds::{grab, tell_ended};
@@ -134,6 +138,20 @@ pub enum Event {
         seat: Seat,
         /// What.
         request: grab::Request,
+    },
+    /// A player's world runs a script module.
+    World {
+        /// Who.
+        seat: Seat,
+        /// The module's hash.
+        module: [u8; 32],
+    },
+    /// A player's world scripts want something of the others'.
+    Script {
+        /// Who.
+        seat: Seat,
+        /// What.
+        request: script::Request,
     },
     /// A player left, or has not come back in time.
     Leave {
@@ -426,11 +444,17 @@ struct Shared {
     table: Table,
     leaves: Leaves,
     grabs: Grabs,
+    world: World,
 }
 
 /// Takes a player out and tells the others; `None` if it is not there.
 fn remove(players: &mut BTreeMap<PlayerId, Player>, shared: &mut Shared, player: PlayerId) -> Option<Player> {
-    let Shared { table, leaves, grabs } = shared;
+    let Shared {
+        table,
+        leaves,
+        grabs,
+        world,
+    } = shared;
     // First: the table knows nothing of who has sent no pose.
     leaves.leave(player);
     // Told by `PlayerLeft` alone.
@@ -447,6 +471,8 @@ fn remove(players: &mut BTreeMap<PlayerId, Player>, shared: &mut Shared, player:
             p.tell(ServerControl::PlayerLeft { player });
         }
     }
+    // After `PlayerLeft`: what becomes of its objects and who is master is told by the next ticks.
+    world.leave(player);
     Some(gone)
 }
 
@@ -464,6 +490,7 @@ pub async fn run(
         table: Table::new(rules.items.len()),
         leaves: Leaves::default(),
         grabs: Grabs::default(),
+        world: World::default(),
     };
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let (mut next, mut joins) = (0u16, 0u64);
@@ -484,15 +511,18 @@ pub async fn run(
                 Some(event) => event,
                 None => return,
             },
-            _ = ticks.tick(), if waiting || shared.table.has_news() => {
+            _ = ticks.tick(), if waiting || shared.table.has_news() || shared.world.has_news() => {
                 // Ticks are counted by the clock, so coarse timers and skipped ticks don't stretch the rates.
                 let tick = (start.elapsed().as_nanos() / TICK.as_nanos()) as u64;
                 let began = Instant::now();
                 waiting = relay(&mut players, tick);
-                if shared.table.has_news() && tick >= tell {
+                if (shared.table.has_news() || shared.world.has_news()) && tick >= tell {
                     tell = tick + TELL;
                     let news = shared.table.news();
-                    players.values().for_each(|p| p.tell_change(&news));
+                    for (&id, p) in &players {
+                        p.tell_change(&news);
+                        p.tell_world(&mut shared.world, id, scripts::TELL_STATES);
+                    }
                 }
                 metrics.tick(began.elapsed());
                 continue;
@@ -526,6 +556,7 @@ pub async fn run(
                     // silent or not, is over; what goes both ways begins anew.
                     Some((id, p)) => {
                         let _ = p.over.send(Refusal::Elsewhere);
+                        shared.world.forget(id);
                         let player = Player {
                             conn,
                             join: joins,
@@ -543,7 +574,7 @@ pub async fn run(
                     None => {
                         let place = if !guest.new {
                             Err(Refusal::Token)
-                        } else if players.len() >= rules.max_players.min(usize::from(u16::MAX)) {
+                        } else if players.len() >= rules.max_players.min(usize::from(script::SOMEBODY.0)) {
                             Err(Refusal::Full)
                         } else {
                             seats.take().ok_or(Refusal::Full)
@@ -556,7 +587,8 @@ pub async fn run(
                             }
                         };
                         // Ids are not reused right away, so a late datagram is never taken for a newcomer's.
-                        while players.contains_key(&PlayerId(next)) {
+                        // The last number stands for somebody not named (ADR 0298).
+                        while players.contains_key(&PlayerId(next)) || PlayerId(next) == script::SOMEBODY {
                             next = next.wrapping_add(1);
                         }
                         let id = PlayerId(next);
@@ -776,6 +808,16 @@ pub async fn run(
             Event::Grab { seat, request } => {
                 if sits(&mut players, seat).is_some() {
                     grab(&players, &mut shared.grabs, seat.player, request);
+                }
+            }
+            Event::World { seat, module } => {
+                if sits(&mut players, seat).is_some() {
+                    scripts::enter(&players, &mut shared.world, seat.player, module);
+                }
+            }
+            Event::Script { seat, request } => {
+                if sits(&mut players, seat).is_some() {
+                    scripts::script(&players, &mut shared.world, seat.player, request);
                 }
             }
             Event::Mute { changes, accounts } => {

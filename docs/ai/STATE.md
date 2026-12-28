@@ -1148,6 +1148,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   apart and reach and tells `Grabbed`/`LetGo` at once to all who are apart from neither side; also in the join snapshot, after a block ends,
   and `LetGo` before a changed `Avatar` or a parting's `PlayerLeft` (a leaver's by `PlayerLeft` alone). Rates: two buckets in
   `connection.rs` (grab; let go and shake off). Tests: `grabs.rs`, `node/tests/grabs.rs`, `tests/apart.rs`.
+  World scripts (ADR 0298, wire 10; node only so far): `node/src/world.rs` `World` (pure): the module's hash (the first decides until all
+  have left), members in order of arrival (the first is master), owners by object and state by script (4,096, 4,096, 1 MiB; past that new
+  ones are dropped), and each member's news. `instance/scripts.rs`: `World` is answered at once (`Owners`, `World`), owners, master and
+  states (8 KiB each time, only while half of the queue is free) with the things' tick (`TELL`), `Called` at once; who is apart is named
+  `SOMEBODY`, and `turn` makes it news. A kept seat stays in but gets and says nothing until it says `World` again; who leaves or names
+  another module frees its objects, which the others are told. `connection.rs`: buckets `STATE_BYTES_*`, `SCRIPT_*`, `WORLD_*`
+  (`validate.rs`). Tests: `world.rs`, `node/tests/world.rs`.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the

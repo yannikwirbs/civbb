@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use civbb_protocol::script;
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, Message, Refusal, ServerControl, frame, grab, negotiate,
 };
@@ -138,6 +139,9 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
     let mut grabs = Bucket::new(validate::THING_BURST, validate::THINGS_PER_SECOND);
     // Of their own, so that a hand can always open.
     let mut releases = Bucket::new(validate::THING_BURST, validate::THINGS_PER_SECOND);
+    let mut worlds = Bucket::new(validate::WORLD_BURST, validate::WORLDS_PER_SECOND);
+    let mut state_bytes = Bucket::new(validate::STATE_BYTES_BURST, validate::STATE_BYTES_PER_SECOND);
+    let mut scripts = Bucket::new(validate::SCRIPT_BURST, validate::SCRIPTS_PER_SECOND);
     let mut pings = Bucket::new(validate::PING_BURST, validate::PINGS_PER_SECOND);
     let mut joins = Bucket::new(validate::JOIN_BURST, validate::JOINS_PER_SECOND);
     let mut strikes = Bucket::new(validate::STRIKES, validate::STRIKES_PER_SECOND);
@@ -215,6 +219,24 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                     };
                     if bucket.take(1.0) {
                         let _ = events.send(Event::Grab { seat: *seat, request }).await;
+                    } else {
+                        counters.count(Reason::Rate);
+                    }
+                }
+                Ok(Some(ClientControl::World { module })) if let Some(Joined { seat, events, .. }) = &joined => {
+                    if worlds.take(1.0) {
+                        let _ = events.send(Event::World { seat: *seat, module }).await;
+                    } else {
+                        counters.count(Reason::Rate);
+                    }
+                }
+                Ok(Some(ClientControl::Script { request })) if let Some(Joined { seat, events, .. }) = &joined => {
+                    let paid = match &request {
+                        script::Request::State(state) => state_bytes.take(state.cost() as f64),
+                        script::Request::Own(_) | script::Request::Call { .. } => scripts.take(1.0),
+                    };
+                    if paid {
+                        let _ = events.send(Event::Script { seat: *seat, request }).await;
                     } else {
                         counters.count(Reason::Rate);
                     }

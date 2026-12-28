@@ -406,6 +406,7 @@ Internal deps: civbb-format, civbb-protocol
 - `src/grabs.rs`: Whose hand holds which bone in one instance (ADR 0266): one hand holds one, and a chain is held by one hand, first come first
 - `src/instance/apart.rs`: Who becomes apart or meets again when an account's blocks change (ADR 0245).
 - `src/instance/holds.rs`: What a hand on a bone asks of an instance, and who is told of holds (ADR 0266).
+- `src/instance/scripts.rs`: What a world's scripts want of the others' in an instance, and telling each player what its [`World`] has for it
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 - `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 - `src/items.rs`: The items a node offers (ADR 0217): the packages in a folder, known by their heads; nothing of their content is read.
@@ -436,6 +437,7 @@ Internal deps: civbb-format, civbb-protocol
 - `tests/tokens.rs`: A node of a hub (#274, ADR 0204): only a token that its hub signed for this node, this start of it and now lets anybody in,
 - `tests/validation.rs`: The node drops what ADR 0146 doesn't accept (#186): oversized, malformed, too fast, spoofed, out-of-range and
 - `tests/voice.rs`: Voice through the node (#221, ADR 0159): each listener gets exactly the nearest players talking, as they sent it, and
+- `tests/world.rs`: A world's scripts between players over the network (ADR 0298): who is told of owners, states and calls, and when. The
 
 ## `crates/pipeline` (civbb-pipeline)
 

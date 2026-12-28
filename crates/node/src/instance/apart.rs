@@ -47,11 +47,13 @@ pub(super) fn block(
 }
 
 /// Player `me` and `other` are apart from now on, or no longer: what that means for `me`.
-fn turn(players: &mut BTreeMap<PlayerId, Player>, shared: &Shared, me: PlayerId, other: PlayerId, apart: bool) {
+fn turn(players: &mut BTreeMap<PlayerId, Player>, shared: &mut Shared, me: PlayerId, other: PlayerId, apart: bool) {
     let Some(mut p) = players.remove(&me) else {
         return;
     };
-    let Shared { table, grabs, .. } = shared;
+    let Shared {
+        table, grabs, world, ..
+    } = shared;
     if apart {
         // First, so that no thing is ever in the hand of nobody.
         p.tell_change(&table.all().gone_with(other));
@@ -59,8 +61,10 @@ fn turn(players: &mut BTreeMap<PlayerId, Player>, shared: &Shared, me: PlayerId,
         p.relays.remove(&other);
         p.hears.retain(|&heard| heard != other);
         p.apart.insert(other);
+        world.named(me, other);
     } else if let Some(o) = players.get(&other) {
         p.apart.remove(&other);
+        world.named(me, other);
         p.meet(other, o);
         p.tell_change(&table.all().of(other));
         p.tell_holds(grabs.all().filter(|&(by, _, hold)| by == other || hold.on == other));
