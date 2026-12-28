@@ -157,3 +157,4 @@ run that takes minutes.
   repairs the loss, and the test passes without the lock (#306).
 - A script that breaks a check and restores the file in `finally` must not run under `timeout`: the kill skips the restore and leaves the source broken. Run it
   in the background, and compare with `git diff` afterwards (#324).
+- A C# `switch` expression with int and double arms gives double for all of them: cast one arm to `object` when boxing Wasm values (#340).

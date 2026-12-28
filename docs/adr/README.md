@@ -158,3 +158,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0275 adds to point 2 of 0210: on Linux the checker keeps only the system calls it needs; hubs that strangers can upload to run there.
 - 0276 replaces the gate of Phase 2 in 0004 and narrows design doc §10 and §11: UdonSharp worlds from C# source, through a compiler of our own; a migrated world is one actor.
 - 0277 adds to 0181 and 0190: the node also runs in a container (Docker, Pelican), tagged by wire version, and stops on a signal without closing its instances.
+- 0279 builds on 0276: the script compiler is a .NET 6 program with a library of our own and a copying collector that runs between calls.

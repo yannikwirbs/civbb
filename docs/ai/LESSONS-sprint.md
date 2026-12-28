@@ -63,3 +63,7 @@ Read by the coordinator of a sprint.
 - Linux-only code of a crate can be tried from here without a Linux toolchain: a scratch crate that takes the file by `#[path]`, target `x86_64-unknown-linux-musl` (installed) with
   `rust-lld` as linker, run in WSL's Ubuntu; its clippy too, which the gate on Windows never runs (`scratch/290`, #290, session 88).
 - Calls sent side by side share one shell: a `cd` in the first moves the others. Every call starts with `cd` to the main checkout or uses absolute paths (session 88).
+- A port of 1,400 lines with new memory management, tests and docs is two briefs: the first worker wrote the code and ran out of context before its first test, the second
+  wrote the tests and found no miscompile (#340, session 89). Also tell the first one to commit before it runs out.
+- Facts about other people's programs (Pelican's egg format, how Wings starts a container) come from their source with `gh api repos/<owner>/<repo>/contents/<path>`, put into the
+  brief as facts: the image worked at its first run on GitHub (#194, session 89).
