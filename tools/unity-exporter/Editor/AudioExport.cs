@@ -51,8 +51,8 @@ namespace Civbb.Exporter
 
         public string Report() => $"{sources.Count} audio sources, {clips.Count} audio clips";
 
-        /// `X_audio`, or null without sources.
-        public string Extension() => sources.Count == 0 ? null
+        /// `X_audio`, or null without sources and clips.
+        public string Extension() => sources.Count == 0 && clips.Count == 0 ? null
             : $"{{\"clips\":[{string.Join(",", clips)}],\"sources\":[{string.Join(",", sources)}]}}";
 
         /// The first source on the object at `path` below the avatar root (the first root), or -1.
