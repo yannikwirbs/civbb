@@ -76,3 +76,4 @@ Read by the coordinator of a sprint.
   files for the next session (session 90).
 - A brief with four language features and their tests is two: the worker on text passed 120 k tokens in the second of its four steps, though every place was named (#340, session 91).
 - `tools/merge.sh` leaves out a worker's commit whose subject `main` has already: the message for waiting docs must differ from every subject on the branch, or that commit is missing without a word (session 91).
+- An issue that builds on a finished but unmerged one can start at once: a spare worktree, `slot.sh`, then `git reset --hard sprint/<the finished one>`; `merge.sh` leaves out the commits that `main` has by then (session 91).
