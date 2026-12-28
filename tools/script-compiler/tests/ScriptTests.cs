@@ -18,6 +18,16 @@ public class ScriptTests
             File.Exists(json) ? File.ReadAllText(json) : $"{{\"scripts\":[{{\"class\":\"{name}\",\"object\":1}}]}}");
     }
 
+    // Every event happens to every object, a different one first each frame.
+    static void Play(Action<int, int> happen, Action update)
+    {
+        for (int i = 0; i < Frames; i++)
+        {
+            for (int k = 0; k < ManagedRun.Events.Length * 6; k++) happen((k + i) % ManagedRun.Events.Length, 1 + k % 6);
+            update();
+        }
+    }
+
     [Fact]
     public void garbage_is_freed()
     {
@@ -46,7 +56,7 @@ public class ScriptTests
         var (files, world) = Read(name);
         var managed = new ManagedRun(files, world);
         managed.Start();
-        for (int i = 0; i < Frames; i++) managed.Update();
+        Play(managed.Event, managed.Update);
         var want = managed.Scene.Dump();
 
         using var module = new ModuleRun(Build(name));
@@ -54,7 +64,7 @@ public class ScriptTests
         try
         {
             module.Start();
-            for (int i = 0; i < Frames; i++) module.Update();
+            Play(module.Event, module.Update);
         }
         catch (Wasmtime.WasmtimeException e) { end = e.Message; }
         var got = module.Scene.Dump();

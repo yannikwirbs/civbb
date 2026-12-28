@@ -582,6 +582,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/all.rs`: The script host's tests (ADR 0208), with the helpers they share: modules written as WAT text.
 - `tests/cache.rs`: Compiled modules kept on disk.
 - `tests/compiled.rs`: A module of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`.
+- `tests/events.rs`: What a player does to an object reaches the module's `event`.
 - `tests/generate.rs`: Modules that call random imports with random arguments, made from bytes. The test `random` and the fuzz target
 - `tests/imports.rs`: What a module may import and must export, the strings it passes, and the list of imports written down.
 - `tests/limits.rs`: Modules that break the limits are stopped, each for the reason meant.
@@ -937,6 +938,7 @@ Internal deps: none
 - `docs/adr/0287-statics-and-objects-in-world-scripts.md`: 0287: Static fields and values of type object in world scripts
 - `docs/adr/0288-unity-world-export.md`: 0288: The Unity exporter writes the open scene as a world
 - `docs/adr/0289-world-spawn.md`: 0289: A world says where players start
+- `docs/adr/0290-events-in-world-scripts.md`: 0290: Events in world scripts: what a player does to an object, and events by name
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

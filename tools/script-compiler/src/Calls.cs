@@ -68,6 +68,12 @@ sealed partial class Body
 
     void HostCall(IInvocationOperation i)
     {
+        if (i.TargetMethod.Name == "Send")
+        {
+            foreach (var a in i.Arguments) Expr(a.Value);
+            f.Call(c.CustomEvent());
+            return;
+        }
         foreach (var a in i.Arguments)
         {
             Expr(a.Value);

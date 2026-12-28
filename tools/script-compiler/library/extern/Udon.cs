@@ -1,7 +1,16 @@
 // The names an UdonSharp script needs around UnityEngine.
 namespace UdonSharp
 {
-    public class UdonSharpBehaviour : UnityEngine.Component { }
+    public class UdonSharpBehaviour : UnityEngine.Component
+    {
+        public virtual void Interact() { }
+        public virtual void OnPickup() { }
+        public virtual void OnDrop() { }
+        public virtual void OnPickupUseDown() { }
+        public virtual void OnPickupUseUp() { }
+        // Calls the public method of that name without parameters, at once; nothing when there is none.
+        public void SendCustomEvent(string eventName) => UnityEngine.Host.Send(this, eventName);
+    }
 
     // A write to the field through another reference calls the property's setter when it changes the value.
     [System.AttributeUsage(System.AttributeTargets.Field)]

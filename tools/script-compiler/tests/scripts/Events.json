@@ -1,0 +1,6 @@
+{"scripts": [
+    {"class": "Lamp", "object": 1, "fields": {"other": {"script": 1}}},
+    {"class": "SlidingDoor", "object": 4},
+    {"class": "Lamp", "object": 4, "fields": {"other": {"script": 3}, "presses": 10}},
+    {"class": "Door", "object": 3}
+]}

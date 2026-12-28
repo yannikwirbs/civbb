@@ -1,5 +1,5 @@
-// The two exports: start makes the instances, gives them their values and calls Start; update calls Update. Both only on
-// active objects, and Start once, before the first Update.
+// The exports: start makes the instances, gives them their values and calls Start; update calls Update; event calls what
+// the player did to an object. All only on active objects, and Start once, before the first Update or event.
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -117,8 +117,39 @@ sealed partial class Body
         f.Call(c.Runtime("Heap", "Collect"));
     }
 
+    // The events, by the number the host gives them (Event in crates/script-host/src/actor.rs).
+    public static readonly string[] Events = { "Interact", "OnPickup", "OnDrop", "OnPickupUseDown", "OnPickupUseUp" };
+
+    // Parameters: the event's number and the object's. Every script on the object that has a method for it gets it.
+    public void Event()
+    {
+        for (int e = 0; e < Events.Length; e++)
+        {
+            var name = Events[e];
+            if (!world.Any(i => Message(i, name) != null)) continue;
+            f.Get(0); f.I32(e); f.Op(0x46);
+            Open(0x04);
+            for (int i = 0; i < world.Count; i++)
+            {
+                if (world[i].Object == 0 || Message(i, name) is not { } m) continue;
+                f.Get(1); f.I32(world[i].Object); f.Op(0x46);
+                Open(0x04);
+                WhenActive(i, () =>
+                {
+                    if (Message(i, "Start") is { } start) { NotStarted(i); Begin(i, start); End(); }
+                    Call(i, m);
+                });
+                End();
+            }
+            End();
+        }
+        f.Call(c.Runtime("Heap", "Collect"));
+    }
+
+    IMethodSymbol Message(int i, string name) => Message(world[i], name);
+
     // The most derived method of that name, private ones too, and only that one.
-    IMethodSymbol Message(int i, string name) => Compiler.Chain(world[i].Class).SelectMany(t => t.GetMembers(name))
+    public static IMethodSymbol Message(Instance i, string name) => Compiler.Chain(i.Class).SelectMany(t => t.GetMembers(name))
         .OfType<IMethodSymbol>().FirstOrDefault(m => Compiler.IsMessage(m, name));
 
     // The byte that says whether instance i has started.

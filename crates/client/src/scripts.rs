@@ -259,6 +259,7 @@ impl Scripts {
             delta,
             since_load: self.since_load,
             input: controls.map(Controls::take).unwrap_or_default(),
+            events: Vec::new(),
         };
         // A thread that is gone shows as a closed channel of answers.
         self.waiting = frames.send(frame).is_ok();

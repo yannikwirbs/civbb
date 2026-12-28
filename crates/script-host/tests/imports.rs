@@ -52,6 +52,10 @@ fn only_the_listed_imports_exist() {
             r#"(memory (export "memory") 1) (global (export "update") i32 i32.const 0)"#,
             "`update`",
         ),
+        (
+            r#"(memory (export "memory") 1) (func (export "event") (param i32))"#,
+            "`event`",
+        ),
     ] {
         let error = host
             .load(&wasm(&format!("(module {body})")), None)

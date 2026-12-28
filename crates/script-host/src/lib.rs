@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use wasmtime::{Config, Engine, ExternType, FuncType, Linker, Module, OptLevel};
 
-pub use actor::{Actor, Frame, Input, Log, Stop};
+pub use actor::{Actor, Event, Frame, Input, Log, Stop};
 pub use api::{MODULE, interface};
 pub use scene::{MAX_DEPTH, MAX_OBJECTS, Object, Scene};
 
@@ -166,11 +166,15 @@ impl Host {
         if !matches!(module.get_export("memory"), Some(ExternType::Memory(_))) {
             return Err(Error("no memory exported as `memory`".into()));
         }
-        for name in ["start", "update"] {
+        for (name, want) in [
+            ("start", "() -> ()"),
+            ("update", "() -> ()"),
+            ("event", "(i32, i32) -> ()"),
+        ] {
             match module.get_export(name) {
                 None => {}
-                Some(ExternType::Func(ty)) if signature_of(&ty) == "() -> ()" => {}
-                Some(_) => return Err(Error(format!("export `{name}` is not a function () -> ()"))),
+                Some(ExternType::Func(ty)) if signature_of(&ty) == want => {}
+                Some(_) => return Err(Error(format!("export `{name}` is not a function {want}"))),
             }
         }
         let needs = module.resources_required();

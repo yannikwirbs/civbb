@@ -61,6 +61,8 @@ sealed class ModuleRun : IDisposable
     public object Invoke(string name, params ValueBox[] a) { store.Fuel = Fuel; return Instance.GetFunction(name).Invoke(a); }
     public void Start() => Invoke("start");
     public void Update() { Scene.NextFrame(); Invoke("update"); }
+    // a module without scripts for any event has no such export
+    public void Event(int number, int target) { if (Instance.GetFunction("event") != null) Invoke("event", number, target); }
 
     public void Dispose() { store.Dispose(); module.Dispose(); }
 }

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use wasmtime::{ResourceLimiter, Store, Trap, TypedFunc};
+use wasmtime::{ResourceLimiter, Store, Trap, TypedFunc, WasmParams};
 
 use crate::{Error, Host, Limits, Loaded, Scene, TICK};
 
@@ -28,6 +28,22 @@ impl Input {
     }
 }
 
+/// What a player did to an object. The numbers are part of the interface: the compiler's `Body.Events` has the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Event {
+    /// Pressed it.
+    Interact = 0,
+    /// Took it into a hand.
+    Pickup = 1,
+    /// Let go of it.
+    Drop = 2,
+    /// Pressed the trigger while holding it.
+    PickupUseDown = 3,
+    /// Released the trigger while holding it.
+    PickupUseUp = 4,
+}
+
 /// What a frame gives the module.
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
@@ -37,6 +53,8 @@ pub struct Frame {
     pub since_load: f32,
     /// The player's input.
     pub input: Input,
+    /// What happened to which object (by index), in order. Scripts get it before their update, within its limits.
+    pub events: Vec<(Event, u32)>,
 }
 
 /// What the module logged since the last [`Actor::take_log`].
@@ -148,6 +166,7 @@ pub struct Actor {
     store: Store<Ctx>,
     start: Option<TypedFunc<(), ()>>,
     update: Option<TypedFunc<(), ()>>,
+    event: Option<TypedFunc<(i32, i32), ()>>,
     limits: Limits,
     started: bool,
     stopped: Option<Stop>,
@@ -195,10 +214,16 @@ impl Actor {
                 .map_err(failed)
         };
         let (start, update) = (export("start")?, export("update")?);
+        let event = instance
+            .get_func(&mut store, "event")
+            .map(|f| f.typed::<(i32, i32), ()>(&store))
+            .transpose()
+            .map_err(failed)?;
         Ok(Self {
             store,
             start,
             update,
+            event,
             limits,
             started: false,
             stopped: None,
@@ -210,26 +235,37 @@ impl Actor {
         if std::mem::replace(&mut self.started, true) || self.stopped.is_some() {
             return;
         }
-        self.run(self.start.clone(), frame, self.limits.start_time);
+        self.store.data_mut().frame = frame;
+        self.store.set_epoch_deadline(ticks(self.limits.start_time));
+        self.run(self.start.clone(), ());
     }
 
-    /// Runs `update` for a frame. Does nothing once stopped.
-    pub fn update(&mut self, frame: Frame) {
+    /// Runs `event` for each of the frame's events, then `update`. Does nothing once stopped.
+    pub fn update(&mut self, mut frame: Frame) {
         if self.stopped.is_some() {
             return;
         }
         // An actor that was never started does not get to use the start's fuel here.
         self.started = true;
-        if self.store.set_fuel(self.limits.update_fuel).is_ok() {
-            self.run(self.update.clone(), frame, self.limits.update_time);
+        if self.store.set_fuel(self.limits.update_fuel).is_err() {
+            return;
+        }
+        let events = std::mem::take(&mut frame.events);
+        self.store.data_mut().frame = frame;
+        self.store.set_epoch_deadline(ticks(self.limits.update_time));
+        for (event, object) in events {
+            if self.stopped.is_none() && (object as usize) < self.scene().len() {
+                self.run(self.event.clone(), (event as i32, object as i32 + 1));
+            }
+        }
+        if self.stopped.is_none() {
+            self.run(self.update.clone(), ());
         }
     }
 
-    fn run(&mut self, function: Option<TypedFunc<(), ()>>, frame: Frame, time: Duration) {
-        self.store.data_mut().frame = frame;
+    fn run<P: WasmParams>(&mut self, function: Option<TypedFunc<P, ()>>, params: P) {
         let Some(function) = function else { return };
-        self.store.set_epoch_deadline(ticks(time));
-        if let Err(e) = function.call(&mut self.store, ()) {
+        if let Err(e) = function.call(&mut self.store, params) {
             self.stopped = Some(classify(&self.store.data().limiter, &e));
         }
     }

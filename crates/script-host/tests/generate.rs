@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use civbb_format::math::Transform;
-use civbb_script_host::{Actor, Frame, Host, Input, Limits, MODULE, Object, Scene, Stop, interface};
+use civbb_script_host::{Actor, Event, Frame, Host, Input, Limits, MODULE, Object, Scene, Stop, interface};
 
 /// How a module ended.
 #[derive(Debug)]
@@ -131,7 +131,8 @@ pub fn script(data: &[u8]) -> String {
     let [start, update] = bodies;
     format!(
         r#"(module {imports} (memory (export "memory") 1 64) (data (i32.const 0) "J\00u\00m\00p\00")
-           (func (export "start") {start}) (func (export "update") {update}))"#
+           (func (export "start") {start}) (func (export "update") {update})
+           (func (export "event") (param i32 i32) {start}))"#
     )
 }
 
@@ -153,6 +154,7 @@ pub fn run(host: &Host, wasm: &[u8]) -> Outcome {
         delta: 0.02,
         since_load: 1.0,
         input,
+        events: vec![(Event::Interact, 0)],
     };
     actor.start(frame.clone());
     actor.update(frame.clone());

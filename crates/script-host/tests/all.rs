@@ -2,6 +2,7 @@
 
 mod cache;
 mod compiled;
+mod events;
 mod generate;
 mod imports;
 mod limits;

@@ -77,7 +77,7 @@ public sealed partial class Compiler
         if (dispatchers.TryGetValue(root, out var done)) return done;
         var impls = World.Select(i => i.Class).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
             .Where(k => IsA(k, root.ContainingType))
-            .Select(k => (number: numbers[k].First, method: Chain(k).SelectMany(t => t.GetMembers().OfType<IMethodSymbol>())
+            .Select(k => (number: numbers[k].First, method: Chain(k).Append(root.ContainingType).SelectMany(t => t.GetMembers().OfType<IMethodSymbol>())
                 .First(x => SymbolEqualityComparer.Default.Equals(RootOf(x), root))))
             .OrderBy(x => x.number)
             .GroupBy(x => x.method, x => x.number, (IEqualityComparer<IMethodSymbol>)SymbolEqualityComparer.Default)
@@ -108,6 +108,41 @@ public sealed partial class Compiler
             }
         }
         f.Op(0x00);
+        return f;
+    }
+
+    // What SendCustomEvent calls: the public method without parameters of that name of the script's class, if there is one.
+    Func customEvent;
+    internal Func CustomEvent()
+    {
+        if (customEvent != null) return customEvent;
+        var f = customEvent = NewFunc("custom event", new[] { V.I32, V.I32 }, Array.Empty<byte>());
+        void If()
+        {
+            var branch = f.Op(0x04);
+            branch.Label = new Label();
+            branch.Results = Array.Empty<byte>();
+        }
+        foreach (var k in World.Select(i => i.Class).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).OrderBy(k => numbers[k].First))
+        {
+            f.Get(0); f.Load32(); f.Load32(8); f.I32(numbers[k].First); f.Op(0x46);
+            If();
+            var named = Chain(k).SelectMany(t => t.GetMembers().OfType<IMethodSymbol>())
+                .Where(m => m.MethodKind == MethodKind.Ordinary && !m.IsStatic && m.Parameters.Length == 0
+                    && m.DeclaredAccessibility == Accessibility.Public).GroupBy(m => m.Name, StringComparer.Ordinal);
+            foreach (var name in named)
+            {
+                f.Get(1); f.I32(Memory.String(name.Key)); f.Call(Runtime("Strings", "Equal"));
+                If();
+                var to = Use(name.First()).Func; // the most derived
+                f.Get(0); f.Call(to);
+                foreach (var _ in to.Results) f.Op(0x1A);
+                f.Op(0x0F);
+                f.Op(0x0B);
+            }
+            f.Op(0x0F);
+            f.Op(0x0B);
+        }
         return f;
     }
 }

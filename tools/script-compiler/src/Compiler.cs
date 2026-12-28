@@ -284,6 +284,12 @@ public sealed partial class Compiler
         exports.Add(("update", update));
         Guard(errors, () => new Body(this, new Method { Func = start }).Start(layouts, statics, shared, a => Guard(errors, a)));
         Guard(errors, () => new Body(this, new Method { Func = update }).Update());
+        if (World.Any(i => Body.Events.Any(e => Body.Message(i, e) != null)))
+        {
+            var happened = NewFunc("event", new[] { V.I32, V.I32 }, Array.Empty<byte>());
+            exports.Add(("event", happened));
+            Guard(errors, () => new Body(this, new Method { Func = happened }).Event());
+        }
 
         var pure = new List<string>();
         if (exportPure)

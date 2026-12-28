@@ -16,6 +16,7 @@ namespace UnityEngine
         // No imports: a module needs no call for these, the compiler handles their callers itself.
         public static extern T Same<T>(Object o);
         public static extern T Find<T>(Object o);
+        public static extern void Send(UdonSharp.UdonSharpBehaviour to, string name);
         [Import("time_delta")] public static extern float TimeDelta();
         [Import("time_since_load")] public static extern float TimeSinceLoad();
         [Import("random")] public static extern int Random();

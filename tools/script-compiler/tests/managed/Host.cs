@@ -29,6 +29,17 @@ namespace UnityEngine
             return default;
         }
 
+        public static void Send(UdonSharp.UdonSharpBehaviour to, string name)
+        {
+            for (var t = to.GetType(); name != null && t != typeof(UdonSharp.UdonSharpBehaviour); t = t.BaseType)
+                if (t.GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.DeclaredOnly, Type.EmptyTypes) is { } m)
+                {
+                    m.Invoke(to, null);
+                    return;
+                }
+        }
+
         static object[] Call(string name, params object[] a) => scene.Call(name, a);
         static float F(string name, params object[] a) => (float)Call(name, a)[0];
         static int I(string name, params object[] a) => (int)Call(name, a)[0];

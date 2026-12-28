@@ -11,6 +11,9 @@ sealed class ManagedRun
 {
     const BindingFlags All = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
+    // by the numbers of Event in crates/script-host/src/actor.rs
+    public static readonly string[] Events = { "Interact", "OnPickup", "OnDrop", "OnPickupUseDown", "OnPickupUseUp" };
+
     public readonly Assembly Assembly;
     public readonly Scene Scene = new();
     readonly List<object> scripts = new();
@@ -106,6 +109,16 @@ sealed class ManagedRun
     {
         for (int i = 0; i < scripts.Count; i++)
             if (Message(scripts[i], "Start") != null && Active(i)) Begin(i);
+    }
+
+    public void Event(int number, int target)
+    {
+        for (int i = 0; i < scripts.Count; i++)
+        {
+            if (objects[i] != target || Message(scripts[i], Events[number]) is not { } m || !Active(i)) continue;
+            Begin(i);
+            m.Invoke(scripts[i], null);
+        }
     }
 
     public void Update()
