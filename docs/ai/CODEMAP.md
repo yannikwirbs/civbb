@@ -307,7 +307,7 @@ Internal deps: none
 - `src/validate/dynamics.rs`: Validation of what moves nodes after the animator: chains, colliders, contacts and constraints.
 - `src/validate/item.rs`: Validation of the item role, and the limits that are smaller for an item than for an avatar (ADR 0217).
 - `src/validate/limits.rs`: Tests of the caps on lists and the ranges of numbers (ADR 0179): one avatar per rule, each refused where it breaks it.
-- `src/validate/world.rs`: Validation of the world role: its stations, rules and scripts (ADRs 0271, 0281).
+- `src/validate/world.rs`: Validation of the world role: its stations, spawn, rules and scripts (ADRs 0271, 0281, 0289).
 - `src/validate.rs`: Structural validation and hard caps for untrusted avatars and items. After [`validate`] passes, every index is in range.
 - `src/world.rs`: The world role: what a document that is a world says about it, its rules and stations (ADRs 0270, 0271).
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
@@ -469,7 +469,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/renumber.rs`: One remap of curve targets and avatar mask nodes for every stage that renumbers nodes, meshes, blend shapes or
 - `src/report.rs`: The per-avatar report: counts after every compiler stage, the package size and measured times, as JSON and
 - `src/texture.rs`: Compiler stage 4 texture compression: images capped per platform and encoded to KTX2 with Basis Universal, UASTC
-- `src/world.rs`: Worlds from plain models (ADR 0284): a creator's settings file beside the model says the world's name, rules, stations and
+- `src/world.rs`: Worlds from plain models (ADR 0284): a creator's settings file beside the model says the world's name, rules, spawn,
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/audio.rs`: Audio through the whole compiler (ADR 0162): a package holds only Opus clips, each where its index says, and a clip
 - `tests/cli.rs`: `civbb` end to end: keygen, build (pruning, atlasing, merging, LOD chain, compression; ADRs 0026, 0027, 0029, 0031)
@@ -936,6 +936,7 @@ Internal deps: none
 - `docs/adr/0286-foreach-switch-and-null-operators-in-world-scripts.md`: 0286. foreach, switch and the null operators in world scripts
 - `docs/adr/0287-statics-and-objects-in-world-scripts.md`: 0287: Static fields and values of type object in world scripts
 - `docs/adr/0288-unity-world-export.md`: 0288: The Unity exporter writes the open scene as a world
+- `docs/adr/0289-world-spawn.md`: 0289: A world says where players start
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

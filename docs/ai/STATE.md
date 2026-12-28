@@ -228,7 +228,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Document root (ADR 0085 points 5 and 6, #122, format v34): `civbb_format::Document` holds the shared parts
   (nodes, meshes, materials, textures, state, animator, clips, dynamics, contacts, constraints) and `role: Role`;
   `Role::Avatar(Avatar {humanoid, viewpoint, face, expressions, meta})` (viewpoint left `Humanoid`). Access with
-  `doc.avatar()` / `avatar_mut()` / `item()` / `world()` (`Option`); `Role::World(World { rules, stations })` (`world.rs`,
+  `doc.avatar()` / `avatar_mut()` / `item()` / `world()` (`Option`); `Role::World(World { rules, stations, spawn, scripts })` (`world.rs`,
   ADRs 0270, 0271: `Rules::{flight, eye_height}`, off and unset by default; `Station { seat, exit, seated }` by node;
   unknown fields refused; checked in `validate/world.rs`, 256 stations; `scripts: Option<Scripts { module: BlobId }>`, the
   compiled scripts, ADR 0281, left out when absent); `Package::with_document`
@@ -247,7 +247,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   client's caps, `waves` 1 to 10) with `image: Option<item::Image>` (ADR 0257, `[effects.image]`: `file`, a square PNG/JPEG beside the settings,
   read by `item::item` through `dir_resolver`; atlas keeps it as its own texture). Examples: `civbb_corpus::items`. Test: `crates/pipeline/tests/item.rs`.
 - Worlds (ADR 0284, #343): `civbb build <model.glb> --world <settings.toml>` (`crates/pipeline/src/world.rs`: name, `scripts`
-  module file, `[rules]` flight and eye_height, `[[stations]]`). Nodes keep their numbers (not pruned; `Imported.numbering`
+  module file, `spawn` node, `[rules]` flight and eye_height, `[[stations]]`). Nodes keep their numbers (not pruned; `Imported.numbering`
   says where the import could not), meshes are not merged, the module's blob survives atlas and compress. Test:
   `crates/pipeline/tests/world.rs`.
 - Importer layout (health check): `gltf_import.rs` (entry, parsing, URI resolver, buffers, hierarchy) with
@@ -897,7 +897,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   a ceiling (in a seat: at its exit), else eye height and scale stay; the menu sets `Input::resize`. A seat ends the floor pose
   and flight and neither starts in one (`player_system`); whoever gets up stands. Below the world (ADR 0182):
   `spawn::return_system` (`PosesIn`, before `vr_system`) puts a player `spawn::FALL` 20 m below `WorldMesh::lowest` at
-  `spawn::place`, offline as player 0, else at the origin. Dynamics have no teleport handling.
+  `spawn::place`, offline as player 0, else (no spawn, no free ground) at the origin. Dynamics have no teleport handling.
 - The VR body and head steering follow `vr::facing` (#248): the look's yaw, with the head's up axis weighing in the steeper it
   looks, so past the vertical (to about 150°) nobody turns round and on the side the level look counts. `Steer::Hand` uses
   `heading`, the plain pointing direction. `Vr::lift` holds the lift and the `Vr::height` it was measured with, and is measured
@@ -1146,11 +1146,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   under new numbers. The same number means that the node kept the seat (ADR 0213). Tests: `tests/reconnect.rs`.
 - `tests/viewer.rs` (#258): two viewers through a node by `view::run_watched`. `load_avatar`, `find_package` and `finder` are in
   `package.rs`.
-- Places on joining (#218, ADR 0167): `spawn::place(world, id, taken, scale)` gives rings of 2 to 11.6 m around the
-  origin, facing the middle, on free ground, `CLEAR` 1 m from others. `net::place_system` (`PosesIn`, after `vr_system`,
+- Places on joining (#218, ADR 0167): `spawn::place(world, start, id, taken, scale)` gives rings of 2 to 11.6 m around the
+  world's spawn or else the origin, facing the middle, on free ground, `CLEAR` 1 m from others. A spawn (ADR 0289, #348:
+  `World::spawn`, a node read at rest; resource `spawn::Start`, set by `add_world`) turns the rings by its yaw, rules out
+  places with something between them and it, and is itself the place when none is free; `add_player` stands there. `net::place_system` (`PosesIn`, after `vr_system`,
   before `player_system`) moves the player once, when joined, `Event::Present` has come and `Player::island` is set. No
   pose is sent before; `Network::moved` tells the orbit camera. `remote::sync` spawns an island only once a player's first
-  pose is here. World spawn points replace `spawn::place` in Phase 2. Tests: `tests/spawn.rs`.
+  pose is here. Tests: `tests/spawn.rs`.
 - Remote players (ADR 0142): `Runtime::add_remotes(Library)`: between frames (`remote::sync`, end of
   `Runtime::step`) an island per `Network::players` entry, `RemotePlayer { player, avatar }` (avatar `None` = the
   placeholder, lean corpus), island id `1 << 32 | player`, swapped on avatar change/arrival, despawned on leave;

@@ -1,5 +1,5 @@
-//! Worlds from plain models (ADR 0284): a creator's settings file beside the model says the world's name, rules, stations and
-//! scripts.
+//! Worlds from plain models (ADR 0284): a creator's settings file beside the model says the world's name, rules, spawn,
+//! stations and scripts.
 
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::package::ContentKind;
@@ -20,6 +20,8 @@ pub struct Settings {
     name: String,
     /// The compiled scripts' Wasm module, a file beside the settings.
     scripts: Option<String>,
+    /// Where players start (ADR 0289).
+    spawn: Option<Named>,
     /// What visitors may do.
     #[serde(default)]
     rules: Allowed,
@@ -117,6 +119,7 @@ pub fn world(
             })
         })
         .collect::<Result<_, String>>()?;
+    let spawn = settings.spawn.as_ref().map(|s| s.node("spawn", imported)).transpose()?;
     let scripts = match &settings.scripts {
         None => None,
         // A module names every node by its number.
@@ -141,6 +144,7 @@ pub fn world(
             eye_height: settings.rules.eye_height.map(|[min, max]| EyeHeights { min, max }),
         },
         stations,
+        spawn,
         scripts,
     });
     let blobs = &imported.blobs;

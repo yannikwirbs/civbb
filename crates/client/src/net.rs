@@ -32,7 +32,7 @@ use crate::frame::Shows;
 use crate::hearing::Hearing;
 use crate::island::Island;
 use crate::player::{Input, Player};
-use crate::spawn;
+use crate::spawn::{self, Start};
 use grabs::Grabs;
 use things::{Dressing, Things};
 
@@ -295,6 +295,7 @@ pub(crate) fn place_system(
     mut player: ResMut<Player>,
     mut input: ResMut<Input>,
     world: Res<WorldMesh>,
+    start: Res<Start>,
 ) {
     let Status::Joined(you) = net.status else {
         return;
@@ -311,9 +312,9 @@ pub(crate) fn place_system(
     // Those before this player who still load their avatar have no pose yet: the places they will get.
     let waiting = net.players.iter().filter(|(_, r)| r.buffer.newest().is_none());
     for (&other, _) in waiting.take_while(|(p, _)| **p < you) {
-        taken.extend(spawn::place(&world, other, &taken, 1.0).map(|(pos, _)| pos));
+        taken.extend(spawn::place(&world, start.0, other, &taken, 1.0).map(|(pos, _)| pos));
     }
-    if let Some((pos, yaw)) = spawn::place(&world, you, &taken, player.scale) {
+    if let Some((pos, yaw)) = spawn::place(&world, start.0, you, &taken, player.scale) {
         net.moved = Some(sub(pos, player.pos));
         player.stand(pos, yaw);
         // The headset's first step carries the body under a head somewhere in the room; the place is there already.

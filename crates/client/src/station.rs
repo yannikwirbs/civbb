@@ -26,22 +26,32 @@ pub struct Station {
     pub seated: bool,
 }
 
+/// The poses of `document`'s nodes at rest.
+pub(crate) fn rest_poses(document: &Document) -> Vec<Pose> {
+    let nodes = &document.hierarchy.nodes;
+    let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
+    let locals: Vec<_> = nodes.iter().map(|n| n.rest).collect();
+    world_poses(&parents, Pose::IDENTITY, &locals)
+}
+
+/// Where the +Z of `pose` points on the ground: radians about +Y.
+pub(crate) fn yaw_of(pose: Pose) -> f32 {
+    let ahead = rotate(pose.rot, [0.0, 0.0, 1.0]);
+    ahead[0].atan2(ahead[2])
+}
+
 impl Station {
     /// The stations of the world `document`, as its nodes are at rest.
     pub fn all(document: &Document) -> Vec<Station> {
         let Some(world) = document.world() else {
             return Vec::new();
         };
-        let nodes = &document.hierarchy.nodes;
-        let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
-        let locals: Vec<_> = nodes.iter().map(|n| n.rest).collect();
-        let poses = world_poses(&parents, Pose::IDENTITY, &locals);
+        let poses = rest_poses(document);
         let station = |s: &civbb_format::world::Station| {
             let seat = poses[s.seat as usize];
-            let ahead = rotate(seat.rot, [0.0, 0.0, 1.0]);
             Station {
                 seat: seat.pos,
-                yaw: ahead[0].atan2(ahead[2]),
+                yaw: yaw_of(seat),
                 exit: poses[s.exit as usize].pos,
                 seated: s.seated,
             }

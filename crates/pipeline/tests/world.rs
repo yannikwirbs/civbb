@@ -57,6 +57,7 @@ fn model() -> Document {
 const SETTINGS: &str = r#"
 name = "Turning world"
 scripts = "turntable.wasm"
+spawn = "Seat"
 [rules]
 flight = true
 eye_height = [0.5, 2.0]
@@ -132,6 +133,7 @@ fn the_test_world_goes_through_the_compiler() {
         seated: true,
     };
     assert_eq!(role.stations, [station]);
+    assert_eq!(role.spawn, Some(1));
     assert_eq!(world.scripts.as_ref().unwrap().bytes, civbb_corpus::TURNTABLE);
 
     // The turntable, node 3, points its +Z elsewhere once the script has run.
@@ -167,6 +169,11 @@ fn a_world_without_scripts_or_stations() {
     let world = load_world(&dir.join("world.civpkg"), &keys, None).unwrap();
     assert_eq!(world.avatar.world(), Some(&Default::default()));
     assert!(world.scripts.is_none());
+
+    std::fs::write(dir.join("world.toml"), "name = \"Bare\"\nspawn = 3").unwrap();
+    stdout(&build(&dir, "world.glb", "world.toml"));
+    let world = load_world(&dir.join("world.civpkg"), &keys, None).unwrap();
+    assert_eq!(world.avatar.world().unwrap().spawn, Some(3));
 }
 
 #[test]
@@ -194,6 +201,11 @@ fn what_a_world_refuses() {
     let cases = [
         ("humanoid.glb", "name = \"w\"".to_owned(), "humanoid"),
         ("world.glb", module("none.wasm"), "scripts \"none.wasm\""),
+        (
+            "world.glb",
+            "name = \"w\"\nspawn = \"Sofa\"".into(),
+            "spawn: the model has no node called",
+        ),
         ("world.glb", module("text.wasm"), "not a Wasm module"),
         (
             "world.glb",

@@ -43,6 +43,7 @@ model's space:
 number, they have to come after their parents, under one root. The settings:
   name = \"Test world\"
   scripts = \"turntable.wasm\"  # a compiled module beside the settings; optional
+  spawn = \"Start\"             # where players start and, along its +Z, look; optional, else the origin
   [rules]
   flight = true
   eye_height = [0.5, 2.0]     # lowest and highest, in metres

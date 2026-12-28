@@ -37,7 +37,7 @@ use crate::safety::{self, Safety, safety_system, space_system};
 use crate::scripts::{Scripts, scripts_system};
 use crate::settings::{Kept, give_system, notice_system};
 use crate::sounds::{AvatarSounds, sounds_system};
-use crate::spawn::return_system;
+use crate::spawn::{Start, return_system};
 use crate::start::screen::{Screen, screen_system};
 use crate::station::Station;
 use crate::touch::touch_system;
@@ -242,7 +242,10 @@ impl Runtime {
         self.world.init_resource::<Camera>();
         self.world.init_resource::<Input>();
         self.world.init_resource::<Controls>();
-        self.world.init_resource::<Player>();
+        let start = *self.world.get_resource_or_init::<Start>();
+        if !self.world.contains_resource::<Player>() {
+            self.world.insert_resource(start.player());
+        }
         self.world.init_resource::<WorldRules>();
         self.world.init_resource::<Comfort>();
         if !self.world.contains_resource::<WorldMesh>() {
@@ -444,6 +447,7 @@ impl Runtime {
     /// Before [`Self::add_player`].
     pub fn add_world(&mut self, world: &Handle) -> Entity {
         (self.world).insert_resource(WorldMesh::from_document(&world.avatar, Pose::IDENTITY));
+        self.world.insert_resource(Start::of(&world.avatar));
         let island = self.spawn_package(world, u64::MAX, false, Pose::IDENTITY);
         self.world.insert_resource(WorldRules::of(&world.avatar));
         self.world.spawn_batch(Station::all(&world.avatar));

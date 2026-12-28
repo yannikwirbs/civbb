@@ -15,6 +15,10 @@ pub struct World {
     /// The seats that visitors use (ADR 0271).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stations: Vec<Station>,
+    /// Where players start (ADR 0289): a point on the ground; its +Z, on the ground, is where who starts there looks.
+    /// Without it the origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawn: Option<NodeIndex>,
     /// What moves the world's nodes as it is shown (ADRs 0278, 0281).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scripts: Option<Scripts>,
@@ -96,6 +100,7 @@ mod tests {
                     seated: false,
                 },
             ],
+            spawn: Some(1),
             scripts: None,
         });
         world
@@ -127,6 +132,22 @@ mod tests {
         assert!(read.world().is_some_and(|w| w.rules.flight));
         assert!(sample_avatar().world().is_none());
         validate(&read, &Caps::of(ContentKind::World), |_| true).unwrap();
+    }
+
+    #[test]
+    fn a_world_without_a_spawn_round_trips_and_leaves_it_out() {
+        let mut world = sample();
+        let Role::World(role) = &mut world.role else {
+            panic!("a world");
+        };
+        role.spawn = None;
+        let value = serde_json::to_value(&world).unwrap();
+        assert!(
+            value["role"].get("spawn").is_none(),
+            "an old world's bytes must not change"
+        );
+        let read: Role = serde_json::from_value(value["role"].clone()).unwrap();
+        assert_eq!(read, world.role);
     }
 
     #[test]

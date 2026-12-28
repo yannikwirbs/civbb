@@ -1,7 +1,8 @@
 //! Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 //! another, others in the place of those who left, and several at once overlap nowhere; nobody is seen anywhere but in
 //! its place; the places are on free ground, enough for a full instance; a headset's room and a seat don't matter. Whoever
-//! falls off the world comes back to such a place (#248, ADR 0182).
+//! falls off the world comes back to such a place (#248, ADR 0182). In a world with a spawn the places are around it
+//! (#348, ADR 0289).
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -14,10 +15,11 @@ use civbb_client::net::remote::{Library, RemotePlayer};
 use civbb_client::net::{Connect, Event, Link, Network, Status};
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{Input, Player};
-use civbb_client::spawn::{CLEAR, FALL, place};
+use civbb_client::spawn::{CLEAR, FALL, Start, place};
 use civbb_client::station::Station;
 use civbb_client::vr::{HeadsetPoses, Vr};
 use civbb_core::math::{Pose as Origin, length, sub};
+use civbb_format::Role;
 use civbb_format::math::Vec3;
 use civbb_node::{Config, Node};
 use civbb_protocol::{InstanceId, PlayerId};
@@ -89,13 +91,17 @@ fn settle(clients: &mut [Runtime]) {
 
 /// Fails unless everyone is on free ground, facing the middle, and clear of the others.
 fn apart(clients: &[Runtime]) {
-    let world = world();
+    apart_around(clients, &world(), [0.0; 3]);
+}
+
+fn apart_around(clients: &[Runtime], world: &WorldMesh, middle: Vec3) {
     for (i, r) in clients.iter().enumerate() {
         let p = player(r);
         assert!(p.grounded && p.pos[1].abs() < 0.02, "{p:?}");
         assert!(world.fits(p.pos, HEIGHT, 1.0), "{:?}", p.pos);
-        let (f, d) = (p.forward(), p.pos[0].hypot(p.pos[2]));
-        assert!(length([p.pos[0] + f[0] * d, 0.0, p.pos[2] + f[2] * d]) < 0.05, "{p:?}");
+        let (f, from) = (p.forward(), sub(p.pos, middle));
+        let d = from[0].hypot(from[2]);
+        assert!(length([from[0] + f[0] * d, 0.0, from[2] + f[2] * d]) < 0.05, "{p:?}");
         for q in clients[..i].iter().map(player) {
             assert!(length(sub(p.pos, q.pos)) >= CLEAR, "{:?} and {:?}", p.pos, q.pos);
         }
@@ -190,7 +196,7 @@ fn alone(package: &Handle, before: impl FnOnce(&mut Runtime)) -> Player {
 #[test]
 fn walking_a_seat_and_the_headsets_room_before_the_join_do_not_move_the_place() {
     let package = lean();
-    let (want, yaw) = place(&world(), PlayerId(0), &[], 1.0).expect("a place");
+    let (want, yaw) = place(&world(), None, PlayerId(0), &[], 1.0).expect("a place");
     let walked = alone(&package, |r| {
         r.world.resource_mut::<Input>().forward = 1.0;
         r.world.resource_mut::<Player>().pos = [5.0, 0.0, -5.0];
@@ -236,18 +242,19 @@ fn the_test_world_has_free_places_for_a_full_instance_whatever_the_ids() {
     for step in [0, 1, 10, 37] {
         let mut taken: Vec<Vec3> = Vec::new();
         for i in 0..80 {
-            let (pos, _) = place(&world, PlayerId(65_530u16.wrapping_add(i * step)), &taken, 1.0).expect("a place");
+            let (pos, _) =
+                place(&world, None, PlayerId(65_530u16.wrapping_add(i * step)), &taken, 1.0).expect("a place");
             assert!(world.fits(pos, HEIGHT, 1.0) && pos[1].abs() < 0.02, "{pos:?}");
             assert!(taken.iter().all(|&t| length(sub(t, pos)) >= CLEAR), "{pos:?}");
             taken.push(pos);
         }
     }
     // Someone who went to stand in a place keeps it; a bigger player gets more room.
-    let (first, _) = place(&world, PlayerId(3), &[], 1.0).expect("a place");
-    let (other, _) = place(&world, PlayerId(3), &[first], 2.0).expect("a place");
+    let (first, _) = place(&world, None, PlayerId(3), &[], 1.0).expect("a place");
+    let (other, _) = place(&world, None, PlayerId(3), &[first], 2.0).expect("a place");
     assert!(length(sub(first, other)) >= 2.0 * CLEAR, "{first:?} {other:?}");
     // No ground, no place.
-    assert_eq!(place(&WorldMesh::default(), PlayerId(0), &[], 1.0), None);
+    assert_eq!(place(&WorldMesh::default(), None, PlayerId(0), &[], 1.0), None);
 }
 
 /// Steps `clients` by the clock, as their poses' times are, until `done`.
@@ -285,7 +292,7 @@ fn whoever_falls_off_the_world_arrives_at_a_free_place() {
         runtime.step(DT);
         lowest = lowest.min(player(&runtime).pos[1]);
     }
-    let (want, yaw) = place(&world(), PlayerId(0), &[], 1.0).expect("a place");
+    let (want, yaw) = place(&world(), None, PlayerId(0), &[], 1.0).expect("a place");
     let p = player(&runtime);
     assert!(length(sub(p.pos, want)) < 0.02 && p.grounded && p.yaw == yaw, "{p:?}");
     assert!((-FALL - 1.0..=-FALL).contains(&lowest), "{lowest}");
@@ -316,4 +323,120 @@ fn whoever_falls_off_the_world_arrives_at_a_free_place() {
         apart(&clients);
     }
     assert_eq!(node.dropped(), Default::default());
+}
+
+/// The spawn of [`spawning`]: away from the origin and turned.
+const SPAWN: Vec3 = [8.0, 0.0, -6.0];
+const TURNED: f32 = 2.0;
+
+/// The test world with a spawn at [`SPAWN`].
+fn spawning() -> Handle {
+    let mut document = civbb_corpus::world();
+    let mut node = document.hierarchy.nodes[0].clone();
+    (node.name, node.parent) = ("Start".into(), Some(0));
+    node.rest.translation = SPAWN;
+    let (s, c) = (TURNED / 2.0).sin_cos();
+    node.rest.rotation = [0.0, s, 0.0, c];
+    let index = document.hierarchy.nodes.len() as u32;
+    document.hierarchy.nodes.push(node);
+    let Role::World(role) = &mut document.role else {
+        panic!("a world");
+    };
+    role.spawn = Some(index);
+    Package::new(document, Vec::new())
+}
+
+/// A player in `world`, its avatar shown, with no network.
+fn visitor(world: &Handle, package: &Handle) -> Runtime {
+    let mut runtime = Runtime::default();
+    runtime.add_world(world);
+    runtime.add_player();
+    let e = runtime.spawn_package(package, 0, true, Origin::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime
+}
+
+#[test]
+fn who_joins_a_world_with_a_spawn_stands_around_it() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = node(&rt);
+    let (world, package) = (spawning(), lean());
+    let mut clients = [(); 2].map(|()| {
+        let mut r = visitor(&world, &package);
+        r.add_network(link(&node));
+        r
+    });
+    settle(&mut clients);
+    let mesh = WorldMesh::from_document(&world.avatar, Origin::IDENTITY);
+    apart_around(&clients, &mesh, SPAWN);
+    for p in clients.iter().map(player) {
+        assert!((length(sub(p.pos, SPAWN)) - 2.0).abs() < 0.05, "{p:?}");
+    }
+}
+
+#[test]
+fn a_player_alone_starts_at_the_spawn_and_falls_back_near_it() {
+    let (world, package) = (spawning(), lean());
+    let start = Start::of(&world.avatar).0.expect("a spawn");
+    assert!(length(sub(start.0, SPAWN)) < 1e-5 && (start.1 - TURNED).abs() < 1e-5);
+    let mut runtime = visitor(&world, &package);
+    let p = player(&runtime);
+    assert!(p.pos == start.0 && p.yaw == start.1, "{p:?}");
+    runtime.step(DT);
+    assert!(
+        length(sub(player(&runtime).pos, SPAWN)) < 0.02,
+        "{:?}",
+        player(&runtime)
+    );
+    // A player who is in the world stays where it is.
+    runtime.world.resource_mut::<Player>().pos = [1.0, 0.0, 1.0];
+    runtime.add_player();
+    assert_eq!(player(&runtime).pos, [1.0, 0.0, 1.0]);
+
+    let mut runtime = visitor(&world, &package);
+    runtime.world.resource_mut::<Player>().pos = [15.5, 0.0, -10.0];
+    for _ in 0..(3.0 / DT) as u32 {
+        runtime.step(DT);
+    }
+    let mesh = WorldMesh::from_document(&world.avatar, Origin::IDENTITY);
+    let (want, yaw) = place(&mesh, Some(start), PlayerId(0), &[], 1.0).expect("a place");
+    let p = player(&runtime);
+    assert!(length(sub(p.pos, want)) < 0.02 && p.grounded && p.yaw == yaw, "{p:?}");
+    assert!((length(sub(p.pos, SPAWN)) - 2.0).abs() < 0.05, "{p:?}");
+}
+
+/// A wall 3 m high on the ground from `a` to `b`.
+fn wall(mesh: &mut WorldMesh, a: [f32; 2], b: [f32; 2]) {
+    let at = |p: [f32; 2], y| [p[0], y, p[1]];
+    mesh.add([
+        [at(a, 0.0), at(b, 0.0), at(b, 3.0)],
+        [at(a, 0.0), at(b, 3.0), at(a, 3.0)],
+    ]);
+}
+
+#[test]
+fn a_wall_rules_a_place_out_and_without_any_the_spawn_itself_is_the_place() {
+    let start = Some(([3.0, 0.0, 4.0], 0.0));
+    let you = PlayerId(0);
+    // Player 0's first place is 2 m before the spawn, towards -Z.
+    let mut mesh = WorldMesh::plane();
+    let (first, _) = place(&mesh, start, you, &[], 1.0).expect("a place");
+    assert!(length(sub(first, [3.0, 0.0, 2.0])) < 0.02, "{first:?}");
+    wall(&mut mesh, [2.5, 3.0], [3.5, 3.0]);
+    let (next, _) = place(&mesh, start, you, &[], 1.0).expect("a place");
+    assert!(length(sub(next, first)) > 1.0, "{next:?}");
+    // Without a spawn a wall parts nobody.
+    let (open, _) = place(&WorldMesh::plane(), None, you, &[], 1.0).expect("a place");
+    let mut walled = WorldMesh::plane();
+    wall(&mut walled, [-0.5, -1.0], [0.5, -1.0]);
+    assert_eq!(place(&walled, None, you, &[], 1.0).map(|p| p.0), Some(open));
+
+    // A room 2 m on a side.
+    let mut room = WorldMesh::plane();
+    let corners = [[2.0, 3.0], [4.0, 3.0], [4.0, 5.0], [2.0, 5.0]];
+    for i in 0..4 {
+        wall(&mut room, corners[i], corners[(i + 1) % 4]);
+    }
+    assert_eq!(place(&room, start, you, &[], 1.0), start);
+    assert_eq!(place(&room, start, you, &[[3.0, 0.0, 4.0]], 1.0), start);
 }

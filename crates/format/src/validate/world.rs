@@ -1,4 +1,4 @@
-//! Validation of the world role: its stations, rules and scripts (ADRs 0271, 0281).
+//! Validation of the world role: its stations, spawn, rules and scripts (ADRs 0271, 0281, 0289).
 
 use crate::blob::BlobId;
 use crate::world::World;
@@ -12,6 +12,9 @@ impl V {
             let p = |node| move || format!("world.stations[{i}].{node}");
             self.index(s.seat as usize, nodes, p("seat"), "node");
             self.index(s.exit as usize, nodes, p("exit"), "node");
+        }
+        if let Some(spawn) = world.spawn {
+            self.index(spawn as usize, nodes, || "world.spawn".into(), "node");
         }
         if let Some(h) = world.rules.eye_height {
             let p = || "world.rules.eye_height".to_owned();
@@ -74,6 +77,23 @@ mod tests {
             panic!("a missing module");
         };
         assert!(found[0].to_string().starts_with("world.scripts.module"), "{found:?}");
+    }
+
+    #[test]
+    fn a_spawn_that_is_not_there_is_refused() {
+        let nodes = sample_avatar().hierarchy.nodes.len() as NodeIndex;
+        let mut document = sample(Vec::new(), None);
+        for (spawn, path) in [(nodes - 1, ""), (nodes, "world.spawn")] {
+            let Role::World(world) = &mut document.role else {
+                panic!("a world");
+            };
+            world.spawn = Some(spawn);
+            let found = errors(&document);
+            assert!(
+                found.starts_with(path) && found.is_empty() == path.is_empty(),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]
