@@ -2,7 +2,7 @@
 //! the ground all the way, the 60° ramp does not, walls slide, edges drop and stairs lead back down; a prone body
 //! crawls under a low slab and gets up only past it (ADR 0118).
 
-use civbb_client::controller::{Body, HEIGHT, RADIUS, WorldMesh};
+use civbb_client::controller::{Body, RADIUS, WorldMesh};
 use civbb_core::math::Pose;
 use civbb_corpus::world::{FRONT, PLATFORM, STEP};
 use civbb_format::math::{Transform, Vec3};
@@ -18,8 +18,7 @@ fn body(pos: Vec3) -> Body {
         pos,
         vertical: 0.0,
         grounded: true,
-        height: HEIGHT,
-        scale: 1.0,
+        ..Body::default()
     }
 }
 

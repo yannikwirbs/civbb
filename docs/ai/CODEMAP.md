@@ -147,6 +147,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/net.rs`: The client's network side (design doc §12, ADR 0140): the [`Network`] resource, which holds the network thread's
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
+- `src/player/speeds.rs`: How fast the player walks and how high it jumps: our own values, or what a world's scripts set (ADR 0299).
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/press.rs`: What of a world a script can be pressed (ADR 0293): what the player means by looking or pointing at it, the press
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
@@ -197,6 +198,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/alloc.rs`: Island steps and whole frames allocate nothing on the heap after warm-up (design doc §5 "Scheduling rules", #135,
 - `tests/bench.rs`: `civbb-client bench` end to end: a tiny run prints a JSON report with one run per worker count, of a corpus
 - `tests/controller.rs`: The character controller over the test world (ADR 0110, #144): stairs and the 30° ramp climb to the platform on
+- `tests/crowd.rs`: What a world's scripts see of players and do to the local one (ADR 0299).
 - `tests/cull.rs`: Frustum culling of mesh instances (ADR 0077): the bounds hold every skinned vertex in every parity state, and
 - `tests/decode.rs`: Decoding a stranger's package root takes no more memory than its limit, whatever the root holds, and real avatars stay far
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the

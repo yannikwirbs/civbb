@@ -27,6 +27,8 @@ pub const RUN: f32 = 4.0;
 /// Sideways speed in m/s, running or not.
 pub const STRAFE: f32 = 2.0;
 pub use crate::controller::{GRAVITY, JUMP};
+mod speeds;
+pub use speeds::Speeds;
 /// The view's pitch stays within ±89°.
 const PITCH_LIMIT: f32 = 89.0 * std::f32::consts::PI / 180.0;
 /// The third-person camera's distance behind the viewpoint, in viewpoint heights.
@@ -262,6 +264,8 @@ pub struct Player {
     pub muted: bool,
     /// How a gamepad turns on the desktop; in VR it is the pad in `Vr`.
     pub turning: Turning,
+    /// How fast it moves and how high it jumps.
+    pub speeds: Speeds,
 }
 
 impl Default for Player {
@@ -286,6 +290,7 @@ impl Default for Player {
             voice: 0.0,
             muted: false,
             turning: Turning::default(),
+            speeds: Speeds::default(),
         }
     }
 }
@@ -374,8 +379,8 @@ impl Player {
         };
         // Diagonal input is not faster than straight input.
         let n = (f * f + r * r).sqrt().max(1.0) / (self.posture.speed() * self.scale);
-        let along = f / n * if input.run { RUN } else { WALK };
-        let side = r / n * STRAFE;
+        let along = f / n * if input.run { self.speeds.run } else { self.speeds.walk };
+        let side = r / n * self.speeds.strafe;
         let (forward, right) = (self.forward(), self.right());
         let room = match (still, dt > 0.0) {
             (false, true) => scale(input.step, 1.0 / dt),
@@ -387,6 +392,8 @@ impl Player {
             grounded: self.grounded,
             height: self.posture.height(),
             scale: self.scale,
+            jump: self.speeds.jump,
+            gravity: self.speeds.gravity,
         };
         if self.flying {
             let (sp, cp) = self.pitch.sin_cos();

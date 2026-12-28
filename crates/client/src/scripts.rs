@@ -15,8 +15,8 @@ use crate::controls::Controls;
 use crate::island::{Change, Island};
 use crate::menu::ExpressionMenu;
 use crate::package::{Handle, Module, Package};
-use crate::player::Input;
-use crate::vr::HeadsetPoses;
+use crate::player::{Input, Player, Speeds};
+use crate::vr::{Haptics, HeadsetPoses};
 
 mod scene;
 mod sound;
@@ -42,6 +42,8 @@ enum Message {
         changes: Vec<(Target, Value)>,
         /// What they did that is no value.
         deeds: Deeds,
+        /// The local player's values they set, by their numbers.
+        speeds: Vec<(u32, f32)>,
         log: Log,
         stop: Option<Stop>,
     },
@@ -164,6 +166,7 @@ fn run(
             changed,
             changes,
             deeds,
+            speeds: actor.take_speeds(),
             log: actor.take_log(),
             stop: actor.stopped().cloned(),
         };
@@ -325,8 +328,8 @@ impl Scripts {
         }
     }
 
-    /// Takes the answer, if there is one, into `island`.
-    fn take(&mut self, island: Option<Mut<'_, Island>>) {
+    /// Takes the answer, if there is one, into `island`, the local `player` and their controllers.
+    fn take(&mut self, island: Option<Mut<'_, Island>>, player: Option<&mut Player>, haptics: Option<&mut Haptics>) {
         let message = match self.answers.get_mut() {
             Ok(answers) => answers.try_recv(),
             Err(_) => Err(TryRecvError::Disconnected),
@@ -348,15 +351,36 @@ impl Scripts {
                 changed,
                 changes,
                 deeds,
+                speeds,
                 log,
                 stop,
             }) => {
                 self.waiting = false;
                 let shown = self.sort(&changes);
+                if let Some(player) = player {
+                    for (number, value) in speeds {
+                        player.speeds.set(number, value);
+                    }
+                }
+                let mut haptics = haptics;
                 for deed in &deeds.list {
-                    match deed {
+                    match *deed {
                         Deed::RenderProbe(_) => self.say("a reflection probe"),
-                        Deed::Pulse { .. } => self.say("a controller's shaking"),
+                        Deed::Pulse {
+                            hand: hand @ (1 | 2),
+                            seconds,
+                            amplitude,
+                            frequency,
+                        } => {
+                            if let Some(haptics) = haptics.as_deref_mut() {
+                                let pulse = civbb_xr::Pulse {
+                                    seconds: seconds.clamp(0.0, 1.0),
+                                    frequency: frequency.clamp(0.0, 1000.0),
+                                    amplitude: amplitude.clamp(0.0, 1.0),
+                                };
+                                haptics.pulse(hand as usize - 1, pulse);
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -423,6 +447,7 @@ pub(crate) fn scripts_system(
     dt: Res<Dt>,
     mut controls: Option<ResMut<Controls>>,
     (input, poses): (Option<Res<Input>>, Option<Res<HeadsetPoses>>),
+    (mut player, mut haptics): (Option<ResMut<Player>>, Option<ResMut<Haptics>>),
     menu: Option<Res<ExpressionMenu>>,
     mut was: Local<bool>,
 ) {
@@ -445,6 +470,12 @@ pub(crate) fn scripts_system(
         }
     }
     let island = islands.get_mut(scripts.island).ok();
-    scripts.take(island);
+    scripts.take(island, player.as_deref_mut(), haptics.as_deref_mut());
+    // Scripts that are stopped hold the player to nothing.
+    if scripts.frames.is_none()
+        && let Some(player) = player.as_deref_mut()
+    {
+        player.speeds = Speeds::default();
+    }
     scripts.give(dt.0, controls.as_deref_mut());
 }

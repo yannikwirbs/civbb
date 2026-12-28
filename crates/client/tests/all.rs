@@ -3,6 +3,7 @@
 
 mod bench;
 mod controller;
+mod crowd;
 mod cull;
 mod face;
 mod frame;

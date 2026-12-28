@@ -121,6 +121,7 @@ fn ground(world: &WorldMesh, pos: Vec3, scale: f32) -> Option<Vec3> {
         grounded: true,
         height: HEIGHT,
         scale,
+        ..Body::default()
     };
     if !world.fits(pos, HEIGHT, scale) {
         return None;

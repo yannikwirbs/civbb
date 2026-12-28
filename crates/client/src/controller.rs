@@ -24,6 +24,8 @@ pub const STEP: f32 = 0.3;
 pub const JUMP: f32 = 3.0;
 /// Downward acceleration in m/s².
 pub const GRAVITY: f32 = 9.81;
+/// No jump and no rise goes higher than this, in metres at scale 1 (ADR 0299).
+pub const PEAK: f32 = 0.9;
 /// Cosine of the steepest walkable slope, 45°.
 const WALKABLE: f32 = std::f32::consts::FRAC_1_SQRT_2;
 /// Distance within which a walkable surface counts as ground.
@@ -290,6 +292,25 @@ pub struct Body {
     /// The capsule and the step are this many times `height`, [`RADIUS`] and [`STEP`]; the jump reaches this many
     /// times its height (ADR 0114).
     pub scale: f32,
+    /// The upward speed a jump starts with, in m/s at scale 1.
+    pub jump: f32,
+    /// A factor on [`GRAVITY`].
+    pub gravity: f32,
+}
+
+impl Default for Body {
+    /// Standing at the origin, at scale 1.
+    fn default() -> Self {
+        Self {
+            pos: [0.0; 3],
+            vertical: 0.0,
+            grounded: true,
+            height: HEIGHT,
+            scale: 1.0,
+            jump: JUMP,
+            gravity: 1.0,
+        }
+    }
 }
 
 impl Body {
@@ -298,11 +319,13 @@ impl Body {
     pub fn step(&mut self, world: &WorldMesh, walk: Vec3, jump: bool, dt: f32) {
         let was_grounded = self.grounded;
         if self.grounded && jump {
-            self.vertical = JUMP * self.scale.sqrt();
+            self.vertical = self.jump * self.scale.sqrt();
         } else if self.grounded {
             self.vertical = 0.0;
         }
-        self.vertical -= GRAVITY * dt;
+        // Never faster upwards than what ends [`PEAK`] metres higher: with no gravity not at all.
+        let rise = (2.0 * GRAVITY * self.gravity * PEAK * self.scale).sqrt();
+        self.vertical = self.vertical.min(rise) - GRAVITY * self.gravity * dt;
         let across = [walk[0] * dt, 0.0, walk[2] * dt];
         let (mut pos, touch) = world.slide(self.pos, across, self.pos[1], self.height, self.scale);
         if was_grounded && touch.blocked {
@@ -523,13 +546,7 @@ mod tests {
     fn steps_above_the_feet_sphere_are_stepped_up_and_higher_ones_block() {
         for (height, climbed) in [(0.28, true), (0.35, false)] {
             let world = step_world(height);
-            let mut body = Body {
-                pos: [0.0; 3],
-                vertical: 0.0,
-                grounded: true,
-                height: HEIGHT,
-                scale: 1.0,
-            };
+            let mut body = Body::default();
             for _ in 0..60 {
                 body.step(&world, [0.0, 0.0, 2.0], false, 1.0 / 60.0);
                 assert!(body.grounded, "{height}: {body:?}");
@@ -543,13 +560,7 @@ mod tests {
     #[test]
     fn stands_on_the_plane_and_lands_after_a_jump() {
         let world = WorldMesh::plane();
-        let mut body = Body {
-            pos: [0.0; 3],
-            vertical: 0.0,
-            grounded: true,
-            height: HEIGHT,
-            scale: 1.0,
-        };
+        let mut body = Body::default();
         body.step(&world, [0.0; 3], false, 1.0 / 60.0);
         assert!(body.grounded && body.pos[1].abs() < 1e-5, "{body:?}");
         body.step(&world, [0.0; 3], true, 1.0 / 60.0);
