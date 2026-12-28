@@ -167,7 +167,8 @@ pub fn import(
     im.native_nodes_and_materials()?;
     im.own_shades(native.as_ref().map_or(&[], |n| &n.clips));
     let others = [source.as_ref().map(|s| &s.clips), native.as_ref().map(|n| &n.clips)];
-    im.tangents(others.into_iter().flatten().chain([&clips]).flatten())?;
+    let scripted = source.as_ref().and_then(|s| s.scripted.as_ref());
+    im.tangents(others.into_iter().flatten().chain([&clips]).flatten(), scripted)?;
     im.node_scales();
     let mut avatar = Document {
         name: vrm.as_ref().and_then(|v| v.name.clone()).unwrap_or(name),

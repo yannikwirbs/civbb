@@ -1031,6 +1031,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
   Its `scripts.assets`/`objects` (ADR 0294) come from the GLB's `X_scripts` (`gltf_import/scripts.rs`); compiler stages keep
   the listed materials, textures and skinned meshes' blend shapes as they are (`tests/world_scripts.rs`).
+  Meshes a script can see get tangents if a material it can name has a normal map (`gltf_import/tangents.rs`).
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
 
 ## Network (`protocol`, `node`, `hub`)

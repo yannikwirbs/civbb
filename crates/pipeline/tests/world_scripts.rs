@@ -376,3 +376,31 @@ fn x_scripts_without_a_module_is_dropped() {
         assert!(found.contains(text), "{text}: {found}");
     }
 }
+
+#[test]
+fn a_mesh_has_tangents_for_a_normal_map_only_a_script_can_bring() {
+    let source = world_with(&["Named", "Seen", "Other"], &["Bumpy"]);
+    let mut glb = Glb::open(&to_source_glb(&source));
+    let bumps = glb.texture("Bumps", 10);
+    let bumpy = material(&source, "Bumpy");
+    glb.json["materials"][bumpy as usize] = json!({"name": "Bumpy", "normalTexture": {"index": bumps}});
+    glb.extension(
+        "X_scripts",
+        json!({
+            "assets": [{"material": bumpy}, {"mesh": node(&source, "Named quad")}],
+            "objects": [{"node": node(&source, "Seen quad"), "kinds": 5}],
+        }),
+    );
+    let (world, _) = built(&folder("world-tangents", glb), WITH);
+    let tangents = |name: &str| {
+        let at = node(&world, name);
+        let mesh = world.meshes.iter().find(|m| m.node == at).expect("its mesh");
+        mesh.tangents.clone()
+    };
+    for name in ["Named quad", "Seen quad"] {
+        let tangents = tangents(name);
+        assert_eq!(tangents.len(), 4, "{name}");
+        assert!(tangents.iter().all(|t| t[0].abs() > 0.99), "{name}: {tangents:?}");
+    }
+    assert!(tangents("Other quad").is_empty());
+}

@@ -6,6 +6,7 @@ use bevy_mikktspace::{Geometry, TangentSpace, generate_tangents};
 use civbb_format::animator::{Clip, Curve, MeshProperty, Target};
 use civbb_format::material::{Material, MaterialModel, TextureSlot};
 use civbb_format::mesh::{Mesh, MeshIndex, ShapeDelta};
+use civbb_format::world::{Asset, ScriptObject};
 
 use super::Importer;
 use crate::merge::NO_TANGENT;
@@ -34,13 +35,32 @@ pub(super) fn swapped_in<'c>(clips: impl Iterator<Item = &'c Clip>) -> impl Iter
 
 impl Importer<'_> {
     /// Gives vertices tangents where a normal map needs them and the file has none, also one that only a material `clips`
-    /// swap in brings. Runs once the materials are final.
-    pub(super) fn tangents<'c>(&mut self, clips: impl Iterator<Item = &'c Clip>) -> Result<(), String> {
+    /// swap in or a world's scripts bring: those give any material they may name to the first submesh of any object they
+    /// see, and any mesh they may name to such an object. Runs once the materials are final.
+    pub(super) fn tangents<'c>(
+        &mut self,
+        clips: impl Iterator<Item = &'c Clip>,
+        scripted: Option<&(Vec<Asset>, Vec<ScriptObject>)>,
+    ) -> Result<(), String> {
         // Per mesh and submesh, the first normal map among the materials swapped in.
         let mut swapped: HashMap<(MeshIndex, u8), TextureSlot> = HashMap::new();
         for (mesh, submesh, material) in swapped_in(clips) {
             if let Some(map) = self.materials.get(material as usize).and_then(normal_map) {
                 swapped.entry((mesh, submesh)).or_insert(map);
+            }
+        }
+        if let Some((assets, objects)) = scripted {
+            let map = assets.iter().find_map(|a| match *a {
+                Asset::Material(i) => normal_map(self.materials.get(i as usize)?),
+                _ => None,
+            });
+            let named = assets.iter().filter_map(|a| match *a {
+                Asset::Mesh(mesh) => Some(mesh),
+                _ => None,
+            });
+            let seen = (objects.iter()).filter_map(|o| self.node_meshes.get(&o.node).map(|&m| m as MeshIndex));
+            for (mesh, map) in named.chain(seen).filter_map(|mesh| Some((mesh, map?))) {
+                swapped.entry((mesh, 0)).or_insert(map);
             }
         }
         for mesh in 0..self.meshes.len() {
