@@ -46,6 +46,10 @@ const ASKING: Duration = Duration::from_secs(1);
 const PRESSES: usize = 16;
 
 /// What the thread says: first that it is ready or why not, then one answer per [`Frame`].
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nearly all are answers; a box would cost each frame an allocation"
+)]
 enum Message {
     /// The nodes that can be pressed, and the scripts there are.
     Ready {

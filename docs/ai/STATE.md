@@ -1042,9 +1042,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   do not run is said once before the player's eyes (`nameplates::note_system`, #344). Pressing (ADR 0293, `press.rs`): the
   scripts' thread asks `wants` once at load; E (desktop) or a hand's trigger on what `WorldMesh::hit` meets (3 m) rings it
   (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable. Not there:
-  holding things, input events, sync. Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
-  name, VR and places; speeds (`player/speeds.rs`) and controller pulses they set count. Not over the network: owners,
-  synced fields, events, a master named by the node (ADR 0298).
+  holding things, input events. Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
+  name, VR and places; speeds (`player/speeds.rs`) and controller pulses they set count. Over the network (ADR 0298):
+  `scripts/send.rs` (thread: what to save and send, kept bytes), `scripts/wire.rs` (main: what goes into a frame, `scripts/outbox.rs`).
+  The master is the node's; without its answer within 5 s the scripts run alone. `Scripts::lines`/`press` for tests
+  (`tests/shared_scripts.rs`). A call can reach others before the state sent before it (calls at once, states by 50 ms
+  ticks); what was sent into a dead line before the loss showed may be lost, an ownership taken then included.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
   Its `scripts.assets`/`objects` (ADR 0294) come from the GLB's `X_scripts` (`gltf_import/scripts.rs`); compiler stages keep
   the listed materials, textures and skinned meshes' blend shapes as they are (`tests/world_scripts.rs`).
@@ -1151,7 +1154,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   and `LetGo` before a changed `Avatar` or a parting's `PlayerLeft` (a leaver's by `PlayerLeft` alone). Rates: two buckets in
   `connection.rs` (grab; let go and shake off). Tests: `grabs.rs`, `node/tests/grabs.rs`, `tests/apart.rs`.
 - Client side of shared scripts (ADR 0298): `net/shared.rs` `Shared` on `Network`: the node's answer, owners, waiting states and calls, bounded; `take()` gives what is new once the node has answered. `Network::share(hash)` names the
-  module at every join, `Network::script(request)` asks. Tests: in the file, `client/tests/shared.rs` (real node). Nobody calls `share` yet (#346).
+  module at every join, `Network::script(request)` asks. Tests: in the file, `client/tests/shared.rs` (real node). The scripts call `share` once they are loaded, if the module has a script.
   World scripts (ADR 0298, wire 10; node only so far): `node/src/world.rs` `World` (pure): the module's hash (the first decides until all
   have left), members in order of arrival (the first is master), owners by object and state by script (4,096, 4,096, 1 MiB; past that new
   ones are dropped), and each member's news. `instance/scripts.rs`: `World` is answered at once (`Owners`, `World`), owners, master and

@@ -153,9 +153,12 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
+- `src/scripts/outbox.rs`: What a world's scripts have for the others, waiting for the client's half of the node's limits (ADR 0298).
 - `src/scripts/players.rs`: Who is in the world as its scripts see them: numbers, the master, names and places (ADR 0299).
 - `src/scripts/scene.rs`: What of a world's script list the client works with: what the scripts start from, and what their changes mean
+- `src/scripts/send.rs`: What the scripts' thread gathers after a frame for the others (ADR 0298): owners, states and network events.
 - `src/scripts/sound.rs`: What a world's scripts do to its sounds, handed to the island's audio sources (#351).
+- `src/scripts/wire.rs`: The scripts' side of the network (ADR 0298): what goes into a frame of them and what waits to be sent.
 - `src/scripts.rs`: A world's scripts, run on a thread of their own, and what they do to the world's island (ADR 0281).
 - `src/settings/avatars.rs`: The `saved` parameters of the avatars the player wore (ADR 0230) and the calibration of the body trackers for each (ADR
 - `src/settings/file.rs`: The settings' file (ADR 0230): read once at the start, then written by a thread of its own, which gathers changes and puts
@@ -228,6 +231,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/scripts.rs`: A world's scripts in the client (ADR 0281).
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
 - `tests/shared.rs`: What a world's scripts share between two clients on a real node (ADR 0298).
+- `tests/shared_scripts.rs`: A world's scripts between two clients of a node (ADR 0298).
 - `tests/shown.rs`: What a world's scripts change on renderers, materials, meshes, blendshapes and colliders, as the client shows it
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
