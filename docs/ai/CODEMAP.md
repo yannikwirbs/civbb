@@ -154,13 +154,14 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/sounds/sources.rs`: What an avatar's audio sources are doing (design doc §13, ADR 0169): started, changed and stopped by the animator's audio
 - `src/sounds.rs`: Avatars' sounds (design doc §13, ADR 0169): each frame picks the ones the listener hears best, within the limits per avatar
 - `src/spawn.rs`: Where a player who joins an instance starts (ADR 0167), and where one who fell off the world comes back (ADR 0182): on
-- `src/start/avatars.rs`: The page of the avatars: the plain one and the account's packages at the hub, and which of them the player chose to wear.
+- `src/start/avatars.rs`: The page of the avatars: the plain one and the account's packages at the hub, which of them the player chose to wear, and
 - `src/start/blocked.rs`: The page of the blocked (ADR 0245): whom the account has blocked, and lifting that. Blocking is done from the pages of
 - `src/start/files.rs`: What the start screen keeps in the client's data folder: the key of this device, by which hubs know the account, and the address of
 - `src/start/friends.rs`: The pages of the friends: who is one, who asks to be, where they are; what is pressed there and what the hub answers.
 - `src/start/page.rs`: What each page of the start screen shows, in the words a player reads.
 - `src/start/rule.rs`: The pages of an instance's owner and moderators: who is here and who is kept out, and what may be done to one of them (ADR 0243).
 - `src/start/screen.rs`: The start screen in front of the player: a resource with the state, the thread that asks the hub and the clipboard, and the
+- `src/start/upload.rs`: Putting a package file at the hub from the start screen (ADR 0273): dropped onto the window or named by its path, read and
 - `src/start/work.rs`: What the start screen asks the hub, on a thread of its own as every call blocks, one after the other.
 - `src/start.rs`: The start screen (ADR 0229): signing in at a hub, opening an instance or entering an invite link, and leaving again. [`Start`] is
 - `src/station.rs`: Stations (design doc §7, ADRs 0114, 0271): seats in the world that the player uses, sits in and leaves.
@@ -888,6 +889,7 @@ Internal deps: none
 - `docs/adr/0270-worlds-carry-their-rules.md`: 0270: Worlds carry their rules in their document
 - `docs/adr/0271-worlds-carry-stations-and-eye-heights.md`: 0271: Worlds carry stations and eye-height limits
 - `docs/adr/0272-accents-under-the-light-and-emission-switches.md`: 0272: The clamped light colours rims, matcaps and outlines, and clips switch an emission on
+- `docs/adr/0273-uploading-from-the-start-screen.md`: 0273: Uploading from the start screen
 - `docs/adr/0274-blended-materials-may-write-depth.md`: 0274: Blended materials write depth where their source says so
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

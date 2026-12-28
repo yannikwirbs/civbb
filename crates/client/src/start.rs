@@ -9,6 +9,7 @@ mod friends;
 mod page;
 mod rule;
 pub mod screen;
+mod upload;
 pub mod work;
 
 use std::collections::VecDeque;
@@ -76,9 +77,11 @@ pub enum Field {
     Code,
     /// The name of somebody to be friends with.
     Friend,
+    /// The path of a package file.
+    Package,
 }
 
-const FIELDS: usize = 6;
+const FIELDS: usize = 7;
 
 /// What can be pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,6 +152,14 @@ pub enum Act {
     Wear(Option<AvatarId>),
     /// The next avatars of the list.
     MoreAvatars,
+    /// Send the file whose path is typed to the hub.
+    Upload,
+    /// Choose an avatar to remove, or no more.
+    RemoveAvatars(bool),
+    /// Mark this one to be removed.
+    MarkAvatar(AvatarId),
+    /// Remove the marked one from the account.
+    RemoveAvatar(AvatarId),
     /// To the page [`Page::People`].
     People,
     /// To the page of this one.
@@ -372,13 +383,8 @@ impl Start {
             Page::Home => &[Field::Link],
             Page::Add => &[Field::Code],
             Page::Friends => &[Field::Friend],
-            Page::Waiting
-            | Page::Inside
-            | Page::Friend
-            | Page::Blocked
-            | Page::Avatars
-            | Page::People
-            | Page::Person => &[],
+            Page::Avatars => &[Field::Package],
+            Page::Waiting | Page::Inside | Page::Friend | Page::Blocked | Page::People | Page::Person => &[],
         }
     }
 
@@ -392,13 +398,8 @@ impl Start {
             Page::Home => Act::Enter,
             Page::Add => Act::Add,
             Page::Friends => Act::AskFriend,
-            Page::Waiting
-            | Page::Inside
-            | Page::Friend
-            | Page::Blocked
-            | Page::Avatars
-            | Page::People
-            | Page::Person => return,
+            Page::Avatars => Act::Upload,
+            Page::Waiting | Page::Inside | Page::Friend | Page::Blocked | Page::People | Page::Person => return,
         };
         self.act(act);
     }
@@ -422,6 +423,7 @@ impl Start {
     fn turn(&mut self, page: Page) {
         self.page = page;
         self.friends.unsure();
+        self.avatars.stop_removing();
         self.focus = self.fields().first().copied();
     }
 
@@ -451,6 +453,8 @@ impl Start {
             Act::Back if self.page == Page::Blocked => return self.back_from_blocked(),
             Act::Back if self.among_people() => return self.back_from_people(),
             Act::Back if self.page == Page::Avatars => return self.back_from_avatars(),
+            // Nothing waits for an upload, and it waits for nothing.
+            Act::Upload => return self.upload_typed(),
             // One thing after the other: what is asked for may change the page.
             _ if self.busy() => return,
             _ => self.note.clear(),
@@ -461,9 +465,7 @@ impl Start {
                 (self.account, self.instances) = (None, Vec::new());
                 self.friends = Default::default();
                 self.blocked = Default::default();
-                let chosen = self.chosen();
-                self.avatars = Default::default();
-                self.wears(chosen);
+                self.avatars.forget();
                 self.turn(Page::Hub);
             }
             Act::Register => {
@@ -534,9 +536,14 @@ impl Start {
             | Act::Block(_)
             | Act::Hide(_) => self.friends_act(act),
             Act::Blocked | Act::Marked(_) | Act::Unblock(_) | Act::MoreBlocked => self.blocked_act(act),
-            Act::Avatars | Act::Wear(_) | Act::MoreAvatars => self.avatars_act(act),
+            Act::Avatars
+            | Act::Wear(_)
+            | Act::MoreAvatars
+            | Act::RemoveAvatars(_)
+            | Act::MarkAvatar(_)
+            | Act::RemoveAvatar(_) => self.avatars_act(act),
             Act::People | Act::Person(_) | Act::MorePeople | Act::Rule(_) => self.rule_act(act),
-            Act::Focus(_) | Act::Paste(_) | Act::Copy | Act::Leave => {}
+            Act::Focus(_) | Act::Paste(_) | Act::Copy | Act::Leave | Act::Upload => {}
         }
     }
 
@@ -581,7 +588,7 @@ impl Start {
         // The device that waits looks without keeping anybody from anything.
         if !matches!(
             answer,
-            Answer::Looked(_) | Answer::SeenFriends(_) | Answer::SeenInside(_)
+            Answer::Looked(_) | Answer::SeenFriends(_) | Answer::SeenInside(_) | Answer::Uploaded(_)
         ) {
             self.waiting = self.waiting.saturating_sub(1);
         }
@@ -628,6 +635,7 @@ impl Start {
             answer @ (Answer::Friends { .. } | Answer::SeenFriends(_)) => self.friends_answer(answer),
             Answer::Blocked(all) => self.blocked_answer(all),
             Answer::Avatars(packages) => self.avatars_answer(packages),
+            Answer::Uploaded(done) => self.upload_answer(*done),
             answer @ (Answer::Ruled(_) | Answer::SeenInside(_)) => self.rule_answer(answer),
             Answer::Failed { why, no_account } => {
                 self.going = false;

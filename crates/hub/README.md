@@ -70,7 +70,8 @@ the first has opened an instance that lets friends in, its page has "Go there" f
 Blocking: in the instance menu "Voice", "Players", the name, "Block", "Yes, block", or "Block" on a friend's page; neither sees or hears
 the other then, and who opened an instance keeps the other out of it. "Friends", "Blocked" lifts it.
 
-Avatars: `civbb upload` puts yours at the hub. On the start page or an instance's, choose "Avatars" and the name; you wear it at once and
+Avatars: drop your `.civpkg` onto the client's window, or paste its path on the page "Avatars" (`civbb upload` does it from the
+command line). On the start page or an instance's, choose "Avatars" and the name; you wear it at once and
 at every later start, and others in the instance see it. "The plain avatar" goes back.
 
 `examples/visit.rs` does the same without the start screen, for `civbb-client view` with its flags:
@@ -83,7 +84,7 @@ civbb-client view --avatar lean --world --ticket out/anna.ticket                
 
 ## Packages
 
-An account uploads avatars that `civbb build` made. The hub starts itself once more for each (`civbb-hub check`), in a process that limits
+An account uploads avatars that `civbb build` made, from the start screen or with `civbb upload`. The hub starts itself once more for each (`civbb-hub check`), in a process that limits
 its memory and time before it reads the file, and signs what passes. `[packages]` in `hub.toml` sets how much accounts may keep and
 what a check may take. A package of an older format version than the hub's stays, is listed as `outdated` (no client reads it: build and
 upload again) and does not count against what an account may keep. The files are in `packages` in the data folder. A proxy must let bodies of `mib` pass (Caddy does; nginx needs

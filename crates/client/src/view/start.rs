@@ -215,6 +215,11 @@ impl Viewer {
                 true
             }
             WindowEvent::MouseWheel { .. } => shows,
+            // Several at once come one by one.
+            WindowEvent::DroppedFile(path) => {
+                screen.start.upload(path.clone());
+                true
+            }
             _ => false,
         }
     }

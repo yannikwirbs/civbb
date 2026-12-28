@@ -912,6 +912,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   Avatars (ADR 0240; `start/avatars.rs`): page `Avatars`; the choice is `Settings::avatar`. `Screen::wear` holds what is wished and not
   worn yet, `Screen::plain` the plain avatar (`Screen::instance` takes it out of the `Config`); `Viewer::dress` (`view/start.rs`) puts it
   on, loaded by the `Library` that shows the others.
+  Uploading (#338, ADR 0273; `start/upload.rs`): a dropped file or a typed path, `Start::upload`; read, version-checked and sent on a
+  thread of its own (`civbb-upload`), one at a time, outside `Start::waiting`. "Remove one" removes any but the chosen and the plain one.
 - Safety (#327, ADR 0246): `safety.rs`, the `Safety` resource made by `add_network`. A hidden account (`hide`) gets the
   placeholder (`remote::sync`); "Friends only" (menu page "Safety", desktop P) gives strangers no island, so no sounds,
   contacts or things in hand, and gain 0 in `voice::place_system`; the voice page still lists them. Friends come from the

@@ -630,6 +630,24 @@ mod tests {
                 s.answer(avatars());
                 s.act(Act::Wear(Some(civbb_protocol::AvatarId([1; 32]))));
             });
+            picture("15a-avatars-uploading", &|s| {
+                s.upload("a/An avatar with a rather long name.civpkg".into())
+            });
+            picture("15c-avatars-refused", &|s| {
+                s.answer(Answer::Uploaded(Box::new(Err(
+                    "An avatar with a rather long name.civpkg was not uploaded: the account has as many packages as it may: remove one first".into(),
+                ))));
+            });
+            picture("15a-avatars-uploading", &|s| {
+                s.upload("a/An avatar with a rather long name.civpkg".into())
+            });
+            picture("15b-avatars-removing", &|s| {
+                s.answer(Answer::Uploaded(Box::new(Err(
+                    "Fox.civpkg was not uploaded: the account has as many packages as it may: remove one first".into(),
+                ))));
+                s.act(Act::RemoveAvatars(true));
+                s.act(Act::MarkAvatar(civbb_protocol::AvatarId([3; 32])));
+            });
             let hub = Arc::new(
                 Hub::new(
                     "https://hub.example.org",

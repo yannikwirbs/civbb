@@ -18,8 +18,8 @@ fn checker() -> PathBuf {
     found.find(|path| path.is_file()).expect("build the workspace first")
 }
 
-/// Uploads an avatar called `name` for who keeps the device's key in `folder`.
-fn upload(folder: &Path, address: &str, name: &str) -> AvatarId {
+/// The signed package of an avatar called `name`.
+fn signed(name: &str) -> Vec<u8> {
     let mut document = civbb_corpus::generate(&civbb_corpus::lean());
     document.name = name.into();
     let package = civbb_format::Package {
@@ -33,9 +33,14 @@ fn upload(folder: &Path, address: &str, name: &str) -> AvatarId {
         },
         blobs: BTreeMap::new(),
     };
-    let file = package
+    package
         .with_document(&document)
-        .encode_signed(&SigningKey::from_bytes(&[7; 32]));
+        .encode_signed(&SigningKey::from_bytes(&[7; 32]))
+}
+
+/// Uploads an avatar called `name` for who keeps the device's key in `folder`.
+fn upload(folder: &Path, address: &str, name: &str) -> AvatarId {
+    let file = signed(name);
     let key = device_key(&folder.join(files::KEY)).expect("a key");
     let uploaded = Hub::new(address, key).expect("a hub").upload(&file).expect("uploaded");
     AvatarId(civbb_protocol::hex::array(&uploaded.id).expect("an id"))
@@ -178,6 +183,39 @@ fn an_avatar_chosen_is_worn_without_leaving_and_after_a_restart() {
         !entered
     });
     assert!(entered);
+}
+
+#[test]
+fn a_file_dropped_on_the_start_screen_is_at_the_hub_until_it_is_removed() {
+    let (hub, _homes) = start_with("start-upload", &[4], |c| {
+        c.host.clear();
+        c.checker = checker();
+    });
+    let address = format!("http://{}", hub.address);
+    let folder = Folder::new("upload-anna");
+    let mut anna = Player::new(&folder.0);
+    anna.register(&address, "Anna", &hub.invite());
+    let file = folder.0.join("fox.civpkg");
+    std::fs::write(&file, signed("Fox")).expect("written");
+
+    anna.press("Avatars");
+
+    anna.start.upload(file);
+    assert!(!anna.start.busy(), "nothing waits for an upload");
+    anna.wait("uploaded", |p| read(&p.start).contains("Fox is at the hub."));
+    anna.settle();
+    anna.press("Fox");
+    let fox = anna.start.chosen().expect("chosen");
+    anna.press("The plain avatar");
+    assert_eq!(anna.start.chosen(), None);
+    anna.press("Remove one");
+    anna.press("Fox");
+    anna.press("Yes, remove Fox");
+    anna.says("You have no avatars at this hub yet.");
+
+    let key = device_key(&folder.0.join(files::KEY)).expect("a key");
+    let left = Hub::new(&address, key).expect("a hub").packages().expect("a list");
+    assert!(left.is_empty(), "{fox:?} is still there");
 }
 
 #[test]

@@ -5,9 +5,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use civbb_hub_client::{Account, DeviceCode, Error, Friend, Hub, Instance, Kind, Link, Package, device_key};
-use civbb_protocol::{AccountId, InstanceId};
+use civbb_protocol::message::AvatarId;
+use civbb_protocol::{AccountId, InstanceId, hex};
 
-use super::{LIFE, USES, files, rule};
+use super::{LIFE, USES, files, rule, upload};
 use crate::net::{Connect, ticket};
 
 /// Something to ask the hub.
@@ -69,6 +70,10 @@ pub enum Job {
     Hide(bool),
     /// Which packages has the account?
     Avatars,
+    /// Put the package in this file at the hub. It is done on a thread of its own, beside what follows.
+    Upload(PathBuf),
+    /// Take this avatar from the account.
+    Remove(AvatarId),
     /// Do this in the instance, and read how it is then.
     Rule(InstanceId, Deed),
     /// How is this instance now? Nothing is said if there is no answer.
@@ -160,6 +165,8 @@ pub enum Answer {
     Blocked(Vec<Account>),
     /// The account's packages.
     Avatars(Vec<Package>),
+    /// What came of [`Job::Upload`]: the package at the hub, or why there is none.
+    Uploaded(Box<Result<Package, String>>),
     /// The instance, after [`Job::Rule`].
     Ruled(Box<Ruled>),
     /// The instance, if the hub listed it, for [`Job::LookInside`].
@@ -196,6 +203,10 @@ impl Worker {
         let work = move || {
             let mut desk = Desk { folder, hub: None };
             for job in asked {
+                if let Job::Upload(path) = job {
+                    upload::send(desk.hub.clone(), path, answered.clone());
+                    continue;
+                }
                 if answered.send(desk.does(job).unwrap_or_else(|failed| failed)).is_err() {
                     return;
                 }
@@ -234,7 +245,8 @@ impl Desk {
         }
         let hub = self.hub.clone().ok_or_else(|| failed("which hub?".into()))?;
         match job {
-            Job::SignIn { .. } => Ok(Answer::Nothing),
+            // Both are done before this.
+            Job::SignIn { .. } | Job::Upload(_) => Ok(Answer::Nothing),
             Job::Register { name, invite } => {
                 let account = hub.register(&name, &invite).or_else(|e| {
                     let made = matches!(e, Error::Unreachable(_)) || e.is("device_taken");
@@ -270,6 +282,10 @@ impl Desk {
             Job::Join(instance) => ready(hub, instance),
             Job::Invite(id) => Ok(Answer::Link(id, hub.link(id, USES, LIFE)?)),
             Job::Avatars => Ok(Answer::Avatars(hub.packages()?)),
+            Job::Remove(id) => {
+                hub.remove(&hex::encode(&id.0))?;
+                Ok(Answer::Avatars(hub.packages()?))
+            }
             Job::Rule(id, deed) => rule::does(&hub, id, deed),
             Job::LookInside(id) => {
                 let all = hub.instances().ok();
