@@ -146,10 +146,14 @@ sealed partial class Body
                 if (i.WhenFalse != null) { Else(); Stmt(i.WhenFalse); }
                 End();
                 break;
-            case IForLoopOperation l: Loop(l, l.Before, l.Condition, l.Body, l.AtLoopBottom, false); break;
+            case IForLoopOperation l:
+                foreach (var x in l.Before) Stmt(x);
+                Loop(l, l.Condition, () => Stmt(l.Body), () => { foreach (var x in l.AtLoopBottom) Stmt(x); }, false);
+                break;
+            case IForEachLoopOperation l: ForEach(l); break;
             case IWhileLoopOperation w:
                 if (w.ConditionIsUntil || w.IgnoredCondition != null) throw Fail(w, "until loop");
-                Loop(w, Enumerable.Empty<IOperation>(), w.Condition, w.Body, Enumerable.Empty<IOperation>(), !w.ConditionIsTop);
+                Loop(w, w.Condition, () => Stmt(w.Body), null, !w.ConditionIsTop);
                 break;
             case IBranchOperation br:
                 if (br.BranchKind == BranchKind.GoTo || !labels.TryGetValue(br.Target, out var target)) throw Fail(br, "goto");
@@ -165,16 +169,16 @@ sealed partial class Body
         }
     }
 
-    void Loop(ILoopOperation l, IEnumerable<IOperation> before, IOperation condition, IOperation body, IEnumerable<IOperation> bottom, bool atBottom)
+    // `bottom` is what `continue` still does before the next turn, or null.
+    void Loop(ILoopOperation l, IOperation condition, Action body, Action bottom, bool atBottom)
     {
-        foreach (var x in before) Stmt(x);
         labels[l.ExitLabel] = Open(0x02);
         var top = Open(0x03);
         if (condition != null && !atBottom) { Expr(condition); f.Op(0x45); BrIf(labels[l.ExitLabel]); }
         labels[l.ContinueLabel] = Open(0x02);
-        Stmt(body);
+        body();
         End();
-        foreach (var x in bottom) Stmt(x);
+        bottom?.Invoke();
         if (atBottom) { Expr(condition); BrIf(top); } else Br(top);
         End();
         End();

@@ -49,6 +49,8 @@ namespace UnityEngine
         }
         public Vector3 up => Host.GetRotation(this) * Vector3.up;
         public Vector3 right => Host.GetRotation(this) * Vector3.right;
+        // only for `foreach` over a Transform to bind: it is refused
+        public System.Collections.IEnumerator GetEnumerator() => null;
 
         public Vector3 TransformPoint(Vector3 point) => Host.PointToWorld(this, point);
         public Vector3 InverseTransformPoint(Vector3 point) => Host.PointToLocal(this, point);

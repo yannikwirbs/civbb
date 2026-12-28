@@ -49,7 +49,7 @@ sealed class Check
         var what = n.Kind() switch
         {
             SyntaxKind.SwitchStatement or SyntaxKind.SwitchExpression => "switch",
-            SyntaxKind.ForEachStatement or SyntaxKind.ForEachVariableStatement => "foreach",
+            SyntaxKind.ForEachVariableStatement => "foreach",
             SyntaxKind.GotoStatement or SyntaxKind.GotoCaseStatement or SyntaxKind.GotoDefaultStatement => "goto",
             SyntaxKind.LabeledStatement => "label",
             SyntaxKind.TryStatement => "try",
@@ -109,6 +109,7 @@ sealed class Check
                 break;
             case VariableDeclarationSyntax v when v.Parent is not BaseFieldDeclarationSyntax: TypeAt(v.Type, model); break;
             case ParameterSyntax { Type: { } t }: TypeAt(t, model); break;
+            case ForEachStatementSyntax e: TypeAt(e.Type, model); break;
             case MethodDeclarationSyntax m:
                 TypeAt(m.ReturnType, model);
                 if (m.Parent is ClassDeclarationSyntax && Events.Contains(m.Identifier.Text)) No(m, "event " + m.Identifier.Text);
@@ -169,6 +170,7 @@ sealed class Check
                     No(at, "assignment to a get-only property");
                     break;
                 case IConversionOperation v: Conversion(v); break;
+                case IForEachLoopOperation l: ForEach(l); break;
                 case IIsTypeOperation t:
                     if (!(c.IsScript(t.ValueOperand.Type) && c.IsScript(t.TypeOperand))) No(at, "is of an engine type");
                     break;
@@ -241,6 +243,19 @@ sealed class Check
         var r = Body.Bare(b.RightOperand).Type;
         if (l == null || r == null || b.LeftOperand.ConstantValue.HasValue || b.RightOperand.ConstantValue.HasValue) return false; // null
         return c.IsScript(l) != c.IsScript(r) || !(Compiler.IsA(l, r) || Compiler.IsA(r, l));
+    }
+
+    void ForEach(IForEachLoopOperation l)
+    {
+        if (l.Syntax is not ForEachStatementSyntax s) return; // of tuples, said above
+        var over = Body.Bare(l.Collection);
+        var from = over.Type is IArrayTypeSymbol a ? a.ElementType
+            : over.Type?.SpecialType == SpecialType.System_String ? c.Special(SpecialType.System_Char) : null;
+        if (from == null) { No(over.Syntax, "foreach over " + over.Type?.Name); return; }
+        var to = ((IVariableDeclaratorOperation)l.LoopControlVariable).Symbol.Type;
+        if (c.Model(s).GetForEachStatementInfo(s).ElementConversion.IsUserDefined) No(s.Type, "a conversion in foreach");
+        else if (c.IsScript(from) && !c.IsScript(to)) No(s.Type, "a script as " + to.ToDisplayString());
+        else if (!c.IsScript(from) && c.IsScript(to)) No(s.Type, "a cast of an engine type");
     }
 
     void Conversion(IConversionOperation v)
@@ -335,6 +350,8 @@ sealed class Check
         }
         if (s.MethodKind == MethodKind.Constructor) return; // of the base class
         if (s.ContainingType is { Name: "Object", ContainingNamespace.Name: "UnityEngine" } && s.Name is "Equals" or "GetHashCode") { No(i.Syntax, "Object." + s.Name); return; }
+        // Transform has it so that `foreach` over one binds
+        if (s.Name == "GetEnumerator" && s.ContainingType.Name == "Transform") { No(i.Syntax, "Transform.GetEnumerator"); return; }
         if (c.LayerOf(s) != null) return;
         if (i.Arguments.Any(a => a.Parameter.RefKind is RefKind.Ref or RefKind.Out)) { No(i.Syntax, "ref or out to the host"); return; }
         var type = s.ContainingType.SpecialType;

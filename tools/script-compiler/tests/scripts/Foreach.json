@@ -1,0 +1,4 @@
+{"scripts": [
+  {"class": "Foreach", "object": 1, "fields": {"ints": [1, 2, 3, 4, 5], "names": ["ab", "", "c"], "items": [{"script": 1}, {"script": 2}]}},
+  {"class": "Item", "object": 2, "fields": {"count": 3}},
+  {"class": "Special", "object": 3, "fields": {"count": 8}}]}

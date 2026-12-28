@@ -129,10 +129,16 @@ sealed partial class Body
         if (conv.IsBoxing) throw Fail(v, "boxing");
         if (conv.IsUnboxing) throw Fail(v, "unboxing");
         Expr(v.Operand);
+        Converted(v, from, to);
+    }
+
+    // The value of type `from` on the stack becomes one of `to`: a number converted, or a script checked on the way down.
+    void Converted(IOperation at, ITypeSymbol from, ITypeSymbol to)
+    {
         if (from.IsValueType && to.IsValueType)
         {
             if (!Types.IsStruct(to) && !Types.IsStruct(from)) Numeric(from, to);
-            else if (!SymbolEqualityComparer.Default.Equals(from, to)) throw Fail(v, "struct conversion");
+            else if (!SymbolEqualityComparer.Default.Equals(from, to)) throw Fail(at, "struct conversion");
         }
         // down the hierarchy of scripts: null, or of the class
         else if (c.IsScript(from) && c.IsScript(to) && !Compiler.IsA(from, to))
@@ -141,7 +147,7 @@ sealed partial class Body
             f.Tee(t); ClassIs(to); f.Op(0x45);
             f.Get(t); f.I32(0); f.Op(0x47); f.Op(0x71);
             Open(0x04);
-            Trap(v, "invalid cast");
+            Trap(at, "invalid cast");
             End();
             f.Get(t);
         }

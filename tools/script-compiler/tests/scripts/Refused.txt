@@ -38,7 +38,9 @@ public class A : UdonSharpBehaviour
     void Statements(int[] a)
     {
         `switch (f) { default: break; } //! switch
-        `foreach (int x in a) f++; //! foreach
+        foreach (Transform child in `t) f++; //! foreach over Transform
+        `t.GetEnumerator(); //! Transform.GetEnumerator
+        foreach (`Component c in many) f++; //! a script as UnityEngine.Component
         `goto end; //! goto
         `end: f++; //! label
         `try { f++; } finally { f--; } //! try
