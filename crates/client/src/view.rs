@@ -2,6 +2,7 @@
 //! window with an orbit camera, CPU and GPU frame times in the title (design doc §21 Phase 0 deliverable 4, ADRs 0024,
 //! 0025 and 0104).
 
+mod orbit;
 pub mod start;
 
 use std::collections::{HashSet, VecDeque};
@@ -11,8 +12,7 @@ use bevy_tasks::Task;
 use civbb_audio::device::Output;
 use civbb_audio::mixer::mixer;
 use civbb_core::math::{Pose, add, mat4_mul};
-use civbb_format::Document;
-use civbb_format::math::{Mat4, Vec3};
+use civbb_format::math::Mat4;
 use civbb_format::mesh::Mesh;
 use civbb_render::{Renderer, Window};
 pub use civbb_texture::{Texels, TextureImage, decode_textures, transcode_ktx2};
@@ -49,6 +49,9 @@ use crate::toys;
 use crate::tracking::Scripted;
 use crate::voice::{Talk, Voice};
 use crate::vr::{Haptics, HeadsetPoses, Steer, Vr};
+
+pub(crate) use orbit::bounds;
+pub use orbit::{Orbit, grid};
 
 /// The viewer's samples per pixel unless asked otherwise (ADR 0120).
 pub const MSAA: u32 = 4;
@@ -192,56 +195,6 @@ fn watched(
         .map(|()| (viewer.summary(), std::mem::take(&mut viewer.device)))
 }
 
-/// An orbit camera: yaw and pitch around a target at a distance.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Orbit {
-    /// The point looked at.
-    pub target: Vec3,
-    /// Rotation about +Y in radians; 0 looks from +Z.
-    pub yaw: f32,
-    /// Elevation in radians, kept within ±1.5.
-    pub pitch: f32,
-    /// Distance from the target.
-    pub distance: f32,
-}
-
-impl Orbit {
-    /// The camera position.
-    pub fn eye(&self) -> Vec3 {
-        let (sy, cy) = self.yaw.sin_cos();
-        let (sp, cp) = self.pitch.sin_cos();
-        let t = self.target;
-        let d = self.distance;
-        [t[0] + d * cp * sy, t[1] + d * sp, t[2] + d * cp * cy]
-    }
-
-    /// Turns by a mouse drag of `dx`, `dy` pixels.
-    pub fn drag(&mut self, dx: f32, dy: f32) {
-        self.yaw -= dx * 0.005;
-        self.pitch = (self.pitch + dy * 0.005).clamp(-1.5, 1.5);
-    }
-
-    /// Zooms by `notches` wheel steps (positive moves closer).
-    pub fn zoom(&mut self, notches: f32) {
-        self.distance = (self.distance * 0.9_f32.powf(notches)).clamp(0.2, 500.0);
-    }
-}
-
-/// Where each of `copies` avatars stands: a square grid `spacing` apart, centred on X, rows going back along -Z.
-pub fn grid(copies: u32, spacing: f32) -> Vec<Vec3> {
-    let cols = (copies as f32).sqrt().ceil().max(1.0) as u32;
-    (0..copies)
-        .map(|i| {
-            let (c, r) = (i % cols, i / cols);
-            [
-                (c as f32 - (cols - 1) as f32 / 2.0) * spacing,
-                0.0,
-                -(r as f32) * spacing,
-            ]
-        })
-        .collect()
-}
-
 /// The matrices that skin `mesh` as `island` stands after its last step, into `out`: joint world times inverse bind per
 /// skin joint, or the mesh node's placement for an unskinned mesh.
 pub fn skin_matrices(mesh: &Mesh, island: &Island, out: &mut Vec<Mat4>) {
@@ -255,19 +208,6 @@ pub fn skin_matrices(mesh: &Mesh, island: &Island, out: &mut Vec<Mat4>) {
         ),
         _ => out.push(island.matrix(mesh.node)),
     }
-}
-
-/// The avatar's bind-pose bounds: lowest and highest corner over every mesh's vertices.
-pub(crate) fn bounds(avatar: &Document) -> (Vec3, Vec3) {
-    let mut lo = [f32::MAX; 3];
-    let mut hi = [f32::MIN; 3];
-    for p in avatar.meshes.iter().flat_map(|m| &m.positions) {
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
-    if lo[0] > hi[0] { ([0.0; 3], [0.0; 3]) } else { (lo, hi) }
 }
 
 /// Running totals for the title and the summary.
