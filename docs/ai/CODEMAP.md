@@ -935,6 +935,7 @@ Internal deps: none
 - `docs/adr/0285-collision-follows-scripts.md`: 0285: Collision follows what a world's scripts move and hide
 - `docs/adr/0286-foreach-switch-and-null-operators-in-world-scripts.md`: 0286. foreach, switch and the null operators in world scripts
 - `docs/adr/0287-statics-and-objects-in-world-scripts.md`: 0287: Static fields and values of type object in world scripts
+- `docs/adr/0288-unity-world-export.md`: 0288: The Unity exporter writes the open scene as a world
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
