@@ -26,7 +26,11 @@ namespace Civbb.Exporter
         /// none), a one-line summary of what went in and what was left out, by kind. `compiler` is `script-compiler.dll`,
         /// without which scripts are left out (ADR 0292).
         public static (byte[] glb, string toml, byte[] module, string report, List<(string what, int count)> dropped) Write(
-            Scene scene, string compiler = null)
+            Scene scene, string compiler = null) => Write(scene, compiler, "script (no compiler beside the civbb program)");
+
+        /// As above; `unscripted` is what the scripts are counted as without a compiler.
+        static (byte[] glb, string toml, byte[] module, string report, List<(string what, int count)> dropped) Write(
+            Scene scene, string compiler, string unscripted)
         {
             var name = string.IsNullOrEmpty(scene.path) ? "World" : scene.name;
             var roots = scene.GetRootGameObjects().Select(o => o.transform).ToList();
@@ -43,12 +47,6 @@ namespace Civbb.Exporter
             var w = new Glb.Writer();
             w.RunWorld(name, roots, r => !lower.Contains(r));
             var audio = new AudioExport(roots, w.NodeIndex, bytes => w.View(bytes, null), what => Skip(what));
-            var extension = audio.Extension();
-            if (extension != null)
-            {
-                w.extensions["X_audio"] = extension;
-            }
-
             var exported = roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true)).Where(t => w.NodeIndex(t) >= 0);
             var stations = new List<(int seat, int exit, bool seated)>();
             WorldRules rules = null;
@@ -102,18 +100,35 @@ namespace Civbb.Exporter
                     Skip("mesh of a lower LOD level");
                 }
             }
-            var scripts = ScriptExport.Collect(exported, w.NodeIndex, Skip);
+            var named = new ScriptScene(w, audio, Skip);
+            var scripts = ScriptExport.Collect(exported, w.NodeIndex, Skip, named.Asset);
             byte[] module = null;
             if (scripts.Count > 0)
             {
-                if (compiler == null)
+                var why = unscripted;
+                if (compiler != null)
                 {
-                    Skip("script (no compiler beside the civbb program)", scripts.Count);
+                    module = scripts.Compile(compiler, out why);
+                    // what only the scripts name is in the GLB by now: write it again without them
+                    if (module == null && named.Count > 0)
+                    {
+                        return Write(scene, null, why);
+                    }
+                }
+                if (module != null)
+                {
+                    w.extensions["X_scripts"] = named.Extension(exported, lower);
                 }
                 else
                 {
-                    module = scripts.Compile(compiler);
+                    Skip(why, scripts.Count);
                 }
+            }
+            // scripts can name clips that no source plays
+            var sounds = audio.Extension();
+            if (sounds != null)
+            {
+                w.extensions["X_audio"] = sounds;
             }
             Skip("lightmap", LightmapSettings.lightmaps.Length);
             Skip("skybox", RenderSettings.skybox != null ? 1 : 0);
@@ -123,7 +138,7 @@ namespace Civbb.Exporter
                 w.Dropped = $"{{{string.Join(",", dropped.Select(d => $"{Str(d.Key)}:{d.Value}"))}}}";
             }
             var report = $"{w.Report()}; {audio.Report()}; {stations.Count} stations" +
-                (module != null ? $"; {scripts.Count} scripts" : "") +
+                (module != null ? $"; {scripts.Count} scripts, {named.Count} assets for scripts" : "") +
                 (dropped.Count > 0 ? $"; skipped {string.Join(", ", dropped.Select(d => $"{d.Key} {d.Value}"))}" : "");
             return (w.Finish(), Settings(name, spawn, rules, stations, module != null), module, report, dropped.Select(d => (d.Key, d.Value)).ToList());
         }

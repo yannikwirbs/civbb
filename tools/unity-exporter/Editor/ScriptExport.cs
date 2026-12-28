@@ -28,11 +28,11 @@ namespace Civbb.Exporter
         readonly List<MonoBehaviour> scripts = new List<MonoBehaviour>();
         readonly Func<Transform, int> node;
         readonly Action<string, int> skip;
+        readonly Func<Object, int> asset;
 
-        ScriptExport(Func<Transform, int> node, Action<string, int> skip)
+        ScriptExport(Func<Transform, int> node, Action<string, int> skip, Func<Object, int> asset)
         {
-            this.node = node;
-            this.skip = skip;
+            (this.node, this.skip, this.asset) = (node, skip, asset);
         }
 
         public int Count => scripts.Count;
@@ -50,9 +50,11 @@ namespace Civbb.Exporter
         }
 
         /// The scripts on the exported objects, in the hierarchy's order and then the components'.
-        public static ScriptExport Collect(IEnumerable<Transform> exported, Func<Transform, int> node, Action<string, int> skip)
+        /// `asset` gives an asset its number, -1 if there is no kind for it, less if that is counted already.
+        public static ScriptExport Collect(IEnumerable<Transform> exported, Func<Transform, int> node, Action<string, int> skip,
+            Func<Object, int> asset)
         {
-            var found = new ScriptExport(node, skip);
+            var found = new ScriptExport(node, skip, asset);
             foreach (var script in exported.SelectMany(t => t.GetComponents<MonoBehaviour>()).Where(IsScript))
             {
                 found.scripts.Add(script);
@@ -64,9 +66,11 @@ namespace Civbb.Exporter
             return found;
         }
 
-        /// The module of the scripts, made by `script-compiler.dll`; null, and said why, if they do not compile.
-        public byte[] Compile(string compiler)
+        /// The module of the scripts, made by `script-compiler.dll`; null if they do not compile, then `failed` says as
+        /// what every script is to be counted.
+        public byte[] Compile(string compiler, out string failed)
         {
+            failed = null;
             var folder = Path.GetFullPath(FileUtil.GetUniqueTempPathInProject());
             Directory.CreateDirectory(folder);
             try
@@ -83,7 +87,7 @@ namespace Civbb.Exporter
                 {
                     return File.ReadAllBytes(wasm);
                 }
-                Report(error, world);
+                failed = Report(error, world);
                 return null;
             }
             finally
@@ -92,8 +96,8 @@ namespace Civbb.Exporter
             }
         }
 
-        /// The compiler's lines in the console, each a link to its place; counts every script as left out.
-        void Report(string error, string world)
+        /// The compiler's lines in the console, each a link to its place; gives what to count the scripts as.
+        string Report(string error, string world)
         {
             var project = Path.GetDirectoryName(Application.dataPath) + Path.DirectorySeparatorChar;
             int errors = 0;
@@ -121,7 +125,7 @@ namespace Civbb.Exporter
                 Debug.LogError($"<a href=\"{path}\" line=\"{row}\">{path}:{row}</a>: {at.Groups[3].Value}");
             }
             var many = errors == 0 ? "" : $": {errors} {(errors == 1 ? "error" : "errors")}";
-            skip($"script (not compiled{many}, see the console)", scripts.Count);
+            return $"script (not compiled{many}, see the console)";
         }
 
         /// The source files of the assemblies the scripts are in and of those these reference: the compiler picks
@@ -233,7 +237,7 @@ namespace Civbb.Exporter
         }
 
         /// What a field of type `declared` refers to: a script by its place in the list, an object of the world by its
-        /// number. What is neither is null and counted.
+        /// number, an asset by its own. What is none of these is null and counted.
         string Reference(Object to, Type declared)
         {
             // Unity's missing and destroyed references equal null
@@ -258,7 +262,15 @@ namespace Civbb.Exporter
                 skip("script reference to an object that is not exported", 1);
                 return "null";
             }
-            skip("script reference to an asset", 1);
+            int n = asset(to);
+            if (n >= 0)
+            {
+                return $"{{\"asset\":{n + 1}}}";
+            }
+            if (n == -1)
+            {
+                skip("script reference to an asset", 1);
+            }
             return "null";
         }
 

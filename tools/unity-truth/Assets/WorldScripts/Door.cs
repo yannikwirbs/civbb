@@ -27,6 +27,12 @@ public class Door : Moving
     public Transform hinge;
     public Object look;
     public Transform gone;
+    public Mesh unseen;
+    public Texture2D picture;
+    public AudioClip chime;
+    public Material spare;
+    public Material same;
+    public Object motion;
     [System.NonSerialized] public int passed;
     private int opened;
 

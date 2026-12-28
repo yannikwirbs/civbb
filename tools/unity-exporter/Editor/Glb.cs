@@ -73,11 +73,18 @@ namespace Civbb.Exporter
             readonly Dictionary<string, int> textureIndex = new Dictionary<string, int>();
             /// Per renderer, the glTF primitive of each submesh, -1 for one left out.
             readonly Dictionary<Transform, int[]> submeshes = new Dictionary<Transform, int[]>();
+            /// The node that first had each mesh, for scripts that name it.
+            readonly Dictionary<Mesh, int> meshNode = new Dictionary<Mesh, int>();
+            /// A world's node 0: its name and its children.
+            string sceneName;
+            readonly List<int> tops = new List<int>();
+            /// The material of the meshes that are only there for scripts, -1 until there is one.
+            int plain = -1;
             /// `asset.extras.civbb_dropped`: what was left out, by kind.
             public string Dropped;
             public readonly SortedDictionary<string, string> extensions = new SortedDictionary<string, string>();
             int editorOnly, primitives, vertices, triangles, shapes, multiFrameShapes, skippedTextures, skippedSubmeshes,
-                extraMaterials, missingBones, humanBones;
+                extraMaterials, missingBones, humanBones, emptyMeshes;
 
             public void Run(Transform root)
             {
@@ -91,7 +98,7 @@ namespace Civbb.Exporter
             public void RunWorld(string name, IEnumerable<Transform> roots, Func<Renderer, bool> drawn)
             {
                 var order = new List<Transform>();
-                var tops = new List<int>();
+                sceneName = name;
                 foreach (var r in roots)
                 {
                     if (r.CompareTag("EditorOnly"))
@@ -102,9 +109,44 @@ namespace Civbb.Exporter
                     tops.Add(order.Count + 1);
                     Collect(r, order);
                 }
-                var children = tops.Count > 0 ? $",\"children\":[{string.Join(",", tops)}]" : "";
-                nodes.Add($"{{\"name\":{Str(name)}{children}}}");
+                nodes.Add(SceneNode());
                 Put(order, null, drawn);
+            }
+
+            string SceneNode()
+            {
+                var children = tops.Count > 0 ? $",\"children\":[{string.Join(",", tops)}]" : "";
+                return $"{{\"name\":{Str(sceneName)}{children}}}";
+            }
+
+            /// The node whose mesh is `mesh` in a world: the first whose renderer was written with it, else a new one after
+            /// all others, switched off and hidden. -1 for a mesh without triangles, which is counted.
+            public int MeshNode(Mesh mesh)
+            {
+                if (meshNode.TryGetValue(mesh, out int found))
+                {
+                    return found;
+                }
+                if (mesh.vertexCount == 0 || Enumerable.Range(0, mesh.subMeshCount).All(s => mesh.GetTopology(s) != MeshTopology.Triangles))
+                {
+                    emptyMeshes++;
+                    return -1;
+                }
+                int written = Mesh(null, mesh, new Material[mesh.subMeshCount], null);
+                nodes.Add($"{{\"name\":{Str(mesh.name)},\"mesh\":{written},\"extras\":{{\"active\":false,\"hidden\":true}}}}");
+                tops.Add(nodes.Count - 1);
+                nodes[0] = SceneNode();
+                return meshNode[mesh] = nodes.Count - 1;
+            }
+
+            int Plain()
+            {
+                if (plain < 0)
+                {
+                    plain = materials.Count;
+                    materials.Add("{\"name\":\"(none)\"}");
+                }
+                return plain;
             }
 
             /// The nodes of `order`, after those already there. `root` is the avatar's, null for a world.
@@ -119,12 +161,14 @@ namespace Civbb.Exporter
                 {
                     int mesh = -1, skin = -1;
                     bool hidden = false;
+                    Mesh shown = null;
                     var smr = t.GetComponent<SkinnedMeshRenderer>();
                     var filter = t.GetComponent<MeshFilter>();
                     var renderer = t.GetComponent<MeshRenderer>();
                     if (smr != null && smr.sharedMesh != null && drawn(smr))
                     {
-                        mesh = Mesh(t, smr.sharedMesh, smr.sharedMaterials, smr);
+                        shown = smr.sharedMesh;
+                        mesh = Mesh(t, shown, smr.sharedMaterials, smr);
                         hidden = !smr.enabled;
                         if (smr.sharedMesh.bindposes.Length > 0 && smr.bones.Length > 0)
                         {
@@ -133,8 +177,13 @@ namespace Civbb.Exporter
                     }
                     else if (filter != null && renderer != null && filter.sharedMesh != null && drawn(renderer))
                     {
-                        mesh = Mesh(t, filter.sharedMesh, renderer.sharedMaterials, null);
+                        shown = filter.sharedMesh;
+                        mesh = Mesh(t, shown, renderer.sharedMaterials, null);
                         hidden = !renderer.enabled;
+                    }
+                    if (shown != null && !meshNode.ContainsKey(shown))
+                    {
+                        meshNode[shown] = nodes.Count;
                     }
                     nodes.Add(Node(t, t == root, mesh, skin, hidden));
                 }
@@ -205,6 +254,7 @@ namespace Civbb.Exporter
                 return sb.Append('}').ToString();
             }
 
+            /// `at` is the renderer's object, null for a mesh that only scripts name: it gets the plain material.
             int Mesh(Transform at, Mesh mesh, Material[] mats, SkinnedMeshRenderer smr)
             {
                 int n = mesh.vertexCount;
@@ -306,7 +356,11 @@ namespace Civbb.Exporter
 
                 var prims = new List<string>();
                 extraMaterials += Math.Max(0, mats.Length - mesh.subMeshCount);
-                var kept = submeshes[at] = Enumerable.Repeat(-1, mesh.subMeshCount).ToArray();
+                var kept = Enumerable.Repeat(-1, mesh.subMeshCount).ToArray();
+                if (at != null)
+                {
+                    submeshes[at] = kept;
+                }
                 for (int sub = 0; sub < mesh.subMeshCount; sub++)
                 {
                     if (mesh.GetTopology(sub) != MeshTopology.Triangles || sub >= mats.Length)
@@ -327,7 +381,7 @@ namespace Civbb.Exporter
                     Buffer.BlockCopy(flipped, 0, ib, 0, ib.Length);
                     int indices = Accessor(View(ib, ElementArrayBuffer), UnsignedInt, flipped.Length, "SCALAR");
                     var p = new StringBuilder($"{{\"attributes\":{{{attrs}}},\"indices\":{indices}");
-                    int material = MaterialFor(mats[sub]);
+                    int material = at == null ? Plain() : MaterialFor(mats[sub]);
                     if (material >= 0)
                     {
                         p.Append(",\"material\":").Append(material);
@@ -507,7 +561,7 @@ namespace Civbb.Exporter
                     $"\"floats\":{floats},\"ints\":{ints},\"colors\":{colors},\"textures\":{textures}}}";
             }
 
-            int TextureFor(Texture tex)
+            public int TextureFor(Texture tex)
             {
                 if (tex == null)
                 {
@@ -692,6 +746,7 @@ namespace Civbb.Exporter
                 skip("submesh without triangles or a material", skippedSubmeshes);
                 skip("material beyond the mesh's submeshes", extraMaterials);
                 skip("texture", skippedTextures);
+                skip("mesh without triangles that a script names", emptyMeshes);
             }
 
             string Vec3(Vector3[] a, bool bounds)
@@ -741,7 +796,7 @@ namespace Civbb.Exporter
                 }
                 var json = new StringBuilder("{\"asset\":{\"version\":\"2.0\",\"generator\":\"civbb-unity-exporter\"" +
                     (Dropped == null ? "" : $",\"extras\":{{\"civbb_dropped\":{Dropped}}}") + "}");
-                var used = extensions.Keys.Concat(materials.Count > 0 ? new[] { "X_toon_material" } : new string[0]).ToList();
+                var used = extensions.Keys.Concat(materials.Count > (plain < 0 ? 0 : 1) ? new[] { "X_toon_material" } : new string[0]).ToList();
                 if (used.Count > 0)
                 {
                     json.Append(",\"extensionsUsed\":[").Append(string.Join(",", used.Select(Str))).Append(']');

@@ -62,9 +62,9 @@ public static class WorldExportCase
     }
 
     /// A tenth of a second of a tone.
-    static AudioClip Clip()
+    public static AudioClip Clip(string folder = Folder, string name = "tone")
     {
-        var path = $"{Folder}/tone.wav";
+        var path = $"{folder}/{name}.wav";
         using (var w = new BinaryWriter(File.Create(path)))
         {
             const int Rate = 8000, Samples = Rate / 10;
