@@ -174,7 +174,7 @@ namespace UnityEngine
     public sealed class Texture2D : Texture { }
     public sealed class AudioClip : Object { }
 
-    public static class Shader
+    public sealed class Shader : Object
     {
         public static int PropertyToID(string name) => Host.NameId(name);
     }
