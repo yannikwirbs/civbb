@@ -2,16 +2,20 @@
 
 use std::time::{Duration, Instant};
 
+use civbb_client::controls::Controls;
 use civbb_client::frame::Runtime;
+use civbb_client::menu::ExpressionMenu;
 use civbb_client::package::{Handle, Module, Package};
 use civbb_client::player::Input;
 use civbb_client::scripts::{Scripts, test_world};
+use civbb_client::vr::HeadsetPoses;
 use civbb_core::math::{rotate, transform_point};
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::world::World;
 use civbb_format::{Document, Role};
 use civbb_script_host::{Limits, MODULE, interface};
+use civbb_xr::{Fingers, Poses};
 
 const DT: f32 = 0.1;
 
@@ -270,4 +274,155 @@ fn a_world_shows_before_its_scripts_are_ready() {
     }
     assert_eq!(runtime.islands()[0].drawn(), [true]);
     assert!(close(point(&runtime, 1, [0.0; 3]), [1.0, 0.0, 0.0]));
+}
+
+/// A node that goes one to the side for each press of what `state` reads, and one up for each release.
+fn counter(import: &str, data: &str, state: &str) -> Runtime {
+    let body = format!(
+        r#"{data} (func (export "update") (local $x f32) (local $y f32) (local $z f32) (local $s i32)
+             (local.set $s {state})
+             (call $local_position (i32.const 2))
+             local.set $z local.set $y local.set $x
+             (call $set_local_position (i32.const 2)
+               (f32.add (local.get $x)
+                 (f32.convert_i32_u (i32.ne (i32.and (local.get $s) (i32.const 2)) (i32.const 0))))
+               (f32.add (local.get $y)
+                 (f32.convert_i32_u (i32.ne (i32.and (local.get $s) (i32.const 4)) (i32.const 0))))
+               (local.get $z)))"#
+    );
+    let wasm = module(&[import, "local_position", "set_local_position"], &body);
+    let mut runtime = runtime(&world_of(vec![node([0.0; 3], 0)], wasm, Limits::default()));
+    until(&mut runtime, DT, |r| scripts(r).ready());
+    runtime
+}
+
+/// The presses and releases a [`counter`] has seen.
+fn counts(runtime: &Runtime) -> [f32; 2] {
+    let [x, y, _] = point(runtime, 1, [0.0; 3]);
+    [-x, y]
+}
+
+fn press(runtime: &mut Runtime, code: i32, pressed: bool) {
+    runtime.world.resource_mut::<Controls>().set(code, pressed);
+}
+
+/// Steps until the scripts have answered for every frame that could have carried something.
+fn settle(runtime: &mut Runtime) {
+    for _ in 0..20 {
+        runtime.step(DT);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_held_key_moves_a_node() {
+    let wasm = module(
+        &["key", "local_position", "set_local_position"],
+        r#"(func (export "update") (local $x f32) (local $y f32) (local $z f32)
+             (if (i32.and (call $key (i32.const 119)) (i32.const 1)) (then
+               (call $local_position (i32.const 2))
+               local.set $z local.set $y local.set $x
+               (call $set_local_position (i32.const 2)
+                 (local.get $x) (f32.add (local.get $y) (f32.const 1)) (local.get $z)))))"#,
+    );
+    let mut runtime = runtime(&world_of(vec![node([0.0; 3], 0)], wasm, Limits::default()));
+    until(&mut runtime, DT, |r| scripts(r).ready());
+    let height = |r: &Runtime| point(r, 1, [0.0; 3])[1];
+    settle(&mut runtime);
+    assert_eq!(height(&runtime), 0.0);
+    press(&mut runtime, 119, true);
+    until(&mut runtime, DT, |r| height(r) > 3.0);
+    press(&mut runtime, 119, false);
+    settle(&mut runtime);
+    let stays = height(&runtime);
+    settle(&mut runtime);
+    assert_eq!(height(&runtime), stays);
+}
+
+#[test]
+fn each_press_is_down_exactly_once() {
+    let mut runtime = counter("key", "", "(call $key (i32.const 101))");
+    for i in 1..=8 {
+        press(&mut runtime, 101, true);
+        // The fifth is over before the next step.
+        if i != 5 {
+            runtime.step(DT);
+            runtime.step(DT);
+        }
+        press(&mut runtime, 101, false);
+        // No sleeping: most steps find the answer outstanding.
+        let (start, seen) = (Instant::now(), [i as f32; 2]);
+        while counts(&runtime) != seen {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "press {i}: {:?}",
+                counts(&runtime)
+            );
+            runtime.step(DT);
+        }
+    }
+    settle(&mut runtime);
+    assert_eq!(counts(&runtime), [8.0; 2]);
+}
+
+#[test]
+fn a_menu_keeps_the_keys() {
+    let mut runtime = counter("key", "", "(call $key (i32.const 101))");
+    runtime.add_menu();
+    let cover = |runtime: &mut Runtime, covered| {
+        runtime.world.resource_mut::<ExpressionMenu>().covered = covered;
+        settle(runtime);
+    };
+    let key = |runtime: &mut Runtime, pressed| {
+        press(runtime, 101, pressed);
+        settle(runtime);
+    };
+    cover(&mut runtime, true);
+    key(&mut runtime, true);
+    key(&mut runtime, false);
+    assert_eq!(counts(&runtime), [0.0, 0.0]);
+    cover(&mut runtime, false);
+    key(&mut runtime, true);
+    assert_eq!(counts(&runtime), [1.0, 0.0]);
+    cover(&mut runtime, true);
+    assert_eq!(counts(&runtime), [1.0, 1.0]);
+    cover(&mut runtime, false);
+    assert_eq!(counts(&runtime), [1.0, 1.0]);
+    key(&mut runtime, false);
+    assert_eq!(counts(&runtime), [1.0, 1.0]);
+    key(&mut runtime, true);
+    assert_eq!(counts(&runtime), [2.0, 1.0]);
+}
+
+#[test]
+fn a_controllers_trigger_is_fire1() {
+    let mut runtime = counter(
+        "button",
+        r#"(data (i32.const 0) "F\00i\00r\00e\001\00")"#,
+        "(call $button (i32.const 0) (i32.const 5))",
+    );
+    runtime.add_menu();
+    let trigger = |runtime: &mut Runtime, trigger| {
+        let fingers = Some(Fingers {
+            trigger,
+            ..Fingers::default()
+        });
+        runtime.world.insert_resource(HeadsetPoses(Poses {
+            fingers: [None, fingers],
+            ..Poses::default()
+        }));
+        settle(runtime);
+    };
+    let cover = |runtime: &mut Runtime, covered| {
+        runtime.world.resource_mut::<ExpressionMenu>().covered = covered;
+        settle(runtime);
+    };
+    trigger(&mut runtime, 0.2);
+    assert_eq!(counts(&runtime), [0.0, 0.0]);
+    trigger(&mut runtime, 1.0);
+    assert_eq!(counts(&runtime), [1.0, 0.0]);
+    cover(&mut runtime, true);
+    cover(&mut runtime, false);
+    trigger(&mut runtime, 1.0);
+    assert_eq!(counts(&runtime), [1.0, 1.0]);
 }

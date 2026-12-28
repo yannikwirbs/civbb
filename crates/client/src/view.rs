@@ -26,6 +26,7 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{CursorGrabMode, WindowId};
 
 use crate::comfort::Comfort;
+use crate::controls::{self, Controls};
 use crate::extract::{Camera, Snapshot};
 use crate::frame::Runtime;
 use crate::gamepad::{self, Pad, Turning};
@@ -599,6 +600,8 @@ impl Viewer {
         let run = self.held.contains(&KeyCode::ShiftLeft) || self.held.contains(&KeyCode::ShiftRight);
         let open = self.runtime.world.resource::<ExpressionMenu>().radial.is_open();
         self.pad.turning = self.runtime.world.resource::<Player>().turning;
+        // Out of the world while the pads are read, which writes the input too.
+        let mut controls = std::mem::take(&mut *self.runtime.world.resource_mut::<Controls>());
         let mut input = self.runtime.world.resource_mut::<Input>();
         (input.forward, input.right, input.run) = (forward, right, run);
         input.talk = self.held.contains(&KeyCode::KeyT);
@@ -606,6 +609,7 @@ impl Viewer {
         while let Some((pads, event)) = self.pads.as_mut().and_then(|p| p.next_event().map(|e| (p, e))) {
             use gilrs::{Axis, Button, EventType as E};
             gamepad::tell(pads, &event);
+            controls.pad(&event.event);
             match event.event {
                 E::ButtonPressed(Button::Start, _) => menu = true,
                 // The open menu takes the pad's buttons: South acts, East goes back, the rest do nothing (#158).
@@ -621,6 +625,7 @@ impl Viewer {
             }
         }
         self.pad.apply(&mut input, dt, !open);
+        *self.runtime.world.resource_mut::<Controls>() = controls;
         if cycle {
             self.cycle_view();
         }
@@ -648,6 +653,7 @@ impl Viewer {
         if covered {
             self.held.clear();
             self.dragging = false;
+            self.runtime.world.resource_mut::<Controls>().let_go(..controls::PAD);
         }
         if open != was_open {
             self.capture(!open && self.runtime.world.resource::<Player>().view != View::Orbit);
@@ -786,6 +792,7 @@ impl ApplicationHandler for Viewer {
         if self.start_takes(&event) {
             return;
         }
+        self.runtime.world.resource_mut::<Controls>().window(&event);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -882,6 +889,7 @@ impl ApplicationHandler for Viewer {
                 if !focused {
                     self.held.clear();
                     self.pad.reset();
+                    self.runtime.world.resource_mut::<Controls>().let_go(..);
                     self.capture(false);
                 }
             }
@@ -922,6 +930,8 @@ impl ApplicationHandler for Viewer {
             let look = &mut self.runtime.world.resource_mut::<Input>().look;
             look[0] -= dx as f32 * LOOK_PER_COUNT;
             look[1] -= dy as f32 * LOOK_PER_COUNT;
+            let mut controls = self.runtime.world.resource_mut::<Controls>();
+            controls.moved(dx as f32, -dy as f32);
         }
     }
 }

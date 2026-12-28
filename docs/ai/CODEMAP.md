@@ -104,6 +104,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/cache.rs`: Files kept on disk up to a size, such as the packages from the hub (ADR 0221): the least recently seen goes first, never one in
 - `src/comfort.rs`: The comfort vignette (design doc §18, ADR 0131): how far it closes, from the artificial motion of what carries the
 - `src/controller.rs`: The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
+- `src/controls.rs`: What the player presses, as a world's scripts ask for it: Unity's key numbers, button and axis names (ADR 0283).
 - `src/cull.rs`: Frustum culling of mesh instances before skinning (design doc §6, ADR 0077): conservative world bounds from
 - `src/data.rs`: Where this PC keeps what belongs to the player: a folder of the user's own, not the one the client was started from.
 - `src/effects.rs`: The view effects that are on for who sees through this client (ADR 0253), as the extract step takes them.
@@ -925,6 +926,7 @@ Internal deps: none
 - `docs/adr/0280-the-script-compiler-properties-inheritance-and-activity.md`: 0280: The script compiler: properties, inheritance between scripts and activity
 - `docs/adr/0281-world-scripts-in-the-client.md`: 0281: World scripts in the client
 - `docs/adr/0282-text-in-world-scripts.md`: 0282. Text in world scripts
+- `docs/adr/0283-scripts-get-the-players-keys.md`: 0283: World scripts get the player's keys, buttons and axes
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

@@ -1004,7 +1004,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`Stop`). The cache holds machine code: the user's own folder only, never from the network.
 - In the client (ADR 0281): `client/src/scripts.rs`, resource `Scripts`, one thread per world, added by `Runtime::add_world`
   in `Step::Scripts`; `Package::scripted` with a `Module`; `Island::set_node`. The test world with a turntable is
-  `civbb_corpus::scripted()` (module `tools/corpus/src/turntable/`, command at `TURNTABLE`). Not there: input to scripts,
+  `civbb_corpus::scripted()` (module `tools/corpus/src/turntable/`, command at `TURNTABLE`). Input (ADR 0283):
+  `client/src/controls.rs`, resource `Controls`, Unity's key numbers, button and axis names. Not there: input events,
   moving collision, sync, an exporter.
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
 

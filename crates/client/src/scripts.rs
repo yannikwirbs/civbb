@@ -11,8 +11,12 @@ use civbb_format::Document;
 use civbb_format::math::Transform;
 use civbb_script_host::{Actor, Frame, Host, Limits, Log, Object, Scene, Stop};
 
+use crate::controls::Controls;
 use crate::island::Island;
+use crate::menu::ExpressionMenu;
 use crate::package::{Handle, Module, Package};
+use crate::player::Input;
+use crate::vr::HeadsetPoses;
 
 /// Log lines of one world that are printed.
 const LOG_LINES: usize = 100;
@@ -224,7 +228,7 @@ impl Scripts {
     }
 
     /// Gives the scripts the time since the last frame they got, unless they are still busy with that one.
-    fn give(&mut self, delta: f32) {
+    fn give(&mut self, delta: f32, controls: Option<&mut Controls>) {
         if !self.ready {
             return;
         }
@@ -238,7 +242,7 @@ impl Scripts {
         let frame = Frame {
             delta,
             since_load: self.since_load,
-            ..Frame::default()
+            input: controls.map(Controls::take).unwrap_or_default(),
         };
         // A thread that is gone shows as a closed channel of answers.
         self.waiting = frames.send(frame).is_ok();
@@ -246,11 +250,36 @@ impl Scripts {
 }
 
 /// The system of [`civbb_core::schedule::Step::Scripts`]: what the scripts did with one frame shows in the next.
-pub(crate) fn scripts_system(mut scripts: ResMut<Scripts>, mut islands: Query<&mut Island>, dt: Res<Dt>) {
+/// It also hands them the player's [`Controls`], unless the menu or the start screen has the input, or had it at the
+/// last frame (`was`): the key that closes the menu is not the scripts' either.
+pub(crate) fn scripts_system(
+    mut scripts: ResMut<Scripts>,
+    mut islands: Query<&mut Island>,
+    dt: Res<Dt>,
+    mut controls: Option<ResMut<Controls>>,
+    (input, poses): (Option<Res<Input>>, Option<Res<HeadsetPoses>>),
+    menu: Option<Res<ExpressionMenu>>,
+    mut was: Local<bool>,
+) {
     if scripts.frames.is_none() {
         return;
     }
+    let shut = menu.is_some_and(|m| m.radial.is_open() || m.covered);
+    let had = std::mem::replace(&mut *was, shut);
+    if let Some(controls) = controls.as_deref_mut() {
+        if let Some(poses) = poses {
+            controls.headset(&poses.0);
+        } else if let Some(input) = input {
+            controls.walk(input.right, input.forward);
+        }
+        if !scripts.ready {
+            controls.clear();
+        }
+        if shut || had {
+            controls.withhold();
+        }
+    }
     let island = islands.get_mut(scripts.island).ok();
     scripts.take(island);
-    scripts.give(dt.0);
+    scripts.give(dt.0, controls.as_deref_mut());
 }

@@ -15,6 +15,7 @@ use civbb_dynamics::contact::{self, Participant};
 use crate::affinity;
 use crate::comfort::{Comfort, comfort_system};
 use crate::controller::WorldMesh;
+use crate::controls::Controls;
 use crate::effects::Effects;
 use crate::extract::{Camera, Snapshot, extract_system};
 use crate::face::{FaceTracking, face_system};
@@ -240,6 +241,7 @@ impl Runtime {
     pub fn add_player(&mut self) {
         self.world.init_resource::<Camera>();
         self.world.init_resource::<Input>();
+        self.world.init_resource::<Controls>();
         self.world.init_resource::<Player>();
         self.world.init_resource::<WorldRules>();
         self.world.init_resource::<Comfort>();

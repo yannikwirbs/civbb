@@ -11,20 +11,25 @@ use std::time::{Duration, Instant};
 use civbb_audio::RATE;
 use civbb_audio::opus::{Encoder, FRAME};
 use civbb_client::Island;
+use civbb_client::controls::Controls;
 use civbb_client::frame::Runtime;
 use civbb_client::hearing::Hearing;
 use civbb_client::net::remote::RemotePlayer;
 use civbb_client::net::{Connect, Event, Link, Network};
-use civbb_client::package::{self, load_avatar, load_item};
+use civbb_client::package::{self, Module, load_avatar, load_item};
 use civbb_client::player::{Input, Player, WorldRules};
+use civbb_client::scripts::Scripts;
 use civbb_client::view::{Config, run_watched};
 use civbb_client::voice::{Talk, Voice};
 use civbb_format::hierarchy::HumanBone;
+use civbb_format::hierarchy::Node as Placed;
+use civbb_format::math::Transform;
 use civbb_format::package::{ContentKind, Header, Platform};
 use civbb_format::{BlobId, Document, FORMAT_VERSION, Package, Role, SigningKey};
 use civbb_node::Node;
 use civbb_protocol::pose::Pose;
 use civbb_protocol::{AvatarId, InstanceId, PlayerId};
+use civbb_script_host::{Limits, MODULE};
 
 /// How long everything may take; about 7 s are enough, as an avatar blinks within 6.
 const WAIT: Duration = Duration::from_secs(30);
@@ -342,6 +347,57 @@ fn the_player_flies_only_where_the_worlds_document_allows_it() {
     };
     role.rules.flight = false;
     assert_eq!(asks_to_fly(world), Some((false, false)));
+}
+
+#[test]
+fn keys_reach_a_worlds_scripts_in_a_viewer() {
+    // Handle 2, the node added below, goes up while W is held.
+    let wasm = wat::parse_str(format!(
+        r#"(module
+             (import "{MODULE}" "key" (func $key (param i32) (result i32)))
+             (import "{MODULE}" "set_local_position" (func $put (param i32 f32 f32 f32)))
+             (memory (export "memory") 1)
+             (func (export "update")
+               (if (i32.and (call $key (i32.const 119)) (i32.const 1)) (then
+                 (call $put (i32.const 2) (f32.const 0) (f32.const 1) (f32.const 0))))))"#
+    ))
+    .expect("a module");
+    let mut world = civbb_corpus::world();
+    let node = Placed {
+        name: "node".into(),
+        parent: Some(0),
+        rest: Transform::IDENTITY,
+        active: true,
+    };
+    world.hierarchy.nodes = vec![world.hierarchy.nodes[0].clone(), node];
+    world.meshes.truncate(1);
+    // Its stations and the like name nodes that are gone.
+    world.role = Role::World(Default::default());
+    let module = Module {
+        bytes: wasm,
+        cache: None,
+        limits: Limits::default(),
+    };
+    let mut cfg = in_world(civbb_corpus::world());
+    cfg.world = Some(package::Package::scripted(world, Vec::new(), module));
+    let (mut pressed, mut moved, start) = (false, false, Instant::now());
+    let ran = run_watched(cfg, 64, 64, |runtime: &mut Runtime| {
+        if !runtime.world.resource::<Scripts>().ready() {
+            std::thread::sleep(Duration::from_millis(5));
+        } else if !pressed {
+            runtime.world.resource_mut::<Controls>().set(119, true);
+            pressed = true;
+        } else {
+            moved = runtime.islands()[0].matrix(1)[13] > 0.5;
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        !moved && start.elapsed() < WAIT
+    });
+    match ran {
+        Ok(_) => assert!(moved, "the script sees the key"),
+        Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => eprintln!("skipped: {e}"),
+        Err(e) => panic!("{e}"),
+    }
 }
 
 #[test]

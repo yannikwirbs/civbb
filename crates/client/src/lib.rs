@@ -7,6 +7,7 @@ mod body;
 mod cache;
 pub mod comfort;
 pub mod controller;
+pub mod controls;
 pub mod cull;
 pub mod data;
 pub mod effects;
