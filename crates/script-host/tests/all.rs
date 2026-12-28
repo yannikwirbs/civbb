@@ -10,6 +10,7 @@ mod limits;
 mod players;
 mod random;
 mod scene;
+mod sync;
 
 use std::time::Duration;
 

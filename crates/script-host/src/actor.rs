@@ -7,6 +7,7 @@ use std::time::Duration;
 use wasmtime::{ResourceLimiter, Store, Trap, TypedFunc, WasmParams, WasmResults};
 
 use crate::players::Players;
+use crate::sync::{Exports, Syncing};
 use crate::{Error, Host, Limits, Loaded, Player, Scene, TICK};
 
 /// Held, went down this frame and went up this frame are bits 1, 2 and 4 of a key's or button's value.
@@ -60,6 +61,11 @@ pub struct Frame {
     pub players: Vec<Player>,
     /// Owners the host changed since the last frame: object index and player's number.
     pub owners: Vec<(u32, u32)>,
+    /// Synced fields that arrived: script number and the bytes its `save` gave elsewhere. Longer than 8,192 bytes
+    /// are left out.
+    pub states: Vec<(u32, Vec<u8>)>,
+    /// Network events that arrived: script number and method name. Names over 256 UTF-16 units are left out.
+    pub received: Vec<(u32, String)>,
 }
 
 /// What the module logged since the last [`Actor::take_log`].
@@ -160,6 +166,7 @@ pub(crate) struct Ctx {
     pub scene: Scene,
     pub frame: Frame,
     pub players: Players,
+    pub sync: Syncing,
     pub random: u64,
     pub log: Log,
     pub log_lines: usize,
@@ -169,7 +176,8 @@ pub(crate) struct Ctx {
 
 /// One instance of a module with its own scene.
 pub struct Actor {
-    store: Store<Ctx>,
+    pub(crate) store: Store<Ctx>,
+    pub(crate) exports: Exports,
     start: Option<TypedFunc<(), ()>>,
     update: Option<TypedFunc<(), ()>>,
     event: Option<TypedFunc<(i32, i32), ()>>,
@@ -177,7 +185,7 @@ pub struct Actor {
     wants: Option<TypedFunc<i32, i32>>,
     limits: Limits,
     started: bool,
-    stopped: Option<Stop>,
+    pub(crate) stopped: Option<Stop>,
 }
 
 /// Ticks of the epoch that last at least `time`: the current one may be nearly over.
@@ -194,6 +202,7 @@ impl Actor {
             scene,
             frame: Frame::default(),
             players: Players::default(),
+            sync: Syncing::default(),
             random: seed,
             log: Log::default(),
             log_lines: limits.log_lines,
@@ -236,8 +245,10 @@ impl Actor {
             .map(|f| f.typed::<i32, i32>(&store))
             .transpose()
             .map_err(failed)?;
+        let exports = Exports::of(&instance, &mut store)?;
         Ok(Self {
             store,
+            exports,
             start,
             update,
             event,
@@ -251,18 +262,21 @@ impl Actor {
 
     /// Runs `start`, the first time only, with what instantiation left of the start's fuel.
     pub fn start(&mut self, frame: Frame) {
-        if std::mem::replace(&mut self.started, true) || self.stopped.is_some() {
+        if std::mem::replace(&mut self.started, true) || !self.list() {
             return;
         }
         self.take_in(frame);
+        // The first owners are no news.
+        let ctx = self.store.data_mut();
+        ctx.sync.new_owners(&ctx.players);
         self.store.set_epoch_deadline(ticks(self.limits.start_time));
         self.run(self.start.clone(), ());
     }
 
-    /// Runs `player_event` for who joined and left, `event` for each of the frame's events, then `update`. Does
-    /// nothing once stopped.
+    /// Runs `player_event` for who joined and left, `owned` for new owners, `load` for the frame's states, `receive`
+    /// for network events, `event` for each of the frame's events, then `update`. Does nothing once stopped.
     pub fn update(&mut self, mut frame: Frame) {
-        if self.stopped.is_some() {
+        if !self.list() {
             return;
         }
         // An actor that was never started does not get to use the start's fuel here.
@@ -271,6 +285,9 @@ impl Actor {
             return;
         }
         let events = std::mem::take(&mut frame.events);
+        let states = std::mem::take(&mut frame.states);
+        let received = std::mem::take(&mut frame.received);
+        let back = self.store.data_mut().sync.new_frame();
         self.take_in(frame);
         let news = self.store.data_mut().players.news();
         self.store.set_epoch_deadline(ticks(self.limits.update_time));
@@ -279,6 +296,10 @@ impl Actor {
                 self.run(self.player_event.clone(), (event, player as i32));
             }
         }
+        self.store.data_mut().players.forget_gone();
+        self.tell_owners();
+        self.load_states(states);
+        self.receive(back.into_iter().chain(received));
         for (event, object) in events {
             if self.stopped.is_none() && (object as usize) < self.scene().len() {
                 self.run(self.event.clone(), (event as i32, object as i32 + 1));
@@ -304,19 +325,27 @@ impl Actor {
         if self.stopped.is_some() || object as usize >= self.scene().len() {
             return 0;
         }
-        // Asked before `start`, it must leave the start's fuel as it was.
-        let Ok(left) = self.store.get_fuel() else { return 0 };
-        if self.store.set_fuel(self.limits.update_fuel).is_err() {
-            return 0;
-        }
-        self.store.set_epoch_deadline(ticks(self.limits.update_time));
-        let bits = self.run(self.wants.clone(), object as i32 + 1);
-        // Cannot fail: the fuel could be set above.
-        let _ = self.store.set_fuel(left);
-        bits.map_or(0, |bits| bits as u32)
+        let bits = self.aside(|actor| actor.run(actor.wants.clone(), object as i32 + 1));
+        bits.flatten().map_or(0, |bits| bits as u32)
     }
 
-    fn run<P: WasmParams, R: WasmResults>(&mut self, function: Option<TypedFunc<P, R>>, params: P) -> Option<R> {
+    /// Runs `call` between frames: within the limits of an update, and the fuel there was is put back, so that what
+    /// is asked before `start` leaves the start's as it was.
+    pub(crate) fn aside<T>(&mut self, call: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        let left = self.store.get_fuel().ok()?;
+        self.store.set_fuel(self.limits.update_fuel).ok()?;
+        self.store.set_epoch_deadline(ticks(self.limits.update_time));
+        let result = call(self);
+        // Cannot fail: the fuel could be set above.
+        let _ = self.store.set_fuel(left);
+        Some(result)
+    }
+
+    pub(crate) fn run<P: WasmParams, R: WasmResults>(
+        &mut self,
+        function: Option<TypedFunc<P, R>>,
+        params: P,
+    ) -> Option<R> {
         match function?.call(&mut self.store, params) {
             Ok(result) => Some(result),
             Err(e) => {

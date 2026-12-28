@@ -9,6 +9,7 @@ mod cache;
 mod components;
 mod players;
 mod scene;
+mod sync;
 
 use std::fmt;
 use std::path::Path;
@@ -22,6 +23,7 @@ pub use api::{MODULE, interface};
 pub use components::{AssetKind, Components, Deed, Deeds, Kind, Property, Target, Value};
 pub use players::Player;
 pub use scene::{MAX_DEPTH, MAX_OBJECTS, Object, Scene};
+pub use sync::{Mode, Recipient, Send, Sends, Synced};
 
 /// How often the epoch advances; the time limits are counted in these.
 const TICK: Duration = Duration::from_millis(5);
@@ -176,6 +178,13 @@ impl Host {
             ("event", "(i32, i32) -> ()"),
             ("player_event", "(i32, i32) -> ()"),
             ("wants", "(i32) -> (i32)"),
+            ("scripts", "() -> (i32)"),
+            ("object_of", "(i32) -> (i32)"),
+            ("sync", "(i32) -> (i32)"),
+            ("save", "(i32) -> ()"),
+            ("load", "(i32, i32) -> ()"),
+            ("receive", "(i32, i32) -> ()"),
+            ("owned", "(i32, i32) -> ()"),
         ] {
             match module.get_export(name) {
                 None => {}

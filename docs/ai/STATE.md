@@ -1026,6 +1026,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   only the host's changes. The export `player_event` (0 joined, 1 left) runs in `update` before the events, `start` tells
   nobody. Out come `Actor::take_owners`, `take_speeds` (the local player's 4 to 8) and `Deed::Pulse`. Another player's speeds
   read as the defaults. The client gives no players yet, and takes none of these out.
+- Synced fields and network events (ADR 0297, `sync.rs`): the exports `scripts`, `object_of`, `sync`, `save`, `load`,
+  `receive`, `owned`, each of which may be missing. `Actor::scripts` and `save` run between frames, within an update's limits.
+  `Frame::states` and `received` go in before the events; `take_requests` and `take_sends` come out. A send to oneself (and
+  to the owner, where that is oneself or nobody) the host delivers in the next `update` itself; at most 256 sends a frame.
+  `owned` runs in `update` for owners that changed from somebody to somebody else. The client uses none of this yet, and the
+  compiler makes no such module yet.
 - A module over a limit (`Limits::default`: fuel, epoch time, memory, table, stack, log) or with a trap is stopped for good
   (`Stop`). The cache holds machine code: the user's own folder only, never from the network.
 - In the client (ADR 0281): `client/src/scripts.rs`, resource `Scripts`, one thread per world, added by `Runtime::add_world`

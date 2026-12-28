@@ -5,7 +5,8 @@ use wasmtime::{Caller, Extern, Linker};
 
 use crate::actor::{Ctx, Fault};
 use crate::components::{Key, NAMES, SHAPES, TEXT_UNITS, Type};
-use crate::{AssetKind, Components, Deed, Input, Kind, Property, Value};
+use crate::sync::{EVENT_UNITS, STATE_BYTES, Within};
+use crate::{AssetKind, Components, Deed, Input, Kind, Property, Recipient, Value};
 
 /// The import module's name; the number is the interface's version. 0 may still change.
 pub const MODULE: &str = "civbb:world@0";
@@ -136,13 +137,19 @@ fn put_text(memory: &mut [u8], name: &str, ptr: i32, text: &str) -> wasmtime::Re
     if !start.is_multiple_of(2) {
         return fault(format!("{name}: string at the odd address {start}"));
     }
-    let Some(target) = memory.get_mut(start..).and_then(|m| m.get_mut(..units.len())) else {
+    put_bytes(memory, name, ptr, &units)
+}
+
+/// Copies `bytes` to `ptr` in the module's memory.
+fn put_bytes(memory: &mut [u8], name: &str, ptr: i32, bytes: &[u8]) -> wasmtime::Result<()> {
+    let start = ptr as u32 as usize;
+    let Some(target) = memory.get_mut(start..).and_then(|m| m.get_mut(..bytes.len())) else {
         return fault(format!(
             "{name}: {} bytes at {start} reach past the memory",
-            units.len()
+            bytes.len()
         ));
     };
-    target.copy_from_slice(&units);
+    target.copy_from_slice(bytes);
     Ok(())
 }
 
@@ -546,12 +553,11 @@ imports! {
         Ok(())
     }
     fn player_name_length(c, p: i32) -> (i32) {
-        Ok(c.data().players.get(p as u32).map_or(0, |p| p.name.encode_utf16().count() as i32))
+        Ok(c.data().players.name(p as u32).encode_utf16().count() as i32)
     }
     fn player_name(c, p: i32, ptr: i32) -> () {
         let (memory, ctx) = memory(&mut c, "player_name")?;
-        let name = ctx.players.get(p as u32).map_or("", |p| p.name.as_str());
-        put_text(memory, "player_name", ptr, name)
+        put_text(memory, "player_name", ptr, ctx.players.name(p as u32))
     }
     fn player_point(c, p: i32, number: i32) -> (f32, f32, f32) { Ok(vec3(place(&c, p, number).0)) }
     fn player_turn(c, p: i32, number: i32) -> (f32, f32, f32, f32) { Ok(quat(place(&c, p, number).1)) }
@@ -568,6 +574,45 @@ imports! {
     fn set_owner(c, h: i32, p: i32) -> () {
         let i = object(&c, "set_owner", h)?;
         c.data_mut().players.set_owner(i as u32, p as u32);
+        Ok(())
+    }
+
+    fn state(c, ptr: i32, len: i32) -> () {
+        let (memory, ctx) = memory(&mut c, "state")?;
+        let Within::Save(given) = &mut ctx.sync.within else { return fault("state: not in save".into()) };
+        let (start, len) = (ptr as u32 as usize, len as u32 as usize);
+        if len > STATE_BYTES {
+            return fault(format!("state: {len} bytes, more than {STATE_BYTES}"));
+        }
+        let Some(bytes) = memory.get(start..).and_then(|m| m.get(..len)) else {
+            return fault(format!("state: {len} bytes at {start} reach past the memory"));
+        };
+        *given = Some(bytes.to_vec());
+        Ok(())
+    }
+    fn read_state(c, ptr: i32) -> () {
+        let (memory, ctx) = memory(&mut c, "read_state")?;
+        match &ctx.sync.within {
+            Within::Load(bytes) => put_bytes(memory, "read_state", ptr, bytes),
+            Within::Receive(_) if ptr % 2 != 0 => {
+                fault(format!("read_state: string at the odd address {}", ptr as u32))
+            }
+            Within::Receive(units) => put_bytes(memory, "read_state", ptr, units),
+            _ => fault("read_state: not in load or receive".into()),
+        }
+    }
+    fn request_state(c, script: i32) -> () {
+        c.data_mut().sync.request(script as u32);
+        Ok(())
+    }
+    fn send(c, script: i32, target: i32, ptr: i32, len: i32) -> () {
+        let Some(target) = Recipient::from_number(target) else { return fault(format!("send: no target {target}")) };
+        if len as u32 as usize > EVENT_UNITS {
+            return fault(format!("send: a name of {} units, more than {EVENT_UNITS}", len as u32));
+        }
+        let (memory, ctx) = memory(&mut c, "send")?;
+        let name = text(units(memory, "send", ptr, len, EVENT_UNITS)?);
+        ctx.sync.send(&ctx.players, script as u32, target, name);
         Ok(())
     }
 

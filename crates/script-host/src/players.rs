@@ -41,6 +41,8 @@ pub(crate) struct Players {
     list: Vec<Player>,
     /// The numbers the module has been told are there, sorted.
     told: Vec<u32>,
+    /// Names of those who left and the module has not been told of yet.
+    gone: Vec<(u32, String)>,
     /// The owner of each object somebody took, by its index.
     owners: HashMap<u32, u32>,
     /// Objects whose owner a script changed, in the order of the first change.
@@ -55,6 +57,7 @@ impl Default for Players {
         Self {
             list: Vec::new(),
             told: Vec::new(),
+            gone: Vec::new(),
             owners: HashMap::new(),
             changed: Vec::new(),
             is_changed: HashSet::new(),
@@ -91,9 +94,14 @@ fn bounded(mut players: Vec<Player>) -> Vec<Player> {
 impl Players {
     /// Takes a frame's players and the host's changes of owners; `objects` is how many the scene has.
     pub(crate) fn take_in(&mut self, players: Vec<Player>, owners: Vec<(u32, u32)>, objects: usize) {
-        self.list = bounded(players);
+        let before = std::mem::replace(&mut self.list, bounded(players));
         let list = &self.list;
         let there = |number: u32| list.binary_search_by_key(&number, |p| p.number).is_ok();
+        let told = &self.told;
+        let left = |number: u32| told.binary_search(&number).is_ok() && !there(number);
+        self.gone.retain(|(number, _)| left(*number));
+        let leaving = before.into_iter().filter(|p| left(p.number));
+        self.gone.extend(leaving.map(|p| (p.number, p.name)));
         self.owners.retain(|_, owner| there(*owner));
         for (object, owner) in owners {
             if (object as usize) < objects && there(owner) {
@@ -113,6 +121,22 @@ impl Players {
         let news = joined.map(|&n| (0, n)).chain(left.map(|&n| (1, n))).collect();
         self.told = now;
         news
+    }
+
+    /// The names of those who left are needed no longer.
+    pub(crate) fn forget_gone(&mut self) {
+        self.gone.clear();
+    }
+
+    /// A player's name, also of one who is just being told as gone; empty for nobody.
+    pub(crate) fn name(&self, number: u32) -> &str {
+        let gone = || {
+            self.gone
+                .iter()
+                .find(|(n, _)| *n == number)
+                .map(|(_, name)| name.as_str())
+        };
+        self.get(number).map(|p| p.name.as_str()).or_else(gone).unwrap_or("")
     }
 
     /// How many are there.
@@ -168,8 +192,17 @@ impl Players {
 
     /// The object's owner: who took it, else the master; 0 if there is none.
     pub(crate) fn owner(&self, object: u32) -> u32 {
-        let master = || self.list.iter().find(|p| p.master).map_or(0, |p| p.number);
-        self.owners.get(&object).copied().unwrap_or_else(master)
+        self.owners.get(&object).copied().unwrap_or_else(|| self.master())
+    }
+
+    /// The master's number, 0 if there is none.
+    pub(crate) fn master(&self) -> u32 {
+        self.list.iter().find(|p| p.master).map_or(0, |p| p.number)
+    }
+
+    /// Like [`Self::owner`] with the master already found, for many objects in a row.
+    pub(crate) fn owner_or(&self, object: u32, master: u32) -> u32 {
+        self.owners.get(&object).copied().unwrap_or(master)
     }
 
     /// A script's change of an object's owner; ignored for a player who is not there.

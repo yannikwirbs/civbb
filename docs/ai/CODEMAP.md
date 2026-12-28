@@ -590,6 +590,7 @@ Internal deps: civbb-core, civbb-format
 - `src/lib.rs`: Runs the Wasm module made from a world's scripts, untrusted, within limits (ADR 0278): the host and its limits.
 - `src/players.rs`: Who is in the world and who owns which object, as its scripts see them (ADR 0295).
 - `src/scene.rs`: The objects a module's scripts move: a tree of local transforms, with world values computed as Unity does (ADR 0278).
+- `src/sync.rs`: Synced fields, network events and new owners between a module and its host (ADRs 0295, 0297).
 - `tests/all.rs`: The script host's tests (ADR 0208), with the helpers they share: modules written as WAT text.
 - `tests/cache.rs`: Compiled modules kept on disk.
 - `tests/compiled.rs`: Modules of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`, and `data/guests.cs` on object 1.
@@ -601,6 +602,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/players.rs`: Who plays and who owns what, as a module's imports and its `player_event` tell it (ADR 0295).
 - `tests/random.rs`: A few thousand generated modules; the fuzz target `script_module` goes on from here.
 - `tests/scene.rs`: What a module does to the scene, and what it reads back.
+- `tests/sync.rs`: Synced fields, network events and new owners, as a module's exports and imports tell them (ADRs 0295, 0297).
 
 ## `crates/texture` (civbb-texture)
 

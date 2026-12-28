@@ -123,6 +123,8 @@ pub fn script(data: &[u8]) -> String {
             continue;
         };
         let string = matches!(*name, "button" | "axis" | "log" | "name_id");
+        // Calls whose first number is a script's.
+        let of_script = matches!(*name, "send" | "request_state");
         let material = name.contains("material");
         // The properties of the type the call is for: the first one's number and how many follow.
         let properties = match *name {
@@ -150,6 +152,14 @@ pub fn script(data: &[u8]) -> String {
                 }
                 "i32" if (*name, i) == ("player_name", 1) => {
                     bytes.pick(|b| (b % 32 * 2).to_string(), &["1", "65534", "65536", "-2"])
+                }
+                "i32" if of_script && i == 0 => bytes.pick(|b| (b % 2).to_string(), &["2", "3", "-1"]),
+                "i32" if (*name, i) == ("send", 1) => bytes.pick(|b| (b % 4).to_string(), &["4", "-1"]),
+                "i32" if (*name, i) == ("send", 2) || matches!((*name, i), ("state", 0) | ("read_state", 0)) => {
+                    bytes.pick(|b| (b % 32 * 2).to_string(), &["1", "65534", "65536", "-2"])
+                }
+                "i32" if (*name, i) == ("send", 3) || (*name, i) == ("state", 1) => {
+                    bytes.pick(|b| (b % 5).to_string(), &["256", "257", "8192", "8193", "-1"])
                 }
                 // A value's number.
                 "i32" if of_player && name.ends_with("number") && i == 1 => {
@@ -199,11 +209,20 @@ pub fn script(data: &[u8]) -> String {
         let _ = writeln!(body, "call ${name} {}", "drop ".repeat(*results));
     }
     let [start, update] = bodies;
+    // Where alone `state` and `read_state` do not stop the module.
+    let (state, length, read) = (bytes.next() % 32, bytes.next() % 40, bytes.next() % 32 * 2);
     format!(
         r#"(module {imports} (memory (export "memory") 1 64) (data (i32.const 0) "J\00u\00m\00p\00")
            (func (export "start") i32.const 0 i32.const 4 call $name_id drop i32.const 0 i32.const 2 call $name_id drop
              {start}) (func (export "update") {update})
-           (func (export "event") (param i32 i32) {start}) (func (export "player_event") (param i32 i32) {start}))"#
+           (func (export "event") (param i32 i32) {start}) (func (export "player_event") (param i32 i32) {start})
+           (func (export "scripts") (result i32) i32.const 2)
+           (func (export "object_of") (param i32) (result i32) local.get 0 i32.const 1 i32.add)
+           (func (export "sync") (param i32) (result i32) local.get 0 i32.const 1 i32.add)
+           (func (export "save") (param i32) i32.const {state} i32.const {length} call $state {update})
+           (func (export "load") (param i32 i32) i32.const {read} call $read_state {start})
+           (func (export "receive") (param i32 i32) i32.const {read} call $read_state {update})
+           (func (export "owned") (param i32 i32) {start}))"#
     )
 }
 
@@ -237,10 +256,19 @@ pub fn run(host: &Host, wasm: &[u8]) -> Outcome {
             })
             .into(),
         owners: vec![(1, 2)],
+        states: vec![(0, vec![1, 2, 3])],
+        received: vec![(1, "Go".into())],
     };
+    let _ = actor.scripts();
     actor.start(frame.clone());
     actor.update(frame.clone());
-    actor.update(frame);
+    let _ = (actor.save(0), actor.take_requests(), actor.take_sends());
+    // Other owners, so that there is news.
+    actor.update(Frame {
+        owners: vec![(0, 2), (1, 1)],
+        ..frame
+    });
+    let _ = actor.save(1);
     let _ = (actor.wants(0), actor.scene_mut().take_changed(), actor.take_log());
     let _ = (actor.take_owners(), actor.take_speeds());
     let components = actor.scene_mut().components_mut();
