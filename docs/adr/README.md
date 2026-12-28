@@ -165,3 +165,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0282 builds on 0279 and 0280: text in world scripts; floats as Unity's Mono prints them, formats read at compile time, the culture always the invariant one.
 - 0283 builds on 0281: world scripts get the player's keys, buttons and axes by Unity's numbers and names; edges count between the frames they are sent, menus keep theirs.
 - 0284 builds on 0217 and 0281: `civbb build --world` makes a world of a plain model and a settings file; its nodes keep their numbers and its meshes stay unmerged.
+- 0286 builds on 0279, 0280 and 0282: `foreach`, `switch`, patterns and the null operators in world scripts; what would need a `Nullable` stays refused.
