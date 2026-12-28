@@ -42,7 +42,7 @@ pub(crate) fn module(imports: &[&str], body: &str) -> Vec<u8> {
 }
 
 /// The corpus world's ground with `nodes` under its root, moved by `wasm` within `limits`.
-fn world_of(nodes: Vec<Node>, wasm: Vec<u8>, limits: Limits) -> Handle {
+pub(crate) fn world_of(nodes: Vec<Node>, wasm: Vec<u8>, limits: Limits) -> Handle {
     let mut document = civbb_corpus::world();
     let mut all = vec![document.hierarchy.nodes[0].clone()];
     all.extend(nodes);

@@ -6,21 +6,29 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use civbb_core::schedule::Dt;
 use civbb_format::Document;
 use civbb_format::math::Transform;
 use civbb_script_host::{Actor, Deed, Deeds, Event, Frame, Host, Limits, Log, Object, Scene, Stop, Target, Value};
 
 use crate::controls::Controls;
+use crate::extract::Camera;
+use crate::frame::Shows;
 use crate::island::{Change, Island};
 use crate::menu::ExpressionMenu;
+use crate::net::Network;
+use crate::net::names::Names;
+use crate::net::remote::RemotePlayer;
 use crate::package::{Handle, Module, Package};
 use crate::player::{Input, Player, Speeds};
 use crate::vr::{Haptics, HeadsetPoses};
 
+mod players;
 mod scene;
 mod sound;
 
+use players::{Roster, Stance};
 use scene::{Listed, Sorted, Start};
 
 /// Log lines of one world that are printed.
@@ -85,6 +93,8 @@ pub struct Scripts {
     /// The nodes pressed since the last frame given.
     presses: Vec<u32>,
     listed: Listed,
+    /// Who of the players they have been told of.
+    roster: Roster,
     /// Per node of the world why its meshes don't block, as bits; 0 where they do.
     passable: Vec<u8>,
     /// What the scripts have changed that nothing shows, each said once.
@@ -216,6 +226,7 @@ impl Scripts {
             pressable: vec![false; world.hierarchy.nodes.len()],
             presses: Vec::with_capacity(PRESSES),
             listed,
+            roster: Roster::default(),
             passable,
             unshown: Vec::new(),
         };
@@ -414,8 +425,14 @@ impl Scripts {
         }
     }
 
-    /// Gives the scripts the time since the last frame they got, unless they are still busy with that one.
-    fn give(&mut self, delta: f32, controls: Option<&mut Controls>) {
+    /// Gives the scripts the time since the last frame they got, unless they are still busy with that one, with
+    /// `players`; while nobody knows who is there, no frame and no time passes.
+    fn give(
+        &mut self,
+        delta: f32,
+        controls: Option<&mut Controls>,
+        players: impl FnOnce(&mut Roster) -> Option<Vec<civbb_script_host::Player>>,
+    ) {
         if !self.ready {
             return;
         }
@@ -425,12 +442,16 @@ impl Scripts {
         }
         let Some(frames) = &self.frames else { return };
         let delta = std::mem::take(&mut self.pending);
+        let Some(players) = players(&mut self.roster) else {
+            return;
+        };
         self.since_load += delta;
         let frame = Frame {
             delta,
             since_load: self.since_load,
             input: controls.map(Controls::take).unwrap_or_default(),
             events: self.presses.drain(..).map(|node| (Event::Interact, node)).collect(),
+            players,
             ..Frame::default()
         };
         // A thread that is gone shows as a closed channel of answers.
@@ -438,26 +459,36 @@ impl Scripts {
     }
 }
 
+/// The player, their controllers and the others, as far as there are any.
+#[derive(SystemParam)]
+pub(crate) struct Around<'w> {
+    player: Option<ResMut<'w, Player>>,
+    haptics: Option<ResMut<'w, Haptics>>,
+    net: Option<Res<'w, Network>>,
+    names: Option<Res<'w, Names>>,
+    camera: Option<Res<'w, Camera>>,
+    menu: Option<Res<'w, ExpressionMenu>>,
+}
+
 /// The system of [`civbb_core::schedule::Step::Scripts`]: what the scripts did with one frame shows in the next.
 /// It also hands them the player's [`Controls`], unless the menu or the start screen has the input, or had it at the
 /// last frame (`was`): the key that closes the menu is not the scripts' either.
 pub(crate) fn scripts_system(
     mut scripts: ResMut<Scripts>,
-    mut islands: Query<&mut Island>,
+    mut islands: Query<(Entity, &mut Island, Option<&Shows>, Option<&RemotePlayer>)>,
     dt: Res<Dt>,
     mut controls: Option<ResMut<Controls>>,
     (input, poses): (Option<Res<Input>>, Option<Res<HeadsetPoses>>),
-    (mut player, mut haptics): (Option<ResMut<Player>>, Option<ResMut<Haptics>>),
-    menu: Option<Res<ExpressionMenu>>,
+    mut around: Around,
     mut was: Local<bool>,
 ) {
     if scripts.frames.is_none() {
         return;
     }
-    let shut = menu.is_some_and(|m| m.radial.is_open() || m.covered);
+    let shut = around.menu.as_ref().is_some_and(|m| m.radial.is_open() || m.covered);
     let had = std::mem::replace(&mut *was, shut);
     if let Some(controls) = controls.as_deref_mut() {
-        if let Some(poses) = poses {
+        if let Some(poses) = &poses {
             controls.headset(&poses.0);
         } else if let Some(input) = input {
             controls.walk(input.right, input.forward);
@@ -469,13 +500,37 @@ pub(crate) fn scripts_system(
             controls.withhold();
         }
     }
-    let island = islands.get_mut(scripts.island).ok();
-    scripts.take(island, player.as_deref_mut(), haptics.as_deref_mut());
+    let island = islands.get_mut(scripts.island).ok().map(|(_, island, ..)| island);
+    scripts.take(island, around.player.as_deref_mut(), around.haptics.as_deref_mut());
     // Scripts that are stopped hold the player to nothing.
     if scripts.frames.is_none()
-        && let Some(player) = player.as_deref_mut()
+        && let Some(player) = around.player.as_deref_mut()
     {
         player.speeds = Speeds::default();
     }
-    scripts.give(dt.0, controls.as_deref_mut());
+    scripts.give(dt.0, controls.as_deref_mut(), |roster| {
+        let list = roster.list(around.net.as_deref(), around.names.as_deref(), Instant::now())?;
+        let local = around
+            .player
+            .as_deref()
+            .zip(around.player.as_deref().and_then(|p| p.island));
+        let seen = list.into_iter().map(|(who, mut seen)| {
+            let places = match who {
+                None => local.and_then(|(player, island)| {
+                    let (_, island, shows, _) = islands.get(island).ok()?;
+                    let stance = Stance::local(player, around.camera.as_deref(), poses.as_deref());
+                    Some(stance.places(island, shows?))
+                }),
+                Some(who) => (islands.iter())
+                    .find(|(.., remote)| remote.is_some_and(|r| r.player == who))
+                    .and_then(|(_, island, shows, _)| Some(Stance::of(island).places(island, shows?))),
+            };
+            seen.places = places.unwrap_or_default();
+            if who.is_none() {
+                seen.vr = around.player.as_deref().is_some_and(|p| p.vr.is_some());
+            }
+            seen
+        });
+        Some(seen.collect())
+    });
 }

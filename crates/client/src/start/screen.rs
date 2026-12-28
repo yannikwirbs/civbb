@@ -139,6 +139,7 @@ impl Screen {
         let Ready { instance, connect, hub } = ready;
         let link = Link::renewing(connect, ticket::renewal(Arc::clone(&hub), instance.id));
         let people = People {
+            me: self.start.account.as_ref().map(|a| a.name.clone()),
             names: names::from_hub(Arc::clone(&hub), instance.id),
             friends: safety::from_hub(Arc::clone(&hub)),
             block: safety::blocker(Arc::clone(&hub)),

@@ -51,6 +51,8 @@ pub type Block = Arc<dyn Fn(Identity) -> Result<(), String> + Send + Sync>;
 
 /// What an instance's hub says about the other players, and does to them.
 pub struct People {
+    /// The local account's own name.
+    pub me: Option<String>,
     /// Their names.
     pub names: names::Ask,
     /// Who of them is a friend.

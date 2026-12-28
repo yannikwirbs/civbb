@@ -355,6 +355,7 @@ impl Runtime {
     /// [`Self::add_friends`], and blocking (ADR 0245).
     pub fn add_people(&mut self, people: safety::People) {
         self.add_names(people.names);
+        self.world.resource_mut::<Names>().me = people.me;
         self.add_friends(people.friends);
         self.world.resource_mut::<Safety>().blocks_with(people.block);
     }

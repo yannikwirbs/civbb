@@ -323,7 +323,7 @@ pub struct Island {
     active: Vec<bool>,
     /// Per mesh, whether it is drawn.
     drawn: Vec<bool>,
-    world: Vec<Pose>,
+    pub(crate) world: Vec<Pose>,
     /// Each node's world matrix while any node scales its axes differently, else empty: `world` says it all (ADR 0189).
     matrices: Vec<Mat4>,
     /// The constraint pass's world placements, kept between frames.

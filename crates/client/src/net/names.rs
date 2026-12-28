@@ -39,6 +39,8 @@ pub struct Names {
     asked: Option<(Vec<Identity>, JoinHandle<Answer>)>,
     /// Until when nothing is asked.
     rest: Option<Instant>,
+    /// The local player's own name, where the account is known.
+    pub(crate) me: Option<String>,
 }
 
 impl Names {
@@ -49,12 +51,18 @@ impl Names {
             known: HashMap::new(),
             asked: None,
             rest: None,
+            me: None,
         }
     }
 
     /// The name of `who`, once it is known.
     pub fn of(&self, who: Identity) -> Option<&str> {
         self.known.get(&who)?.as_deref()
+    }
+
+    /// Whether the hub has said what it knows of `who`: a name, or none.
+    pub(crate) fn settled(&self, who: Identity) -> bool {
+        self.known.contains_key(&who)
     }
 
     /// Takes in the answer that has come, and asks for those of `there` that are new. Never waits.

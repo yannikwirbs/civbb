@@ -153,6 +153,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
+- `src/scripts/players.rs`: Who is in the world as its scripts see them: numbers, the master, names and places (ADR 0299).
 - `src/scripts/scene.rs`: What of a world's script list the client works with: what the scripts start from, and what their changes mean
 - `src/scripts/sound.rs`: What a world's scripts do to its sounds, handed to the island's audio sources (#351).
 - `src/scripts.rs`: A world's scripts, run on a thread of their own, and what they do to the world's island (ADR 0281).
@@ -972,6 +973,7 @@ Internal deps: none
 - `docs/adr/0296-what-scripts-change-is-shown.md`: 0296: How the client shows what scripts change on renderers and colliders
 - `docs/adr/0297-synced-fields-as-bytes-and-who-hears-of-an-owner.md`: 0297: Synced fields as bytes, and who hears of a new owner
 - `docs/adr/0298-a-worlds-scripts-between-players.md`: 0298: A world's scripts between players
+- `docs/adr/0299-what-scripts-see-of-players.md`: 0299: What scripts see of players
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

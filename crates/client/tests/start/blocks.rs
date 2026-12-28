@@ -32,6 +32,7 @@ fn inside(hub: &Arc<Hub>, id: InstanceId) -> Runtime {
     let connect = ticket::connect(hub.ticket(id).expect("a ticket")).expect("the node");
     runtime.add_network(Link::renewing(connect, ticket::renewal(Arc::clone(hub), id)).expect("a network thread"));
     runtime.add_people(People {
+        me: None,
         names: naming::from_hub(Arc::clone(hub), id),
         friends: safety::from_hub(Arc::clone(hub)),
         block: safety::blocker(Arc::clone(hub)),

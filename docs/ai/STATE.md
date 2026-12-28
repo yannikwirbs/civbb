@@ -1042,7 +1042,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   do not run is said once before the player's eyes (`nameplates::note_system`, #344). Pressing (ADR 0293, `press.rs`): the
   scripts' thread asks `wants` once at load; E (desktop) or a hand's trigger on what `WorldMesh::hit` meets (3 m) rings it
   (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable. Not there:
-  holding things, input events, sync.
+  holding things, input events, sync. Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
+  name, VR and places; speeds (`player/speeds.rs`) and controller pulses they set count. Not over the network: owners,
+  synced fields, events, a master named by the node (ADR 0298).
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
   Its `scripts.assets`/`objects` (ADR 0294) come from the GLB's `X_scripts` (`gltf_import/scripts.rs`); compiler stages keep
   the listed materials, textures and skinned meshes' blend shapes as they are (`tests/world_scripts.rs`).

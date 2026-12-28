@@ -145,6 +145,11 @@ impl Network {
         self.link.server_time()
     }
 
+    /// Whether everyone who was there at the last join is in [`Network::players`].
+    pub(crate) fn complete(&self) -> bool {
+        self.present
+    }
+
     /// Names the avatar the local player wears; the network thread sends it once joined and on every change.
     pub fn set_avatar(&self, avatar: AvatarId) {
         self.link.set_avatar(avatar);
