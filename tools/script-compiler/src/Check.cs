@@ -288,14 +288,17 @@ sealed class Check
     bool Unchecked(ITypeSymbol from, ITypeSymbol to) =>
         Types.IsEngine(from) && Types.IsEngine(to) && !Compiler.IsA(from, to) && !c.IsTestable(to);
 
-    // Arrays of references are one another's in .NET, but in an object[] an engine object would be a bare number.
+    // Arrays of references are one another's in .NET, but in an object[] an engine object would be a bare number, and a
+    // script in an array of engine objects an address read as a handle. A new array without elements holds none yet, and no
+    // one else has it as an array of scripts.
     // A way down would throw in .NET for another array, and an array here does not know its engine type: an error (ADR 0308).
     void ArrayAs(SyntaxNode at, ITypeSymbol from, ITypeSymbol to)
     {
         if (from is not IArrayTypeSymbol a || to is not IArrayTypeSymbol b) return;
         var (x, y) = (a.ElementType, b.ElementType);
         while (x is IArrayTypeSymbol i && y is IArrayTypeSymbol j) (x, y) = (i.ElementType, j.ElementType);
-        if (y.SpecialType == SpecialType.System_Object && !SymbolEqualityComparer.Default.Equals(x, y))
+        if (y.SpecialType == SpecialType.System_Object && !SymbolEqualityComparer.Default.Equals(x, y) 
+            || c.IsScript(x) && !c.IsScript(y) && at is not ArrayCreationExpressionSyntax { Initializer: null })
             No(at, $"an array of {a.ElementType.ToDisplayString()} as {to.ToDisplayString()}");
         else if (!Compiler.IsA(x, y)) No(at, $"a cast of {from.ToDisplayString()} to {to.ToDisplayString()}");
     }

@@ -143,6 +143,9 @@ public class A : UdonSharpBehaviour
         switch (o) { case `1: break; } //! pattern
         Component[] parts = null; Renderer[] renderers = null; UdonSharpBehaviour[] scripts = null; object[] boxes = null;
         Component[] up = renderers;
+        Component[] mixed = `scripts; //! an array of UdonSharp.UdonSharpBehaviour as UnityEngine.Component[]
+        Component[] fresh = new UdonSharpBehaviour[1];
+        Component[] filled = `new B[] { null }; //! an array of B as UnityEngine.Component[]
         Renderer[] down = `(Renderer[])parts; //! a cast of UnityEngine.Component[] to UnityEngine.Renderer[]
         B[] derived = `(B[])scripts; //! a cast of UdonSharp.UdonSharpBehaviour[] to B[]
         string[] texts = `(string[])boxes; //! a cast of object[] to string[]
