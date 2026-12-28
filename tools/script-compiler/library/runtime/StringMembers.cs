@@ -289,9 +289,18 @@ namespace Civbb.Runtime
         // The lower case of a letter below U+0590, as .NET's invariant culture has it (ADR 0308); anything else stays.
         static char Lower(char c)
         {
-            if (c < 'A' || c > 'Z' && c < '\u00c0') return c;
-            for (int i = 0; i < Cases.Length && Cases[i] <= c; i += 4)
-                if (c <= Cases[i + 1] && (c - Cases[i]) % Cases[i + 2] == 0) return (char)(c + Cases[i + 3]);
+            if (c >= 'A' && c <= 'Z') return (char)(c + 32);
+            if (c < '\u00c0') return c;
+            // The last run that starts at or before c: a walk over all of them would cost a world its fuel.
+            int low = 0, high = Cases.Length / 4;
+            while (high - low > 1)
+            {
+                int middle = (low + high) / 2;
+                if (Cases[middle * 4] <= c) low = middle;
+                else high = middle;
+            }
+            int i = low * 4;
+            if (c <= Cases[i + 1] && (c - Cases[i]) % Cases[i + 2] == 0) return (char)(c + Cases[i + 3]);
             return c;
         }
 

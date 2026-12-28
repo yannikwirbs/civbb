@@ -208,6 +208,18 @@ public class CompilerTests
         }
     }
 
+    // The host gives an update 4,000,000 fuel and ends a world's scripts that take more.
+    [Fact]
+    public void ignoring_case_leaves_an_update_most_of_its_fuel()
+    {
+        using var m = Run("string s = \"\";\nvoid Start() { for (int i = 0; i < 1000; i++) s += (char)(0x410 + i % 64); }\n"
+            + "void Update() { Debug.Log(s.IndexOf(\"\\u0473\", StringComparison.OrdinalIgnoreCase)); }");
+        m.Start();
+        m.Budget = 1_500_000;
+        m.Update();
+        Assert.Equal(new[] { "-1" }, m.Scene.Logs);
+    }
+
     // What .NET throws in a function of string or of Array.
     [Theory]
     [InlineData("s.Substring(4);", "string: index out of range")]

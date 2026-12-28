@@ -8,6 +8,8 @@ sealed class ModuleRun : IDisposable
 {
     const ulong Fuel = 2_000_000_000; // per call: ends an endless loop
 
+    public ulong Budget = Fuel;
+
     static readonly Engine Engine = new(new Config().WithFuelConsumption(true));
 
     // name -> parameters and results, as api.txt has them
@@ -81,7 +83,7 @@ sealed class ModuleRun : IDisposable
     };
     public static ValueBox Box(object o) => o switch { int i => i, long l => l, float f => f, double d => d, _ => throw new InvalidCastException() };
 
-    public object Invoke(string name, params ValueBox[] a) { store.Fuel = Fuel; return Instance.GetFunction(name).Invoke(a); }
+    public object Invoke(string name, params ValueBox[] a) { store.Fuel = Budget; return Instance.GetFunction(name).Invoke(a); }
     public void Start() => Invoke("start");
     public void Update() { Scene.NextFrame(); Invoke("update"); }
     // a module without scripts for any event has no such export
