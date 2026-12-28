@@ -60,3 +60,5 @@ Read before working in `civbb-client` or `civbb-xr`.
 - `type_complexity` also trips on a tuple of three `Option<Res..>` when one of them is `ResMut<Overlay>`: two per tuple there (#300).
 - One more parameter on a Bevy system can trip clippy's `too_many_arguments`, which `cargo check` does not show: put it into a tuple with another or into the
   system's `Local` struct (#94).
+- A client test that reaches for something needs `Player.view = View::First` (the default is `Orbit`) and an avatar with a `viewpoint`: `Document::default()` has 0,
+  so its size is 0 and its hands reach nothing (#261).

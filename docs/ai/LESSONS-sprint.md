@@ -53,3 +53,5 @@ Read by the coordinator of a sprint.
 - A new field in the format also changes `docs/spec/schema/*.schema.json`: name `cargo xtask schema` in the brief (#332).
 - Before briefing an issue that is weeks old, check whether what it asks is still needed: #200 wanted the node to read manifests, while whoever shows an
   avatar has it already (session 83).
+- Two halves over a new message: the coordinator commits the wire, its spec and the client's copy of the node's table first; then neither worker waits, and the test over
+  both halves passed at the first run (#261, session 84). Don't edit `main` while a gate runs there: that run is lost.
