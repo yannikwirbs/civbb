@@ -289,6 +289,7 @@ sealed class Check
         Types.IsEngine(from) && Types.IsEngine(to) && !Compiler.IsA(from, to) && !c.IsTestable(to);
 
     // Arrays of references are one another's in .NET, but in an object[] an engine object would be a bare number.
+    // A way down would throw in .NET for another array, and an array here does not know its engine type: an error (ADR 0308).
     void ArrayAs(SyntaxNode at, ITypeSymbol from, ITypeSymbol to)
     {
         if (from is not IArrayTypeSymbol a || to is not IArrayTypeSymbol b) return;
@@ -296,6 +297,7 @@ sealed class Check
         while (x is IArrayTypeSymbol i && y is IArrayTypeSymbol j) (x, y) = (i.ElementType, j.ElementType);
         if (y.SpecialType == SpecialType.System_Object && !SymbolEqualityComparer.Default.Equals(x, y))
             No(at, $"an array of {a.ElementType.ToDisplayString()} as {to.ToDisplayString()}");
+        else if (!Compiler.IsA(x, y)) No(at, $"a cast of {from.ToDisplayString()} to {to.ToDisplayString()}");
     }
 
     static bool IsFlags(ITypeSymbol t) => t.TypeKind == TypeKind.Enum && t.GetAttributes().Any(a => a.AttributeClass.Name == "FlagsAttribute");

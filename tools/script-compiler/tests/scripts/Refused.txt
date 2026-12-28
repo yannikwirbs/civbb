@@ -139,6 +139,12 @@ public class A : UdonSharpBehaviour
         c = o is int and `> 1; //! pattern
         c = o is int and `var n; //! pattern
         switch (o) { case `1: break; } //! pattern
+        Component[] parts = null; Renderer[] renderers = null; UdonSharpBehaviour[] scripts = null; object[] boxes = null;
+        Component[] up = renderers;
+        Renderer[] down = `(Renderer[])parts; //! a cast of UnityEngine.Component[] to UnityEngine.Renderer[]
+        B[] derived = `(B[])scripts; //! a cast of UdonSharp.UdonSharpBehaviour[] to B[]
+        string[] texts = `(string[])boxes; //! a cast of object[] to string[]
+        foreach (`Renderer[] group in new Component[1][]) { } //! a cast of UnityEngine.Component[] to UnityEngine.Renderer[]
         `o += "x"; //! compound assignment to an object
         string y = $"{`o:F2}"; //! format "F2"
     }
