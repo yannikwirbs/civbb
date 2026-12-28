@@ -1257,6 +1257,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   (named by compose and egg; `tests/container.rs` fails when `VERSION` moves on) and `latest`. `cargo xtask notices <dir>`
   writes its licences folder. The egg has not been imported into a panel yet.
 
+## Script compiler (tools/script-compiler)
+
+- C# scripts of an UdonSharp world plus `world.json` (instances, inspector values) to one Wasm module; .NET `net6.0`, Roslyn (ADR 0279). README there: use, layers, `world.json`.
+- Tests: `dotnet test tools/script-compiler/tests` (15 s; not in `cargo xtask ci`, workflow `script-compiler.yml`). A new `tests/scripts/X.cs` is run by .NET and in Wasmtime and compared; `Refused.txt` holds every refused construct with its place.
+- Supported: `Start`, `Update`, all integer types, float, bool, char, string, enums, structs, 1-D arrays, for/while/do, `ref`/`out`, calls between scripts, `GetComponent` of scripts, and of `UnityEngine` what `library/` declares. Everything else is an error with a place (list in ADR 0279).
+- `api.txt` must equal `crates/script-host/api.txt`. Nothing starts the compiler yet: the exporter does not know it.
+
 ## Test data
 
 - Test avatars: `civbb-corpus` (`lean()`, `bloated()`, `generate`, `gltf::to_glb`), and locally `corpus/local/khronos/` (23 Khronos samples), `corpus/local/khronos-quantized/` (4 `KHR_mesh_quantization` samples with their originals, #45) `corpus/local/vrm/` (AliciaSolid 0.x, Seed-san and the twist sample 1.0) and `corpus/local/glb/` (Booth FBX conversions: HAOLAN, Taro, Tessakuchan, Yumeka, Little Blackbird, Ostgaroa, Cokoro), `corpus/local/unity-glb/` (13 exporter outputs, listed with their prefabs in its `exports.txt`) and `corpus/local/unity-truth/` (Unity recordings); see `corpus/README.md`. `civbb inspect <file>` prints what an avatar contains.

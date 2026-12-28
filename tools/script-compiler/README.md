@@ -1,0 +1,37 @@
+# script-compiler
+
+Compiles the C# scripts of an UdonSharp world, together with the values the inspector gave them, into one core Wasm
+module that `crates/script-host` runs (ADR 0276, ADR 0279). A .NET program on `net6.0`: the runtime every Unity a creator
+uses brings along. It never sees Unity's or VRChat's DLLs.
+
+```
+dotnet build tools/script-compiler
+dotnet tools/script-compiler/bin/Debug/net6.0/script-compiler.dll world.json Scripts/ -o world.wasm
+```
+
+`world.json` lists the script instances, in the order their `Start` and `Update` run:
+
+```json
+{"scripts": [{"class": "Door", "object": 3, "fields": {"speed": 2.5, "other": {"script": 1}, "hinge": {"object": 4}, "names": ["a", null]}}]}
+```
+
+`object` is the number of a GameObject in the world, `script` the index of an instance in this list; structs are objects
+of their fields, enums numbers, chars strings of one character. Errors go to stderr as `file(line,col): error: what`, all
+of one run, and the exit code is 1.
+
+## Layers
+
+- `src/`: `Check` finds what is not supported; `Compiler` binds and numbers functions; `Body`, `Expr`, `Places`, `Calls`
+  and `Start` turn Roslyn's operations into the intermediate form (`Ir`); `Optimize` is one pass over it; `Wasm` writes it.
+  `Types` and `Memory` describe how values and static data lie in memory.
+- `library/pure`: `Vector3`, `Quaternion`, `Mathf` and so on, in C#, compiled into the module.
+- `library/runtime`: the allocator and collector, strings, float remainder.
+- `library/extern`: `Host` declares the imports; `Engine` and `Udon` are what scripts see of Unity and UdonSharp, written
+  from public documentation, only what is supported.
+- `api.txt`: the imports with their signatures. `crates/script-host/api.txt` is the same file.
+
+## Tests
+
+`dotnet test tools/script-compiler/tests` (about 15 s). `cargo xtask ci` does not run them; the workflow `script-compiler` does.
+A script in `tests/scripts` (with a `.json` of the same name if it needs a world) is run by .NET and as a module in
+Wasmtime; the log, every change to the scene and the scene at the end must be equal. `Refused.txt` lists what is an error.

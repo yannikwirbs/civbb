@@ -1,0 +1,23 @@
+# The compiler of world scripts is .NET, so cargo xtask ci does not test it.
+name: script-compiler
+on:
+  push:
+    branches: [main]
+    paths: ["tools/script-compiler/**", ".github/workflows/script-compiler.yml"]
+  pull_request:
+    paths: ["tools/script-compiler/**", ".github/workflows/script-compiler.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            6.0.x
+            10.0.x
+      - run: dotnet test tools/script-compiler/tests
