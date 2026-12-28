@@ -28,6 +28,8 @@ use crate::vr::HeadsetPoses;
 
 /// Sounds of one avatar heard at once.
 pub const PER_AVATAR: usize = 4;
+/// Sounds of the world heard at once: it has the whole room.
+pub const PER_WORLD: usize = 8;
 /// Sounds of all avatars heard at once.
 pub const TOTAL: usize = 16;
 /// Mixer sources all avatars' sounds may hold: those heard, and what still fades out. The rest is for voices.
@@ -243,7 +245,9 @@ pub(crate) fn sounds_system(
                 });
             }
         }
-        best(&mut one, PER_AVATAR);
+        // The world's island has this id (`Runtime::add_world`).
+        let most = if island.id == u64::MAX { PER_WORLD } else { PER_AVATAR };
+        best(&mut one, most);
         // At full volume each is as loud as a voice; together they are no louder.
         let share = user / one.iter().map(|r| r.volume).sum::<f32>().max(1.0);
         one.iter_mut().for_each(|r| r.heard.sound.gain *= share);
@@ -329,6 +333,11 @@ mod tests {
 
     /// The lean avatar with the built-in walk and a loop at full Doppler level on its hips, head and right hand.
     fn musical() -> Handle {
+        musical_with(3)
+    }
+
+    /// [`musical`] with `count` loops, over the same three bones.
+    fn musical_with(count: usize) -> Handle {
         let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
         let hierarchy = avatar.hierarchy.clone();
         let humanoid = (avatar.avatar_mut().and_then(|a| a.humanoid.as_mut())).expect("a humanoid");
@@ -348,7 +357,7 @@ mod tests {
             max_distance: 10.0,
             doppler: 1.0,
         };
-        avatar.audio.sources = nodes.map(source).to_vec();
+        avatar.audio.sources = nodes.into_iter().cycle().take(count).map(source).collect();
         civbb_anim::defaults::apply(&mut avatar);
         let clip = Arc::new(Clip::new(1, 0, 4800, std::iter::empty()));
         Package::sounding(avatar, Vec::new(), vec![clip], None)
@@ -358,6 +367,19 @@ mod tests {
     fn shifts(runtime: &Runtime, k: usize) -> Vec<f32> {
         let speeds = runtime.islands()[k].sounds().map(|(p, _)| 1200.0 * p.speed.log2());
         speeds.collect()
+    }
+
+    #[test]
+    fn a_world_is_heard_with_more_sounds_than_an_avatar() {
+        let package = musical_with(10);
+        for (id, heard) in [(0, PER_AVATAR), (u64::MAX, PER_WORLD)] {
+            let mut runtime = Runtime::default();
+            runtime.add_sounds(AvatarSounds::new(mixer().0, 1.0).0);
+            runtime.spawn_package(&package, id, false, Pose::IDENTITY);
+            runtime.step(1.0 / 90.0);
+            let list = runtime.world.resource::<AvatarSounds>().heard.lock();
+            assert_eq!(list.expect("not poisoned").sounds.len(), heard, "{id}");
+        }
     }
 
     #[test]

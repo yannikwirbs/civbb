@@ -994,12 +994,14 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Avatar sounds (ADR 0169): `audio/src/clip.rs`: `Clip` (Opus packets as they came), `Player` (`set`, `fill` every 10 ms
   outside the callback, at most 4 packets each, each packet held to a voice's loudness, gapless loops, speeds 1/16 to 3).
   Client: `sounds/sources.rs` (state per source, stepped at the end of `Island::step`, read by `Island::sounds`),
-  `sounds.rs` (`sounds_system` in `Extract` picks 4 per avatar and 16 in all by gain at the ear; `Band` plays them on
+  `sounds.rs` (`sounds_system` in `Extract` picks 4 per avatar, 8 of the world (`PER_WORLD`, the island with id `u64::MAX`) and 16 in all by gain at the ear; `Band` plays them on
   thread `civbb-sounds`, tests step it by hand). `AvatarSounds::volume` is the user's, 0 off; `view --avatar-sounds`.
   Mixer sources: 24 for avatars (`MIXED`), 40 for voices. `Control` is cloneable. `Spec::spatial` is 0 to 1.
   `Package::sounding` and `Model::with_clips` carry the clips; without them an avatar is silent. Curves drive volume, pitch and enabled (ADR 0263,
   target `Audio`): an animated property takes the slot value in every step, after the audio events (`Model::driven`); the
-  importer types dialect 1's `AudioSource` `Component` curves onto the node's first source. Other fields are dropped. Doppler (ADR 0195): `sounds/doppler.rs` (median of 5 frames, smoothed over 0.1 s, at most half up or down), one per source in
+  importer types dialect 1's `AudioSource` `Component` curves onto the node's first source. Other fields are dropped. Scripts (#351): `Island::sound_event` (events for the next step, after the animator's), `one_shot`
+  (beside what its source plays, follows its volume and pitch, ends with its clip or when the source is off; a stop does not end it) and
+  `play_at` (a point, Unity's default source); at most 32 such shots an island, the oldest goes. Doppler (ADR 0195): `sounds/doppler.rs` (median of 5 frames, smoothed over 0.1 s, at most half up or down), one per source in
   `Sources`, fed by `Island::listen` from `sounds_system`; the listener is the player's head bone, not the camera. The clip's place stays
   with the clock; `Play::behind` keeps an ended clip until its end is heard. `Player` glides to a new speed over a packet;
   `Resampler::retune` ignores cutoffs within 2 %. A speed that changes all the time costs 149 µs per stereo sound and 10 ms, a steady 1 costs 50, 3 costs 114. Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test

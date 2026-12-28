@@ -1,5 +1,5 @@
 //! What an avatar's audio sources are doing (design doc §13, ADR 0169): started, changed and stopped by the animator's audio
-//! events and by their nodes' activity in every island step, whether or not anyone hears them.
+//! events, by scripts and by their nodes' activity in every island step, whether or not anyone hears them.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -9,16 +9,63 @@ use civbb_anim::on;
 use civbb_audio::RATE;
 use civbb_audio::clip::{Clip, SPEEDS};
 use civbb_format::animator::AudioProperty;
-use civbb_format::audio::{AudioClipIndex, AudioSource, AudioSourceIndex};
+use civbb_format::audio::{AudioClipIndex, AudioSource, AudioSourceIndex, Rolloff};
+use civbb_format::hierarchy::NodeIndex;
+use civbb_format::math::Vec3;
 
 use super::doppler::Doppler;
 
 /// For how long an ended clip is still handed on, in seconds: what is queued of it has to be heard.
 const TAIL: f64 = 0.25;
 
-/// The state of an avatar's sources, in the document's order.
+/// Events and one-shots of scripts waiting for the next step; more are dropped.
+const CUES: usize = 256;
+/// Sounds beside the sources' own at once; the oldest goes.
+const SHOTS: usize = 32;
+
+/// What a sound at a point plays by: Unity's default source. No Doppler here.
+static POINT: AudioSource = AudioSource {
+    enabled: true,
+    node: 0,
+    clip: None,
+    play_on_active: false,
+    looping: false,
+    volume: 1.0,
+    pitch: 1.0,
+    spatial_blend: 1.0,
+    rolloff: Rolloff::Logarithmic,
+    min_distance: 1.0,
+    max_distance: 500.0,
+    doppler: 0.0,
+};
+
+/// The state of an avatar's sources, in the document's order; the one-shots beside them, oldest first; and what
+/// scripts want of the next step.
 #[derive(Default)]
-pub(crate) struct Sources(Vec<State>);
+pub(crate) struct Sources(Vec<State>, Vec<Shot>, Vec<Cue>);
+
+/// A sound that plays once, beside what any source plays (#351).
+struct Shot {
+    play: Play,
+    clip: AudioClipIndex,
+    /// Times its source's volume, where it has one.
+    volume: f32,
+    from: From,
+}
+
+#[derive(Clone, Copy)]
+enum From {
+    /// With this source's settings, for as long as it is enabled and its node active.
+    Source(AudioSourceIndex),
+    /// From a fixed point in the world.
+    Point(Vec3),
+}
+
+/// What a script wants of the next step, in the order it asked.
+enum Cue {
+    Event(AudioEvent),
+    Shot(AudioSourceIndex, AudioClipIndex, f32),
+}
 
 struct State {
     clip: Option<AudioClipIndex>,
@@ -45,9 +92,19 @@ struct Play {
     behind: f64,
 }
 
-/// A source with a sound to be heard.
+/// Where a sound comes from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Emitter {
+    Node(NodeIndex),
+    /// In the world.
+    Point(Vec3),
+}
+
+/// A sound to be heard.
 pub(crate) struct Playing<'a> {
+    /// The settings it plays by.
     pub source: &'a AudioSource,
+    pub emitter: Emitter,
     pub clip: &'a Arc<Clip>,
     /// The same for as long as it is the same sound.
     pub id: u64,
@@ -57,6 +114,40 @@ pub(crate) struct Playing<'a> {
     /// Its pitch, shifted by the Doppler effect; within [`SPEEDS`].
     pub speed: f32,
     pub looping: bool,
+}
+
+impl Play {
+    fn new(wait: f32) -> Play {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Play {
+            id: NEXT.fetch_add(1, Relaxed),
+            wait,
+            at: 0.0,
+            behind: 0.0,
+        }
+    }
+
+    /// `dt` seconds later; false once it has ended.
+    fn advance(&mut self, samples: f64, pitch: f64, looping: bool, dt: f32) -> bool {
+        let late = dt - self.wait;
+        self.wait = (-late).max(0.0);
+        if late <= 0.0 {
+            return true;
+        }
+        self.at += f64::from(late) * f64::from(RATE) * pitch;
+        if looping && samples > 0.0 {
+            self.at = self.at.rem_euclid(samples);
+            return true;
+        }
+        self.at >= 0.0 && self.at <= samples + (TAIL + self.behind.max(0.0)) * f64::from(RATE) * pitch.max(0.0)
+    }
+
+    /// What the listener hears falls behind the clock by the Doppler effect: `speed` where the clock has `pitch`.
+    fn lag(&mut self, pitch: f32, speed: f32, dt: f32) {
+        if self.wait <= 0.0 && pitch >= SPEEDS[0] {
+            self.behind += f64::from(dt) * (1.0 - f64::from(speed / pitch));
+        }
+    }
 }
 
 impl State {
@@ -69,13 +160,7 @@ impl State {
     }
 
     fn start(&mut self, wait: f32) {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        self.play = Some(Play {
-            id: NEXT.fetch_add(1, Relaxed),
-            wait,
-            at: 0.0,
-            behind: 0.0,
-        });
+        self.play = Some(Play::new(wait));
     }
 
     fn speed(&self, source: &AudioSource) -> f32 {
@@ -85,16 +170,8 @@ impl State {
 
     fn advance(&mut self, clips: &[Arc<Clip>], dt: f32) {
         let (samples, pitch) = (self.samples(clips), f64::from(self.pitch));
-        let Some(play) = &mut self.play else { return };
-        let late = dt - play.wait;
-        play.wait = (-late).max(0.0);
-        if late <= 0.0 {
-            return;
-        }
-        play.at += f64::from(late) * f64::from(RATE) * pitch;
-        if self.looping && samples > 0.0 {
-            play.at = play.at.rem_euclid(samples);
-        } else if play.at < 0.0 || play.at > samples + (TAIL + play.behind.max(0.0)) * f64::from(RATE) * pitch.max(0.0)
+        if let Some(play) = &mut self.play
+            && !play.advance(samples, pitch, self.looping, dt)
         {
             self.play = None;
         }
@@ -151,10 +228,48 @@ impl Sources {
             play: None,
             doppler: Doppler::default(),
         };
-        Sources(sources.iter().map(state).collect())
+        Sources(sources.iter().map(state).collect(), Vec::new(), Vec::new())
     }
 
-    /// One island step: `dt` seconds pass, then the animator's `events` happen, then the values its curves hold for
+    /// A script's event for the next step; one for a source that does not exist is ignored.
+    pub(crate) fn queue(&mut self, event: AudioEvent) {
+        self.cue(event.source, Cue::Event(event));
+    }
+
+    /// Unity's `PlayOneShot`, at the next step: `clip` once beside what `source` plays, `volume` times as loud as it.
+    pub(crate) fn one_shot(&mut self, source: AudioSourceIndex, clip: AudioClipIndex, volume: f32) {
+        if volume.is_finite() {
+            self.cue(source, Cue::Shot(source, clip, volume));
+        }
+    }
+
+    /// Unity's `PlayClipAtPoint`: `clip` once from `point`.
+    pub(crate) fn play_at(&mut self, clip: AudioClipIndex, point: Vec3, volume: f32) {
+        if volume.is_finite() && point.iter().all(|x| x.is_finite()) {
+            self.shoot(clip, volume, From::Point(point));
+        }
+    }
+
+    fn cue(&mut self, source: AudioSourceIndex, cue: Cue) {
+        if (source as usize) < self.0.len() && self.2.len() < CUES {
+            self.2.push(cue);
+        }
+    }
+
+    fn shoot(&mut self, clip: AudioClipIndex, volume: f32, from: From) {
+        if self.1.len() >= SHOTS {
+            self.1.remove(0);
+        }
+        let play = Play::new(0.0);
+        self.1.push(Shot {
+            play,
+            clip,
+            volume,
+            from,
+        });
+    }
+
+    /// One island step: `dt` seconds pass, then the animator's `events` happen and what scripts queued, then the values its curves hold for
     /// `driven` properties apply over them (ADR 0263), then nodes are `active` or not.
     pub(crate) fn step(
         &mut self,
@@ -168,9 +283,27 @@ impl Sources {
         for state in &mut self.0 {
             state.advance(clips, dt);
         }
+        let Sources(states, shots, _) = self;
+        shots.retain_mut(|shot| {
+            let pitch = match shot.from {
+                From::Source(i) => states[i as usize].pitch,
+                From::Point(_) => POINT.pitch,
+            };
+            let samples = clips.get(shot.clip as usize).map_or(0.0, |c| c.samples() as f64);
+            shot.play.advance(samples, f64::from(pitch), false, dt)
+        });
         for e in events {
             self.0[e.source as usize].apply(e, clips);
         }
+        let mut cues = std::mem::take(&mut self.2);
+        for cue in cues.drain(..) {
+            match cue {
+                Cue::Event(e) => self.0[e.source as usize].apply(&e, clips),
+                Cue::Shot(source, clip, volume) => self.shoot(clip, volume, From::Source(source)),
+            }
+        }
+        // Keeps its room for the next ones.
+        self.2 = cues;
         for (source, property, value) in driven {
             self.0[source as usize].drive(property, value);
         }
@@ -183,6 +316,11 @@ impl Sources {
                 state.start(0.0);
             }
         }
+        let states = &self.0;
+        self.1.retain(|shot| match shot.from {
+            From::Source(i) => states[i as usize].active,
+            From::Point(_) => true,
+        });
     }
 
     /// `dt` seconds later each source is as far from the listener as `distances` say. The clips' places stay with the clock,
@@ -190,36 +328,65 @@ impl Sources {
     pub(crate) fn listen(&mut self, sources: &[AudioSource], distances: impl Iterator<Item = f32>, dt: f32) {
         for ((state, source), distance) in self.0.iter_mut().zip(sources).zip(distances) {
             state.doppler.step(distance, dt);
-            let share = f64::from(state.speed(source) / state.pitch);
-            if let Some(play) = state
-                .play
-                .as_mut()
-                .filter(|p| p.wait <= 0.0 && state.pitch >= SPEEDS[0])
-            {
-                play.behind += f64::from(dt) * (1.0 - share);
+            let (pitch, speed) = (state.pitch, state.speed(source));
+            if let Some(play) = &mut state.play {
+                play.lag(pitch, speed, dt);
+            }
+        }
+        for shot in &mut self.1 {
+            if let From::Source(i) = shot.from {
+                let state = &self.0[i as usize];
+                shot.play.lag(state.pitch, state.speed(&sources[i as usize]), dt);
             }
         }
     }
 
-    /// The sources that sound now.
+    /// The sounds there are now: the sources', then the one-shots.
     pub(crate) fn playing<'a>(
         &'a self,
         sources: &'a [AudioSource],
         clips: &'a [Arc<Clip>],
     ) -> impl Iterator<Item = Playing<'a>> {
-        self.0.iter().zip(sources).filter_map(|(state, source)| {
-            let play = state.play.filter(|p| p.wait <= 0.0)?;
-            // Backwards, and all but still, is silent.
-            (state.pitch >= SPEEDS[0]).then_some(Playing {
+        // Backwards, and all but still, is silent.
+        let heard = move |play: &Play, clip: Option<AudioClipIndex>, pitch: f32| {
+            let clip = clips.get(clip? as usize).filter(|c| c.samples() > 0)?;
+            (play.wait <= 0.0 && pitch >= SPEEDS[0]).then_some((clip, play.id, play.at as usize))
+        };
+        let own = self.0.iter().zip(sources).filter_map(move |(state, source)| {
+            let (clip, id, at) = heard(state.play.as_ref()?, state.clip, state.pitch)?;
+            Some(Playing {
                 source,
-                clip: state.clip(clips).filter(|c| c.samples() > 0)?,
-                id: play.id,
-                at: play.at as usize,
+                emitter: Emitter::Node(source.node),
+                clip,
+                id,
+                at,
                 volume: state.volume,
                 speed: state.speed(source),
                 looping: state.looping,
             })
-        })
+        });
+        let shots = self.1.iter().filter_map(move |shot| {
+            let (source, emitter, pitch, volume, speed) = match shot.from {
+                From::Source(i) => {
+                    let (state, source) = (&self.0[i as usize], &sources[i as usize]);
+                    let speed = state.speed(source);
+                    (source, Emitter::Node(source.node), state.pitch, state.volume, speed)
+                }
+                From::Point(at) => (&POINT, Emitter::Point(at), POINT.pitch, POINT.volume, POINT.pitch),
+            };
+            let (clip, id, at) = heard(&shot.play, Some(shot.clip), pitch)?;
+            Some(Playing {
+                source,
+                emitter,
+                clip,
+                id,
+                at,
+                volume: (shot.volume * volume).clamp(0.0, 1.0),
+                speed,
+                looping: false,
+            })
+        });
+        own.chain(shots)
     }
 }
 
@@ -462,5 +629,119 @@ mod tests {
         let mut state = Sources::new(&[SOURCE]);
         state.step(&[SOURCE], &[], &[PLAY], std::iter::empty(), &[true], 0.1);
         assert_eq!(state.playing(&[SOURCE], &[]).count(), 0);
+    }
+
+    impl Rig {
+        /// Steps, then each sound's clip length in seconds, place in it in tenths, volume and where it comes from.
+        fn all(&mut self, events: &[AudioEvent], active: bool) -> Vec<(usize, i32, f32, Emitter)> {
+            self.step(events, active);
+            let playing = self.state.playing(&self.source, &self.clips);
+            let tenths = |at| (at as f32 / RATE as f32 * 10.0).round() as i32;
+            let all = playing.map(|p| {
+                let seconds = p.clip.samples() / RATE as usize;
+                (seconds, tenths(p.at), p.volume, p.emitter)
+            });
+            all.collect()
+        }
+    }
+
+    const ON_NODE: Emitter = Emitter::Node(0);
+
+    #[test]
+    fn a_one_shot_plays_beside_its_source() {
+        let mut rig = Rig::new(SOURCE);
+        rig.all(&[PLAY], true);
+        rig.state.one_shot(0, 1, 0.5);
+        assert_eq!(rig.all(&[], true), [(1, 1, 0.5, ON_NODE), (2, 0, 0.25, ON_NODE)]);
+        // It follows the source's volume and pitch; the product is clamped.
+        let quiet = AudioEvent {
+            volume: set(0.2, false),
+            pitch: set(2.0, false),
+            ..NOTHING
+        };
+        rig.state.queue(quiet);
+        assert_eq!(rig.all(&[], true), [(1, 2, 0.2, ON_NODE), (2, 1, 0.1, ON_NODE)]);
+        assert_eq!(rig.all(&[], true)[1].1, 3);
+        rig.state.one_shot(0, 1, 2.0);
+        rig.state.one_shot(0, 1, f32::NAN);
+        let all = rig.all(&[], true);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[2].2, 2.0 * 0.2);
+        rig.state.one_shot(0, 1, 99.0);
+        assert_eq!(rig.all(&[], true).last().map(|s| s.2), Some(1.0));
+        // What does not exist is ignored.
+        rig.state.one_shot(1, 0, 1.0);
+        rig.state.queue(AudioEvent { source: 1, ..PLAY });
+        assert!(rig.state.2.is_empty());
+        rig.all(&[], true);
+    }
+
+    #[test]
+    fn a_one_shot_ends_with_its_clip_or_its_source() {
+        use AudioProperty::Enabled;
+        let mut rig = Rig::new(AudioSource {
+            looping: true,
+            ..SOURCE
+        });
+        rig.state.one_shot(0, 0, 1.0);
+        assert_eq!(rig.all(&[], true).len(), 1);
+        // A second of clip and the tail: it does not loop as its source does.
+        assert_eq!((0..20).take_while(|_| !rig.all(&[], true).is_empty()).count(), 12);
+        for (active, enabled) in [(false, 1.0), (true, 0.0)] {
+            rig.driven = vec![(Enabled, 1.0)];
+            rig.state.one_shot(0, 1, 1.0);
+            assert_eq!(rig.all(&[], true).len(), 1);
+            rig.driven = vec![(Enabled, enabled)];
+            assert!(rig.all(&[], active).is_empty());
+            // None starts then, and none comes back.
+            rig.state.one_shot(0, 1, 1.0);
+            assert!(rig.all(&[], active).is_empty());
+            rig.driven = vec![(Enabled, 1.0)];
+            assert!(rig.all(&[], true).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_oldest_shot_goes() {
+        let mut rig = Rig::new(SOURCE);
+        let point = |i: usize| [i as f32, 0.0, 0.0];
+        for i in 0..SHOTS + 3 {
+            rig.state.play_at(0, point(i), 1.0);
+        }
+        let all = rig.all(&[], true);
+        assert_eq!(all.len(), SHOTS);
+        assert_eq!(all[0].3, Emitter::Point(point(3)));
+        for _ in 0..CUES + 5 {
+            rig.state.queue(PLAY);
+        }
+        assert_eq!(rig.state.2.len(), CUES);
+    }
+
+    #[test]
+    fn a_sound_at_a_point_stays_there() {
+        let mut rig = Rig::new(SOURCE);
+        let at = Emitter::Point([1.0, 2.0, 3.0]);
+        rig.state.play_at(0, [1.0, 2.0, 3.0], 2.0);
+        rig.state.play_at(0, [f32::NAN; 3], 1.0);
+        rig.state.play_at(0, [0.0; 3], f32::INFINITY);
+        // Without any source that is on.
+        assert_eq!(rig.all(&[], false), [(1, 1, 1.0, at)]);
+        rig.state.listen(&rig.source, [9.0].into_iter(), 0.1);
+        assert_eq!(rig.all(&[], false), [(1, 2, 1.0, at)]);
+        assert_eq!((0..20).take_while(|_| !rig.all(&[], false).is_empty()).count(), 10);
+    }
+
+    #[test]
+    fn queued_events_apply_in_order_after_the_animators() {
+        let mut rig = Rig::new(SOURCE);
+        let choose = |clip| AudioEvent {
+            clip: set(clip, false),
+            ..PLAY
+        };
+        rig.state.queue(choose(0));
+        rig.state.queue(choose(1));
+        assert_eq!(rig.step(&[choose(0)], true).map(|p| (p.1, p.2)), Some((2, 0)));
+        // Once only.
+        assert_eq!(rig.place(&[]), Some(1));
     }
 }

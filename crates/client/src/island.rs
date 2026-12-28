@@ -23,7 +23,7 @@ use civbb_dynamics::{ContactRig, ContactState, Near, Reach, State};
 use civbb_format::Document;
 use civbb_format::animator::AudioProperty;
 use civbb_format::animator::{PosePart, PoseSource};
-use civbb_format::audio::{AudioSource, AudioSourceIndex};
+use civbb_format::audio::{AudioClipIndex, AudioSource, AudioSourceIndex};
 use civbb_format::dynamics::Touch;
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
@@ -32,7 +32,7 @@ use civbb_format::mesh::MeshIndex;
 use civbb_format::state::{EntryIndex, EntryKind, Platform};
 use civbb_protocol::thing::Part;
 
-use crate::sounds::sources::{Playing, Sources};
+use crate::sounds::sources::{Emitter, Playing, Sources};
 
 /// The number of the first of an author's global colliders among what pushes others' chains: beyond any hand's.
 const FIRST_SHARED: u32 = 64;
@@ -508,9 +508,37 @@ impl Island {
     /// The sounds playing after the last step, and where each is.
     pub(crate) fn sounds(&self) -> impl Iterator<Item = (Playing<'_>, Vec3)> {
         (self.sounds.playing(&self.model.audio, &self.model.clips)).map(|p| {
-            let node = p.source.node as usize;
-            (p, self.world[node].pos)
+            let pos = match p.emitter {
+                Emitter::Node(node) => self.world[node as usize].pos,
+                Emitter::Point(pos) => pos,
+            };
+            (p, pos)
         })
+    }
+
+    /// A script's change to a source, applied in the next step after the animator's (#351).
+    #[allow(dead_code)]
+    pub(crate) fn sound_event(&mut self, event: civbb_anim::action::AudioEvent) {
+        self.sounds.queue(event);
+    }
+
+    /// `clip` once beside what `source` plays, if it is on after the next step (#351).
+    #[allow(dead_code)]
+    pub(crate) fn one_shot(&mut self, source: AudioSourceIndex, clip: AudioClipIndex, volume: f32) {
+        self.sounds.one_shot(source, clip, volume);
+    }
+
+    /// `clip` once from a point in the world (#351).
+    #[allow(dead_code)]
+    pub(crate) fn play_at(&mut self, clip: AudioClipIndex, at: Vec3, volume: f32) {
+        self.sounds.play_at(clip, at, volume);
+    }
+
+    /// The first audio source on `node`.
+    #[allow(dead_code)]
+    pub(crate) fn audio_source(&self, node: NodeIndex) -> Option<AudioSourceIndex> {
+        let at = self.model.audio.iter().position(|s| s.node == node)?;
+        Some(at as AudioSourceIndex)
     }
 
     /// When the head is hidden ([`Island::hide_head`]), per node whether it shrinks, and the head's world placement.
