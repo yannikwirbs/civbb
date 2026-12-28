@@ -53,3 +53,5 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - A test over a real node that waits to see a state that ends by itself (a hold that is shaken off) can miss it: on a slow runner its start and its end
   arrive in one step. Step only the client that has to see it until it has, then the others. A pause in `toys::until` after each step reproduces it.
 - The node passes scripts' calls on at once and their states with its next 50 ms tick: a test of two clients must not assume which comes first (#346).
+- A server that doesn't return a sender's own state must return it once if it told the sender another's in between, or the two stay apart (#346).
+- Owner 0, which scripts see as the master, is not the node's owner: what to send or refuse is decided by `Shared::owner` (#346).

@@ -13,8 +13,8 @@ then `dotnet test tools/script-compiler/tests` on `main` with both compiler bran
 1. `sprint/slot-c` (#340, ADR 0301: `OnEnable`, `OnDisable`, `LateUpdate`, `PostLateUpdate`, `DefaultExecutionOrder`). Brief `scratch/340/brief-events.md`. Its review was still running: start a `sprint-planner` for it again.
 2. `sprint/slot-a` (#340, ADR 0302: string functions, `Array.Copy`). Reviewed: merge. Its worker was still changing two test files (`ArrayCopy.cs` has to allocate enough for the collector to run; U+200B and U+FEFF in
    `StringFunctions.cs`): look at `git -C .claude/worktrees/slot-a status` and finish that. Conflicts with slot-c in STATE.md's "Supported" line (keep both) and in the code map.
-3. `sprint/slot-b` (#346, the last part: scripts over the network). Brief `scratch/346/brief-final.md`. Its review was still running: again. Untested by its worker: ids that change on a rejoin, owners given while alone, a player not
-   yet in the list. After the merge close #346; the load test, alone, is still to be run. What it leaves: #357, #358.
+3. `sprint/slot-b` (#346, the last part: scripts over the network). Brief `scratch/346/brief-final.md`. **Reviewed, not to be merged yet**: two defects leave clients apart for good, and two are small; all with their fixes in
+   `scratch/346/review.md` and #346's last comment. One worker in that worktree with both files, then a review of the fixes. After the merge close #346; the load test, alone, is still to be run. What it leaves: #357, #358.
 
 **Then #349 part b (holding), ADR 0303**: `scratch/349/brief-hold-host.md` is the host's and the compiler's half; the client's half (hands, `Frame::moved` and `held`) needs a brief after #346 is on `main`, the exporter (`ScriptScene.cs`, `Kinds` and `Properties`) a
 few lines. Small ones: #353, #356, #359. This is the first sprint by ADR 0304: planners read, the coordinator opens no code. Compare `python tools/context_use.py <transcript>` with session 99 (36 k tokens at the start, 254 k when it ended).
