@@ -5,6 +5,7 @@
 pub mod buffer;
 pub mod clock;
 pub mod fetch;
+pub mod grabs;
 pub mod link;
 pub mod names;
 pub mod pose;
@@ -32,6 +33,7 @@ use crate::hearing::Hearing;
 use crate::island::Island;
 use crate::player::{Input, Player};
 use crate::spawn;
+use grabs::Grabs;
 use things::{Dressing, Things};
 
 /// Seconds between the player's poses: 30 Hz (design doc §12 State sync).
@@ -74,6 +76,8 @@ pub struct Network {
     pub players: BTreeMap<PlayerId, Remote>,
     /// The toy box (ADR 0217).
     pub things: Things,
+    /// Whose hand holds which bone (ADR 0266).
+    pub grabs: Grabs,
     /// Nobody hears this player: the instance's owner or a moderator has it muted (ADR 0233).
     pub muted: bool,
     /// Poses handed to the network thread.
@@ -106,6 +110,7 @@ impl Network {
             status: Status::Joining,
             players: BTreeMap::new(),
             things: Things::default(),
+            grabs: Grabs::default(),
             muted: false,
             sent: 0,
             moved: None,
@@ -146,6 +151,16 @@ impl Network {
         matches!(self.status, Status::Joined(_)) && self.link.ask(request)
     }
 
+    /// As [`Network::ask`], for what a hand does with bones (ADR 0266).
+    pub fn grab(&self, request: civbb_protocol::grab::Request) -> bool {
+        matches!(self.status, Status::Joined(_)) && self.link.grab(request)
+    }
+
+    /// Whether `player` is this one or another in the instance: about nobody else a node can say anything.
+    fn knows(&self, player: PlayerId) -> bool {
+        self.things.you == Some(player) || self.players.contains_key(&player)
+    }
+
     /// Applies every event waiting. Each frame does; while none runs somebody else must, or the queue fills up and the
     /// network thread waits for room, with everyone's voices.
     pub fn receive(&mut self) {
@@ -161,6 +176,7 @@ impl Network {
     fn let_go(&mut self) {
         for player in std::mem::take(&mut self.held) {
             self.players.remove(&player);
+            self.grabs.leave(player);
         }
     }
 
@@ -171,6 +187,7 @@ impl Network {
                 self.status = Status::Joined(you);
                 (self.present, self.muted) = (false, false);
                 self.things.join(you);
+                self.grabs = Grabs::default();
                 let numbering = self.link.numbering();
                 if std::mem::replace(&mut self.numbering, numbering) != numbering {
                     self.renumbered = true;
@@ -203,6 +220,7 @@ impl Network {
             Event::PlayerLeft(p) => {
                 self.players.remove(&p);
                 self.things.dressing.remove(&p);
+                self.grabs.leave(p);
             }
             Event::Pose {
                 player,
@@ -224,6 +242,16 @@ impl Network {
                     self.things.dressing.remove(&who);
                 } else {
                     self.things.dressing.insert(who, now);
+                }
+            }
+            Event::Grabbed { by, hand, hold } => {
+                if self.knows(by) && self.knows(hold.on) {
+                    self.grabs.grabbed(by, hand, hold);
+                }
+            }
+            Event::LetGo { by, hand, pose } => {
+                if self.knows(by) {
+                    self.grabs.let_go(by, hand, pose);
                 }
             }
             Event::Muted(muted) => {
@@ -248,6 +276,7 @@ impl Network {
                 eprintln!("civbb-client: network: {why}");
                 self.status = Status::Ended(why);
                 self.players.clear();
+                self.grabs = Grabs::default();
                 self.things = Things {
                     lists: self.things.lists.wrapping_add(1),
                     settled: true,

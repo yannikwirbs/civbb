@@ -8,9 +8,10 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use civbb_protocol::grab::{self, Hold};
 use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
-use civbb_protocol::thing::{Item, MAX_THINGS, Request, Thing, ThingId};
+use civbb_protocol::thing::{Hand, Item, MAX_THINGS, Request, Thing, ThingId};
 use civbb_protocol::{
     ALPN, AvatarId, ClientControl, ClientDatagram, Identity, InstanceId, Message, PlayerId, Refusal, SeatKey,
     ServerControl, ServerDatagram, Token, VERSION, frame,
@@ -173,6 +174,24 @@ pub enum Event {
         /// This one lets it.
         may: bool,
     },
+    /// A hand holds a bone, and nothing it held before (ADR 0266): anybody's, this player's too.
+    Grabbed {
+        /// Whose hand.
+        by: PlayerId,
+        /// Which.
+        hand: Hand,
+        /// What it holds.
+        hold: Hold,
+    },
+    /// A hand holds no bone any more, or this player's was refused one.
+    LetGo {
+        /// Whose hand.
+        by: PlayerId,
+        /// Which.
+        hand: Hand,
+        /// The chain stays in the shape it has.
+        pose: bool,
+    },
     /// The connection was lost, and why, or could not be made. It is tried again until [`Event::Joined`] or
     /// [`Event::Ended`] follows.
     Lost(String),
@@ -241,7 +260,7 @@ impl Line {
 /// The simulation's end of the network thread. Dropping it leaves the instance and ends the thread.
 pub struct Link {
     poses: mpsc::Sender<(i64, Pose)>,
-    requests: mpsc::Sender<Request>,
+    requests: mpsc::Sender<ClientControl>,
     avatar: watch::Sender<Option<AvatarId>>,
     events: mpsc::Receiver<Event>,
     clock: Arc<Clock>,
@@ -319,7 +338,12 @@ impl Link {
     /// Asks the node to do something with things; `false` when the queue is full or the connection is over. Before the next
     /// [`Event::Joined`] it is for nobody.
     pub fn ask(&self, request: Request) -> bool {
-        self.requests.try_send(request).is_ok()
+        self.requests.try_send(ClientControl::Thing { request }).is_ok()
+    }
+
+    /// As [`Link::ask`], for what a hand does with bones (ADR 0266).
+    pub fn grab(&self, request: grab::Request) -> bool {
+        self.requests.try_send(ClientControl::Grab { request }).is_ok()
     }
 
     /// The server clock now, in microseconds: synced before [`Event::Joined`], refined by a ping a second.
@@ -523,7 +547,7 @@ struct Far {
     /// By which the node knows the player again.
     key: SeatKey,
     poses: mpsc::Receiver<(i64, Pose)>,
-    requests: mpsc::Receiver<Request>,
+    requests: mpsc::Receiver<ClientControl>,
     avatar: watch::Receiver<Option<AvatarId>>,
     events: mpsc::Sender<Event>,
     spoken: mpsc::Receiver<Spoken>,
@@ -756,7 +780,7 @@ async fn relay(
                 conn.send_datagram(datagram.into())?;
             }
             Some(request) = requests.recv() => {
-                send.write_all(&frame::encode(&ClientControl::Thing { request })).await?;
+                send.write_all(&frame::encode(&request)).await?;
             }
             _ = ack.tick(), if !acks.is_empty() => {
                 let mut newest: Vec<_> = std::mem::take(&mut acks).into_iter().collect();
@@ -831,6 +855,12 @@ async fn relay(
                 }
                 ServerControl::Dressing { who, asks, lets, may } => {
                     let _ = events.send(Event::Dressing { who, asks, lets, may }).await;
+                }
+                ServerControl::Grabbed { by, hand, hold } => {
+                    let _ = events.send(Event::Grabbed { by, hand, hold }).await;
+                }
+                ServerControl::LetGo { by, hand, pose } => {
+                    let _ = events.send(Event::LetGo { by, hand, pose }).await;
                 }
                 other => return Err(End::Over(format!("node sent {other:?} after the join"))),
             },
