@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use civbb_anim::action::{PoseSources, coerce, held, part_index};
+use civbb_anim::defaults::{self, Sitting};
 use civbb_anim::eyes::{self, Eyes, Gaze};
 use civbb_anim::ik::{Goal, Solver, Targets};
 use civbb_anim::material;
@@ -40,6 +41,8 @@ const FIRST_SHARED: u32 = 64;
 #[derive(Clone)]
 pub struct Model {
     controller: Option<Controller>,
+    /// What fits it to a seat; `None` for avatars that are not humanoids.
+    sitting: Option<Sitting>,
     constraints: Constraints,
     /// Full-body IK; `None` for avatars that are not full humanoids.
     ik: Option<Solver>,
@@ -133,6 +136,11 @@ struct AnimatedRenderer {
 }
 
 impl Model {
+    /// What fits the avatar to a seat (ADR 0271).
+    pub fn sitting(&self) -> Option<Sitting> {
+        self.sitting
+    }
+
     /// Compiles a validated avatar.
     pub fn new(avatar: &Document) -> Self {
         let controller = Controller::new(avatar);
@@ -219,6 +227,7 @@ impl Model {
             mouth: mouth::Mouth::new(avatar),
             mouth_tracking,
             controller,
+            sitting: defaults::sitting(avatar),
             constraints: Constraints::new(avatar),
             ik: Solver::new(avatar),
             chains: civbb_dynamics::Rig::new(avatar),
@@ -282,6 +291,8 @@ pub struct Island {
     pub origin: Pose,
     /// Drawn for its own first-person view: the head and everything below it shrink to the head (ADR 0106).
     pub hide_head: bool,
+    /// The last `InStation` set, whether the avatar reads it or not: whose seat is taken (ADR 0271).
+    in_station: bool,
     /// Not drawn in that view at all, only in a mirror: something worn on such a head (ADR 0225).
     pub hide_all: bool,
     /// How much of it is left out of every view, from 0 (none) to 1 (all): it is too close to the player (ADR 0248).
@@ -322,6 +333,7 @@ impl Island {
             local,
             origin,
             hide_head: false,
+            in_station: false,
             hide_all: false,
             faded: 0.0,
             targets: Targets::default(),
@@ -350,9 +362,17 @@ impl Island {
 
     /// Sets a platform value for the next step, if the animator has its entry.
     pub fn set_platform(&mut self, platform: Platform, value: f32) {
+        if platform == Platform::InStation {
+            self.in_station = value != 0.0;
+        }
         if let (Some(c), Some(i)) = (&self.model.controller, &mut self.animator) {
             i.set_platform(c, platform, value);
         }
+    }
+
+    /// The player of this island is in a station.
+    pub fn in_station(&self) -> bool {
+        self.in_station
     }
 
     /// The animator's parameter values by entry; empty without an animator.

@@ -248,7 +248,6 @@ mod tests {
             frames: None,
             warmup: 0,
             world: None,
-            stations: Vec::new(),
             mirror: None,
             trackers: None,
             walk: None,

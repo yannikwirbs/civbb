@@ -84,6 +84,11 @@ impl BodyRig {
         })
     }
 
+    /// The hips' node.
+    pub fn hips(&self) -> NodeIndex {
+        self.hips
+    }
+
     /// Metres per body position unit.
     pub fn human_scale(&self) -> f32 {
         self.human_scale

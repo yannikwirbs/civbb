@@ -398,3 +398,119 @@ fn growing_stops_under_a_ceiling_but_not_at_a_wall() {
         assert!(runtime.world.resource::<Player>().scale < p.scale);
     }
 }
+
+/// The lean avatar as a humanoid with the built-in layers, which has a sit pose.
+fn sitter() -> civbb_client::package::Handle {
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    let hierarchy = avatar.hierarchy.clone();
+    let humanoid = avatar
+        .avatar_mut()
+        .and_then(|a| a.humanoid.as_mut())
+        .expect("a humanoid");
+    humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
+    assert!(civbb_anim::defaults::apply(&mut avatar));
+    Package::new(avatar, Vec::new())
+}
+
+/// An avatar of any size sits with its hips a pad above the seat, and stays there when its size changes (ADR 0271).
+#[test]
+fn a_seat_fits_every_size() {
+    use civbb_client::station::PAD;
+    let package = sitter();
+    let own = package.avatar.avatar().expect("an avatar").viewpoint[1];
+    let fitted = civbb_anim::defaults::sitting(&package.avatar).expect("a humanoid");
+    let humanoid = package
+        .avatar
+        .avatar()
+        .and_then(|a| a.humanoid.as_ref())
+        .expect("a humanoid");
+    let hips = humanoid.node(HumanBone::Hips).expect("hips") as usize;
+    let station = Station {
+        seat: [0.0, 0.45, 1.0],
+        yaw: 1.0,
+        exit: [0.0, 0.0, 2.0],
+        seated: true,
+    };
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    let mut player = runtime.world.resource_mut::<Player>();
+    player.island = Some(e);
+    player.sit(station);
+    for size in [1.0, 0.5, 2.0] {
+        runtime.world.resource_mut::<Player>().eye_height = Some(own * size);
+        (0..90).for_each(|_| _ = runtime.step(DT));
+        let above = runtime.islands()[0].world()[hips].pos[1] - station.seat[1];
+        let pad = PAD * fitted.rest_hips * size;
+        assert!((above - pad).abs() < 0.01 * size, "{above} for {pad} at {size}");
+    }
+    // A station that doesn't seat has the origin at its point.
+    let standing = Station {
+        seated: false,
+        ..station
+    };
+    runtime.world.resource_mut::<Player>().sit(standing);
+    runtime.step(DT);
+    assert_eq!(runtime.islands()[0].origin.pos, station.seat);
+}
+
+/// A world holds every avatar to its eye heights and leaves the chosen one as it is (ADR 0271).
+#[test]
+fn a_worlds_eye_heights_hold_the_avatars_size() {
+    use civbb_client::controller::WorldMesh;
+    use civbb_client::player::WorldRules;
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let own = package.avatar.avatar().expect("an avatar").viewpoint[1];
+    let limited = |limits: [f32; 2], chosen: Option<f32>, mesh: WorldMesh| {
+        let mut runtime = Runtime::default();
+        runtime.world.insert_resource(mesh);
+        runtime.add_player();
+        runtime.world.insert_resource(WorldRules {
+            eye_heights: Some(limits),
+            ..Default::default()
+        });
+        let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+        let mut player = runtime.world.resource_mut::<Player>();
+        (player.island, player.eye_height) = (Some(e), chosen);
+        runtime.step(DT);
+        runtime
+    };
+    let player = |runtime: &Runtime| *runtime.world.resource::<Player>();
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    let limits = [own * 1.5, own * 2.0];
+    // The avatar's own height is below them and nothing is chosen.
+    let mut runtime = limited(limits, None, WorldMesh::plane());
+    assert!(close(player(&runtime).scale, 1.5), "{}", player(&runtime).scale);
+    assert_eq!(player(&runtime).eye_height, None);
+    assert!(close(runtime.islands()[0].origin.scale, 1.5));
+    // A chosen height above them stays chosen.
+    runtime = limited(limits, Some(own * 3.0), WorldMesh::plane());
+    assert!(close(player(&runtime).scale, 2.0));
+    assert_eq!(player(&runtime).eye_height, Some(own * 3.0));
+    // Resizing starts from the height shown and stays within.
+    for (factor, scale) in [(1.0 / 1.1, 2.0 / 1.1), (0.5, 1.5), (4.0, 2.0)] {
+        runtime.world.resource_mut::<Input>().resize = Some(factor);
+        runtime.step(DT);
+        assert!(
+            close(player(&runtime).scale, scale),
+            "{factor}: {}",
+            player(&runtime).scale
+        );
+        assert!(close(player(&runtime).eye_height.expect("chosen"), own * scale));
+    }
+    // Limits outside what anyone can be don't count.
+    assert!(close(
+        player(&limited([10.0, 20.0], None, WorldMesh::plane())).scale,
+        1.0
+    ));
+    // Where there is no room to grow, the player stays as it was.
+    let mut low = WorldMesh::plane();
+    let [a, b] = [low.triangles[0], low.triangles[1]];
+    let ceiling = |[x, _, z]: [f32; 3]| [x, 2.0, z];
+    low.triangles.extend([a.map(ceiling), b.map(ceiling)]);
+    let mut runtime = limited(limits, None, low);
+    for _ in 0..10 {
+        runtime.step(DT);
+        assert_eq!(player(&runtime).scale, 1.0);
+    }
+}

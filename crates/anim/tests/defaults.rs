@@ -1,7 +1,7 @@
 //! Built-in locomotion (ADR 0108) on the generated humanoid: proxy names, the merged layers, and the poses they
 //! play judged by where bones end up (feet on the floor, legs alternating, crouched, prone, seated, floor poses).
 
-use civbb_anim::defaults::{Hand, Kind, POSE, Style, apply, proxy};
+use civbb_anim::defaults::{Hand, Kind, POSE, Style, apply, proxy, sitting};
 use civbb_anim::frames::derive;
 use civbb_anim::muscle::find;
 use civbb_anim::{Controller, Instance};
@@ -84,7 +84,11 @@ pub(crate) struct Run {
 
 impl Run {
     pub(crate) fn new() -> Self {
-        let mut doc = humanoid();
+        Self::of(humanoid())
+    }
+
+    /// `doc`, a humanoid, with the built-in defaults.
+    pub(crate) fn of(mut doc: Document) -> Self {
         assert!(apply(&mut doc));
         validate(&doc, &Caps::default(), |_| true).unwrap();
         let c = Controller::new(&doc).unwrap();
@@ -396,4 +400,23 @@ fn gestures_pose_each_hand_and_the_fist_follows_its_weight() {
     assert_eq!(slot(&r, left), -1.0);
     assert_eq!(slot(&r, right), 1.0, "pointing");
     assert_eq!(slot(&r, "RightHand.Middle.2 Stretched"), -1.0);
+}
+
+#[test]
+fn the_sit_height_is_the_hips_height_in_the_playing_sit_pose() {
+    // Also with a root that is scaled, which the poser leaves out.
+    for scale in [1.0, 2.0] {
+        let mut doc = humanoid();
+        doc.hierarchy.nodes[0].rest.scale = [scale; 3];
+        let fitted = sitting(&doc).expect("a humanoid");
+        // The generated avatar's hips are 0.95 m up.
+        assert!((fitted.rest_hips - 0.95 * scale).abs() < 1e-4, "{fitted:?}");
+        let mut r = Run::of(doc);
+        r.set(Platform::Seated, 1.0);
+        r.step(60);
+        let hips = r.at(HumanBone::Hips)[1];
+        assert!((hips - fitted.hips).abs() < 0.01, "{hips} {fitted:?} at {scale}");
+        assert!(fitted.hips < fitted.rest_hips - 0.1 * scale, "{fitted:?}");
+    }
+    assert_eq!(sitting(&civbb_corpus::world()), None);
 }

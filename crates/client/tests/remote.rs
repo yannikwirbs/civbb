@@ -51,6 +51,21 @@ fn close(a: [f32; 3], b: [f32; 3], tolerance: f32) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tolerance)
 }
 
+/// Whose seat is taken is read off the pose, also for an avatar that doesn't read `InStation` (ADR 0271).
+#[test]
+fn a_remote_island_is_in_a_station_as_its_pose_says() {
+    let package = lean();
+    let mut runtime = walking(&package);
+    let remote = runtime.spawn_package(&package, 1, false, Origin::IDENTITY);
+    let mut island = runtime.world.get_mut::<Island>(remote).expect("remote island");
+    for flags in [wire::Platform::IN_STATION, 0] {
+        let mut pose = wire::Pose::default();
+        pose.platform.flags = flags;
+        drive(&mut island, &pose, 1.5, None);
+        assert_eq!(island.in_station(), flags != 0);
+    }
+}
+
 #[test]
 fn synced_parameters_unpack_as_they_were_packed() {
     let synced = |mut e: Entry, range| {

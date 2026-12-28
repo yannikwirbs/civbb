@@ -19,6 +19,7 @@ mod dynamics;
 mod item;
 #[cfg(test)]
 mod limits;
+mod world;
 
 /// Hard limits for one avatar; [`Caps::of`] has those of other content.
 #[allow(missing_docs)] // Each field caps the count its name says.
@@ -65,6 +66,8 @@ pub struct Caps {
     pub global_colliders: usize,
     pub shared_colliders: usize,
     pub contacts: usize,
+    /// Of a world.
+    pub stations: usize,
     pub constraints: usize,
     /// Sources of all constraints together.
     pub constraint_sources: usize,
@@ -117,6 +120,7 @@ impl Default for Caps {
             global_colliders: 16,
             shared_colliders: 4,
             contacts: 1024,
+            stations: 256,
             constraints: 4096,
             constraint_sources: 16_384,
             graded_points: 64,
@@ -282,8 +286,7 @@ impl V {
         match &a.role {
             Role::Avatar(r) => self.avatar(r, a),
             Role::Item(i) => self.item(i, a.textures.len()),
-            // Rules are flags: the shared parts are all there is to check.
-            Role::World(_) => {}
+            Role::World(w) => self.world(w, nodes),
         }
     }
 

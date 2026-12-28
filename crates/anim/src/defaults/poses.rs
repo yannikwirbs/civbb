@@ -440,6 +440,21 @@ impl Poser {
         [rest[0], y, rest[2], q[0], q[1], q[2], q[3]]
     }
 
+    /// The hips' heights in the sit pose and at rest, without the root's scale.
+    pub(super) fn sitting(&self) -> (f32, f32) {
+        let height =
+            |locals: &[Transform]| world_poses(&self.parents, Pose::IDENTITY, locals)[self.body.hips() as usize].pos[1];
+        (height(&self.seated()), height(&self.rest))
+    }
+
+    /// The rest pose moved into the sit pose.
+    fn seated(&self) -> Vec<Transform> {
+        let sit = pose(Kind::Sit, 0.0);
+        let mut locals = self.posed(&sit.m);
+        self.body.place(self.grounded(&sit), &mut locals);
+        locals
+    }
+
     /// The rest pose's body pose.
     pub fn rest_body(&self) -> [f32; 7] {
         self.body.rest
@@ -483,12 +498,7 @@ impl Poser {
         if !hands {
             // A seated emote keeps the hips where the sitting clip has them; the rest of it is grounded.
             let chair = match kind {
-                Kind::Emote(e) if e.seated() => {
-                    let sit = pose(Kind::Sit, 0.0);
-                    let mut locals = self.posed(&sit.m);
-                    self.body.place(self.grounded(&sit), &mut locals);
-                    Some(locals)
-                }
+                Kind::Emote(e) if e.seated() => Some(self.seated()),
                 _ => None,
             };
             let mut body: [Vec<f32>; 7] = Default::default();

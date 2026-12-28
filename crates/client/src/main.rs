@@ -15,7 +15,6 @@ use civbb_client::net::{Connect, fetch, ticket};
 use civbb_client::package::{self, Handle, Package, load_avatar, read as load_package};
 use civbb_client::settings::{Flags, Kept};
 use civbb_client::start::screen::Screen;
-use civbb_client::station::Station;
 use civbb_client::toys::Folder;
 use civbb_client::tracking::Scripted;
 use civbb_client::voice::Talk;
@@ -268,7 +267,6 @@ fn run_start(args: &[String]) -> ExitCode {
             frames: None,
             warmup: 0,
             world: Some(Package::new(civbb_corpus::world(), Vec::new())),
-            stations: vec![test_station()],
             mirror: Some(test_mirror(None)),
             trackers: None,
             walk: None,
@@ -533,7 +531,6 @@ fn run_view(args: &[String]) -> ExitCode {
         frames,
         warmup,
         world: world.then(|| Package::new(civbb_corpus::world(), Vec::new())),
-        stations: if world { vec![test_station()] } else { Vec::new() },
         mirror: world.then(|| test_mirror(mirror)),
         trackers,
         walk,
@@ -604,17 +601,6 @@ fn test_tone() -> Option<Output> {
     Output::start(mixer, |line| eprintln!("civbb-client: audio: {line}"))
         .inspect_err(|e| eprintln!("civbb-client: audio thread not started: {e}"))
         .ok()
-}
-
-/// The test world's bench (ADR 0114).
-fn test_station() -> Station {
-    use civbb_corpus::world::{EXIT, SEAT};
-    Station {
-        seat: SEAT,
-        yaw: 0.0,
-        exit: EXIT,
-        seated: true,
-    }
 }
 
 /// The test world's mirror (ADR 0174), as `--mirror` asks for it.
@@ -811,7 +797,6 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         frames: Some(frames),
         warmup,
         world: None,
-        stations: Vec::new(),
         mirror: None,
         trackers: None,
         walk: None,

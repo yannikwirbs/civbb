@@ -225,8 +225,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Document root (ADR 0085 points 5 and 6, #122, format v34): `civbb_format::Document` holds the shared parts
   (nodes, meshes, materials, textures, state, animator, clips, dynamics, contacts, constraints) and `role: Role`;
   `Role::Avatar(Avatar {humanoid, viewpoint, face, expressions, meta})` (viewpoint left `Humanoid`). Access with
-  `doc.avatar()` / `avatar_mut()` / `item()` / `world()` (`Option`); `Role::World(World { rules })` (`world.rs`,
-  ADR 0270: `Rules::flight`, off by default, unknown fields refused); `Package::with_document`
+  `doc.avatar()` / `avatar_mut()` / `item()` / `world()` (`Option`); `Role::World(World { rules, stations })` (`world.rs`,
+  ADRs 0270, 0271: `Rules::{flight, eye_height}`, off and unset by default; `Station { seat, exit, seated }` by node;
+  unknown fields refused; checked in `validate/world.rs`, 256 stations); `Package::with_document`
   sets the content kind from the role, `Package::document` decodes and refuses another role than the manifest's kind. Avatar-role checks in `validate/avatar.rs`.
   `HumanBone` is VRM 1.0's set (thumb metacarpal, proximal, distal), serialised camelCase (`leftThumbMetacarpal`);
   Unity names map by `civbb_anim::muscle::unity_bone(_name)` (Unity's thumb proximal is the metacarpal): X_avatar
@@ -655,15 +656,18 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Lip sync (ADR 0172): `civbb_anim::mouth` fades the face's viseme shapes, at rest until `Island::speak`, so parity is
   unchanged; it stays out while the animator has the `Mouth` part or the avatar's mouth is tracked. Menu page "Voice":
   `menu/voice.rs`, entries after the locomotion page's; only there when the `Hearing` resource is.
-- Scaling and stations (#147, ADR 0114): `Player::eye_height` (`None` = the avatar's viewpoint height; chosen within
+- Scaling and stations (#147, #156, ADRs 0114, 0271): `Player::eye_height` (`None` = the avatar's viewpoint height; chosen within
   0.2 to 5 m, `=`/`-` multiply by 1.1) gives `Player::scale` = eye over own, written to `Island::origin.scale`
   (viewpoint, cameras, bones, IK goals in avatar space follow); speeds and `Body::scale` (capsule, step) scale by
   it, the jump speed by its square root; platform velocities are in avatar metres. `ScaleFactor`(`Inverse`),
-  `EyeHeight`, `EyeHeightPercent`, `InStation`, `Seated` set each frame. `station.rs`: `Station` component (seat,
-  yaw, exit, `seated`), `nearest`; E (`Input::interact`) sits within 1.5 m (scaled), jump or E leaves to the exit;
+  `EyeHeight`, `EyeHeightPercent`, `InStation`, `Seated` set each frame. A world's eye heights
+  (`WorldRules::eye_heights`) hold the scale, also unchosen; `eye_height` keeps the choice. `station.rs`: `Station`
+  component (seat = point on the surface, yaw, exit, `seated`), `Station::all` from the world's document, `nearest`;
+  seated, the origin is `Station::origin` each frame: hips (`anim::defaults::sitting`) `PAD` above the seat. A seat
+  with a remote island `in_station` within 0.3 m on the ground is taken; E (`Input::interact`) sits within 1.5 m (scaled), jump or E leaves to the exit;
   seated the body neither moves nor turns, the view pitches. Test world bench (`civbb_corpus::world::{SEAT, EXIT}`,
-  0.45 m, behind the player) is spawned by `view --world` via `Config::stations`. World stations, station animation
-  overrides and world eye-height limits: #156 (Phase 2). Floor poses (ADR 0119): `Player::floor_pose`
+  0.45 m, behind the player) is in that world's document. Not built: station animations, stations that hold the
+  player or move with nodes. Floor poses (ADR 0119): `Player::floor_pose`
   (`FloorPose` Sitting/Lying), X or D-pad down cycles it (`Input::pose`), only when the island's document has
   `defaults::POSE`; posed the body neither walks, turns nor jumps, moving or jumping ends it; the player system
   writes `FloorPose::value` into that entry. Flight (ADR 0119): `Player::flying`, F or D-pad up toggles it

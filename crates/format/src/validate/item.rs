@@ -50,6 +50,7 @@ impl Caps {
             global_colliders: 0,
             shared_colliders: 0,
             contacts: 16,
+            stations: 0,
             constraints: 32,
             constraint_sources: 64,
             audio_clips: 8,

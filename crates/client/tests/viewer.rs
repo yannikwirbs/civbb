@@ -122,7 +122,6 @@ fn view(connect: Connect, path: PathBuf, talker: PlayerId, viewers: &AtomicUsize
         frames: Some(u32::MAX),
         warmup: 0,
         world: None,
-        stations: Vec::new(),
         mirror: None,
         trackers: None,
         walk: Some(([0.0, 1.0], f32::MAX)),
@@ -274,19 +273,18 @@ fn two_viewers_see_each_other_walk_and_blink_and_hear_a_third_player() {
     assert_ne!(reports[0].avatar, reports[1].avatar);
 }
 
-/// The rules a viewer in `world` took, and whether its player flew on asking to.
-fn asks_to_fly(world: Document) -> Option<(bool, bool)> {
+/// A viewer's player in `world`, in the lean avatar, shown without a window.
+fn in_world(world: Document) -> Config {
     let lean = || {
         let avatar = civbb_corpus::generate(&civbb_corpus::lean());
         Ok(package::Package::new(avatar, Vec::new()))
     };
-    let cfg = Config {
+    Config {
         packages: vec![package::spawn(lean)],
         copies: 1,
         frames: Some(u32::MAX),
         warmup: 0,
         world: Some(package::Package::new(world, Vec::new())),
-        stations: Vec::new(),
         mirror: None,
         trackers: None,
         walk: None,
@@ -303,7 +301,12 @@ fn asks_to_fly(world: Document) -> Option<(bool, bool)> {
         people: None,
         items: None,
         kept: None,
-    };
+    }
+}
+
+/// The rules a viewer in `world` took, and whether its player flew on asking to.
+fn asks_to_fly(world: Document) -> Option<(bool, bool)> {
+    let cfg = in_world(world);
     let (mut asked, mut answer, start) = (false, None, Instant::now());
     let ran = run_watched(cfg, 64, 64, |runtime: &mut Runtime| {
         let player = runtime.world.resource::<Player>();
@@ -370,4 +373,61 @@ fn a_world_is_neither_an_avatar_nor_an_item() {
     assert!(as_avatar.contains("holds a world, not an avatar"), "{as_avatar}");
     assert!(as_item.contains("holds a world, not an item"), "{as_item}");
     std::fs::remove_dir_all(&dir).expect("the directory goes");
+}
+
+/// The test world's bench comes from its document (ADR 0271): use sits down on it and use again gets off at the exit,
+/// but nothing while another player sits there.
+#[test]
+fn the_test_worlds_bench_is_sat_on_unless_somebody_is_on_it() {
+    use civbb_corpus::world::{EXIT, SEAT};
+    let cfg = in_world(civbb_corpus::world());
+    let lean = package::Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let (mut step, mut other, start) = (0, None, Instant::now());
+    let ran = run_watched(cfg, 64, 64, |runtime: &mut Runtime| {
+        let player = *runtime.world.resource::<Player>();
+        match step {
+            0 if player.island.is_none() => std::thread::sleep(Duration::from_millis(5)),
+            0 => {
+                runtime.world.resource_mut::<Player>().pos = [SEAT[0], 0.0, SEAT[2] + 0.75];
+                let at = civbb_core::math::Pose {
+                    pos: [SEAT[0], 0.0, SEAT[2]],
+                    ..civbb_core::math::Pose::IDENTITY
+                };
+                let e = runtime.spawn_package(&lean, 1, false, at);
+                let remote = RemotePlayer {
+                    player: PlayerId(1),
+                    avatar: None,
+                };
+                runtime.world.entity_mut(e).insert(remote);
+                let mut island = runtime.world.get_mut::<Island>(e).expect("spawned");
+                island.set_platform(civbb_format::state::Platform::InStation, 1.0);
+                other = Some(e);
+                runtime.world.resource_mut::<Input>().interact = true;
+                step = 1;
+            }
+            1 => {
+                assert_eq!(player.station, None, "somebody sits there");
+                runtime.despawn(other.expect("spawned"));
+                runtime.world.resource_mut::<Input>().interact = true;
+                step = 2;
+            }
+            2 => {
+                assert_eq!(player.station.map(|s| s.seat), Some(SEAT));
+                runtime.world.resource_mut::<Input>().interact = true;
+                step = 3;
+            }
+            _ => {
+                assert_eq!(player.station, None);
+                let off = player.pos.iter().zip(EXIT).all(|(a, b)| (a - b).abs() < 0.01);
+                assert!(off, "{:?}", player.pos);
+                step = 4;
+            }
+        }
+        step < 4 && start.elapsed() < WAIT
+    });
+    match ran {
+        Ok(_) => assert_eq!(step, 4, "the avatar loads in time"),
+        Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => eprintln!("skipped: {e}"),
+        Err(e) => panic!("{e}"),
+    }
 }

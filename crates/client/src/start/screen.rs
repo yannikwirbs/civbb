@@ -124,7 +124,6 @@ impl Screen {
         Config {
             packages: Vec::new(),
             world: None,
-            stations: Vec::new(),
             mirror: None,
             connect: None,
             sounds: None,
@@ -339,7 +338,6 @@ mod tests {
             frames: None,
             warmup: 0,
             world: None,
-            stations: Vec::new(),
             mirror: None,
             trackers: None,
             walk: None,

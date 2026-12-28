@@ -67,8 +67,6 @@ pub struct Config {
     pub warmup: u32,
     /// A world shown at the origin; the player walks on its rigid meshes (ADR 0110). `None`: a flat ground at y 0.
     pub world: Option<Handle>,
-    /// The world's stations (ADR 0114).
-    pub stations: Vec<Station>,
     /// The world's mirror (ADR 0174).
     pub mirror: Option<Mirror>,
     /// Scripted trackers drive the player's avatar (ADR 0113).
@@ -354,6 +352,7 @@ impl Viewer {
             (runtime.world).insert_resource(WorldMesh::from_document(&world.avatar, Pose::IDENTITY));
             runtime.spawn_package(world, u64::MAX, false, Pose::IDENTITY);
             runtime.world.insert_resource(WorldRules::of(&world.avatar));
+            runtime.world.spawn_batch(Station::all(&world.avatar));
         }
         runtime.add_player();
         runtime.world.resource_mut::<Comfort>().vignette = cfg.vignette;
@@ -361,7 +360,6 @@ impl Viewer {
         runtime.add_eyes();
         runtime.add_menu();
         runtime.world.resource_mut::<ExpressionMenu>().load_fonts();
-        runtime.world.spawn_batch(cfg.stations.clone());
         if let Some(mirror) = cfg.mirror {
             runtime.world.insert_resource(mirror);
         }

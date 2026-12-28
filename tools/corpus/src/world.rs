@@ -2,13 +2,13 @@
 //!
 //! Metres, +Y up; a player at the origin facing +Z looks at the stairs (x -4 to -2), the walkable 30° ramp (x 0 to
 //! 2) and the too steep 60° ramp (x 2 to 4), which all end at the platform's front edge (z 6, 1 m high, to z 10).
-//! The wall stands at x 6 to 6.2, z 0 to 8, 2 m high. Behind the player a bench faces it, with one station (ADR 0114).
+//! The wall stands at x 6 to 6.2, z 0 to 8, 2 m high. Behind the player a bench faces it, with one station (ADRs 0114, 0271).
 
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::material::{AlphaMode, Material, MaterialModel, Pbr};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::mesh::{Mesh, Submesh};
-use civbb_format::world::{Rules, World};
+use civbb_format::world::{Rules, Station, World};
 use civbb_format::{Document, Role};
 
 use crate::{cross, normalize, sub};
@@ -23,8 +23,8 @@ pub const TREAD: f32 = 0.3;
 pub const FRONT: f32 = 6.0;
 /// Height of the bench's top.
 pub const BENCH: f32 = 0.45;
-/// The bench's station: where a seated avatar's origin goes, facing +Z, its hips over the bench.
-pub const SEAT: Vec3 = [0.0, 0.0, -3.25];
+/// The bench's station: the point on its top below a sitter's hips, facing +Z.
+pub const SEAT: Vec3 = [0.0, BENCH, -3.25];
 /// Where a player leaving the bench stands.
 pub const EXIT: Vec3 = [0.0, 0.0, -2.4];
 
@@ -137,15 +137,23 @@ pub fn world() -> Document {
     wall.cuboid([6.0, 0.0, 0.0], [6.2, 2.0, 8.0]);
     let mut bench = Part::default();
     bench.cuboid([-1.0, 0.0, -3.5], [1.0, BENCH, -3.05]);
+    let node = |name: &str, parent, translation| Node {
+        name: name.into(),
+        parent,
+        rest: Transform {
+            translation,
+            ..Transform::IDENTITY
+        },
+        active: true,
+    };
     Document {
         name: "Test world".into(),
         hierarchy: Hierarchy {
-            nodes: vec![Node {
-                name: "Test world".into(),
-                parent: None,
-                rest: Transform::IDENTITY,
-                active: true,
-            }],
+            nodes: vec![
+                node("Test world", None, [0.0; 3]),
+                node("Seat", Some(0), SEAT),
+                node("Exit", Some(0), EXIT),
+            ],
         },
         meshes: vec![
             ground.mesh("Ground", 0),
@@ -164,7 +172,15 @@ pub fn world() -> Document {
             pbr("Bench", [0.5, 0.33, 0.2]),
         ],
         role: Role::World(World {
-            rules: Rules { flight: true },
+            rules: Rules {
+                flight: true,
+                ..Rules::default()
+            },
+            stations: vec![Station {
+                seat: 1,
+                exit: 2,
+                seated: true,
+            }],
         }),
         ..Document::default()
     }

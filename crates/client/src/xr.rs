@@ -940,7 +940,6 @@ mod tests {
                 frames: Some(900),
                 warmup: 90,
                 world: Some(Package::new(civbb_corpus::world(), Vec::new())),
-                stations: Vec::new(),
                 mirror: None,
                 trackers: None,
                 walk: None,

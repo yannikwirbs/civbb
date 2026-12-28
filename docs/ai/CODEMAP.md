@@ -163,7 +163,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/start/screen.rs`: The start screen in front of the player: a resource with the state, the thread that asks the hub and the clipboard, and the
 - `src/start/work.rs`: What the start screen asks the hub, on a thread of its own as every call blocks, one after the other.
 - `src/start.rs`: The start screen (ADR 0229): signing in at a hub, opening an instance or entering an invite link, and leaving again. [`Start`] is
-- `src/station.rs`: Stations (design doc §7, ADR 0114): seats in the world that the player uses, sits in and leaves.
+- `src/station.rs`: Stations (design doc §7, ADRs 0114, 0271): seats in the world that the player uses, sits in and leaves.
 - `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
 - `src/toys/alone.rs`: The toy box without a node (ADRs 0222, 0225): one player's things, by the rules that a node has for its own, as far as they matter alone.
@@ -301,8 +301,9 @@ Internal deps: none
 - `src/validate/dynamics.rs`: Validation of what moves nodes after the animator: chains, colliders, contacts and constraints.
 - `src/validate/item.rs`: Validation of the item role, and the limits that are smaller for an item than for an avatar (ADR 0217).
 - `src/validate/limits.rs`: Tests of the caps on lists and the ranges of numbers (ADR 0179): one avatar per rule, each refused where it breaks it.
+- `src/validate/world.rs`: Validation of the world role: its stations and rules (ADR 0271).
 - `src/validate.rs`: Structural validation and hard caps for untrusted avatars and items. After [`validate`] passes, every index is in range.
-- `src/world.rs`: The world role: what a document that is a world says about it, its rules (ADR 0270).
+- `src/world.rs`: The world role: what a document that is a world says about it, its rules and stations (ADRs 0270, 0271).
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
 
 ## `crates/hub` (civbb-hub)
@@ -885,6 +886,7 @@ Internal deps: none
 - `docs/adr/0268-hair-looked-at-before-near-things.md`: 0268: Hair that is looked at comes before a thing that is only near
 - `docs/adr/0269-outdated-packages-take-no-room.md`: 0269: Outdated packages stay and take no room
 - `docs/adr/0270-worlds-carry-their-rules.md`: 0270: Worlds carry their rules in their document
+- `docs/adr/0271-worlds-carry-stations-and-eye-heights.md`: 0271: Worlds carry stations and eye-height limits
 - `docs/adr/0272-accents-under-the-light-and-emission-switches.md`: 0272: The clamped light colours rims, matcaps and outlines, and clips switch an emission on
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

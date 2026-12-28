@@ -437,7 +437,6 @@ fn place(kept: Option<&mut Kept>) -> Config {
         frames: None,
         warmup: 0,
         world: Some(Package::new(civbb_corpus::world(), Vec::new())),
-        stations: Vec::new(),
         mirror: None,
         trackers: None,
         walk: None,

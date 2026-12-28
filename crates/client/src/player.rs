@@ -17,6 +17,7 @@ use crate::extract::Camera;
 use crate::frame::Shows;
 use crate::gamepad::Turning;
 use crate::island::Island;
+use crate::net::remote::RemotePlayer;
 use crate::station::{self, REACH, Station};
 
 /// Walking speed forward and back in m/s, the legacy world default (ADR 0106).
@@ -93,6 +94,8 @@ pub struct WorldRules {
     pub flight: bool,
     /// How far voices carry (ADR 0165). Past the node's 25 m (ADR 0159) none arrive, whatever this says.
     pub voice: Falloff,
+    /// The eye heights in metres that visitors are held to, lowest and highest (ADR 0271).
+    pub eye_heights: Option<[f32; 2]>,
 }
 
 impl WorldRules {
@@ -100,6 +103,9 @@ impl WorldRules {
     pub fn of(document: &Document) -> Self {
         WorldRules {
             flight: document.world().is_some_and(|w| w.rules.flight),
+            eye_heights: (document.world())
+                .and_then(|w| w.rules.eye_height)
+                .map(|h| [h.min, h.max]),
             ..Self::default()
         }
     }
@@ -237,9 +243,10 @@ pub struct Player {
     pub posture: Posture,
     /// The camera mode.
     pub view: View,
-    /// The chosen eye height in metres; `None` is the avatar's own (ADR 0114).
+    /// The chosen eye height in metres; `None` is the avatar's own (ADR 0114). A world may hold `scale` to less or
+    /// more (ADR 0271).
     pub eye_height: Option<f32>,
-    /// The avatar's scale: the eye height over the avatar's own.
+    /// The avatar's scale: the eye height it is shown with over the avatar's own.
     pub scale: f32,
     /// The station sat in.
     pub station: Option<Station>,
@@ -297,19 +304,26 @@ impl Player {
     }
 
     /// Applies `factor` to the eye height, kept within [`EYE_MIN`] and [`EYE_MAX`], and sets the scale for an avatar
-    /// whose own eye height is `own` metres; without one (`own` not positive) the scale is 1.
-    pub fn rescale(&mut self, factor: Option<f32>, own: f32) {
+    /// whose own eye height is `own` metres; without one (`own` not positive) the scale is 1. The `world`'s eye
+    /// heights narrow that range and hold the avatar to it, also where nothing was chosen; where they leave nothing
+    /// of the range they don't count.
+    pub fn rescale(&mut self, factor: Option<f32>, own: f32, world: Option<[f32; 2]>) {
         if own <= 0.0 {
             self.scale = 1.0;
             return;
         }
+        let world = world
+            .map(|[low, high]| [low.max(EYE_MIN), high.min(EYE_MAX)])
+            .filter(|[low, high]| low <= high);
+        let held = |eye: f32| world.map_or(eye, |[low, high]| eye.clamp(low, high));
         if let Some(f) = factor {
-            self.eye_height = Some((self.eye_height.unwrap_or(own) * f).clamp(EYE_MIN, EYE_MAX));
+            let [low, high] = world.unwrap_or([EYE_MIN, EYE_MAX]);
+            self.eye_height = Some((held(self.eye_height.unwrap_or(own)) * f).clamp(low, high));
         }
-        self.scale = self.eye_height.map_or(1.0, |e| e / own);
+        self.scale = held(self.eye_height.unwrap_or(own)) / own;
     }
 
-    /// Sits in `station`: at its seat, facing its way, still.
+    /// Sits in `station`: at its seat, facing its way, still. [`player_system`] then fits the avatar to the seat.
     pub fn sit(&mut self, station: Station) {
         (self.pos, self.yaw, self.station) = (station.seat, station.yaw, Some(station));
         (self.vertical, self.velocity, self.turn, self.grounded) = (0.0, [0.0; 3], 0.0, true);
@@ -464,13 +478,13 @@ pub(crate) fn player_system(
     mut camera: ResMut<Camera>,
     (world, rules): (Res<WorldMesh>, Res<WorldRules>),
     stations: Query<&Station>,
-    mut islands: Query<(&mut Island, &Shows)>,
+    mut islands: Query<(&mut Island, &Shows, Option<&RemotePlayer>)>,
 ) {
     let viewpoint = (player.island.and_then(|e| islands.get(e).ok()))
-        .and_then(|(_, shows)| shows.0.avatar.avatar().map(|a| a.viewpoint))
+        .and_then(|(_, shows, _)| shows.0.avatar.avatar().map(|a| a.viewpoint))
         .unwrap_or([0.0; 3]);
     let before = (player.eye_height, player.scale);
-    player.rescale(input.resize, viewpoint[1]);
+    player.rescale(input.resize, viewpoint[1], rules.eye_heights);
     if player.scale > before.1 {
         // Growing only where there is room; in a seat, where the player gets off.
         let at = player.station.map_or(player.pos, |s| s.exit);
@@ -482,14 +496,21 @@ pub(crate) fn player_system(
     }
     if input.interact
         && player.station.is_none()
-        && let Some(s) = station::nearest(stations, player.pos, REACH * player.scale)
+        && let Some(s) = {
+            // Nobody sits down on somebody (ADR 0271).
+            let free = stations.iter().filter(|s| {
+                let mut others = islands.iter().filter(|(.., remote)| remote.is_some());
+                !others.any(|(island, ..)| island.in_station() && s.taken_by(island.origin.pos))
+            });
+            station::nearest(free, player.pos, REACH * player.scale)
+        }
     {
         player.sit(s);
         input.interact = false;
     }
     // Floor poses only on avatars whose Action layer is the default one (ADR 0119).
     let entry = |island: &Island| island.model().controller().and_then(|c| c.state.find(POSE));
-    if (player.island.and_then(|e| islands.get(e).ok())).is_none_or(|(island, _)| entry(island).is_none()) {
+    if (player.island.and_then(|e| islands.get(e).ok())).is_none_or(|(island, ..)| entry(island).is_none()) {
         input.pose = false;
     }
     player.flying = rules.flight && (player.flying != input.fly);
@@ -501,9 +522,13 @@ pub(crate) fn player_system(
     (input.jump, input.look, input.crouch, input.prone) = (false, [0.0; 2], false, false);
     (input.resize, input.interact, input.pose, input.fly) = (None, false, false, false);
     input.step = [0.0; 3];
-    let Some((mut island, _)) = player.island.and_then(|e| islands.get_mut(e).ok()) else {
+    let Some((mut island, ..)) = player.island.and_then(|e| islands.get_mut(e).ok()) else {
         return;
     };
+    // Each frame: the size can change in the seat.
+    if let Some(s) = player.station {
+        player.pos = s.origin(island.model().sitting(), player.scale);
+    }
     for (p, v) in player.platform_values(&input, viewpoint[1]) {
         island.set_platform(p, v);
     }
@@ -803,7 +828,7 @@ mod tests {
         use Platform::*;
         let mut p = Player::default();
         // An avatar with its eyes at 1.5 m, doubled.
-        p.rescale(Some(2.0), 1.5);
+        p.rescale(Some(2.0), 1.5, None);
         assert_eq!((p.eye_height, p.scale), (Some(3.0), 2.0));
         let walk = Input {
             forward: 1.0,
@@ -833,14 +858,14 @@ mod tests {
         }
         assert!((top - 2.0 * JUMP * JUMP / (2.0 * GRAVITY)).abs() < 0.05, "{top}");
         // Chosen heights stay within the limits; another avatar keeps the eye height and takes its own scale.
-        p.rescale(Some(100.0), 1.5);
+        p.rescale(Some(100.0), 1.5, None);
         assert_eq!(p.eye_height, Some(EYE_MAX));
-        p.rescale(Some(1e-3), 1.5);
+        p.rescale(Some(1e-3), 1.5, None);
         assert_eq!(p.eye_height, Some(EYE_MIN));
-        p.rescale(None, 0.8);
+        p.rescale(None, 0.8, None);
         assert_eq!(p.scale, EYE_MIN / 0.8);
         // No avatar, no scale.
-        p.rescale(Some(2.0), 0.0);
+        p.rescale(Some(2.0), 0.0, None);
         assert_eq!(p.scale, 1.0);
     }
 

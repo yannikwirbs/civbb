@@ -1,6 +1,8 @@
-//! The world role: what a document that is a world says about it, its rules (ADR 0270).
+//! The world role: what a document that is a world says about it, its rules and stations (ADRs 0270, 0271).
 
 use serde::{Deserialize, Serialize};
+
+use crate::hierarchy::NodeIndex;
 
 /// The parts only a world has.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -9,6 +11,27 @@ pub struct World {
     /// What the world allows its visitors; a world that says nothing allows none of it.
     #[serde(default)]
     pub rules: Rules,
+    /// The seats that visitors use (ADR 0271).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stations: Vec<Station>,
+}
+
+/// A seat. Its nodes count as they are at rest.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Station {
+    /// A point on the seat's surface, below the sitter's hips; its +Z, on the ground, is where the sitter faces. Where
+    /// `seated` is false, the avatar's origin goes there.
+    pub seat: NodeIndex,
+    /// Where the player stands after leaving.
+    pub exit: NodeIndex,
+    /// The avatar sits; else it keeps its locomotion pose.
+    #[serde(default = "seated")]
+    pub seated: bool,
+}
+
+fn seated() -> bool {
+    true
 }
 
 /// A world's rules. Each is a field with a default, so that a later one reads from a world made before it.
@@ -18,6 +41,19 @@ pub struct Rules {
     /// Visitors may fly (ADR 0119).
     #[serde(default)]
     pub flight: bool,
+    /// The eye heights visitors are held to; `None` holds them to none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eye_height: Option<EyeHeights>,
+}
+
+/// A range of eye heights in metres.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EyeHeights {
+    /// The lowest.
+    pub min: f32,
+    /// The highest.
+    pub max: f32,
 }
 
 #[cfg(test)]
@@ -32,7 +68,22 @@ mod tests {
     fn sample() -> Document {
         let mut world = sample_avatar();
         world.role = Role::World(World {
-            rules: Rules { flight: true },
+            rules: Rules {
+                flight: true,
+                eye_height: Some(EyeHeights { min: 0.5, max: 2.0 }),
+            },
+            stations: vec![
+                Station {
+                    seat: 0,
+                    exit: 1,
+                    seated: true,
+                },
+                Station {
+                    seat: 1,
+                    exit: 0,
+                    seated: false,
+                },
+            ],
         });
         world
     }
@@ -72,7 +123,17 @@ mod tests {
             assert_eq!(read(bare).unwrap(), Role::World(World::default()));
         }
         assert!(!World::default().rules.flight);
+        assert!(World::default().rules.eye_height.is_none() && World::default().stations.is_empty());
         assert!(read(json!({"type": "world", "rules": {"flight": true, "noclip": true}})).is_err());
         assert!(read(json!({"type": "world", "gravity": 1})).is_err());
+        let station = |s| read(json!({"type": "world", "stations": [s]}));
+        let Ok(Role::World(world)) = station(json!({"seat": 1, "exit": 2})) else {
+            panic!("a station");
+        };
+        assert!(world.stations[0].seated, "a station seats unless it says otherwise");
+        assert!(station(json!({"seat": 1, "exit": 2, "locked": true})).is_err());
+        let heights = |h| read(json!({"type": "world", "rules": {"eye_height": h}}));
+        assert!(heights(json!({"min": 1.0, "max": 2.0})).is_ok());
+        assert!(heights(json!({"min": 1.0, "max": 2.0, "fixed": 1.0})).is_err());
     }
 }

@@ -96,6 +96,27 @@ pub fn proxy(name: &str) -> Option<Kind> {
     })
 }
 
+/// The hips' heights above the avatar's origin, in the avatar's own metres: what fits it to a seat (ADR 0271).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sitting {
+    /// In the built-in sit pose.
+    pub hips: f32,
+    /// At rest.
+    pub rest_hips: f32,
+}
+
+/// Of a validated humanoid with muscle frames; `None` otherwise.
+pub fn sitting(doc: &Document) -> Option<Sitting> {
+    let (hips, rest_hips) = Poser::new(doc)?.sitting();
+    // The poser leaves out the root's scale, which is about the root's own place.
+    let root = doc.hierarchy.nodes.first()?.rest;
+    let scaled = |y: f32| root.translation[1] + root.scale[0] * (y - root.translation[1]);
+    Some(Sitting {
+        hips: scaled(hips),
+        rest_hips: scaled(rest_hips),
+    })
+}
+
 /// Merges the built-in defaults into a validated humanoid avatar with muscle frames: fills empty proxy clips it
 /// covers, adds a Base layer, a Gesture layer per hand and an Action layer to each of those groups that has none,
 /// with the platform entries they read. Returns whether it changed anything; other avatars stay as they are.
