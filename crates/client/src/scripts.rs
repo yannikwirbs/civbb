@@ -60,6 +60,10 @@ pub struct Scripts {
     logged: usize,
     /// Why they do not run, and the short words for it.
     trouble: Option<(&'static str, String)>,
+    /// Per node of the world whether the scripts have ever changed it.
+    seen: Vec<bool>,
+    /// Those changed for the first time, until [`Scripts::moved`] takes them.
+    fresh: Vec<u32>,
 }
 
 /// Unity's left-handed axes from ours and back, as the exporter mirrors x: signs only, so values return bit for bit.
@@ -153,6 +157,8 @@ impl Scripts {
             since_load: 0.0,
             logged: 0,
             trouble: None,
+            seen: vec![false; world.hierarchy.nodes.len()],
+            fresh: Vec::new(),
         };
         if let Err(e) = spawned {
             scripts.fail("scripts not loaded", &e.to_string());
@@ -163,6 +169,11 @@ impl Scripts {
     /// The module is loaded.
     pub fn ready(&self) -> bool {
         self.ready
+    }
+
+    /// The world's island, and the nodes the scripts have changed for the first time since the last call.
+    pub(crate) fn moved(&mut self) -> (Entity, Vec<u32>) {
+        (self.island, std::mem::take(&mut self.fresh))
     }
 
     /// Why the scripts do not run, once they do not.
@@ -215,6 +226,11 @@ impl Scripts {
                 if let Some(mut island) = island {
                     for (node, local, active) in changed {
                         island.set_node(node, mirrored(local), active);
+                        if let Some(seen) = self.seen.get_mut(node as usize)
+                            && !std::mem::replace(seen, true)
+                        {
+                            self.fresh.push(node);
+                        }
                     }
                 }
                 self.print(log);

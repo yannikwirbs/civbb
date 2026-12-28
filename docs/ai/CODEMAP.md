@@ -103,6 +103,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/body.rs`: Where things are worn on an avatar (ADR 0225): for each part of its body a point, axes and a width, measured once on the avatar
 - `src/cache.rs`: Files kept on disk up to a size, such as the packages from the hub (ADR 0221): the least recently seen goes first, never one in
 - `src/comfort.rs`: The comfort vignette (design doc §18, ADR 0131): how far it closes, from the artificial motion of what carries the
+- `src/controller/moving.rs`: The world's meshes that scripts move or hide: collision is where their nodes are drawn (ADR 0285).
 - `src/controller.rs`: The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 - `src/controls.rs`: What the player presses, as a world's scripts ask for it: Unity's key numbers, button and axis names (ADR 0283).
 - `src/cull.rs`: Frustum culling of mesh instances before skinning (design doc §6, ADR 0077): conservative world bounds from
@@ -930,6 +931,7 @@ Internal deps: none
 - `docs/adr/0282-text-in-world-scripts.md`: 0282. Text in world scripts
 - `docs/adr/0283-scripts-get-the-players-keys.md`: 0283: World scripts get the player's keys, buttons and axes
 - `docs/adr/0284-worlds-from-plain-models.md`: 0284: Worlds from plain models
+- `docs/adr/0285-collision-follows-scripts.md`: 0285: Collision follows what a world's scripts move and hide
 - `docs/adr/0286-foreach-switch-and-null-operators-in-world-scripts.md`: 0286. foreach, switch and the null operators in world scripts
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

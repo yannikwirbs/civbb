@@ -350,13 +350,13 @@ fn growing_stops_under_a_ceiling_but_not_at_a_wall() {
     use civbb_client::controller::{HEIGHT, RADIUS, WorldMesh};
     let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
     let mut room = WorldMesh::plane();
-    let [a, b] = [room.triangles[0], room.triangles[1]];
+    let [a, b] = [room.triangles()[0], room.triangles()[1]];
     let high = |[x, _, z]: [f32; 3]| [x, 2.5, z];
-    room.triangles.extend([a.map(high), b.map(high)]);
+    room.add([a.map(high), b.map(high)]);
     let mut walled = WorldMesh::plane();
     // The plane turned upright: a wall along z at x 0.
     let upright = |[x, _, z]: [f32; 3]| [0.0, x, z];
-    walled.triangles.extend([a.map(upright), b.map(upright)]);
+    walled.add([a.map(upright), b.map(upright)]);
     for (world, seated, most) in [(room.clone(), false, 2.5), (room, true, 2.5), (walled, false, 100.0)] {
         let mut runtime = Runtime::default();
         runtime.world.insert_resource(world);
@@ -505,9 +505,9 @@ fn a_worlds_eye_heights_hold_the_avatars_size() {
     ));
     // Where there is no room to grow, the player stays as it was.
     let mut low = WorldMesh::plane();
-    let [a, b] = [low.triangles[0], low.triangles[1]];
+    let [a, b] = [low.triangles()[0], low.triangles()[1]];
     let ceiling = |[x, _, z]: [f32; 3]| [x, 2.0, z];
-    low.triangles.extend([a.map(ceiling), b.map(ceiling)]);
+    low.add([a.map(ceiling), b.map(ceiling)]);
     let mut runtime = limited(limits, None, low);
     for _ in 0..10 {
         runtime.step(DT);

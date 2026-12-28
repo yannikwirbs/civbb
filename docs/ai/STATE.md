@@ -680,7 +680,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   world's document, ADR 0270; off inside a hub's instance; the server check #159); `Body::fly` slides along the view direction without gravity,
   never grounded. Radial menu page for both: ADR 0121 (see the expression menu).
 - Character controller (#144, ADR 0110; Jolt deferred to Phase 2 world content): `controller.rs`, `WorldMesh`
-  (static world triangles, brute force; `plane()` is `add_player`'s default, `from_document` takes rigid meshes)
+  (world triangles, brute force; `plane()` is `add_player`'s default, `from_document` takes rigid meshes, `add` more;
+  `controller/moving.rs`, ADR 0285: meshes a script moves or hides collide where drawn, nobody is carried sideways)
   and `Body::step` (vertical capsule r 0.25, `Body::height` by `Posture::height` 1.6/1.0/0.5 (ADR 0118: getting up
   only where `WorldMesh::fits`); overlap resolution in substeps of r/2; walkable ≤ 45° pushes
   straight up; an edge or corner contact below the feet's sphere and within the 0.3 m step of the frame's starting
@@ -1009,8 +1010,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 - In the client (ADR 0281): `client/src/scripts.rs`, resource `Scripts`, one thread per world, added by `Runtime::add_world`
   in `Step::Scripts`; `Package::scripted` with a `Module`; `Island::set_node`. The test world with a turntable is
   `civbb_corpus::scripted()` (module `tools/corpus/src/turntable/`, command at `TURNTABLE`). Input (ADR 0283):
-  `client/src/controls.rs`, resource `Controls`, Unity's key numbers, button and axis names. Not there: input events,
-  moving collision, sync, an exporter.
+  `client/src/controls.rs`, resource `Controls`, Unity's key numbers, button and axis names. Collision follows
+  what they move and hide (ADR 0285, `collision_system`). Not there: input events, sync, an exporter.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
 

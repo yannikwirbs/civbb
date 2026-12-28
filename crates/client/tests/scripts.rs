@@ -2,11 +2,12 @@
 
 use std::time::{Duration, Instant};
 
+use civbb_client::controller::RADIUS;
 use civbb_client::controls::Controls;
 use civbb_client::frame::Runtime;
 use civbb_client::menu::ExpressionMenu;
 use civbb_client::package::{Handle, Module, Package};
-use civbb_client::player::Input;
+use civbb_client::player::{Input, Player};
 use civbb_client::scripts::{Scripts, test_world};
 use civbb_client::vr::HeadsetPoses;
 use civbb_core::math::{rotate, transform_point};
@@ -250,7 +251,7 @@ fn a_script_that_never_ends_holds_no_frame_up() {
 
 /// How far the player is from the origin.
 fn walked(runtime: &Runtime) -> f32 {
-    let [x, _, z] = runtime.world.resource::<civbb_client::player::Player>().pos;
+    let [x, _, z] = runtime.world.resource::<Player>().pos;
     x.hypot(z)
 }
 
@@ -425,4 +426,119 @@ fn a_controllers_trigger_is_fire1() {
     cover(&mut runtime, false);
     trigger(&mut runtime, 1.0);
     assert_eq!(counts(&runtime), [1.0, 1.0]);
+}
+
+/// The corpus world's ground, and the quad `corners` on the last of a chain of nodes under its root, moved by `wasm`.
+fn world_with_quad(nodes: &[Vec3], corners: [Vec3; 4], wasm: Vec<u8>) -> Runtime {
+    let mut document = civbb_corpus::world();
+    let mut all = vec![document.hierarchy.nodes[0].clone()];
+    all.extend(nodes.iter().zip(0..).map(|(&at, parent)| node(at, parent)));
+    document.hierarchy = Hierarchy { nodes: all };
+    document.meshes.truncate(1);
+    let mut quad = document.meshes[0].clone();
+    quad.node = nodes.len() as u32;
+    quad.positions = corners.to_vec();
+    document.meshes.push(quad);
+    document.role = Role::World(World::default());
+    let mut runtime = runtime(&scripted(document, wasm, Limits::default()));
+    until(&mut runtime, DT, |r| scripts(r).ready());
+    runtime
+}
+
+/// A wall across the way, 1.5 m ahead, on a node below the one a script has as handle 2.
+fn walled(import_: &str, body: &str) -> Runtime {
+    let wasm = module(&["key", import_], &format!(r#"(func (export "update") {body})"#));
+    let corners = [[-1.0, 0.0, 0.0], [-1.0, 3.0, 0.0], [1.0, 3.0, 0.0], [1.0, 0.0, 0.0]];
+    world_with_quad(&[[0.0; 3], [0.0, 0.0, 1.5]], corners, wasm)
+}
+
+/// A floor on a node below the one a script has as handle 2, `height` up.
+fn floored(height: f32, imports: &[&str], body: &str) -> Runtime {
+    let wasm = module(imports, body);
+    let corners = [[-2.0, 0.0, -2.0], [-2.0, 0.0, 2.0], [2.0, 0.0, 2.0], [2.0, 0.0, -2.0]];
+    world_with_quad(&[[0.0; 3], [0.0, height, 0.0]], corners, wasm)
+}
+
+/// Hides handle 2 while the E key is held.
+const HIDE: &str = r#"(call $set_active (i32.const 2)
+    (i32.eqz (i32.and (call $key (i32.const 101)) (i32.const 1))))"#;
+
+fn player(runtime: &Runtime) -> Player {
+    *runtime.world.resource::<Player>()
+}
+
+/// Walks forward for 3 s from the origin.
+fn walk_on(runtime: &mut Runtime) -> f32 {
+    runtime.world.resource_mut::<Player>().pos = [0.0; 3];
+    runtime.world.resource_mut::<Input>().forward = 1.0;
+    for _ in 0..30 {
+        runtime.step(DT);
+    }
+    runtime.world.resource_mut::<Input>().forward = 0.0;
+    player(runtime).pos[2]
+}
+
+/// How far the player gets held by the wall.
+const HELD: f32 = 1.5 - RADIUS;
+
+#[test]
+fn a_player_walks_through_a_door_that_a_script_opens() {
+    let open = r#"(if (i32.and (call $key (i32.const 101)) (i32.const 1)) (then
+        (call $set_local_position (i32.const 2) (f32.const 5) (f32.const 0) (f32.const 0))))"#;
+    let mut runtime = walled("set_local_position", open);
+    let z = walk_on(&mut runtime);
+    assert!((z - HELD).abs() < 1e-2, "{z}");
+    press(&mut runtime, 101, true);
+    until(&mut runtime, DT, |r| point(r, 2, [0.0; 3])[0].abs() > 4.0);
+    let z = walk_on(&mut runtime);
+    assert!(z > 2.5, "{z}");
+}
+
+#[test]
+fn a_hidden_floor_is_fallen_through() {
+    let body = format!(r#"(func (export "update") {HIDE})"#);
+    let mut runtime = floored(1.0, &["key", "set_active"], &body);
+    runtime.world.resource_mut::<Player>().pos = [0.0, 1.0, 0.0];
+    settle(&mut runtime);
+    assert!((player(&runtime).pos[1] - 1.0).abs() < 1e-3, "{:?}", player(&runtime));
+    press(&mut runtime, 101, true);
+    until(&mut runtime, DT, |r| player(r).pos[1].abs() < 1e-3);
+}
+
+#[test]
+fn a_node_shown_again_blocks_again() {
+    let mut runtime = walled("set_active", HIDE);
+    press(&mut runtime, 101, true);
+    until(&mut runtime, DT, |r| !r.islands()[0].active()[2]);
+    let z = walk_on(&mut runtime);
+    assert!(z > 2.5, "{z}");
+    press(&mut runtime, 101, false);
+    until(&mut runtime, DT, |r| r.islands()[0].active()[2]);
+    let z = walk_on(&mut runtime);
+    assert!((z - HELD).abs() < 1e-2, "{z}");
+}
+
+#[test]
+fn a_lift_carries_the_player_up_and_down() {
+    // 1 m/s up to 1.5 m and down again. A frame that waited long counts as 0.1 s, under the step a player is let down.
+    let body = r#"(global $t (mut f32) (f32.const 0))
+        (func (export "update")
+          (global.set $t (f32.add (global.get $t) (f32.min (call $time_delta) (f32.const 0.1))))
+          (call $set_local_position (i32.const 2) (f32.const 0)
+            (f32.max (f32.const 0) (f32.min (global.get $t) (f32.sub (f32.const 3) (global.get $t))))
+            (f32.const 0)))"#;
+    let mut runtime = floored(0.0, &["time_delta", "set_local_position"], body);
+    let height = |r: &Runtime| point(r, 2, [0.0; 3])[1];
+    let (start, mut top) = (Instant::now(), 0.0f32);
+    while top < 1.4 || height(&runtime) > 0.0 {
+        assert!(start.elapsed() < Duration::from_secs(20), "not in time: {top}");
+        // The player moves before the island does: on what it showed last.
+        let floor = height(&runtime);
+        runtime.step(1.0 / 60.0);
+        let p = player(&runtime);
+        assert!(p.grounded && (p.pos[1] - floor).abs() < 0.02, "{floor}: {p:?}");
+        top = top.max(floor);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(top <= 1.5 + 1e-3, "{top}");
 }

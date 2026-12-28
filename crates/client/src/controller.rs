@@ -1,10 +1,18 @@
 //! The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 //! jumps, walkable slopes, steps and sliding along walls; Jolt's `CharacterVirtual` takes its place with Jolt.
 
+mod moving;
+
+use std::ops::Range;
+
 use bevy_ecs::prelude::*;
 use civbb_core::math::{Pose, add, cross, dot, length, scale, sub, transform_point, world_matrices};
 use civbb_format::Document;
 use civbb_format::math::Vec3;
+
+use moving::{Moving, around};
+
+pub(crate) use moving::collision_system;
 
 /// The capsule's radius in metres.
 pub const RADIUS: f32 = 0.25;
@@ -25,11 +33,22 @@ const PASSES: usize = 4;
 /// Most substeps per move.
 const MAX_SUBSTEPS: f32 = 64.0;
 
-/// The world's static triangles.
+/// The world's triangles: those that stand still, and the meshes that scripts move (ADR 0285).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct WorldMesh {
-    /// Triangles in world space.
-    pub triangles: Vec<[Vec3; 3]>,
+    /// Triangles in world space, one run after another.
+    triangles: Vec<[Vec3; 3]>,
+    /// The runs that stand still.
+    still: Vec<Run>,
+    moving: Vec<Moving>,
+}
+
+/// One run of [`WorldMesh`]'s triangles.
+#[derive(Clone, Debug, PartialEq)]
+struct Run {
+    /// The mesh of the world's document it is, if it is one.
+    mesh: Option<usize>,
+    triangles: Range<usize>,
 }
 
 impl WorldMesh {
@@ -41,9 +60,9 @@ impl WorldMesh {
             [500.0, 0.0, 500.0],
             [500.0, 0.0, -500.0],
         );
-        Self {
-            triangles: vec![[a, b, c], [a, c, d]],
-        }
+        let mut plane = Self::default();
+        plane.add([[a, b, c], [a, c, d]]);
+        plane
     }
 
     /// The triangles of `document`'s rigid meshes, placed at `origin` by its rest pose; skinned meshes are left out.
@@ -52,21 +71,42 @@ impl WorldMesh {
         let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
         let rest: Vec<_> = nodes.iter().map(|n| n.rest).collect();
         let world = world_matrices(&parents, origin, &rest);
-        let mut triangles = Vec::new();
-        for m in document.meshes.iter().filter(|m| m.skin.is_none()) {
+        let mut mesh = Self::default();
+        for (k, m) in document.meshes.iter().enumerate().filter(|(_, m)| m.skin.is_none()) {
             let place = &world[m.node as usize];
-            for t in m.indices.as_chunks::<3>().0 {
-                triangles.push(t.map(|i| transform_point(place, m.positions[i as usize])));
-            }
+            let triangles = m.indices.as_chunks::<3>().0.iter();
+            mesh.run(
+                Some(k),
+                triangles.map(|t| t.map(|i| transform_point(place, m.positions[i as usize]))),
+            );
         }
-        Self { triangles }
+        mesh
+    }
+
+    /// Adds `triangles`, in world space, which stand still.
+    pub fn add(&mut self, triangles: impl IntoIterator<Item = [Vec3; 3]>) {
+        self.run(None, triangles);
+    }
+
+    fn run(&mut self, mesh: Option<usize>, triangles: impl IntoIterator<Item = [Vec3; 3]>) {
+        let start = self.triangles.len();
+        self.triangles.extend(triangles);
+        let triangles = start..self.triangles.len();
+        self.still.push(Run { mesh, triangles });
+    }
+
+    /// The triangles as they were added: a mesh that moves since is here where it was.
+    pub fn triangles(&self) -> &[[Vec3; 3]] {
+        &self.triangles
     }
 
     /// How far from `from` along the unit vector `along` the first triangle is, seen from either side, up to `max` metres.
     pub fn ray(&self, from: Vec3, along: Vec3, max: f32) -> Option<f32> {
-        let hits = self.triangles.iter().filter_map(|[a, b, c]| {
+        let end = add(from, scale(along, max));
+        let near = self.near(widened(around([from, end]), SKIN));
+        let hits = self.solid(&near).filter_map(|[a, b, c]| {
             // Moller and Trumbore's: where the ray meets the plane, in the triangle's own coordinates.
-            let (ab, ac, to) = (sub(*b, *a), sub(*c, *a), sub(from, *a));
+            let (ab, ac, to) = (sub(b, a), sub(c, a), sub(from, a));
             let p = cross(along, ac);
             let det = dot(ab, p);
             if det.abs() < 1e-9 {
@@ -89,11 +129,20 @@ impl WorldMesh {
         let n = (length(delta) / (radius * 0.5)).ceil().clamp(1.0, MAX_SUBSTEPS);
         let step = scale(delta, 1.0 / n);
         let mut touch = Touch::default();
+        // Over the whole move, and a radius more for what it may be pushed.
+        let over = around([
+            pos,
+            add(pos, delta),
+            add(pos, [0.0, height, 0.0]),
+            add(add(pos, delta), [0.0, height, 0.0]),
+        ]);
+        let near = self.near(widened(over, 2.0 * radius + SKIN));
         for _ in 0..n as usize {
             pos = add(pos, step);
             for _ in 0..PASSES {
                 let mut pushed = false;
-                for t in &self.triangles {
+                for t in self.solid(&near) {
+                    let t = &t;
                     let (a, b) = (
                         [pos[0], pos[1] + radius, pos[2]],
                         [pos[0], pos[1] + height - radius, pos[2]],
@@ -157,9 +206,14 @@ impl WorldMesh {
         (near && self.fits(grown, height, to)).then_some(grown)
     }
 
-    /// The height of the lowest triangle, or of the origin if that is lower.
+    /// The height of the lowest triangle, where it was or where it has moved to, or of the origin if that is lower.
     pub fn lowest(&self) -> f32 {
-        self.triangles.iter().flatten().fold(0.0, |y, corner| y.min(corner[1]))
+        let added = self
+            .triangles
+            .iter()
+            .flatten()
+            .fold(0.0, |y: f32, corner| y.min(corner[1]));
+        added.min(self.lowest_moving())
     }
 
     /// Whether a capsule `height` high standing at `pos`, `size` times its height and [`RADIUS`], overlaps no
@@ -170,11 +224,17 @@ impl WorldMesh {
             [pos[0], pos[1] + radius, pos[2]],
             [pos[0], pos[1] + height * size - radius, pos[2]],
         );
-        self.triangles.iter().all(|t| {
-            let (on_axis, on_t) = closest_segment_triangle(a, b, t);
+        let near = self.near(widened(around([a, b]), radius));
+        self.solid(&near).all(|t| {
+            let (on_axis, on_t) = closest_segment_triangle(a, b, &t);
             length(sub(on_axis, on_t)) >= radius - SKIN
         })
     }
+}
+
+/// `bounds` grown by `by` on every side.
+fn widened([lo, hi]: moving::Bounds, by: f32) -> moving::Bounds {
+    [lo.map(|v| v - by), hi.map(|v| v + by)]
 }
 
 /// What a move touched.
@@ -423,7 +483,7 @@ mod tests {
     fn step_world(height: f32) -> WorldMesh {
         let mut w = WorldMesh::plane();
         let (y, x) = (height, 1.0);
-        w.triangles.extend([
+        w.add([
             [[-x, y, 1.0], [-x, y, 3.0], [x, y, 3.0]],
             [[-x, y, 1.0], [x, y, 3.0], [x, y, 1.0]],
             [[-x, 0.0, 1.0], [-x, y, 1.0], [x, y, 1.0]],

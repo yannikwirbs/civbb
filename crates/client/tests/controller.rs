@@ -5,7 +5,7 @@
 use civbb_client::controller::{Body, HEIGHT, RADIUS, WorldMesh};
 use civbb_core::math::Pose;
 use civbb_corpus::world::{FRONT, PLATFORM, STEP};
-use civbb_format::math::Vec3;
+use civbb_format::math::{Transform, Vec3};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -40,7 +40,7 @@ fn stretched_parts_are_walked_on_where_they_are_drawn() {
     let flat = WorldMesh::from_document(&document, Pose::IDENTITY);
     document.hierarchy.nodes[0].rest.scale = [1.0, 3.0, 0.5];
     let stretched = WorldMesh::from_document(&document, Pose::IDENTITY);
-    for (a, b) in flat.triangles.iter().zip(&stretched.triangles) {
+    for (a, b) in flat.triangles().iter().zip(stretched.triangles()) {
         assert_eq!(a.map(|[x, y, z]| [x, 3.0 * y, 0.5 * z]), *b);
     }
 }
@@ -142,7 +142,7 @@ fn prone_crawls_under_a_low_overhang_and_stands_up_only_past_it() {
     // The plane and a slab over x -1..1, z 1..3: its underside 0.8 m up, its front face up to 1.2 m.
     let mut w = WorldMesh::plane();
     let (x, low, high) = (1.0, 0.8, 1.2);
-    w.triangles.extend([
+    w.add([
         [[-x, low, 1.0], [x, low, 3.0], [-x, low, 3.0]],
         [[-x, low, 1.0], [x, low, 1.0], [x, low, 3.0]],
         [[-x, low, 1.0], [-x, high, 1.0], [x, high, 1.0]],
@@ -209,4 +209,25 @@ fn prone_crawls_under_a_low_overhang_and_stands_up_only_past_it() {
         &w,
     );
     assert_eq!(p.posture, Posture::Standing);
+}
+
+#[test]
+fn a_ray_hits_a_moved_mesh_where_it_is() {
+    let mut document = civbb_corpus::world();
+    let node = document.hierarchy.nodes.len() as u32;
+    let mut own = document.hierarchy.nodes[1].clone();
+    own.rest = Transform::IDENTITY;
+    document.hierarchy.nodes.push(own);
+    // The wall, from x 6 to 6.2, on a node of its own.
+    document.meshes[4].node = node;
+    let mut w = WorldMesh::from_document(&document, Pose::IDENTITY);
+    let ray = |w: &WorldMesh, x| w.ray([x, 1.5, 4.0], [1.0, 0.0, 0.0], 5.0);
+    assert_eq!(ray(&w, 5.0), Some(1.0));
+    let aside = Pose {
+        pos: [-2.0, 0.0, 0.0],
+        ..Pose::IDENTITY
+    };
+    w.follow(&document, &[node], |_| (aside.matrix(), true));
+    assert_eq!(ray(&w, 5.0), None);
+    assert_eq!(ray(&w, 3.0), Some(1.0));
 }

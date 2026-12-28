@@ -189,7 +189,7 @@ fn the_head_walks_into_a_wall_and_stops_with_the_view_on_the_capsule() {
     // A wall across +Z, 1 m ahead of the avatar.
     let mut world = WorldMesh::plane();
     let (a, b, c, d) = ([-5.0, 0.0, 1.0], [5.0, 0.0, 1.0], [5.0, 3.0, 1.0], [-5.0, 3.0, 1.0]);
-    world.triangles.extend([[a, b, c], [a, c, d]]);
+    world.add([[a, b, c], [a, c, d]]);
     let (mut runtime, _) = vr_player(world, Vr::default());
     // The user walks 2 m forward in the room (-Z in the play space), 1 cm a frame.
     let mut poses = standing();

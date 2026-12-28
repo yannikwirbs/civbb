@@ -14,7 +14,7 @@ use civbb_dynamics::contact::{self, Participant};
 
 use crate::affinity;
 use crate::comfort::{Comfort, comfort_system};
-use crate::controller::WorldMesh;
+use crate::controller::{WorldMesh, collision_system};
 use crate::controls::Controls;
 use crate::effects::Effects;
 use crate::extract::{Camera, Snapshot, extract_system};
@@ -450,6 +450,9 @@ impl Runtime {
         if let Some(module) = &world.scripts {
             (self.world).insert_resource(Scripts::new(island, &world.avatar, module));
             self.schedule.add_systems(scripts_system.in_set(Step::Scripts));
+            // What they move collides where it is (ADR 0285), for all that moves the player.
+            let system = collision_system.before(return_system);
+            self.schedule.add_systems(system.in_set(Step::PosesIn));
         }
         island
     }
