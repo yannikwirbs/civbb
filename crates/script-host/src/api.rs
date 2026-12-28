@@ -367,6 +367,22 @@ imports! {
         let i = object(&c, "component", h)?;
         Ok(if components(&c).has(i as u32, kinds as u32) { h } else { 0 })
     }
+    fn asset_kind(c, h: i32) -> (i32) {
+        if h == 0 {
+            return Ok(0);
+        }
+        let index = (h as u32).checked_sub(ASSET + 1);
+        let Some(kind) = index.and_then(|i| components(&c).asset(i)) else {
+            return fault(format!("asset_kind: handle {h} names no asset"));
+        };
+        // the numbers are part of the interface
+        Ok(match kind {
+            AssetKind::Material => 1,
+            AssetKind::Mesh => 2,
+            AssetKind::Texture => 3,
+            AssetKind::Clip => 4,
+        })
+    }
     fn get_number(c, h: i32, p: i32) -> (f32) {
         let (i, property, Type::Number(default)) = property(&c, "get_number", h, p)? else {
             return fault(format!("get_number: property {p} is no number"));

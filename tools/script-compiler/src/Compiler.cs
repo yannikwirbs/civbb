@@ -131,6 +131,24 @@ public sealed partial class Compiler
     internal int KindMask(ITypeSymbol t) => LayerOf(t) != Layer.Extern ? 0 : t.GetAttributes()
         .FirstOrDefault(a => a.AttributeClass.Name == "KindsAttribute")?.ConstructorArguments[0].Value as int? ?? 0;
 
+    // The number asset_kind gives an asset of type t, or 0 for a type that is no kind of asset.
+    internal static int AssetNumber(ITypeSymbol t)
+    {
+        for (var b = t; b != null; b = b.BaseType)
+            switch (b.ToDisplayString())
+            {
+                case "UnityEngine.Material": return 1;
+                case "UnityEngine.Mesh": return 2;
+                case "UnityEngine.Texture": return 3;
+                case "UnityEngine.AudioClip": return 4;
+            }
+        return 0;
+    }
+
+    // Whether an engine object's handle says enough to tell if it is a t.
+    internal bool IsTestable(ITypeSymbol t) => KindMask(t) != 0 || AssetNumber(t) != 0
+        || t.ToDisplayString() is "UnityEngine.GameObject" or "UnityEngine.Transform" or "UnityEngine.Component";
+
     internal static bool IsTransform(ITypeSymbol t) => t.ToDisplayString() == "UnityEngine.Transform";
 
     // `parameter`: the full name of the one parameter's type, or null for none.

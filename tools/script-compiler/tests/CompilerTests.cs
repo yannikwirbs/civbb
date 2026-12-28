@@ -80,6 +80,65 @@ public class CompilerTests
         Assert.Equal(new[] { "A.cs:6: invalid cast" }, m.Scene.Logs);
     }
 
+    // Objects 2 (mesh renderer and filter), 3 (skinned) and 5 (audio source) of the test scene, and one asset of each kind.
+    const string EngineFields = "public Renderer plain, skin; public Component part; public UnityEngine.Object material, mesh, texture, clip, thing; public Renderer none;";
+    const string EngineWorld = "{\"scripts\":[{\"class\":\"A\",\"object\":1,\"fields\":{\"plain\":{\"object\":2},\"skin\":{\"object\":3},\"part\":{\"object\":5},"
+        + "\"material\":{\"asset\":1},\"mesh\":{\"asset\":2},\"texture\":{\"asset\":3},\"clip\":{\"asset\":4},\"thing\":{\"object\":2}}}]}";
+
+    static ModuleRun RunEngine(string code)
+    {
+        var o = Compile(Class(EngineFields + "\nvoid Start() {\n" + code + "\nDebug.Log(\"after\"); }"), EngineWorld);
+        Assert.True(o.Errors.Count == 0, string.Join("\n", o.Errors));
+        return new ModuleRun(o.Wasm);
+    }
+
+    [Theory]
+    [InlineData("var x = (SkinnedMeshRenderer)plain;")]
+    [InlineData("var x = (MeshRenderer)skin;")]
+    [InlineData("var x = (AudioSource)(Component)plain;")]
+    [InlineData("var x = (Mesh)material;")]
+    [InlineData("var x = (Renderer)material;")]
+    [InlineData("var x = (Transform)material;")]
+    [InlineData("var x = (GameObject)clip;")]
+    [InlineData("var x = (Material)thing;")]
+    [InlineData("var x = (Texture2D)thing;")]
+    [InlineData("var x = (AudioClip)texture;")]
+    [InlineData("foreach (Mesh x in new UnityEngine.Object[] { mesh, material }) { }")]
+    public void a_bad_cast_of_an_engine_type_says_where(string code)
+    {
+        using var m = RunEngine(code);
+        Assert.ThrowsAny<Wasmtime.WasmtimeException>(m.Start);
+        Assert.Equal(new[] { "A.cs:6: invalid cast" }, m.Scene.Logs);
+    }
+
+    [Fact]
+    public void a_good_cast_of_an_engine_type_passes()
+    {
+        using var m = RunEngine("var a = (MeshRenderer)plain; var b = (SkinnedMeshRenderer)skin; var c = (AudioSource)part; var d = (Renderer)(UnityEngine.Object)plain; "
+            + "var e = (Material)material; var f = (Mesh)mesh; var g = (Texture)texture; var h = (Texture2D)g; var i = (AudioClip)clip; "
+            + "var j = (GameObject)thing; var k = (Transform)thing; var l = (Component)thing; "
+            + "Debug.Log((SkinnedMeshRenderer)none == null); Debug.Log((Material)(UnityEngine.Object)none == null); Debug.Log((Transform)(UnityEngine.Object)none == null); "
+            + "UnityEngine.Object up = a; up = h; Component u = b; Debug.Log(a != null && f != null && h != null && i != null && k != null);");
+        m.Start();
+        Assert.Equal(new[] { "True", "True", "True", "True", "after" }, m.Scene.Logs);
+    }
+
+    [Fact]
+    public void as_and_is_tell_engine_types_apart()
+    {
+        using var m = RunEngine("Debug.Log(plain is MeshRenderer); Debug.Log(plain is SkinnedMeshRenderer); Debug.Log(plain is not SkinnedMeshRenderer);\n"
+            + "Debug.Log(plain as SkinnedMeshRenderer == null); Debug.Log(skin as SkinnedMeshRenderer == skin); Debug.Log(none is Renderer); Debug.Log(none is SkinnedMeshRenderer);\n"
+            + "Debug.Log(plain is Renderer); Debug.Log(skin is Component); Debug.Log(material is Material); Debug.Log(material is Mesh); Debug.Log(material is Component);\n"
+            + "Debug.Log(thing is Material); Debug.Log(thing is Transform); Debug.Log(texture is Texture2D);\n"
+            + "if (skin is SkinnedMeshRenderer s) Debug.Log(s == skin); Debug.Log(part is AudioSource x && x != null);\n"
+            + "foreach (var o in new UnityEngine.Object[] { null, plain, material, mesh, clip })\n"
+            + "switch (o) { case Material: Debug.Log(\"material\"); break; case Mesh q: Debug.Log(q == mesh); break; case MeshFilter: Debug.Log(\"filter\"); break; default: Debug.Log(\"other\"); break; }\n"
+            + "Debug.Log(material switch { AudioClip => 1, Texture => 2, Material => 3, _ => 4 } == 3);");
+        m.Start();
+        Assert.Equal(("True False True " + "True True False False " + "True True True False False " + "False True True " + "True True "
+            + "other filter material True other True after").Split(' '), m.Scene.Logs);
+    }
+
     [Fact]
     public void a_script_is_valid_while_it_is_not_null()
     {

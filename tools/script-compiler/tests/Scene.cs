@@ -11,6 +11,8 @@ public sealed partial class Scene
     readonly Dictionary<int, Node> nodes = new();
     // the kinds of ADR 0291 each object has
     static readonly Dictionary<int, int> Kinds = new() { [2] = 0b101, [3] = 0b10, [4] = 0b11111000, [5] = 0b1100000000, [6] = 0b10000000000 };
+    // the kind of each asset, as asset_kind numbers them: material, mesh, texture, clip
+    static readonly Dictionary<int, int> AssetKinds = new() { [0x40000001] = 1, [0x40000002] = 2, [0x40000003] = 3, [0x40000004] = 4 };
     // by (object or material, property or name), what has been written
     readonly Dictionary<(int, int), float> numbers = new();
     readonly Dictionary<(int, int), Vector3> vectors = new();
@@ -72,6 +74,7 @@ public sealed partial class Scene
         (int, int) Key() => ((int)a[0], (int)a[1]);
         switch (name)
         {
+            case "asset_kind": return One(AssetKinds.GetValueOrDefault((int)a[0]));
             case "name_id":
                 if (!names.TryGetValue((string)a[0], out var id)) names[(string)a[0]] = id = names.Count + 1;
                 return One(id);

@@ -27,7 +27,7 @@ sealed partial class Body
             case IInvocationOperation i: Invoke(i); break;
             case IInterpolatedStringOperation s: Interpolated(s); break;
             case IConversionOperation v: Conversion(v); break;
-            case IIsTypeOperation t: Expr(t.ValueOperand); ClassIs(t.TypeOperand); break;
+            case IIsTypeOperation t: Expr(t.ValueOperand); IsType(t.ValueOperand.Type, t.TypeOperand); break;
             case IIsPatternOperation p: Expr(p.Value); Match(p.Pattern, Stash(p.Value.Type)); break;
             case ISwitchExpressionOperation s: SwitchValue(s); break;
             case IBinaryOperation b: Binary(b); break;
@@ -145,8 +145,8 @@ sealed partial class Body
         Converted(v, from, to);
     }
 
-    // The value of type `from` on the stack becomes one of `to`: a number converted, a script checked on the way down,
-    // or a value boxed or taken out of its box.
+    // The value of type `from` on the stack becomes one of `to`: a number converted, a script or an engine object
+    // checked on the way down, or a value boxed or taken out of its box.
     void Converted(IOperation at, ITypeSymbol from, ITypeSymbol to)
     {
         bool fromObject = from.SpecialType == SpecialType.System_Object;
@@ -160,11 +160,11 @@ sealed partial class Body
             if (!Types.IsStruct(to) && !Types.IsStruct(from)) Numeric(from, to);
             else if (!SymbolEqualityComparer.Default.Equals(from, to)) throw Fail(at, "struct conversion");
         }
-        // down the hierarchy of scripts: null, or of the class
-        else if (c.IsScript(from) && c.IsScript(to) && !Compiler.IsA(from, to))
+        // down the hierarchy of scripts or of engine types: null, or of the class
+        else if ((c.IsScript(from) && c.IsScript(to) || Types.IsEngine(from) && Types.IsEngine(to)) && !Compiler.IsA(from, to))
         {
             int t = f.Local(V.I32);
-            f.Tee(t); ClassIs(to); f.Op(0x45);
+            f.Tee(t); IsType(from, to); f.Op(0x45);
             f.Get(t); f.I32(0); f.Op(0x47); f.Op(0x71);
             Open(0x04);
             Trap(at, "invalid cast");
@@ -223,6 +223,40 @@ sealed partial class Body
         f.Call(c.Runtime("Classes", "Is"));
     }
 
+    // The reference of type `from` on the stack becomes whether it is a `to`; null is none.
+    void IsType(ITypeSymbol from, ITypeSymbol to)
+    {
+        if (Types.IsEngine(from)) EngineIs(from, to);
+        else ClassIs(to);
+    }
+
+    // An engine object's handle says whether it is an asset's and of which kind, or which components its object has.
+    // GameObject, Transform and Component share it, so of those only "an object of the scene" can be told.
+    void EngineIs(ITypeSymbol from, ITypeSymbol to)
+    {
+        if (Compiler.IsA(from, to)) { f.I32(0); f.Op(0x47); return; }
+        int h = f.Local(V.I32);
+        f.Set(h);
+        int mask = c.KindMask(to), kind = Compiler.AssetNumber(to);
+        if (kind != 0)
+        {
+            f.Get(h); f.I32(Asset); f.Op(0x71);
+            Open(0x04, V.I32);
+            f.Get(h); f.Call(c.HostImport("AssetKind")); f.I32(kind); f.Op(0x46);
+        }
+        else
+        {
+            // neither null nor an asset: the host stops a module that asks for the components of either
+            f.Get(h); f.I32(1); f.Op(0x6B); f.I32(Asset - 1); f.Op(0x49);
+            if (mask == 0) return;
+            Open(0x04, V.I32);
+            f.Get(h); f.I32(mask); f.Call(c.HostImport("FindComponent")); f.I32(0); f.Op(0x47);
+        }
+        Else();
+        f.I32(0);
+        End();
+    }
+
     void TryCast(IConversionOperation v)
     {
         Expr(v.Operand);
@@ -230,7 +264,7 @@ sealed partial class Body
         if (Compiler.IsA(v.Operand.Type, v.Type)) return;
         int t = f.Local(V.I32);
         f.Tee(t); f.I32(0);
-        f.Get(t); ClassIs(v.Type);
+        f.Get(t); IsType(v.Operand.Type, v.Type);
         f.Op(0x1B);
     }
 

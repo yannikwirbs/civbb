@@ -77,9 +77,12 @@ public class A : UdonSharpBehaviour
         var c2 = `b ?? (Component)null; //! a script as UnityEngine.Component
         c = b is `B { n: 1 }; //! pattern
         f = f switch { `{ } => 1 }; //! pattern
-        c = `t is Transform; //! is of an engine type
-        t = `t as Transform; //! as of an engine type
         Component any = null;
+        UnityEngine.Object thing = any;
+        c = `thing is Shader; //! is of an engine type
+        Shader shader = `thing as Shader; //! as of an engine type
+        shader = `(Shader)thing; //! a cast of an engine type
+        foreach (`Shader each in new UnityEngine.Object[0]) { } //! a cast of an engine type
         b = `(B)any; //! a cast of an engine type
         `other.duo.x = 1; //! writing a part of a FieldChangeCallback field from outside
         `other.duo.x++; //! writing a part of a FieldChangeCallback field from outside

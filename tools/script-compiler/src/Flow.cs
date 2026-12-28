@@ -116,7 +116,7 @@ sealed partial class Body
                 Match(b.RightPattern, value);
                 f.Op((byte)(b.OperatorKind == BinaryOperatorKind.And ? 0x71 : 0x72));
                 break;
-            case ITypePatternOperation t: Gets(value); ClassIs(t.MatchedType); break;
+            case ITypePatternOperation t: Gets(value); IsType(p.InputType, t.MatchedType); break;
             case IDeclarationPatternOperation d:
                 var name = d.DeclaredSymbol as ILocalSymbol;
                 var into = name == null ? null : vars[name] = Temps(c.Types.Vals(name.Type));
@@ -124,7 +124,7 @@ sealed partial class Body
                 bool unbox = !d.MatchesNull && d.InputType.SpecialType == SpecialType.System_Object && d.MatchedType.IsValueType;
                 if (into != null && !unbox) { Gets(value); Sets(into); }
                 if (d.MatchesNull) { f.I32(1); break; } // `var x`
-                Gets(value); ClassIs(d.MatchedType);
+                Gets(value); IsType(d.InputType, d.MatchedType);
                 if (into == null || !unbox) break;
                 int fits = f.Local(V.I32);
                 f.Tee(fits);

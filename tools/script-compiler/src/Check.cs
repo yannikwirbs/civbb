@@ -262,16 +262,22 @@ sealed class Check
             .FirstOrDefault(t => t != null && Types.IsHandle(t));
     }
 
-    // Why `is` and `as` cannot tell whether a value of type `from` is a `to`, or null. Between scripts they can, and on an
-    // object by the class number, which an engine object has only of the static type it was boxed under.
+    // Why `is` and `as` cannot tell whether a value of type `from` is a `to`, or null. Between scripts they can, between
+    // engine types by the handle, and on an object by the class number, which an engine object has only of the static type
+    // it was boxed under.
     string Untestable(ITypeSymbol from, ITypeSymbol to)
     {
         if (c.IsScript(from) && c.IsScript(to)) return null;
+        if (Types.IsEngine(from) && Types.IsEngine(to) && !Unchecked(from, to)) return null;
         if (from.SpecialType != SpecialType.System_Object || Types.IsHandle(to)) return "an engine type";
         if (to is IArrayTypeSymbol { ElementType: { IsReferenceType: true, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) } })
             return to.ToDisplayString();
         return Bad(to) == null ? null : to.ToDisplayString();
     }
+
+    // A way down between engine types that the handle says nothing about, such as to Shader.
+    bool Unchecked(ITypeSymbol from, ITypeSymbol to) =>
+        Types.IsEngine(from) && Types.IsEngine(to) && !Compiler.IsA(from, to) && !c.IsTestable(to);
 
     // Arrays of references are one another's in .NET, but in an object[] an engine object would be a bare number.
     void ArrayAs(SyntaxNode at, ITypeSymbol from, ITypeSymbol to)
@@ -375,7 +381,8 @@ sealed class Check
         if (c.Model(s).GetForEachStatementInfo(s).ElementConversion.IsUserDefined) No(s.Type, "a conversion in foreach");
         else if (to.SpecialType == SpecialType.System_Object) { if (IsFlags(from)) No(s.Type, "boxing of a flags enum"); }
         else if (c.IsScript(from) && !c.IsScript(to)) No(s.Type, "a script as " + to.ToDisplayString());
-        else if (!c.IsScript(from) && c.IsScript(to) && from.SpecialType != SpecialType.System_Object) No(s.Type, "a cast of an engine type");
+        else if (!c.IsScript(from) && c.IsScript(to) && from.SpecialType != SpecialType.System_Object || Unchecked(from, to))
+            No(s.Type, "a cast of an engine type");
         else ArrayAs(s.Type, from, to);
     }
 
@@ -410,6 +417,7 @@ sealed class Check
         // nothing says what class an engine's number stands for
         if (from is { IsReferenceType: true, SpecialType: not SpecialType.System_Object } && !conv.IsImplicit && c.IsScript(v.Type)
             && !c.IsScript(from)) No(v.Syntax, "a cast of an engine type");
+        else if (!conv.IsImplicit && from != null && Unchecked(from, v.Type)) No(v.Syntax, "a cast of an engine type");
         if (!c.IsScript(from) || c.IsScript(v.Type)) return;
         // a script is an UnityEngine.Object only to be compared, and a Component to reach its members
         bool compared = v.Parent is IBinaryOperation { OperatorMethod.ContainingType.Name: "Object" }

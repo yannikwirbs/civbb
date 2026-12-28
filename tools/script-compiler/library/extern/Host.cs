@@ -66,6 +66,7 @@ namespace UnityEngine
         [Import("math_log10")] public static extern double Log10(double x);
         [Import("math_pow")] public static extern double Pow(double x, double y);
         [Import("component")] public static extern int FindComponent(Object h, int kinds);
+        [Import("asset_kind")] public static extern int AssetKind(Object h);
         [Import("get_number")] public static extern float GetNumber(Object h, int property);
         [Import("set_number")] public static extern void SetNumber(Object h, int property, float v);
         [Import("get_vector")] public static extern Vector3 GetVector(Object h, int property);

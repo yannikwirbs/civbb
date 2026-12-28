@@ -165,6 +165,10 @@ pub fn script(data: &[u8]) -> String {
                 "i32" if of_player && name.ends_with("number") && i == 1 => {
                     bytes.pick(|b| (b % 9).to_string(), &["9", "-1"])
                 }
+                "i32" if *name == "asset_kind" => bytes.pick(
+                    |b| (1073741825 + u32::from(b % 4)).to_string(),
+                    &["0", "1", "-1", "1073741824", "1073741829"],
+                ),
                 "i32" if needs_component && i == 0 => {
                     bytes.pick(|b| (b % 2 + 1).to_string(), &["0", "3", "-1", "1073741825"])
                 }

@@ -234,6 +234,21 @@ fn a_property_of_a_missing_component_stops_the_module() {
 }
 
 #[test]
+fn an_asset_says_its_kind() {
+    let body: String = [(0, 0), (MATERIAL, 1), (MESH, 2), (TEXTURE, 3), (CLIP, 4)]
+        .iter()
+        .map(|(handle, kind)| {
+            format!("i32.const {handle} call $asset_kind i32.const {kind} i32.ne if unreachable end ")
+        })
+        .collect();
+    ran(&["asset_kind"], "", &body);
+    // an object, past the list, the bit alone
+    for handle in [1, -1, A - 1, A + 4] {
+        stops(&["asset_kind"], &format!("i32.const {handle} call $asset_kind drop"));
+    }
+}
+
+#[test]
 fn changes_are_told_once_with_the_last_value() {
     let mut actor = ran(
         &["set_number", "set_blend_shape"],
