@@ -16,7 +16,7 @@ const ASSETS: [AssetKind; 4] = [
     AssetKind::Texture,
     AssetKind::Clip,
 ];
-const ALL: u32 = (Kind::Text.bit() << 1) - 1;
+const ALL: u32 = (Kind::Pickup.bit() << 1) - 1;
 
 /// An actor over object 1 with every component and object 2 with none.
 fn with(wasm: &[u8], assets: &[AssetKind]) -> Actor {
@@ -78,7 +78,7 @@ fn component_gives_the_object_or_nothing() {
         "i32.const 1
          i32.const 1 i32.const 1152 call $component f32.convert_i32_s
          i32.const 1 i32.const 0 call $component f32.convert_i32_s
-         i32.const 2 i32.const 2047 call $component f32.convert_i32_s
+         i32.const 2 i32.const 4095 call $component f32.convert_i32_s
          call $set_local_position",
     );
     let host = Host::new(patient()).expect("a host");
@@ -103,7 +103,8 @@ fn component_gives_the_object_or_nothing() {
 
 #[test]
 fn properties_have_unitys_defaults_and_keep_what_is_set() {
-    for property in Property::ALL {
+    // The host's own are read-only: tests/pickups.rs.
+    for property in Property::ALL.into_iter().filter(|p| !p.is_hosts()) {
         let n = property as u32;
         assert_eq!(Property::from_number(n), Some(property));
         let at = format!("i32.const 1 i32.const {n}");
@@ -165,7 +166,7 @@ fn properties_have_unitys_defaults_and_keep_what_is_set() {
     assert_eq!(
         defaults,
         [
-            1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0
+            1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0
         ]
     );
 }
@@ -179,7 +180,7 @@ fn a_property_of_a_missing_component_stops_the_module() {
         );
     };
     number(2, 0);
-    number(1, 19);
+    number(1, 25);
     number(1, -1);
     number(1, 11);
     number(MATERIAL, 0);

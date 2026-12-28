@@ -614,6 +614,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/generate.rs`: Modules that call random imports with random arguments, made from bytes. The test `random` and the fuzz target
 - `tests/imports.rs`: What a module may import and must export, the strings it passes, and the list of imports written down.
 - `tests/limits.rs`: Modules that break the limits are stopped, each for the reason meant.
+- `tests/pickups.rs`: What a module reads of the things hands hold, and what it can say to them (ADR 0303).
 - `tests/players.rs`: Who plays and who owns what, as a module's imports and its `player_event` tell it (ADR 0295).
 - `tests/random.rs`: A few thousand generated modules; the fuzz target `script_module` goes on from here.
 - `tests/scene.rs`: What a module does to the scene, and what it reads back.

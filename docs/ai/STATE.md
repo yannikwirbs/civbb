@@ -1018,6 +1018,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Components (ADR 0291, `components.rs`): `Scene::with_components(kind masks, asset list)`; property table `Property`, material
   values by name, blend shapes, texts, `Deed`s. An asset's handle is `1 << 30` + index + 1. The host's side uses
   `Components::set`/`get`; scripts' writes come out of `take_changes` (state, once each) and `take_deeds`.
+  Holding (ADR 0303): kind `Pickup`; `Holder` and `Hand` are `Property::is_hosts` (scripts read them, `set` refuses them);
+  `drop` gives `Deed::Drop`; `Frame::moved` (local transforms) and `held` (all of them) go in before anything runs and are
+  no changes of the scripts'. The client fills neither and ignores `Drop` yet (#349).
 - The client fills them from the world's list (`client/src/scripts/scene.rs`, which also sorts each write) and shows
   renderers, material slot 0, mesh swaps and blendshapes (`island/scripted.rs`) and lets the player through colliders
   that are off or triggers (ADR 0296). Said once, not shown: texts, rigidbodies, probes, box and sphere sizes, material

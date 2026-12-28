@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
+use civbb_format::math::Transform;
 use wasmtime::{ResourceLimiter, Store, Trap, TypedFunc, WasmParams, WasmResults};
 
 use crate::players::Players;
@@ -67,6 +68,13 @@ pub struct Frame {
     pub states: Vec<(u32, Vec<u8>)>,
     /// Network events that arrived: script number and method name. Names over 256 UTF-16 units are left out.
     pub received: Vec<(u32, String)>,
+    /// Objects the host moved, as hands do: object index and local transform, in the scene's axes as
+    /// [`Object::local`](crate::Object::local). Set before anything runs; not a change of the scripts'.
+    pub moved: Vec<(u32, Transform)>,
+    /// Every object that is held: object index, holder's number and hand, 1 left or 2 right; all of them in every
+    /// frame: what is not in the list is held by nobody. Entries with another hand or a player who is not there are
+    /// left out; of two for one object the last counts.
+    pub held: Vec<(u32, u32, u32)>,
 }
 
 /// What the module logged since the last [`Actor::take_log`].
@@ -168,6 +176,8 @@ pub(crate) struct Ctx {
     pub frame: Frame,
     pub players: Players,
     pub sync: Syncing,
+    /// The objects the last frame said are held.
+    held: Vec<u32>,
     pub random: u64,
     pub log: Log,
     pub log_lines: usize,
@@ -204,6 +214,7 @@ impl Actor {
             frame: Frame::default(),
             players: Players::default(),
             sync: Syncing::default(),
+            held: Vec::new(),
             random: seed,
             log: Log::default(),
             log_lines: limits.log_lines,
@@ -311,12 +322,24 @@ impl Actor {
         }
     }
 
-    /// Keeps the frame for the imports; its players and owners go to what lives across frames.
+    /// Keeps the frame for the imports; its players, owners and what hands did go to what lives across frames.
     fn take_in(&mut self, mut frame: Frame) {
         let ctx = self.store.data_mut();
         let players = std::mem::take(&mut frame.players);
         let owners = std::mem::take(&mut frame.owners);
         ctx.players.take_in(players, owners, ctx.scene.len());
+        for (object, local) in std::mem::take(&mut frame.moved) {
+            ctx.scene.set_local(object, local);
+        }
+        for object in std::mem::take(&mut ctx.held) {
+            ctx.scene.components_mut().hold(object, 0, 0);
+        }
+        for (object, player, hand) in std::mem::take(&mut frame.held) {
+            if matches!(hand, 1 | 2) && ctx.players.get(player).is_some() {
+                ctx.scene.components_mut().hold(object, player, hand);
+                ctx.held.push(object);
+            }
+        }
         ctx.frame = frame;
     }
 

@@ -7,6 +7,7 @@ mod events;
 mod generate;
 mod imports;
 mod limits;
+mod pickups;
 mod players;
 mod random;
 mod scene;

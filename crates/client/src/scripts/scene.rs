@@ -187,6 +187,9 @@ impl Listed {
             Property::BoxCenter => Sorted::NotShown("a box collider's center"),
             Property::BoxSize => Sorted::NotShown("a box collider's size"),
             Property::Text => Sorted::NotShown("a text"),
+            Property::InteractionText | Property::UseText => Sorted::NotShown("a pickup's text"),
+            // The client's half of holding takes the first (#349); scripts cannot write the last two.
+            Property::Pickupable | Property::DisallowTheft | Property::Holder | Property::Hand => return None,
         })
     }
 }

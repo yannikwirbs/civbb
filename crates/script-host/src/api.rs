@@ -395,6 +395,9 @@ imports! {
     fn set_number(c, h: i32, p: i32, n: f32) -> () {
         let (i, property, kind) = property(&c, "set_number", h, p)?;
         let Type::Number(_) = kind else { return wrong_type("set_number", property) };
+        if property.is_hosts() {
+            return fault(format!("set_number: {property:?} is read-only"));
+        }
         write(&mut c, Key::Property(i, property), Value::Number(n));
         Ok(())
     }
@@ -548,6 +551,11 @@ imports! {
     fn render_probe(c, h: i32) -> () {
         let i = component(&c, "render_probe", h, Kind::ReflectionProbe.bit())?;
         deed(&mut c, Deed::RenderProbe(i));
+        Ok(())
+    }
+    fn drop(c, h: i32) -> () {
+        let i = component(&c, "drop", h, Kind::Pickup.bit())?;
+        deed(&mut c, Deed::Drop(i));
         Ok(())
     }
 

@@ -84,8 +84,8 @@ pub(super) fn hear(
                     island.play_at(clip, [-at[0], at[1], at[2]], volume);
                 }
             }
-            // Said by `Scripts`: neither is a sound.
-            Deed::RenderProbe(_) | Deed::Pulse { .. } => {}
+            // None of these is a sound.
+            Deed::RenderProbe(_) | Deed::Pulse { .. } | Deed::Drop(_) => {}
         }
     }
 }

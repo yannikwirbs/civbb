@@ -41,6 +41,8 @@ pub enum Kind {
     ReflectionProbe,
     /// UI text.
     Text,
+    /// `VRC_Pickup`: something a hand can take (ADR 0303).
+    Pickup,
 }
 
 impl Kind {
@@ -51,7 +53,7 @@ impl Kind {
 }
 
 /// Every kind's bit.
-const ALL_KINDS: u32 = (Kind::Text.bit() << 1) - 1;
+const ALL_KINDS: u32 = (Kind::Pickup.bit() << 1) - 1;
 
 /// What an asset of the world's list is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +119,18 @@ pub enum Property {
     AudioClip,
     /// `Text.text`.
     Text,
+    /// `VRC_Pickup.pickupable`.
+    Pickupable,
+    /// `VRC_Pickup.DisallowTheft`.
+    DisallowTheft,
+    /// `VRC_Pickup.InteractionText`.
+    InteractionText,
+    /// `VRC_Pickup.UseText`.
+    UseText,
+    /// The number of the player who holds it, 0 for nobody; the host's, see [`Property::is_hosts`].
+    Holder,
+    /// The hand that holds it: 1 left, 2 right, 0 for none; the host's.
+    Hand,
 }
 
 const RENDERERS: u32 = Kind::MeshRenderer.bit() | Kind::SkinnedMeshRenderer.bit();
@@ -126,6 +140,7 @@ const BODY: u32 = Kind::Rigidbody.bit();
 const AUDIO: u32 = Kind::AudioSource.bit();
 const PROBE: u32 = Kind::ReflectionProbe.bit();
 const BOX: u32 = Kind::BoxCollider.bit();
+const PICKUP: u32 = Kind::Pickup.bit();
 
 /// The kinds and the type of each property, by its number.
 const TABLE: [(u32, Type); Property::ALL.len()] = [
@@ -148,11 +163,17 @@ const TABLE: [(u32, Type); Property::ALL.len()] = [
     (Kind::MeshFilter.bit(), Type::Asset(AssetKind::Mesh)),
     (AUDIO, Type::Asset(AssetKind::Clip)),
     (Kind::Text.bit(), Type::Text),
+    (PICKUP, Type::Number(1.0)),
+    (PICKUP, Type::Number(0.0)),
+    (PICKUP, Type::Text),
+    (PICKUP, Type::Text),
+    (PICKUP, Type::Number(0.0)),
+    (PICKUP, Type::Number(0.0)),
 ];
 
 impl Property {
     /// Every property, in the order of its numbers.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 25] = [
         Self::RendererEnabled,
         Self::ColliderEnabled,
         Self::ColliderIsTrigger,
@@ -172,6 +193,12 @@ impl Property {
         Self::SharedMesh,
         Self::AudioClip,
         Self::Text,
+        Self::Pickupable,
+        Self::DisallowTheft,
+        Self::InteractionText,
+        Self::UseText,
+        Self::Holder,
+        Self::Hand,
     ];
 
     /// The property of this number.
@@ -182,6 +209,11 @@ impl Property {
     /// The kinds that have it, as a mask.
     pub fn kinds(self) -> u32 {
         TABLE[self as usize].0
+    }
+
+    /// Whether the host alone writes it, through [`Frame::held`](crate::Frame::held): scripts only read it.
+    pub fn is_hosts(self) -> bool {
+        matches!(self, Self::Holder | Self::Hand)
     }
 
     pub(crate) fn value_type(self) -> Type {
@@ -267,6 +299,8 @@ pub enum Deed {
     },
     /// `ReflectionProbe.RenderProbe` on this object.
     RenderProbe(u32),
+    /// `VRC_Pickup.Drop`: the hand that holds this object is to let go of it.
+    Drop(u32),
     /// `VRCPlayerApi.PlayHapticEventInHand` for the local player.
     Pulse {
         /// 1 left, 2 right.
@@ -388,6 +422,16 @@ impl Components {
         true
     }
 
+    /// Says who holds an object and with which hand, 0 and 0 for nobody; nothing for an object without a pickup.
+    /// It is not listed as a change.
+    pub(crate) fn hold(&mut self, object: u32, player: u32, hand: u32) {
+        if self.has(object, Kind::Pickup.bit()) {
+            for (property, number) in [(Property::Holder, player), (Property::Hand, hand)] {
+                self.put(Key::Property(object, property), Value::Number(number as f32));
+            }
+        }
+    }
+
     /// A script's write of a value whose type the caller has checked; what is not finite is ignored.
     pub(crate) fn write(&mut self, key: Key, value: Value) {
         if value.finite() && self.put(key, value) && self.is_changed.insert(key) {
@@ -405,7 +449,7 @@ impl Components {
                 frequency,
                 ..
             } => [seconds, amplitude, frequency].iter().all(|v| v.is_finite()),
-            Deed::Play(_) | Deed::Stop(_) | Deed::RenderProbe(_) => true,
+            Deed::Play(_) | Deed::Stop(_) | Deed::RenderProbe(_) | Deed::Drop(_) => true,
         };
         if !finite {
         } else if self.deeds.list.len() < DEEDS {
@@ -421,7 +465,8 @@ impl Components {
     }
 
     /// Sets a value from the host's side; it is not listed by [`Components::take_changes`]. False, and nothing set, if
-    /// the target does not exist, the value's type does not fit it, it is not finite, or there is no room for it.
+    /// the target does not exist, the value's type does not fit it, it is not finite, or there is no room for it. So is a property that [`Property::is_hosts`]: what a file says
+    /// must not decide who holds a thing.
     pub fn set(&mut self, target: &Target, value: Value) -> bool {
         if !value.finite() {
             return false;
@@ -434,7 +479,7 @@ impl Components {
                     (Type::Text, Value::Text(t)) => t.encode_utf16().count() <= TEXT_UNITS,
                     _ => false,
                 };
-                (fits && self.has(o, p.kinds())).then_some(Key::Property(o, p))
+                (fits && !p.is_hosts() && self.has(o, p.kinds())).then_some(Key::Property(o, p))
             }
             Target::BlendShape(o, s) => {
                 let fits = matches!(value, Value::Number(_)) && s < SHAPES;

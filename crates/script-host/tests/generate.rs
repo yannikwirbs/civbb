@@ -47,7 +47,7 @@ fn scene() -> Scene {
         },
         active: true,
     };
-    let all = (Kind::Text.bit() << 1) - 1;
+    let all = (Kind::Pickup.bit() << 1) - 1;
     let assets = [
         AssetKind::Material,
         AssetKind::Mesh,
@@ -126,19 +126,19 @@ pub fn script(data: &[u8]) -> String {
         // Calls whose first number is a script's.
         let of_script = matches!(*name, "send" | "request_state");
         let material = name.contains("material");
-        // The properties of the type the call is for: the first one's number and how many follow.
-        let properties = match *name {
-            "get_number" | "set_number" => Some((0, 11)),
-            "get_vector" | "set_vector" => Some((11, 4)),
-            "get_asset" | "set_asset" => Some((15, 3)),
-            "text_length" | "get_text" | "set_text" => Some((18, 1)),
+        // The numbers of the properties of the type the call is for.
+        let properties: Option<&[u8]> = match *name {
+            "get_number" | "set_number" => Some(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 19, 20]),
+            "get_vector" | "set_vector" => Some(&[11, 12, 13, 14]),
+            "get_asset" | "set_asset" => Some(&[15, 16, 17]),
+            "text_length" | "get_text" | "set_text" => Some(&[18, 21, 22]),
             _ => None,
         };
         // Calls that only the objects with components take.
         let needs_component = properties.is_some()
             || matches!(
                 *name,
-                "play" | "stop" | "play_one_shot" | "render_probe" | "blend_shape" | "set_blend_shape"
+                "play" | "stop" | "play_one_shot" | "render_probe" | "drop" | "blend_shape" | "set_blend_shape"
             );
         let mut property = 0;
         // Calls whose first number is a player's.
@@ -173,9 +173,9 @@ pub fn script(data: &[u8]) -> String {
                     bytes.pick(|b| (b % 2 + 1).to_string(), &["0", "3", "-1", "1073741825"])
                 }
                 "i32" if properties.is_some() && i == 1 => {
-                    let (first, count) = properties.unwrap_or_default();
-                    property = first + bytes.next() % count;
-                    bytes.pick(|_| property.to_string(), &["0", "11", "15", "18", "19", "-1"])
+                    let numbers = properties.unwrap_or_default();
+                    property = numbers[usize::from(bytes.next()) % numbers.len()];
+                    bytes.pick(|_| property.to_string(), &["0", "11", "15", "18", "23", "25", "-1"])
                 }
                 "i32" if (*name, i) == ("set_text", 2) || (*name, i) == ("get_text", 2) => {
                     bytes.pick(|b| (b % 32 * 2).to_string(), &["1", "65534", "65536", "-2"])
@@ -262,6 +262,20 @@ pub fn run(host: &Host, wasm: &[u8]) -> Outcome {
         owners: vec![(1, 2)],
         states: vec![(0, vec![1, 2, 3])],
         received: vec![(1, "Go".into())],
+        // A good one, one that is no number and one past the objects.
+        moved: vec![
+            (3, Transform::IDENTITY),
+            (
+                1,
+                Transform {
+                    translation: [f32::NAN; 3],
+                    ..Transform::IDENTITY
+                },
+            ),
+            (9, Transform::IDENTITY),
+        ],
+        // A good one, a player who is not there and an object without a pickup.
+        held: vec![(0, 1, 1), (1, 3, 2), (2, 1, 1)],
     };
     let _ = actor.scripts();
     actor.start(frame.clone());
