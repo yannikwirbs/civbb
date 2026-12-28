@@ -100,7 +100,8 @@ sealed partial class Body
     {
         var field = s.ContainingType.GetMembers().OfType<IFieldSymbol>()
             .Single(x => SymbolEqualityComparer.Default.Equals(x.AssociatedSymbol, s.AssociatedSymbol));
-        if (structThis) // only a getter: a struct's setters are refused
+        if (field.IsStatic) self = new[] { Statics() };
+        if (structThis && !field.IsStatic) // only a getter: a struct's setters are refused
         {
             var leaf = c.Types.Within(s.ContainingType, field).leaf;
             Gets(self[leaf..(leaf + c.Types.Of(field.Type).Length)]);

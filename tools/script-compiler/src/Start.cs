@@ -14,8 +14,21 @@ sealed partial class Body
     // Pushes the address of instance i.
     void Instance(int i) { f.I32(Root(i)); f.Load32(); }
 
-    public void Start(Dictionary<INamedTypeSymbol, (int type, int size)> layouts, Action<Action> guard)
+    // The address of the object of all static fields, in a local.
+    int Statics()
     {
+        int a = f.Local(V.I32);
+        f.I32(Root(world.Count)); f.Load32(); f.Set(a);
+        return a;
+    }
+
+    public void Start(Dictionary<INamedTypeSymbol, (int type, int size)> layouts, List<IFieldSymbol> statics,
+        (int type, int size) shared, Action<Action> guard)
+    {
+        f.I32(Root(world.Count));
+        f.I32(shared.type); f.I32(shared.size);
+        f.Call(c.Runtime("Heap", "Object"));
+        f.Store32();
         for (int i = 0; i < world.Count; i++)
         {
             var (type, size) = layouts[world[i].Class];
@@ -25,24 +38,15 @@ sealed partial class Body
             f.Store32();
             Instance(i); f.I32(world[i].Object); f.Store32(4);
         }
+        int statically = Statics();
+        foreach (var field in statics) Initialize(field, statically, guard);
         for (int i = 0; i < world.Count; i++)
         {
             int self = f.Local(V.I32);
             Instance(i); f.Set(self);
             var fields = Compiler.ScriptFields(world[i].Class).ToList();
             // initialisers of a class before those of its base, as C# runs them
-            foreach (var field in Compiler.Chain(world[i].Class).SelectMany(Types.Fields))
-            {
-                if (Initializer(field) is not { } init) continue;
-                guard(() =>
-                {
-                    if (c.Model(init).GetOperation(init) is not ISymbolInitializerOperation fi) throw CompileError.At(init.GetLocation(), "initializer not bound");
-                    var place = new MemPlace(this, field.Type, self, c.FieldOffset(field));
-                    place.BeginStore();
-                    Expr(fi.Value);
-                    place.EndStore();
-                });
-            }
+            foreach (var field in Compiler.Chain(world[i].Class).SelectMany(Types.Fields)) Initialize(field, self, guard);
             var script = world[i].Class.Name;
             foreach (var (name, value) in world[i].Fields.OrderBy(p => p.Key, StringComparer.Ordinal))
                 guard(() =>
@@ -66,6 +70,20 @@ sealed partial class Body
         for (int i = 0; i < world.Count; i++)
             if (Message(i, "Start") is { } m) WhenActive(i, () => Begin(i, m));
         f.Call(c.Runtime("Heap", "Collect"));
+    }
+
+    // Runs the field's initialiser, if it has one, on the object in `of`.
+    void Initialize(IFieldSymbol field, int of, Action<Action> guard)
+    {
+        if (Initializer(field) is not { } init) return;
+        guard(() =>
+        {
+            if (c.Model(init).GetOperation(init) is not ISymbolInitializerOperation fi) throw CompileError.At(init.GetLocation(), "initializer not bound");
+            var place = new MemPlace(this, field.Type, of, c.FieldOffset(field));
+            place.BeginStore();
+            Expr(fi.Value);
+            place.EndStore();
+        });
     }
 
     // The initialiser of a field, or of the property it backs.
@@ -104,7 +122,7 @@ sealed partial class Body
         .OfType<IMethodSymbol>().FirstOrDefault(m => Compiler.IsMessage(m, name));
 
     // The byte that says whether instance i has started.
-    int Started(int i) => Root(world.Count) + i;
+    int Started(int i) => Root(world.Count + 1) + i;
 
     void Call(int i, IMethodSymbol m)
     {

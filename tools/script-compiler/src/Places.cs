@@ -196,6 +196,8 @@ sealed partial class Body
                         if (r.Instance is IInstanceReferenceOperation || Compiler.Callback(field) is not { } name) return place;
                         return new CallbackPlace(this, place, Accessor(Compiler.CallbackProperty(field, name), get: false));
                     }
+                    if (r.Instance == null && field.IsStatic && !field.IsConst && c.LayerOf(field) == Layer.Script)
+                        return new MemPlace(this, field.Type, Statics(), c.FieldOffset(field));
                     return null;
                 }
             case IPropertyReferenceOperation p when c.IsCompiled(Accessor(p.Property, get: false)):
@@ -218,13 +220,13 @@ sealed partial class Body
 
     void FieldLoad(IFieldReferenceOperation r)
     {
+        var p = TryPlace(r);
+        if (p != null) { p.Load(); return; }
         if (r.Instance == null)
         {
             if (r.Field.ContainingType.SpecialType == SpecialType.System_String && r.Field.Name == "Empty") { f.I32(c.Memory.String("")); return; }
             throw Fail(r, "static field");
         }
-        var p = TryPlace(r);
-        if (p != null) { p.Load(); return; }
         // A field of a struct that is only a value.
         Expr(r.Instance);
         var all = new LocalPlace(this, r.Instance.Type, Stash(r.Instance.Type));

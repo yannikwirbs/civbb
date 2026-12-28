@@ -7,6 +7,8 @@ struct Set { public int n; public int P { get { return n; } `set { n = value; } 
 struct Got { public int P { get; } public Got(int x) { `P = x; } } //! assignment to a get-only property
 `struct Empty { } //! struct without fields
 public class B : UdonSharpBehaviour { public int n; }
+static class Early { public static int x = `Lately.y; } //! static field of a later class in an initialiser
+static class Lately { public static int y = 1 + Early.x; static int z = y; }
 public struct Duo { public int x; public void Bump() { x++; } }
 public class C : UdonSharpBehaviour
 {
@@ -16,8 +18,6 @@ public class C : UdonSharpBehaviour
 }
 public class A : UdonSharpBehaviour
 {
-    `static int shared; //! static field
-    `static int Property { get; set; } //! static field
     int Once { get; `init; } //! init accessor
     `ref int Whole => ref f; //! ref return
     `int this[int i] { get { return i; } } //! indexer

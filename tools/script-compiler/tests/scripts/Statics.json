@@ -1,0 +1,2 @@
+{"scripts": [{"class": "Statics", "object": 1, "fields": {"friend": {"script": 1}, "id": 1}},
+  {"class": "Statics", "object": 2, "fields": {"friend": {"script": 0}, "id": 2}}]}

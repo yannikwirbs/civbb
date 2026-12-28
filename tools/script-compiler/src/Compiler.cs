@@ -206,18 +206,20 @@ public sealed partial class Compiler
     internal int FieldOffset(IFieldSymbol f) => offsets[f.OriginalDefinition];
 
     // A script object: entry, the GameObject's number, then the fields.
-    internal (int type, int size) Object(INamedTypeSymbol t)
+    internal (int type, int size) Object(INamedTypeSymbol t) => Object(ScriptFields(t), Numbers(t).First);
+
+    (int type, int size) Object(IEnumerable<IFieldSymbol> fields, int number)
     {
         int size = 8;
         var refs = new List<int>();
-        foreach (var f in ScriptFields(t))
+        foreach (var f in fields)
         {
             offsets[f] = size;
             refs.AddRange(Types.Refs(f.Type).Select(o => size + o));
             size += Types.Size(f.Type);
         }
         size = (size + 3) & ~3;
-        return (Memory.TypeEntry(0, size, Numbers(t).First, refs), size);
+        return (Memory.TypeEntry(0, size, number, refs), size);
     }
 
     internal int ArrayType(ITypeSymbol element) => Memory.TypeEntry(Types.Size(element), 0, 0, Types.Refs(element).ToList());
@@ -230,15 +232,20 @@ public sealed partial class Compiler
 
     List<string> Emit(string worldPath, string worldJson, bool exportPure, Errors errors)
     {
-        var scripts = Declared(Layer.Script).Where(t => t.TypeKind == TypeKind.Class).ToList();
+        var classes = Declared(Layer.Script).Where(t => t.TypeKind == TypeKind.Class).ToList();
+        var scripts = classes.Where(t => !t.IsStatic).ToList();
         WorldPath = worldPath;
         World = ScriptCompiler.World.Read(worldPath, worldJson, scripts);
-        Memory = new Memory(World.Count);
+        Memory = new Memory(World.Count + 1); // the statics' object is the last root
         Number(scripts);
         var layouts = scripts.ToDictionary(t => t, t => Object(t), (IEqualityComparer<INamedTypeSymbol>)SymbolEqualityComparer.Default);
 
-        // every function of every script, used or not, so that all of them are checked
-        foreach (var t in scripts)
+        // all static fields, of whatever type declares them, lie in one object, in the order their initialisers run in
+        var statics = Declared(Layer.Script).SelectMany(t => t.GetMembers().OfType<IFieldSymbol>().Where(f => f.IsStatic && !f.IsConst)).ToList();
+        var shared = Object(statics, 0);
+
+        // every function of every script and static class, used or not, so that all of them are checked
+        foreach (var t in classes)
             foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => !m.IsImplicitlyDeclared && !m.IsAbstract
                 && m.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet))
                 Use(m);
@@ -247,7 +254,7 @@ public sealed partial class Compiler
         var update = NewFunc("update", Array.Empty<byte>(), Array.Empty<byte>());
         exports.Add(("start", start));
         exports.Add(("update", update));
-        Guard(errors, () => new Body(this, new Method { Func = start }).Start(layouts, a => Guard(errors, a)));
+        Guard(errors, () => new Body(this, new Method { Func = start }).Start(layouts, statics, shared, a => Guard(errors, a)));
         Guard(errors, () => new Body(this, new Method { Func = update }).Update());
 
         var pure = new List<string>();

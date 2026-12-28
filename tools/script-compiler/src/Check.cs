@@ -88,7 +88,6 @@ sealed class Check
             case ArrayRankSpecifierSyntax { Rank: > 1 }: No(n, "multi-dimensional array"); break;
             case ClassDeclarationSyntax k: Class(k, (INamedTypeSymbol)model.GetDeclaredSymbol(k)); break;
             case FieldDeclarationSyntax d:
-                if (d.Modifiers.Any(SyntaxKind.StaticKeyword)) No(d, "static field");
                 TypeAt(d.Declaration.Type, model);
                 foreach (var v in d.Declaration.Variables)
                     if (model.GetDeclaredSymbol(v) is IFieldSymbol field && Compiler.Callback(field) is { } callback
@@ -96,11 +95,10 @@ sealed class Check
                         No(v, "FieldChangeCallback naming no settable property");
                 break;
             case PropertyDeclarationSyntax p:
-                if (p.Modifiers.Any(SyntaxKind.StaticKeyword)
-                    && p.AccessorList?.Accessors.Any(a => a.Body == null && a.ExpressionBody == null) == true) No(p, "static field");
                 TypeAt(p.Type, model);
                 break;
-            case AccessorDeclarationSyntax { Parent.Parent.Parent: StructDeclarationSyntax } a when a.IsKind(SyntaxKind.SetAccessorDeclaration):
+            case AccessorDeclarationSyntax { Parent.Parent.Parent: StructDeclarationSyntax } a when a.IsKind(SyntaxKind.SetAccessorDeclaration)
+                && a.Parent.Parent is PropertyDeclarationSyntax { Modifiers: var m } && !m.Any(SyntaxKind.StaticKeyword):
                 No(a, "setter of a property of a struct");
                 break;
             case VariableDeclarationSyntax v when v.Parent is not BaseFieldDeclarationSyntax: TypeAt(v.Type, model); break;
@@ -121,7 +119,7 @@ sealed class Check
         bool script = false;
         for (var b = t.BaseType; b != null; b = b.BaseType) script |= Compiler.IsBehaviour(b);
         if (t.Interfaces.Length > 0) No(n, "interface");
-        else if (!script) No(n, "class that is not a script");
+        else if (!script && !t.IsStatic) No(n, "class that is not a script");
     }
 
     void TypeAt(TypeSyntax at, SemanticModel model)
@@ -166,6 +164,9 @@ sealed class Check
                     No(at, "assignment to a get-only property");
                     break;
                 case IConversionOperation v: Conversion(v); break;
+                case IFieldReferenceOperation r when r.Field is { IsStatic: true, IsConst: false } && Later(r):
+                    No(at, "static field of a later class in an initialiser");
+                    break;
                 case IForEachLoopOperation l: ForEach(l); break;
                 case IIsTypeOperation t:
                     if (!(c.IsScript(t.ValueOperand.Type) && c.IsScript(t.TypeOperand))) No(at, "is of an engine type");
@@ -212,6 +213,25 @@ sealed class Check
             }
         }
     }
+
+    // Whether r stands in the initialiser of a static and names one that is initialised after it: the classes' in the
+    // order they are declared in, not, as in C#, when one is first used.
+    bool Later(IFieldReferenceOperation r)
+    {
+        IOperation o = r;
+        while (o != null && o is not ISymbolInitializerOperation) o = o.Parent;
+        ISymbol of = o switch
+        {
+            IFieldInitializerOperation f => f.InitializedFields[0],
+            IPropertyInitializerOperation p => p.InitializedProperties[0],
+            _ => null
+        };
+        if (of is not { IsStatic: true } || c.LayerOf(r.Field) != Layer.Script) return false;
+        order ??= c.Declared(Layer.Script).ToList();
+        return order.IndexOf(r.Field.ContainingType.OriginalDefinition) > order.IndexOf(of.ContainingType);
+    }
+
+    List<INamedTypeSymbol> order;
 
     // What a FieldChangeCallback field of another reference does not allow: all that writes it without its setter.
     void Callbacks(IOperation op)
