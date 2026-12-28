@@ -138,6 +138,15 @@ Only with the hardware: body trackers keep their calibration over a restart (#31
 
 You need a time with them, the new zip for both, and UDP port 7777 forwarded to your PC.
 
+**On your server instead of a PC (#194),** if you like; the guide is `docs/host-a-server.md`:
+
+- [ ] On GitHub, your profile, Packages, `civbb-node`, Package settings: change the visibility to Public, or the server cannot fetch the image.
+- [ ] In Pelican import `tools/docker/egg-civbb-node.json`, create a server with a port, start it: the console says `civbb-node: listening on`. Open that port for UDP in the firewalls.
+- [ ] Put its `node.der` into the zip's `shared` folder and join with `join.cmd` from another network.
+- [ ] Stop ends at once, not after 10 s. After a start `node.der` is the same and whoever was inside returns by themselves.
+
+**The meeting:**
+
 - [ ] Follow HOSTING in the zip's `README.txt`; your friend follows JOINING. Does the firewall ask? Is the guide enough? Where did either of you get stuck?
 - [ ] Answer `y` to "In the headset?" once: SteamVR starts.
 - [ ] **Voice (#222, #223):** turn while the other talks; walk from 1 m to past 25 m: it fades without a cut. Is it loud enough at 10 m? Switch Windows' default device while someone talks.
