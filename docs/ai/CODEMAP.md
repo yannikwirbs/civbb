@@ -559,6 +559,26 @@ Internal deps: civbb-core, civbb-format
 - `tests/select.rs`: Device and surface format choice (ADR 0021), no device needed.
 - `tests/skin.rs`: Compute skinning and sparse blendshapes (ADR 0022): the active shape list without a device, and on a device the
 
+## `crates/script-host` (civbb-script-host)
+
+Runs the Wasm module made from a world's scripts, untrusted, within limits, against a small scene (ADR 0278).
+
+Internal deps: civbb-core, civbb-format
+
+- `benches/calls.rs`: What the script host's calls cost (ADR 0278): `cargo bench -p civbb-script-host --bench calls`.
+- `src/actor.rs`: One running module: its scene, its frame's input, its log, and why it was stopped (ADR 0278).
+- `src/api.rs`: The imports a module may use, `civbb:world@0`: the one table they are linked, checked and written down from (ADR 0278).
+- `src/cache.rs`: Compiled modules kept on disk: `blake3(wasm)` names the file, a checksum in front catches damage (ADR 0278).
+- `src/lib.rs`: Runs the Wasm module made from a world's scripts, untrusted, within limits (ADR 0278): the host and its limits.
+- `src/scene.rs`: The objects a module's scripts move: a tree of local transforms, with world values computed as Unity does (ADR 0278).
+- `tests/all.rs`: The script host's tests (ADR 0208), with the helpers they share: modules written as WAT text.
+- `tests/cache.rs`: Compiled modules kept on disk.
+- `tests/generate.rs`: Modules that call random imports with random arguments, made from bytes. The test `random` and the fuzz target
+- `tests/imports.rs`: What a module may import and must export, the strings it passes, and the list of imports written down.
+- `tests/limits.rs`: Modules that break the limits are stopped, each for the reason meant.
+- `tests/random.rs`: A few thousand generated modules; the fuzz target `script_module` goes on from here.
+- `tests/scene.rs`: What a module does to the scene, and what it reads back.
+
 ## `crates/texture` (civbb-texture)
 
 Decodes the texture blobs of strangers' packages within bounds, the same in the client that shows them and the hub that checks them (ADRs 0029, 0210).
@@ -896,6 +916,7 @@ Internal deps: none
 - `docs/adr/0275-the-checker-keeps-only-its-system-calls.md`: 0275: On Linux the checker keeps only the system calls it needs; larger hubs run there
 - `docs/adr/0276-udonsharp-worlds-through-a-compiler-of-our-own.md`: 0276: UdonSharp worlds are a goal of Phase 2, from C# source, through a small compiler of our own
 - `docs/adr/0277-the-node-in-a-container.md`: 0277: The node in a container
+- `docs/adr/0278-the-script-host-flat-imports-handles-and-limits.md`: 0278: The script host: a flat list of imports, handles that name, and limits that stop for good
 - `docs/adr/0279-the-script-compiler.md`: 0279: The script compiler: a .NET program, a library of our own, a copying collector
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

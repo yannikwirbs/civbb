@@ -19,10 +19,13 @@ civbb-format = { path = "../crates/format" }
 civbb-pipeline = { path = "../crates/pipeline" }
 civbb-protocol = { path = "../crates/protocol" }
 civbb-render = { path = "../crates/render" }
+civbb-script-host = { path = "../crates/script-host" }
 ed25519-dalek = "2"
 image = { version = "0.25", default-features = false }
 libfuzzer-sys = "0.4"
 serde_json = "1.0.154"
+# The script host takes Wasm; its target writes modules as text.
+wat = "1"
 
 # Its own workspace: it needs nightly and libFuzzer, so the main gate never builds it.
 [workspace]
@@ -86,6 +89,13 @@ bench = false
 [[bin]]
 name = "clip_play"
 path = "fuzz_targets/clip_play.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "script_module"
+path = "fuzz_targets/script_module.rs"
 test = false
 doc = false
 bench = false

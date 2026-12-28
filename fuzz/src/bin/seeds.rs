@@ -145,5 +145,13 @@ fn main() {
     // The same as a clip, as `clip_play` reads it: from the beginning, looping, at speed 1.
     let blob = civbb_format::audio::OpusClip::write(1, 312, 25 * 960 - 312, &packets).expect("a clip");
     write("clip_play", "buzz.bin", &[&[0, 65], &blob[..]].concat());
+    // The script host's: a module as it is (first byte even), and two lists of host calls (odd).
+    let module = wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "update") (loop $l br $l)))"#)
+        .expect("a module");
+    write("script_module", "loop.bin", &[&[0], &module[..]].concat());
+    for (i, step) in [7u8, 31].into_iter().enumerate() {
+        let calls: Vec<u8> = (0..200u8).map(|n| n.wrapping_mul(step)).collect();
+        write("script_module", &format!("calls-{i}.bin"), &[&[1], &calls[..]].concat());
+    }
     println!("seeds written to {}", dir.display());
 }

@@ -1,0 +1,33 @@
+[package]
+name = "civbb-script-host"
+description = "Runs the Wasm module made from a world's scripts, untrusted, within limits, against a small scene (ADR 0278)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# Tests are modules of `tests/all.rs` (ADR 0208).
+autotests = false
+
+[dependencies]
+civbb-core.workspace = true
+civbb-format.workspace = true
+# Wasm with fuel, epochs and resource limits, maintained against hostile modules; 48 has two years of fixes. No
+# parallel compilation (rayon beside our job runner), no wasmtime cache (ours is 40 lines).
+wasmtime = { version = "48.0.12", default-features = false, features = ["cranelift", "runtime", "std"] }
+# Names and checks cached compiled modules.
+blake3 = "1"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# Tests write their modules as text.
+wat = "1"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[bench]]
+name = "calls"
+harness = false

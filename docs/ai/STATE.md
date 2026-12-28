@@ -992,6 +992,17 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Resampler::retune` ignores cutoffs within 2 %. A speed that changes all the time costs 149 µs per stereo sound and 10 ms, a steady 1 costs 50, 3 costs 114. Local package check: `CIVBB_PACKAGE=.. CIVBB_KEY=.. cargo test -p civbb-pipeline --test
   sounds -- --ignored --nocapture` (absolute paths).
 
+## Script host (`civbb-script-host`)
+
+- ADR 0278 (on 0276): a world's scripts as one core Wasm module, untrusted. No client integration or compiler yet (#340).
+  `Host::new(Limits)`, `Host::load(wasm, cache dir)`, `Actor::new(host, loaded, Scene, seed)`, `start`/`update(Frame)`.
+- Interface `civbb:world@0`: flat imports with numbers only, listed in `crates/script-host/api.txt` (written from the table in
+  `api.rs`; `CIVBB_BLESS=1` rewrites). A handle is object index + 1, checked on every use; strings are UTF-16 in the module's
+  memory. Exports: `memory`, `start`, `update`.
+- A module over a limit (`Limits::default`: fuel, epoch time, memory, table, stack, log) or with a trap is stopped for good
+  (`Stop`). The cache holds machine code: the user's own folder only, never from the network.
+- Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
+
 ## Network (`protocol`, `node`, `hub`)
 
 - Stopping (ADR 0277): the program stops on Ctrl-C and SIGTERM through `Node::stop` (close as "node closing", wait at most
