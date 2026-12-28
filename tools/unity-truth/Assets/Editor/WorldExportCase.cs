@@ -129,6 +129,10 @@ public static class WorldExportCase
         Set(Add(Empty("Bench", new Vector3(2, 0, -3)), "StandIns.VRCStation"), "seated", false);
         ((Behaviour)Add(Empty("Stool", new Vector3(4, 0, -3)), "StandIns.VRCStation")).enabled = false;
 
+        var descriptor = Empty("Descriptor", Vector3.zero);
+        var start = Empty("Start", new Vector3(4, 0, 4), descriptor.transform);
+        Set(Add(descriptor, "StandIns.VRCSceneDescriptor"), "spawns", new[] { null, start.transform, descriptor.transform });
+
         var rules = Add(Empty("Rules", Vector3.zero), "WorldRules");
         Set(rules, "flight", true);
         Set(rules, "limitEyeHeight", true);
@@ -166,7 +170,7 @@ public static class WorldExportCase
             Check(!before.isDirty && (scene.isDirty, Objects()) == before, "the scene is as before the export");
 
             var left = string.Join("; ", world.dropped.Select(d => $"{d.what} {d.count}").OrderBy(d => d, StringComparer.Ordinal));
-            const string Expected = "Light 1; VRCStation (off or inactive) 1; collider without a mesh (does not block) 1; " +
+            const string Expected = "Light 1; VRCStation (off or inactive) 1; collider without a mesh (does not block) 1; further spawn point 1; " +
                 "mesh of a lower LOD level 1; mesh without a collider (blocks all the same) 1; skybox 1";
             Check(left == Expected, $"what is left out is counted: {left}");
 

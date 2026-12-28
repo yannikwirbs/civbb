@@ -17,7 +17,7 @@ namespace Civbb.Exporter
 
         /// Component types that are not counted as left out. Colliders are counted by what they do instead.
         static readonly HashSet<string> Known = new HashSet<string> { "Transform", "MeshFilter", "MeshRenderer",
-            "SkinnedMeshRenderer", "LODGroup", "AudioSource", "VRCStation", "PipelineManager", nameof(WorldRules) };
+            "SkinnedMeshRenderer", "LODGroup", "AudioSource", "VRCStation", "VRCSceneDescriptor", "PipelineManager", nameof(WorldRules) };
 
         /// The GLB and the settings of the scene, which is the active one, a one-line summary of what went in and what was
         /// left out, by kind.
@@ -47,6 +47,7 @@ namespace Civbb.Exporter
             var exported = roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true)).Where(t => w.NodeIndex(t) >= 0);
             var stations = new List<(int seat, int exit, bool seated)>();
             WorldRules rules = null;
+            int? spawn = null;
             foreach (var t in exported)
             {
                 foreach (var c in t.GetComponents<Component>())
@@ -75,11 +76,9 @@ namespace Civbb.Exporter
                     }
                     else if (full == Descriptor)
                     {
-                        if (SpawnsAway(c))
-                        {
-                            Skip("spawn point away from the origin");
-                        }
-                        Skip(type.Name);
+                        var spawns = Spawns(c, w.NodeIndex);
+                        Skip("further spawn point", spawns.Count - (spawn == null ? 1 : 0));
+                        spawn = spawn ?? spawns[0];
                     }
                     else if (!(c is Collider) && !Known.Contains(type.Name))
                     {
@@ -102,7 +101,7 @@ namespace Civbb.Exporter
             }
             var report = $"{w.Report()}; {audio.Report()}; {stations.Count} stations" +
                 (dropped.Count > 0 ? $"; skipped {string.Join(", ", dropped.Select(d => $"{d.Key} {d.Value}"))}" : "");
-            return (w.Finish(), Settings(name, rules, stations), report, dropped.Select(d => (d.Key, d.Value)).ToList());
+            return (w.Finish(), Settings(name, spawn, rules, stations), report, dropped.Select(d => (d.Key, d.Value)).ToList());
         }
 
         /// The renderers that show only farther away: of each `LODGroup` those of a later level that level 0 lacks.
@@ -154,13 +153,13 @@ namespace Civbb.Exporter
             return (At("stationEnterPlayerLocation"), At("stationExitPlayerLocation"), P(so, "seated").boolValue);
         }
 
-        /// Whether a spawn point lies farther than 2 m from the origin on the ground: players start around the origin.
-        static bool SpawnsAway(Component descriptor)
+        /// The nodes of the spawn points that are exported, else the descriptor's own.
+        static List<int> Spawns(Component descriptor, Func<Transform, int> node)
         {
             var spawns = P(new SerializedObject(descriptor), "spawns");
-            return Enumerable.Range(0, spawns.arraySize)
-                .Select(i => spawns.GetArrayElementAtIndex(i).objectReferenceValue as Transform)
-                .Any(t => t != null && new Vector2(t.position.x, t.position.z).magnitude > 2);
+            var nodes = Enumerable.Range(0, spawns.arraySize)
+                .Select(i => node(spawns.GetArrayElementAtIndex(i).objectReferenceValue as Transform)).Where(i => i >= 0).ToList();
+            return nodes.Count > 0 ? nodes : new List<int> { node(descriptor.transform) };
         }
 
         /// A serialized property that must exist; a missing one means an SDK version this exporter does not know.
@@ -168,10 +167,14 @@ namespace Civbb.Exporter
             so.FindProperty(path) ?? throw new MissingFieldException(so.targetObject.GetType().Name, path);
 
         /// The settings file the compiler reads (`crates/pipeline/src/world.rs`).
-        static string Settings(string name, WorldRules rules, List<(int seat, int exit, bool seated)> stations)
+        static string Settings(string name, int? spawn, WorldRules rules, List<(int seat, int exit, bool seated)> stations)
         {
             // A JSON string is a TOML string but for U+007F.
             var toml = new StringBuilder($"name = {Str(name).Replace("\u007f", "\\u007f")}\n");
+            if (spawn != null)
+            {
+                toml.Append($"spawn = {spawn}\n");
+            }
             if (rules != null && (rules.flight || rules.limitEyeHeight))
             {
                 toml.Append($"\n[rules]\nflight = {Bool(rules.flight)}\n");

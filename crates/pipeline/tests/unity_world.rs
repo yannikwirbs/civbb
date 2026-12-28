@@ -36,6 +36,8 @@ const OBJECTS: &[(&str, &str, [f32; 3])] = &[
     ("Chair exit", "Chair", [0.0, 0.0, -2.0]),
     ("Bench", "Test world", [-2.0, 0.0, -3.0]),
     ("Stool", "Test world", [-4.0, 0.0, -3.0]),
+    ("Descriptor", "Test world", [0.0, 0.0, 0.0]),
+    ("Start", "Descriptor", [-4.0, 0.0, 4.0]),
     ("Rules", "Test world", [0.0, 0.0, 0.0]),
     ("Radio", "Test world", [0.0, 1.0, 3.0]),
     ("Lamp", "Test world", [0.0, 3.0, 0.0]),
@@ -96,6 +98,7 @@ fn a_unity_scene_becomes_a_world() {
         eye_height: Some(EyeHeights { min: 0.5, max: 2.0 }),
     };
     assert_eq!(role.rules, rules);
+    assert_eq!(role.spawn, Some(index("Start")));
     let station = |seat, exit, seated| Station {
         seat: index(seat),
         exit: index(exit),

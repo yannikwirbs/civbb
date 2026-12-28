@@ -1,4 +1,5 @@
 name = "Test world"
+spawn = 18
 
 [rules]
 flight = true

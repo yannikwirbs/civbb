@@ -21,7 +21,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   writes a copy of the chosen avatar at the origin (its own scale), runs `civbb build` as a separate program and shows what
   was left out and the report. Key `signing.key` and texture cache in `%LOCALAPPDATA%/CIVBB`. Test: `ExportWindowCase.Run`
   `-civbbExe <civbb.exe>` (`tools/unity-truth`); the window itself has not been clicked through by a person.
-- Worlds (#343, ADR 0288): *Export world* (`Editor/WorldExport.cs`) writes the open scene (stations, `WorldRules`, audio,
+- Worlds (#343, ADR 0288): *Export world* (`Editor/WorldExport.cs`) writes the open scene (stations, spawn, `WorldRules`, audio,
   level 0 of LOD groups; no scripts yet) and runs `civbb build --world`. Test: `WorldExportCase.Run -civbbExe <abs> -civbbOut
   <abs>`, whose output is `crates/pipeline/tests/unity/world.glb`/`.toml` (`tests/unity_world.rs`).
 - Without the SDK (#217, ADR 0258): `Batch.Import` imports a rewritten copy of the package (`Editor/StandInPackage.cs`: script references whose fileID is
