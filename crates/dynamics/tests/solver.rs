@@ -57,7 +57,7 @@ pub(crate) fn chain(root: u32) -> Chain {
 }
 
 /// Root, Base at (0, 1, 0), then `bones` 0.1 m bones along +X, chain rooted at Base.
-fn avatar(bones: usize, c: Chain) -> Document {
+pub(crate) fn avatar(bones: usize, c: Chain) -> Document {
     let mut nodes = vec![node("Root", None, [0.0; 3]), node("Base", Some(0), [0.0, 1.0, 0.0])];
     for i in 0..bones {
         nodes.push(node(&format!("B{i}"), Some(nodes.len() as u32 - 1), [0.1, 0.0, 0.0]));

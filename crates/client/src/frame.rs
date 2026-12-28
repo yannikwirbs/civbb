@@ -18,6 +18,7 @@ use crate::controller::WorldMesh;
 use crate::effects::Effects;
 use crate::extract::{Camera, Snapshot, extract_system};
 use crate::face::{FaceTracking, face_system};
+use crate::grabs::{Grabs, grab_system, hold_system};
 use crate::hearing::Hearing;
 use crate::island::Island;
 use crate::look::look_system;
@@ -397,8 +398,10 @@ impl Runtime {
         self.world.insert_resource(Toys::new(folder));
         self.world.insert_resource(Effects::default());
         let reach = (reach_system.after(player_system).after(trackers_system)).after(stage_system);
+        self.world.init_resource::<Grabs>();
         self.schedule.add_systems((
-            (reach, arms_system).chain().in_set(Step::PosesIn),
+            (reach, grab_system, arms_system).chain().in_set(Step::PosesIn),
+            hold_system.after(contacts_system).in_set(Step::CrossAvatar),
             things_system.after(islands_system).in_set(Step::Avatars),
             effects_system.after(things_system).in_set(Step::Avatars),
             marks_system.before(extract_system).in_set(Step::Extract),

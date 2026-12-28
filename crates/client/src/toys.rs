@@ -201,6 +201,11 @@ impl Toys {
         self.hands.map(|h| h.target)
     }
 
+    /// Whether a hand (0 left, 1 right) holds a thing, wants one or has just taken one: then it grabs no bone.
+    pub(crate) fn busy(&self, hand: usize) -> bool {
+        self.hands[hand].busy()
+    }
+
     /// Whether a hand holds something that can be put on.
     pub(crate) fn wearable(&self, net: Option<&Network>) -> bool {
         let of = |things: &Things| {

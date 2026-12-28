@@ -813,7 +813,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   last step towards the frame's by `r / (1 - pull (1 - r))`, steps against the pose interpolated from the last step's,
   colliders from the last frame's, ADR 0074; with `MultiChild::Ignore` a branching bone doesn't turn and its children are `Rig::fixed` to it, ADR 0267; versions 1.0/1.1, simplified and advanced
   integration, immobile, limits with their rotation composed `qz qy qx` as the SDK does (#108), segment colliders;
-  the avatar's `global` hands and fingers on chains whose `touch` lets them, and as `visitors` other avatars', ADR 0256; an author's global colliders count like hands, ADR 0264) with grab/pose (ADR 0015's, unverified; outputs written to their entries before the next frame's animator update,
+  the avatar's `global` hands and fingers on chains whose `touch` lets them, and as `visitors` other avatars', ADR 0256; an author's global colliders count like hands, ADR 0264) with grab/pose (ADR 0015's, unverified; `solver/grab.rs`, used as "Grabbing bones" below says; outputs written to their entries before the next frame's animator update,
   as receivers are), and contacts with the
   cross-avatar grid broadphase (`contact::step`/`step_with`, ADR 0017): sphere, capsule and box shapes, face proximity, the
   component's node apart from the root transform, Proximity from a sender's second frame (ADR 0047). Format v13
@@ -871,6 +871,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   `civbb_corpus::heads::headed(size, width)`: avatars with any head.
   `menu/items.rs`: the page, only while there are items. Input: `Input::take` (Q/R, `LeftTrigger`/`RightTrigger`), `Input::grips` (VR,
   closed at a squeeze of 0.5, open below 0.3). Tests: `tests/toys.rs`, `tests/alloc.rs`, `tests/node_lies.rs`. Not yet seen in a headset.
+- Grabbing bones (#261, ADR 0266): `grabs.rs`, added by `add_toys`. `grab_system` (`PosesIn`, after `reach_system`) decides what the own
+  hands hold (VR grip edges; desktop `take` that no thing used, the bone looked at; Shift or the trigger poses) and asks the node; the own hold
+  shows before the answer. `hold_system` (`CrossAvatar`) pulls every held bone to the holder's palm: the lower `(player, hand)` wins a chain,
+  `Safety` refuses with `ShakeOff`, `Permits` rules too. `Grabs::asked` is what a frame asked. Tests: `client/tests/grabs.rs`,
+  `dynamics/tests/grab.rs`; over a real node: not yet. Desktop: in orbit view no bone is looked at.
 - Room to move (#248): growing (`=`, Bigger, another avatar) only where `WorldMesh::grown` finds room: pushed off walls, refused under
   a ceiling (in a seat: at its exit), else eye height and scale stay; the menu sets `Input::resize`. A seat ends the floor pose
   and flight and neither starts in one (`player_system`); whoever gets up stands. Below the world (ADR 0182):

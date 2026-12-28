@@ -1,5 +1,6 @@
 //! The arms of a player at a desktop (ADR 0222): a hand that holds something raises it in front of the face, so that the player
-//! sees it too, and goes back down without it. Whose hands are tracked holds it where they are.
+//! sees it too, and goes back down without it; so does one that holds a bone (ADR 0266). Whose hands are tracked holds it where
+//! they are.
 
 use bevy_ecs::prelude::*;
 use civbb_core::math::{Pose, add, conj, mul, nlerp, rotate, scale, sub};
@@ -11,6 +12,7 @@ use civbb_protocol::thing::{Hand, Spot};
 use super::shape::TALL;
 use super::{Toy, Toys};
 use crate::frame::Shows;
+use crate::grabs::Grabs;
 use crate::island::Island;
 use crate::net::Network;
 use crate::player::{FloorPose, Player, Posture};
@@ -35,7 +37,7 @@ pub(crate) struct Arm {
 pub(crate) fn arms_system(
     (dt, player): (Res<Dt>, Res<Player>),
     toys: Res<Toys>,
-    net: Option<Res<Network>>,
+    (net, grabs): (Option<Res<Network>>, Option<Res<Grabs>>),
     trackers: Option<Res<Trackers>>,
     mut islands: Query<(&mut Island, &Shows), Without<Toy>>,
     mut arms: Local<[Arm; 2]>,
@@ -55,9 +57,12 @@ pub(crate) fn arms_system(
     for (h, arm) in arms.iter_mut().enumerate() {
         let (hand, side) = [(Hand::Left, 1.0), (Hand::Right, -1.0)][h];
         let held = things.and_then(|t| Some(t.all[&t.held(t.you?, hand)?].spot));
+        // The wrist's rotation: for a thing so that it stands upright and faces where the avatar does, for a bone with the fingers
+        // forward and the back of the hand up.
         let raised = match held {
-            Some(Spot::Held { grip, .. }) if !down => Some(grip),
-            _ => None,
+            _ if down => None,
+            Some(Spot::Held { grip, .. }) => Some(conj(rotation::decode(grip.offset.rot))),
+            _ => grabs.as_ref().filter(|g| g.holds(h)).map(|_| [0.0, 1.0, 0.0, 0.0]),
         };
         let by = if raised.is_some() { dt.0 } else { -dt.0 };
         arm.up = (arm.up + by / RAISE).clamp(0.0, 1.0);
@@ -77,9 +82,8 @@ pub(crate) fn arms_system(
             };
             [from; 2]
         });
-        if let Some(grip) = raised {
-            // So that what it holds stands upright and faces where the avatar does.
-            to.rot = conj(rotation::decode(grip.offset.rot));
+        if let Some(turn) = raised {
+            to.rot = turn;
         }
         to.pos = reach(WRIST);
         let t = arm.up * arm.up * (3.0 - 2.0 * arm.up);

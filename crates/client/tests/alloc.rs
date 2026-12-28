@@ -11,6 +11,7 @@ use civbb_audio::mixer::mixer;
 use civbb_client::comfort::Comfort;
 use civbb_client::extract::{Camera, Seen, Snapshot};
 use civbb_client::frame::{self, Runtime};
+use civbb_client::grabs::Grabs;
 use civbb_client::hearing::{Devices, Hearing};
 use civbb_client::mirror::Mirror;
 use civbb_client::nameplates::Nameplates;
@@ -18,7 +19,7 @@ use civbb_client::net::remote::Library;
 use civbb_client::net::{Connect, Link, Network, Remote};
 use civbb_client::package::Handle;
 use civbb_client::package::Package;
-use civbb_client::player::{Input, Player};
+use civbb_client::player::{Input, Player, View};
 use civbb_client::settings::Kept;
 use civbb_client::sounds::AvatarSounds;
 use civbb_client::toys::Toys;
@@ -259,7 +260,12 @@ fn sounds_do_not_allocate_after_warm_up() {
 /// Six things of the toy box (ADR 0222): the player walks with one in a hand, and the other hand would take the nearest.
 #[test]
 fn things_do_not_allocate_after_warm_up() {
-    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let tailed = civbb_corpus::Spec {
+        tails: 1,
+        tail_bones: 4,
+        ..civbb_corpus::lean()
+    };
+    let package = Package::new(civbb_corpus::generate(&tailed), Vec::new());
     let mut runtime = Runtime::with_workers(Arc::new(civbb_core::jobs::pool(1, || {})));
     runtime.extract_to_snapshot();
     runtime.add_player();
@@ -298,6 +304,48 @@ fn things_do_not_allocate_after_warm_up() {
     }
     assert_eq!(allocations() - before, 0, "heap allocations in 200 frames");
     assert_eq!(held(&runtime), 1);
+
+    // The free hand holds a bone of another player's chain too (ADR 0266).
+    runtime.world.resource_mut::<Input>().forward = 0.0;
+    // Away from the things that lie there: a hand that would take one takes no bone.
+    runtime.world.resource_mut::<Player>().pos[0] += 20.0;
+    runtime.step(1.0 / 90.0);
+    let feet = runtime.world.resource::<Player>().pos;
+    let at = [feet[0], feet[1], feet[2] + 1.0];
+    runtime.spawn_package(
+        &package,
+        (1 << 32) | 5,
+        false,
+        Pose {
+            pos: at,
+            ..Pose::IDENTITY
+        },
+    );
+    runtime.step(1.0 / 90.0);
+    let chain = &package.avatar.dynamics.chains[0];
+    let nodes = &package.avatar.hierarchy.nodes;
+    let below = nodes.iter().position(|n| n.parent == Some(chain.root)).expect("a bone");
+    let bone = runtime.islands().last().expect("spawned").world()[below].pos;
+    let viewpoint = package.avatar.avatar().expect("an avatar").viewpoint;
+    let [x, y, z] = [bone[0] - feet[0], bone[1] - feet[1] - viewpoint[1], bone[2] - feet[2]];
+    let mut player = runtime.world.resource_mut::<Player>();
+    (player.yaw, player.pitch) = (x.atan2(z), y.atan2(x.hypot(z)));
+    player.view = View::First;
+    runtime.world.resource_mut::<Input>().take[0] = true;
+    for _ in 0..60 {
+        runtime.step(1.0 / 90.0);
+    }
+    assert!(runtime.world.resource::<Grabs>().holds(0));
+    let before = allocations();
+    for _ in 0..200 {
+        runtime.step(1.0 / 90.0);
+    }
+    assert_eq!(
+        allocations() - before,
+        0,
+        "heap allocations in 200 frames with a held chain"
+    );
+    assert!(runtime.world.resource::<Grabs>().holds(0));
 }
 
 /// A hat worn in first person (ADR 0225), before a mirror, which shows both in another way.

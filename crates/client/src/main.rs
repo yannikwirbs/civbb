@@ -116,10 +116,12 @@ sets volumes, each player's too, and picks microphone, speakers and talk mode; w
 (ADR 0172). --items is a directory of packages of things to hold, of any name, signed by a key in --key. A node that has
 some lets everybody make, take and hand over things; those that are not in --items are shown as plain boxes. Without a node
 the player can use its own. The menu's Items page puts one in front of the player, puts away what it holds and, on the
-node's PC, clears all. A white ring is around the thing that would be taken: with Q into the left hand and R into the right, on
-a pad with the shoulder buttons, in the headset by closing the hand at the thing or pointing at it. The same key, or opening
-the hand, puts it down, or gives it to who waits. Taking what somebody else holds is waiting for it: an orange ring is around it
-for both, with a hand over it for the holder (ADR 0222).
+node's PC, clears all. A white ring is around the thing that would be taken: with Q into the left hand and R into the right, on a pad with the
+shoulder buttons, in the headset by closing the hand at the thing or pointing at it. The same key, or opening the hand,
+puts it down, or gives it to who waits. A hand that takes no thing grabs hair, a tail or a skirt the same way, at a
+desktop the bone looked at; hold Shift while letting go, in the headset pull the trigger, to leave it so (ADR 0266).
+Taking what somebody else holds is waiting for it: an orange ring is around it for both, with a hand over it for the
+holder (ADR 0222).
 What the menu sets and the avatars' saved parameters are kept for the next start, in settings.json in --data, by default
 %LOCALAPPDATA%\\CIVBB\\client or ~/.local/share/civbb/client. A flag wins over what is kept and is not kept itself. With --frames,
 so that such a run is the same on every PC, nothing is read or kept unless --data says where (ADR 0230).

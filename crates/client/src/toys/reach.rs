@@ -13,6 +13,7 @@ use super::{Shown, Toy, Toys, table, wear};
 use crate::controller::WorldMesh;
 use crate::extract::Camera;
 use crate::frame::Shows;
+use crate::grabs::Grabs;
 use crate::island::Island;
 use crate::net::Network;
 use crate::net::things::Things;
@@ -40,7 +41,7 @@ const DROP: f32 = 900.0;
 const AHEAD: f32 = 1.0;
 const APART: f32 = 0.3;
 /// The pulse in a hand that gets something, and in one whose thing somebody begins to wait for.
-const GOT: civbb_xr::Pulse = civbb_xr::Pulse {
+pub(crate) const GOT: civbb_xr::Pulse = civbb_xr::Pulse {
     seconds: 0.03,
     frequency: 0.0,
     amplitude: 0.5,
@@ -68,6 +69,11 @@ impl Grasp {
     pub(super) fn lets_go(&mut self) {
         (self.wants, self.since) = (None, 0.0);
     }
+
+    /// It has a thing or wants one.
+    pub(super) fn busy(&self) -> bool {
+        self.wants.is_some() || self.had.0.is_some()
+    }
 }
 
 /// The system of `PosesIn` after the player's and the headset's.
@@ -77,9 +83,11 @@ pub(crate) fn reach_system(
     mut toys: ResMut<Toys>,
     (net, headset): (Option<Res<Network>>, Option<Res<HeadsetPoses>>),
     mut haptics: Option<ResMut<Haptics>>,
+    grabs: Option<Res<Grabs>>,
     islands: Query<(&Island, &Shows), Without<Toy>>,
 ) {
-    let taken = std::mem::take(&mut input.take);
+    // A press that no thing had a use for is left for the bones (`crate::grabs`).
+    let taken = input.take;
     let Toys {
         alone,
         shown,
@@ -118,6 +126,7 @@ pub(crate) fn reach_system(
         }
         g.had = (had, waited);
         g.since += dt.0;
+        let (wanted, holds_bone) = (g.wants.is_some(), grabs.as_ref().is_some_and(|g| g.holds(h)));
         if things.settled && g.wants.is_some_and(|t| !things.all.contains_key(&t)) {
             g.wants = None;
         }
@@ -135,7 +144,7 @@ pub(crate) fn reach_system(
             g.since = 0.0;
         }
         g.target = None;
-        if had.is_none() && g.wants.is_none() {
+        if had.is_none() && g.wants.is_none() && !holds_bone {
             let look = match &headset {
                 Some(poses) => Look {
                     palm: Some(palms[h]),
@@ -159,6 +168,7 @@ pub(crate) fn reach_system(
             }
             requests.push(Request::Take { thing: t, grip });
         }
+        input.take[h] = taken[h] && had.is_none() && !wanted && hands[h].wants.is_none();
     }
     let ready = things.settled && net.is_none_or(|n| matches!(n.status, crate::net::Status::Joined(_)));
     if ready {
@@ -339,14 +349,11 @@ impl Body<'_> {
                 ray: None,
                 beside: Some((at(0.5), REACH * large, None)),
             },
-            View::First | View::Third => {
-                let ((sin, cos), [x, _, z]) = (p.pitch.sin_cos(), p.forward());
-                Look {
-                    palm: None,
-                    ray: Some((at(1.0), [x * cos, sin, z * cos])),
-                    beside: Some((at(0.5), BESIDE * large, Some(p.forward()))),
-                }
-            }
+            View::First | View::Third => Look {
+                palm: None,
+                ray: Some((at(1.0), sight(p))),
+                beside: Some((at(0.5), BESIDE * large, Some(p.forward()))),
+            },
         }
     }
 
@@ -406,6 +413,12 @@ impl Body<'_> {
         let pos = first.or_else(|| ground(0.0)).unwrap_or(p.pos);
         standing(pos, p.yaw + std::f32::consts::PI, shape)
     }
+}
+
+/// The unit vector along which the desktop's player looks.
+pub(crate) fn sight(player: &Player) -> Vec3 {
+    let ((sin, cos), [x, _, z]) = (player.pitch.sin_cos(), player.forward());
+    [x * cos, sin, z * cos]
 }
 
 /// The place where a thing of that shape stands on the ground at `pos`.

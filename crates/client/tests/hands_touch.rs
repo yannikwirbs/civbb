@@ -43,7 +43,7 @@ fn sphere(at: Vec3, radius: f32) -> Collider {
 const BESIDE: Vec3 = [0.03, 0.75, 0.0];
 
 /// Root, Base at (0, 1, 0) and three 0.1 m bones hanging below it, which only others' hands push.
-fn hanging(global: Vec<Collider>) -> Document {
+pub(crate) fn hanging(global: Vec<Collider>) -> Document {
     let mut nodes = vec![node(None, [0.0; 3], 0), node(Some(0), [0.0, 1.0, 0.0], 1)];
     for i in 2..5 {
         nodes.push(node(Some(i - 1), [0.0, -0.1, 0.0], i as usize));

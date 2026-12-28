@@ -18,6 +18,9 @@ pub const STEP: f32 = 1.0 / 60.0;
 pub const MAX_FRAME: f32 = 0.1;
 /// Simplified integration keeps this fraction of `spring` as velocity.
 const SPRING_KEEP: f32 = 0.99;
+mod grab;
+pub use grab::Near;
+
 const DOWN: Vec3 = [0.0, -1.0, 0.0];
 /// The fraction of a step's velocity a collider push takes away (the SDK's value, ADR 0070).
 const COLLISION_FRICTION: f32 = 0.25;
@@ -410,43 +413,6 @@ impl State {
                 locals[n].rotation = mul(conj(parent.pose.rot), rot);
             }
         }
-    }
-
-    /// Holds chain `chain`'s particle `particle` (counted from the chain root, 0) at world position `target`,
-    /// moving it there each step until [`State::release`]. Refused (false) if the chain disallows grabbing or the
-    /// particle is pinned. Grabbing clears a pose.
-    pub fn grab(&mut self, rig: &Rig, chain: usize, particle: u32, target: Vec3) -> bool {
-        let ch = &rig.chains[chain];
-        if !ch.allow_grab || particle >= ch.count || rig.pinned[(ch.first + particle) as usize] {
-            return false;
-        }
-        self.grab[chain] = Some((ch.first + particle, target));
-        self.posed[chain] = None;
-        true
-    }
-
-    /// Lets go of chain `chain`. With `pose` (and posing allowed) its current shape becomes its rest shape, relative
-    /// to the chain's frame, until it is grabbed again or [`State::unpose`]d.
-    pub fn release(&mut self, rig: &Rig, chain: usize, pose: bool) {
-        self.grab[chain] = None;
-        let ch = &rig.chains[chain];
-        let Some(frame) = self.frame[chain] else { return };
-        if pose && ch.allow_posing {
-            let range = ch.first as usize..(ch.first + ch.count) as usize;
-            let pos = &self.p.pos;
-            // No pose while the frame is scaled flat.
-            self.posed[chain] = range
-                .map(|k| match rig.parent[k] {
-                    NO_PARENT => Some([0.0; 3]),
-                    p => frame.local(sub(pos[k], pos[p as usize])),
-                })
-                .collect();
-        }
-    }
-
-    /// Returns chain `chain` to its animated rest shape.
-    pub fn unpose(&mut self, chain: usize) {
-        self.posed[chain] = None;
     }
 
     /// What chain `chain` reports to the animator.

@@ -6,6 +6,7 @@ mod controller;
 mod cull;
 mod face;
 mod frame;
+mod grabs;
 mod hands;
 mod hands_touch;
 mod hostile;

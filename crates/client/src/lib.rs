@@ -15,6 +15,7 @@ pub mod face;
 pub mod frame;
 pub mod gamepad;
 mod gpu;
+pub mod grabs;
 pub mod hands;
 pub mod hearing;
 pub mod island;

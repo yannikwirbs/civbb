@@ -114,6 +114,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/gpu/draw.rs`: Draws a snapshot with what is on the GPU: culls its meshes, packs the changed materials, records skinning, the mirror,
 - `src/gpu/effects.rs`: The view effects' pass (ADR 0253), made for the target's size while the snapshots have a look, and gone with it.
 - `src/gpu.rs`: The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
+- `src/grabs.rs`: What hands do with bones (ADR 0266): which bone each own hand takes, holds and lets go of, and pulling every held bone to the
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
 - `src/hearing.rs`: What the player wants to hear (design doc §13, ADR 0172): the volume of everything, each other player's volume and mute,
 - `src/island.rs`: One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).
@@ -189,6 +190,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/decode.rs`: Decoding a stranger's package root takes no more memory than its limit, whatever the root holds, and real avatars stay far
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
+- `tests/grabs.rs`: Hands grab and pose bones (ADR 0266): in VR and at a desktop, one's own and others', who is let, and who wins.
 - `tests/hands.rs`: Tracked hands (ADR 0129): OpenXR hand joints built from known joint angles (open, fist, point, peace) map to the
 - `tests/hands_touch.rs`: Hands push other avatars' bones (ADR 0256): who is let, the palm of an avatar without hand colliders, bounds against
 - `tests/hostile/avatar.rs`: Avatars that try to stall or crash who shows them: one with some of everything, changes to it read from bytes, and a
@@ -253,12 +255,14 @@ Internal deps: civbb-core, civbb-format
 - `src/contact.rs`: Contact senders and receivers: compiled volumes, a grid broadphase across avatars and receiver values (ADR 0017,
 - `src/lib.rs`: Bone dynamics: PhysBone chains as the VRChat SDK steps them, with grab and pose, and contacts (design doc §7,
 - `src/rig.rs`: Compiles an avatar's chains into one flat particle list, parents first, with per-particle parameters (ADR 0049).
+- `src/solver/grab.rs`: Holding a chain (ADR 0266): which bone is near something, how far a chain reaches, holding, letting go and posing.
 - `src/solver.rs`: Steps an avatar's chains against the animated pose and writes the simulated rotations back into the local pose:
 - `src/visitors.rs`: Hands as capsules in the world: an avatar's global colliders placed for others, and the ones of others that visit
 - `src/world.rs`: Where the solver sees an avatar's nodes: a [`Pose`] each, and below mirrored or uneven scales the shape it lacks, so
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/branches.rs`: A bone in the middle of a chain with several children (ADR 0267): with `MultiChild::Ignore` it turns with its parent only, and
 - `tests/contact.rs`: Contact conformance, hand-derived from ADR 0017: receiver types, tags, self and others, permits, local-only,
+- `tests/grab.rs`: Which bone is near a point or a line, and how far a chain reaches (ADR 0266).
 - `tests/solver.rs`: Chain solver behaviour in closed form or by property (ADR 0049; the SDK replay is `vrc_physbone.rs`): rest,
 - `tests/touch.rs`: Hands on chains (ADR 0256): the avatar's own global colliders and other avatars' visitors.
 - `tests/vrc_contact.rs`: Contacts (ADR 0017, 0047): every case recorded from the VRChat SDK's own contact runtime

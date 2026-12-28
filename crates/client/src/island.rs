@@ -18,7 +18,7 @@ use civbb_core::math::{
 use civbb_core::{Counters, System};
 use civbb_dynamics::Drawn;
 use civbb_dynamics::contact::{Participant, Receiver};
-use civbb_dynamics::{ContactRig, ContactState, Reach, State};
+use civbb_dynamics::{ContactRig, ContactState, Near, Reach, State};
 use civbb_format::Document;
 use civbb_format::animator::AudioProperty;
 use civbb_format::animator::{PosePart, PoseSource};
@@ -678,6 +678,42 @@ impl Island {
     /// Others' hands for the next step ([`State::visit`]).
     pub(crate) fn visit(&mut self, hands: impl IntoIterator<Item = ((u64, u32), Reach)>) {
         self.chains.visit(hands);
+    }
+
+    /// How many chains the avatar has.
+    pub(crate) fn chain_count(&self) -> usize {
+        self.model.chains.chains.len()
+    }
+
+    /// The bone of `chain` nearest to the segment from `from` to `to`, as last shown ([`State::nearest`]).
+    pub(crate) fn bone_near(&self, chain: usize, from: Vec3, to: Vec3) -> Option<Near> {
+        self.chains.nearest(&self.model.chains, &self.world, chain, from, to)
+    }
+
+    /// Where the root of `chain` is, and how long the chain is, in metres ([`State::span`]).
+    pub(crate) fn chain_span(&self, chain: usize) -> Option<(Vec3, f32)> {
+        self.chains.span(&self.model.chains, chain)
+    }
+
+    /// Holds a bone of `chain` at `at` for the next steps; false for numbers the avatar lacks and where it doesn't allow it.
+    pub(crate) fn hold(&mut self, chain: usize, bone: u32, at: Vec3) -> bool {
+        chain < self.chain_count() && self.chains.grab(&self.model.chains, chain, bone, at)
+    }
+
+    /// Ends the hold of `chain`, which keeps its shape with `pose` where the avatar allows it.
+    pub(crate) fn let_go(&mut self, chain: usize, pose: bool) {
+        if chain < self.chain_count() {
+            self.chains.release(&self.model.chains, chain, pose);
+        }
+    }
+
+    /// Whether the hand (0 left, 1 right) hangs from `chain`: it would pull itself along.
+    pub(crate) fn hangs_from(&self, hand: usize, chain: usize) -> bool {
+        let (Wrist::Bone(node, _), Some(chain)) = (self.model.wrists[hand], self.model.chains.chains.get(chain)) else {
+            return false;
+        };
+        let up = std::iter::successors(Some(node), |&n| self.model.parents.get(n as usize).copied().flatten());
+        up.take(self.model.parents.len()).any(|n| n == chain.root)
     }
 
     fn drawn_nodes(&self) -> Option<Drawn<'_>> {
