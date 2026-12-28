@@ -26,6 +26,8 @@ pub(super) struct Wire {
     stale: bool,
     /// Objects given away while nothing was shared.
     alone: BTreeSet<u32>,
+    /// Objects given away without asking the node: its table may not name them.
+    unsent: BTreeSet<u32>,
     /// Objects whose owner the scripts haven't been told of yet.
     unknown: BTreeSet<u32>,
 }
@@ -46,6 +48,7 @@ impl Wire {
             numbering: 0,
             stale: false,
             alone: BTreeSet::new(),
+            unsent: BTreeSet::new(),
             unknown: BTreeSet::new(),
         }
     }
@@ -73,6 +76,8 @@ impl Wire {
                 self.outbox.clear();
                 self.stale = true;
                 net.shared.renumbered();
+                // What the node was never asked for is the master's again, as what was given away alone is.
+                self.alone.append(&mut self.unsent);
             }
         }
     }
@@ -170,8 +175,11 @@ impl Wire {
                 && net.shared.owner(object) != Some(player)
                 && (self.you == Some(player) || net.players.contains_key(&player))
             {
+                self.unsent.remove(&object);
                 self.outbox.own(object, player);
                 net.shared.own(object, player);
+            } else {
+                self.unsent.insert(object);
             }
         }
         for (of, bytes) in out.states {
@@ -264,6 +272,24 @@ mod tests {
             wire.leave(given(3, true), &mut net);
             assert_eq!(wire.outbox.owners().count(), sent, "{master:?}");
         }
+    }
+
+    #[test]
+    fn an_owner_that_was_not_sent_is_the_masters_again_when_players_are_numbered_anew() {
+        let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
+        wire.look(&mut net);
+        let answer = |master| Answer {
+            shared: true,
+            master: PlayerId(master),
+        };
+        net.shared.world(answer(0));
+        wire.leave(given(3, true), &mut net);
+        // The node started anew and gave this one the same number.
+        wire.numbering += 1;
+        wire.look(&mut net);
+        net.shared.join();
+        net.shared.world(answer(1));
+        assert_eq!(wire.arrive(&mut net, Frame::default()).frame.owners, [(3, 0)]);
     }
 
     #[test]
