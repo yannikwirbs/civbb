@@ -183,7 +183,8 @@ fn textures(package: &Package, document: &Document) -> Result<u64, String> {
     Ok(total as u64)
 }
 
-/// Limits this process for good: memory, processor time, and no process beside it.
+/// Limits this process for good: memory, processor time, and no process beside it. It can still read files and reach the
+/// network, which is why hubs for more than friends run on Linux (ADR 0275).
 #[cfg(windows)]
 fn limit(limits: Limits) -> io::Result<()> {
     use windows_sys::Win32::System::JobObjects as job;
@@ -244,7 +245,53 @@ fn limit(limits: Limits) -> io::Result<()> {
             },
         )?;
     }
+    #[cfg(target_os = "linux")]
+    confine().map_err(io::Error::other)?;
     Ok(())
+}
+
+/// Leaves this process only the system calls that checking takes, for good: it reads and writes what is open already, and has
+/// memory, locks and clocks. All others fail, so a decoder that is taken over gets no file, socket, process or signal (ADR 0275).
+#[cfg(target_os = "linux")]
+fn confine() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, apply_filter_all_threads};
+
+    let allowed = [
+        libc::SYS_read,
+        libc::SYS_readv,
+        libc::SYS_write,
+        libc::SYS_writev,
+        libc::SYS_close,
+        libc::SYS_fstat,
+        libc::SYS_lseek,
+        libc::SYS_mmap,
+        libc::SYS_mprotect,
+        libc::SYS_munmap,
+        libc::SYS_mremap,
+        libc::SYS_madvise,
+        libc::SYS_brk,
+        libc::SYS_futex,
+        libc::SYS_sched_yield,
+        libc::SYS_sched_getaffinity,
+        libc::SYS_clock_gettime,
+        libc::SYS_clock_nanosleep,
+        libc::SYS_nanosleep,
+        libc::SYS_restart_syscall,
+        libc::SYS_getrandom,
+        libc::SYS_rt_sigaction,
+        libc::SYS_rt_sigprocmask,
+        libc::SYS_rt_sigreturn,
+        libc::SYS_sigaltstack,
+        libc::SYS_exit,
+        libc::SYS_exit_group,
+    ];
+    let filter = SeccompFilter::new(
+        allowed.map(|call| (call, Vec::new())).into(),
+        SeccompAction::Errno(libc::EPERM as u32),
+        SeccompAction::Allow,
+        std::env::consts::ARCH.try_into()?,
+    )?;
+    Ok(apply_filter_all_threads(&BpfProgram::try_from(filter)?)?)
 }
 
 #[cfg(test)]
@@ -297,13 +344,36 @@ mod tests {
     #[test]
     #[ignore = "is the checker of the test above"]
     fn starts_a_process_and_works() {
+        let program = std::env::current_exe().unwrap();
         limit(LIMITS).unwrap();
-        let other = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg("--list")
-            .spawn();
+        let other = std::process::Command::new(program).arg("--list").spawn();
         while other.is_err() {
             std::hint::spin_loop();
         }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_checker_opens_no_file_and_no_socket() {
+        let ended = checker("reaches_for_files_and_sockets").output().unwrap();
+        assert!(ended.status.success(), "{ended:?}");
+    }
+
+    #[test]
+    #[ignore = "is the checker of the test above"]
+    #[cfg(target_os = "linux")]
+    fn reaches_for_files_and_sockets() {
+        use std::os::fd::{FromRawFd, OwnedFd};
+
+        limit(LIMITS).unwrap();
+        // Makes room below the limit on open files, as a decoder that is taken over could.
+        // SAFETY: nothing in this process uses its standard input, before or after.
+        drop(unsafe { OwnedFd::from_raw_fd(0) });
+        let denied = |e: Option<io::Error>| e.map(|e| e.kind()) == Some(io::ErrorKind::PermissionDenied);
+        assert!(denied(std::fs::File::open("/etc/passwd").err()), "a file");
+        assert!(denied(std::net::TcpStream::connect("127.0.0.1:9").err()), "TCP");
+        assert!(denied(std::net::UdpSocket::bind("127.0.0.1:0").err()), "UDP");
+        assert!(denied(std::os::unix::net::UnixStream::pair().err()), "a local socket");
     }
 
     #[test]

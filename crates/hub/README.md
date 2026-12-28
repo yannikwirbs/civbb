@@ -47,6 +47,23 @@ account to that device; all others lose it:
 cargo run -p civbb-hub -- recover --name anna --code ABCD-EFGH    # the hub may be running
 ```
 
+### Linux or Windows
+
+A hub for friends runs on both. **A hub that strangers can upload to runs on Linux:** there the process that checks an upload can open no file and no
+connection, whatever a package does to it. On Windows it only has limits on memory, time and processes, and could read the
+hub's files if a decoder were taken over (ADR 0275).
+
+`civbb-hub.service` is a systemd unit that gives the hub a user of its own and lets it write nowhere but in its data folder:
+
+```sh
+sudo useradd --system civbb-hub
+sudo install -m 755 target/release/civbb-hub /usr/local/bin/
+sudo install -D -m 644 hub.toml /etc/civbb/hub.toml      # with data = "/var/lib/civbb-hub"
+sudo install -m 644 crates/hub/civbb-hub.service /etc/systemd/system/
+sudo systemctl enable --now civbb-hub
+sudo -u civbb-hub civbb-hub invite --config /etc/civbb/hub.toml    # as that user, so that the database stays its own
+```
+
 ## Nodes
 
 A node hosts the hub's instances once each knows the other:

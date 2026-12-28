@@ -1228,7 +1228,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `db/packages.rs`. `packages.format` is the file's format version (NULL: not looked at yet; the start reads them with
   `Package::peek_version`, 0 if it can't); other than `FORMAT_VERSION` is `outdated` in the API, CLI and start screen and takes no
   room (ADR 0269). `check.rs`: `run` starts `Config::checker` (the binary itself; tests: `CARGO_BIN_EXE_civbb-hub`) as `civbb-hub check
-  <memory> <seconds> <bytes>`, `answer` is its life, `limit` its job object or rlimits. `server::Peer::stay` lengthens a connection,
+  <memory> <seconds> <bytes>`, `answer` is its life, `limit` its job object, or its rlimits and on Linux `confine`, a list of allowed system calls (ADR 0275; to run its tests from
+  Windows: `scratch/290`, a crate around `check.rs` for musl, in WSL). `civbb-hub.service` confines the hub. `server::Peer::stay` lengthens a connection,
   `rates::Seats` counts what an account does at once. To see why a package fails: `civbb-hub check 1610612736 60 <size> < file`.
   `civbb-format`: `Package::decode_unsigned`, `Package::sign_head`, `CostProfile::count`; manifests have one encoding
   (`PackageError::NotCanonical`). `civbb-hub-client`: `Hub` (sign-in when needed, `packages`, `upload`, `remove`, `download`,

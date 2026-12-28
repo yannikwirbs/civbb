@@ -155,3 +155,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0272 adds to 0054, 0099 and 0203: the clamped light also colours lilToon's rim, matcaps and outline, and an emission has a strength that clips animate.
 - 0273 adds to 0229 and 0240: the start screen uploads avatars, beside its other questions to the hub, and removes them.
 - 0274 changes point 4 of 0023: a blended material writes depth where its source says so (`_ZWrite`, MToon's transparent mode with z-write).
+- 0275 adds to point 2 of 0210: on Linux the checker keeps only the system calls it needs; hubs that strangers can upload to run there.

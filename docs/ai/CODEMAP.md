@@ -891,6 +891,7 @@ Internal deps: none
 - `docs/adr/0272-accents-under-the-light-and-emission-switches.md`: 0272: The clamped light colours rims, matcaps and outlines, and clips switch an emission on
 - `docs/adr/0273-uploading-from-the-start-screen.md`: 0273: Uploading from the start screen
 - `docs/adr/0274-blended-materials-may-write-depth.md`: 0274: Blended materials write depth where their source says so
+- `docs/adr/0275-the-checker-keeps-only-its-system-calls.md`: 0275: On Linux the checker keeps only the system calls it needs; larger hubs run there
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

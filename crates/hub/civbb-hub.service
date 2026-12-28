@@ -1,0 +1,40 @@
+# A systemd unit for a hub on Linux, confined to its own data (README.md, ADR 0275). Copy it to /etc/systemd/system, the program
+# to /usr/local/bin and the settings to /etc/civbb/hub.toml, with `data = "/var/lib/civbb-hub"`.
+[Unit]
+Description=CIVBB hub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/civbb-hub serve --config /etc/civbb/hub.toml
+Restart=on-failure
+# A user of its own, and a data folder that only it can read.
+User=civbb-hub
+StateDirectory=civbb-hub
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateUsers=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
