@@ -77,14 +77,14 @@ namespace Civbb.Runtime
         static int Scan(int p, int from, int top)
         {
             int type = Load(p);
-            int element = Load(type), refs = Load(type + 8);
+            int element = Load(type), refs = Load(type + 12);
             if (refs != 0)
             {
                 int n = element == 0 ? 1 : Load(p + 4);
                 int first = element == 0 ? p : p + 8;
                 for (int i = 0; i < n; i++)
                     for (int k = 0; k < refs; k++)
-                        Forward(first + i * element + Load(type + 12 + k * 4), from, top);
+                        Forward(first + i * element + Load(type + 16 + k * 4), from, top);
             }
             return p + Size(p, type);
         }

@@ -2,13 +2,17 @@ using UnityEngine; using UdonSharp; using System;
 `interface I { } //! interface
 `delegate void D(); //! delegate
 `class Plain { } //! class that is not a script
-`class Derived : B { } //! inheritance
+`class Listed : UdonSharpBehaviour, I { } //! interface
+struct Set { public int n; public int P { get { return n; } `set { n = value; } } } //! setter of a property of a struct
+struct Got { public int P { get; } public Got(int x) { `P = x; } } //! assignment to a get-only property
 `struct Empty { } //! struct without fields
 public class B : UdonSharpBehaviour { public int n; }
 public class A : UdonSharpBehaviour
 {
     `static int shared; //! static field
-    `int Property { get; set; } //! property
+    `static int Property { get; set; } //! static field
+    int Once { get; `init; } //! init accessor
+    `ref int Whole => ref f; //! ref return
     `int this[int i] { get { return i; } } //! indexer
     `event Action Happened; //! event
     `Exception wrong; //! type System.Exception

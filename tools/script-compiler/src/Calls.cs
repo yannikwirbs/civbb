@@ -1,5 +1,6 @@
 // Invocations, properties and constructors: our own functions, instructions and imports.
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace Civbb.ScriptCompiler;
@@ -112,7 +113,7 @@ sealed partial class Body
         f.I32(0); f.Set(found);
         for (int k = world.Count - 1; k >= 0; k--)
         {
-            if (!SymbolEqualityComparer.Default.Equals(world[k].Class, t) || world[k].Object == 0) continue;
+            if (!Compiler.IsA(world[k].Class, t) || world[k].Object == 0) continue;
             f.Get(of); f.I32(world[k].Object); f.Op(0x46);
             Open(0x04);
             Instance(k); f.Set(found);
@@ -134,13 +135,16 @@ sealed partial class Body
     // A call of a function we compile: script methods and the library.
     void Own(IInvocationOperation i)
     {
-        var x = c.Use(i.TargetMethod);
+        // IsVirtual of the call is false for base.M()
+        bool chosen = i.IsVirtual && c.Overridable(i.TargetMethod);
+        var x = chosen ? null : c.Use(i.TargetMethod);
         var owner = i.TargetMethod.ContainingType;
         Place receiver = null;
         if (i.Instance != null)
         {
             if (!Types.IsStruct(owner)) f.Get(Address(i.Instance));
-            else if (x.ThisByRef && i.Instance is not IFieldReferenceOperation { Field.IsReadOnly: true }
+            // a property gives a copy, which is not written back
+            else if (x.ThisByRef && i.Instance is not (IFieldReferenceOperation { Field.IsReadOnly: true } or IPropertyReferenceOperation)
                 && (receiver = TryPlace(i.Instance)) != null) receiver.Load();
             else Expr(i.Instance);
         }
@@ -163,11 +167,11 @@ sealed partial class Body
             }
             else Expr(a.Value);
         }
-        f.Call(x.Func);
+        f.Call(chosen ? c.Virtual(i.TargetMethod) : x.Func);
         // results: the value, then `this`, then the ref and out parameters
         var stored = new List<(Place, int[])>();
         for (int k = back.Count - 1; k >= 0; k--) stored.Add((back[k].place, Stash(back[k].p.Type)));
-        if (x.ThisByRef) stored.Add((receiver, Stash(owner)));
+        if (x is { ThisByRef: true }) stored.Add((receiver, Stash(owner)));
         foreach (var (place, temps) in stored)
         {
             if (place == null) continue;
@@ -204,13 +208,26 @@ sealed partial class Body
             f.Get(Handle(p.Instance));
             return;
         }
-        if (!c.IsCompiled(prop.GetMethod)) throw Fail(p, type.ToDisplayString() + "." + prop.Name);
-        var x = c.Use(prop.GetMethod);
-        if (x.ThisByRef) throw Fail(p, "property that writes this");
+        var get = Accessor(prop, get: true);
+        if (!c.IsCompiled(get)) throw Fail(p, type.ToDisplayString() + "." + prop.Name);
+        bool chosen = Chosen(p, get);
+        if (!chosen && c.Use(get).ThisByRef) throw Fail(p, "property that writes this");
         if (p.Instance != null) { if (Types.IsStruct(type)) Expr(p.Instance); else f.Get(Address(p.Instance)); }
         foreach (var a in p.Arguments) Expr(a.Value);
-        f.Call(x.Func);
+        f.Call(chosen ? c.Virtual(get) : c.Use(get).Func);
     }
+
+    // An override may declare only one of the two: the other is that of what it overrides.
+    static IMethodSymbol Accessor(IPropertySymbol p, bool get)
+    {
+        for (; p != null; p = p.OverriddenProperty)
+            if ((get ? p.GetMethod : p.SetMethod) is { } m) return m;
+        return null;
+    }
+
+    // Whether an accessor is chosen by the class at run time: not for base.P.
+    bool Chosen(IPropertyReferenceOperation p, IMethodSymbol accessor) => c.Overridable(accessor)
+        && !(p.Instance is IInstanceReferenceOperation && p.Syntax is MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax });
 
     void Create(IObjectCreationOperation n)
     {

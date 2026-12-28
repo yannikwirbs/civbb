@@ -1,5 +1,6 @@
 // One function body: locals, statements and control flow, and the checks that end an actor.
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace Civbb.ScriptCompiler;
@@ -78,6 +79,7 @@ sealed partial class Body
         foreach (var p in s.Parameters) vars[p] = Take(p.Type);
         if (ctor) self = Temps(c.Types.Vals(s.ContainingType));
         var syntax = s.DeclaringSyntaxReferences[0].GetSyntax();
+        if (syntax is AccessorDeclarationSyntax { Body: null, ExpressionBody: null }) { AutoAccessor(s); return; }
         var op = c.Model(syntax).GetOperation(syntax);
         switch (op)
         {
@@ -91,6 +93,24 @@ sealed partial class Body
         if (ctor) Gets(self);
         else if (s.ReturnsVoid) CopyOuts();
         else f.Op(0x00); // every path returns
+    }
+
+    // `get;` and `set;`: the field the property is backed by.
+    void AutoAccessor(IMethodSymbol s)
+    {
+        var field = s.ContainingType.GetMembers().OfType<IFieldSymbol>()
+            .Single(x => SymbolEqualityComparer.Default.Equals(x.AssociatedSymbol, s.AssociatedSymbol));
+        if (structThis) // only a getter: a struct's setters are refused
+        {
+            var leaf = c.Types.Within(s.ContainingType, field).leaf;
+            Gets(self[leaf..(leaf + c.Types.Of(field.Type).Length)]);
+            return;
+        }
+        var place = new MemPlace(this, field.Type, self[0], c.FieldOffset(field));
+        if (s.MethodKind == MethodKind.PropertyGet) { place.Load(); return; }
+        place.BeginStore();
+        Gets(vars[s.Parameters[0]]);
+        place.EndStore();
     }
 
     void CopyOuts()

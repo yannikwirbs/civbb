@@ -3,7 +3,7 @@ namespace Civbb.ScriptCompiler;
 
 // Layout: [0,8) zero (so a null string reads as empty), 8 the string type, 12 number of roots, 16 heap top,
 // 20 start of the heap in use, 24 bytes live after the last collection, 28 start of the heap, 32 the roots.
-// A type entry is {element size (0: not an array), object size, n, n offsets of addresses}; an object begins with its
+// A type entry is {element size (0: not an array), object size, class number (0: no script), n, n offsets of addresses}; an object begins with its
 // entry's address, an array or string has its length in the second word.
 sealed class Memory
 {
@@ -18,7 +18,7 @@ sealed class Memory
     {
         data.AddRange(new byte[roots * 4]);
         Put(RootCount, roots);
-        stringType = TypeEntry(2, 0, Array.Empty<int>());
+        stringType = TypeEntry(2, 0, 0, Array.Empty<int>());
         Put(StringType, stringType);
     }
 
@@ -29,12 +29,12 @@ sealed class Memory
 
     void Add(int v) { data.AddRange(new byte[4]); Put(data.Count - 4, v); }
 
-    public int TypeEntry(int element, int size, IReadOnlyCollection<int> refs)
+    public int TypeEntry(int element, int size, int number, IReadOnlyCollection<int> refs)
     {
-        var key = element + " " + size + " " + string.Join(",", refs);
+        var key = element + " " + size + " " + number + " " + string.Join(",", refs);
         if (entries.TryGetValue(key, out var at)) return at;
         at = data.Count;
-        Add(element); Add(size); Add(refs.Count);
+        Add(element); Add(size); Add(number); Add(refs.Count);
         foreach (var r in refs) Add(r);
         return entries[key] = at;
     }

@@ -28,13 +28,14 @@ sealed partial class Body
         {
             int self = f.Local(V.I32);
             Instance(i); f.Set(self);
-            var fields = Types.Fields(world[i].Class).ToList();
-            foreach (var field in fields)
+            var fields = Compiler.ScriptFields(world[i].Class).ToList();
+            // initialisers of a class before those of its base, as C# runs them
+            foreach (var field in Compiler.Chain(world[i].Class).SelectMany(Types.Fields))
             {
-                if (field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax { Initializer: { } init }) continue;
+                if (Initializer(field) is not { } init) continue;
                 guard(() =>
                 {
-                    if (c.Model(init).GetOperation(init) is not IFieldInitializerOperation fi) throw CompileError.At(init.GetLocation(), "initializer not bound");
+                    if (c.Model(init).GetOperation(init) is not ISymbolInitializerOperation fi) throw CompileError.At(init.GetLocation(), "initializer not bound");
                     var place = new MemPlace(this, field.Type, self, c.FieldOffset(field));
                     place.BeginStore();
                     Expr(fi.Value);
@@ -45,7 +46,7 @@ sealed partial class Body
             foreach (var (name, value) in world[i].Fields.OrderBy(p => p.Key, StringComparer.Ordinal))
                 guard(() =>
                 {
-                    var field = fields.FirstOrDefault(x => x.Name == name);
+                    var field = fields.LastOrDefault(x => x.Name == name); // a derived class hides
                     if (field == null || !ScriptCompiler.World.Serialized(field))
                         throw ScriptCompiler.World.Fail(worldPath, $"{script} has no inspector field {name}");
                     Value(field.Type, self, c.FieldOffset(field), value, script + "." + name);
@@ -65,6 +66,15 @@ sealed partial class Body
         f.Call(c.Runtime("Heap", "Collect"));
     }
 
+    // The initialiser of a field, or of the property it backs.
+    static EqualsValueClauseSyntax Initializer(IFieldSymbol field) =>
+        (field.AssociatedSymbol ?? field).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() switch
+        {
+            VariableDeclaratorSyntax v => v.Initializer,
+            PropertyDeclarationSyntax p => p.Initializer,
+            _ => null
+        };
+
     public void Update()
     {
         Messages("Update");
@@ -75,7 +85,9 @@ sealed partial class Body
     {
         for (int i = 0; i < world.Count; i++)
         {
-            var m = world[i].Class.GetMembers(name).OfType<IMethodSymbol>().FirstOrDefault(m => Compiler.IsMessage(m, name));
+            // the most derived one, private ones too, and only that one
+            var m = Compiler.Chain(world[i].Class).SelectMany(t => t.GetMembers(name)).OfType<IMethodSymbol>()
+                .FirstOrDefault(m => Compiler.IsMessage(m, name));
             if (m == null) continue;
             Instance(i);
             f.Call(c.Use(m).Func);
@@ -141,7 +153,7 @@ sealed partial class Body
                     else
                     {
                         int k = v.GetProperty("script").GetInt32();
-                        if (k < 0 || k >= world.Count || !SymbolEqualityComparer.Default.Equals(world[k].Class, t)) throw Bad();
+                        if (k < 0 || k >= world.Count || !Compiler.IsA(world[k].Class, t)) throw Bad();
                         Instance(k);
                     }
                     break;

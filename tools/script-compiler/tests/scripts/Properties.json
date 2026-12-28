@@ -1,0 +1,4 @@
+{"scripts": [
+  {"class": "Properties", "object": 1, "fields": {"box": {"script": 1}}},
+  {"class": "Box", "object": 2, "fields": {"next": {"script": 2}}},
+  {"class": "Box", "object": 3}]}

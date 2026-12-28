@@ -1,0 +1,6 @@
+{"scripts": [
+  {"class": "Inherit", "object": 1, "fields": {"first": {"script": 3}, "square": {"script": 2}, "shapes": [{"script": 1}, {"script": 2}, {"script": 3}, {"script": 4}]}},
+  {"class": "Rect", "object": 1, "fields": {"scale": 2}},
+  {"class": "Square", "object": 2, "fields": {"size": 6}},
+  {"class": "Circle", "object": 3, "fields": {"scale": 3}},
+  {"class": "Plain", "object": 4}]}

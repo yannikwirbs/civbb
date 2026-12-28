@@ -110,7 +110,8 @@ public sealed partial class Compiler
     internal Layer? LayerOf(ISymbol s) =>
         s.DeclaringSyntaxReferences.Length > 0 ? layers[s.DeclaringSyntaxReferences[0].SyntaxTree] : null;
 
-    internal bool IsScript(ITypeSymbol t) => t is { TypeKind: TypeKind.Class } && LayerOf(t) == Layer.Script;
+    // A class of the scripts, or UdonSharpBehaviour: a reference to a script object.
+    internal bool IsScript(ITypeSymbol t) => t is { TypeKind: TypeKind.Class } && (LayerOf(t) == Layer.Script || IsBehaviour(t));
 
     // Whether this is a function of the module: one of a script or of the library, with a body.
     internal bool IsCompiled(IMethodSymbol m) => m != null && LayerOf(m.ContainingType) != null && LayerOf(m) != null
@@ -140,6 +141,16 @@ public sealed partial class Compiler
         m = m.OriginalDefinition;
         if (methods.TryGetValue(m, out var x)) return x;
         x = new Method { Symbol = m };
+        var (p, r) = Signature(m, x);
+        x.Func = NewFunc(m.ToDisplayString(), p, r);
+        methods[m] = x;
+        todo.Enqueue(x);
+        return x;
+    }
+
+    // The Wasm types of m's parameters and results; x learns what comes back besides the value.
+    (byte[] Params, byte[] Results) Signature(IMethodSymbol m, Method x)
+    {
         var p = new List<byte>();
         var r = new List<byte>();
         bool ctor = m.MethodKind == MethodKind.Constructor;
@@ -156,10 +167,7 @@ public sealed partial class Compiler
             r.AddRange(Types.Vals(m.ContainingType));
         }
         foreach (var a in x.CopyOut) r.AddRange(Types.Vals(a.Type));
-        x.Func = NewFunc(m.ToDisplayString(), p.ToArray(), r.ToArray());
-        methods[m] = x;
-        todo.Enqueue(x);
-        return x;
+        return (p.ToArray(), r.ToArray());
     }
 
     // A function of the runtime layer.
@@ -188,17 +196,17 @@ public sealed partial class Compiler
     {
         int size = 8;
         var refs = new List<int>();
-        foreach (var f in Types.Fields(t))
+        foreach (var f in ScriptFields(t))
         {
             offsets[f] = size;
             refs.AddRange(Types.Refs(f.Type).Select(o => size + o));
             size += Types.Size(f.Type);
         }
         size = (size + 3) & ~3;
-        return (Memory.TypeEntry(0, size, refs), size);
+        return (Memory.TypeEntry(0, size, Numbers(t).First, refs), size);
     }
 
-    internal int ArrayType(ITypeSymbol element) => Memory.TypeEntry(Types.Size(element), 0, Types.Refs(element).ToList());
+    internal int ArrayType(ITypeSymbol element) => Memory.TypeEntry(Types.Size(element), 0, 0, Types.Refs(element).ToList());
 
     static void Guard(Errors errors, Action a)
     {
@@ -212,11 +220,13 @@ public sealed partial class Compiler
         WorldPath = worldPath;
         World = ScriptCompiler.World.Read(worldPath, worldJson, scripts);
         Memory = new Memory(World.Count);
+        Number(scripts);
         var layouts = scripts.ToDictionary(t => t, t => Object(t), (IEqualityComparer<INamedTypeSymbol>)SymbolEqualityComparer.Default);
 
         // every function of every script, used or not, so that all of them are checked
         foreach (var t in scripts)
-            foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => !m.IsImplicitlyDeclared && m.MethodKind == MethodKind.Ordinary))
+            foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => !m.IsImplicitlyDeclared && !m.IsAbstract
+                && m.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet))
                 Use(m);
 
         var start = NewFunc("start", Array.Empty<byte>(), Array.Empty<byte>());

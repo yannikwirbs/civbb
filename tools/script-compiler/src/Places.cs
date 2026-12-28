@@ -49,11 +49,16 @@ sealed partial class Body
     sealed class PropertyPlace : Place
     {
         readonly int[] receiver;
-        readonly IPropertySymbol property;
-        public PropertyPlace(Body b, IPropertySymbol property, int[] receiver) : base(b, property.Type) { this.property = property; this.receiver = receiver; }
-        public override void Load() { B.Gets(receiver); B.f.Call(B.c.Use(property.GetMethod).Func); }
+        readonly IPropertyReferenceOperation p;
+        public PropertyPlace(Body b, IPropertyReferenceOperation p, int[] receiver) : base(b, p.Type) { this.p = p; this.receiver = receiver; }
+        void Call(bool get)
+        {
+            var m = Accessor(p.Property, get);
+            B.f.Call(B.Chosen(p, m) ? B.c.Virtual(m) : B.c.Use(m).Func);
+        }
+        public override void Load() { B.Gets(receiver); Call(true); }
         public override void BeginStore() => B.Gets(receiver);
-        public override void EndStore() => B.f.Call(B.c.Use(property.SetMethod).Func);
+        public override void EndStore() => Call(false);
     }
 
     // The part of a struct place that is one field, or null.
@@ -147,7 +152,7 @@ sealed partial class Body
                     }
                     return null;
                 }
-            case IPropertyReferenceOperation p when c.IsCompiled(p.Property.SetMethod):
+            case IPropertyReferenceOperation p when c.IsCompiled(Accessor(p.Property, get: false)):
                 {
                     var receiver = Array.Empty<int>();
                     if (p.Instance != null)
@@ -157,7 +162,7 @@ sealed partial class Body
                         f.Get(a); f.Set(keep);
                         receiver = new[] { keep };
                     }
-                    return new PropertyPlace(this, p.Property, receiver);
+                    return new PropertyPlace(this, p, receiver);
                 }
             default: return null;
         }

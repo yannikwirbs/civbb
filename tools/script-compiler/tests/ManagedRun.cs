@@ -49,10 +49,10 @@ sealed class ManagedRun
             if (world[i].TryGetProperty("fields", out var fields))
                 foreach (var f in fields.EnumerateObject())
                 {
-                    var field = scripts[i].GetType().GetField(f.Name, All);
+                    var field = Chain(scripts[i]).Select(t => t.GetField(f.Name, All | BindingFlags.DeclaredOnly)).First(x => x != null);
                     field.SetValue(scripts[i], Value(field.FieldType, f.Value));
                 }
-            foreach (var f in scripts[i].GetType().GetFields(All))
+            foreach (var f in Chain(scripts[i]).SelectMany(t => t.GetFields(All | BindingFlags.DeclaredOnly)))
                 if (f.FieldType.IsArray && f.GetValue(scripts[i]) == null && (f.IsPublic || f.CustomAttributes.Any(a => a.AttributeType.Name == "SerializeFieldAttribute")))
                     f.SetValue(scripts[i], Array.CreateInstance(f.FieldType.GetElementType(), 0));
         }
@@ -80,9 +80,18 @@ sealed class ManagedRun
         return get.Invoke(null, new object[] { v.GetProperty("object").GetInt32(), t });
     }
 
+    // The class of s and its bases, the most derived first: reflection does not give private members of a base.
+    static IEnumerable<Type> Chain(object s)
+    {
+        for (var t = s.GetType(); t.Name != "UdonSharpBehaviour"; t = t.BaseType) yield return t;
+    }
+
+    // As Unity does: the most derived method of that name, private or not.
     void Send(string message)
     {
-        foreach (var s in scripts) s.GetType().GetMethod(message, All, Type.EmptyTypes)?.Invoke(s, null);
+        foreach (var s in scripts)
+            Chain(s).Select(t => t.GetMethod(message, All | BindingFlags.DeclaredOnly, Type.EmptyTypes))
+                .FirstOrDefault(m => m != null && m.ReturnType == typeof(void))?.Invoke(s, null);
     }
 
     public void Start() => Send("Start");

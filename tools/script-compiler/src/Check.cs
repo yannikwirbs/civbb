@@ -34,7 +34,8 @@ sealed class Check
                 Syntax(n, model);
                 // the roots of executable code: their operations hold everything under them
                 if (n is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax
-                    || n is EqualsValueClauseSyntax && n.Parent is VariableDeclaratorSyntax { Parent.Parent: FieldDeclarationSyntax })
+                    || n is ArrowExpressionClauseSyntax && n.Parent is PropertyDeclarationSyntax
+                    || n is EqualsValueClauseSyntax && n.Parent is PropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: FieldDeclarationSyntax })
                 {
                     var op = model.GetOperation(n);
                     if (op != null) Operations(op);
@@ -76,7 +77,7 @@ sealed class Check
             SyntaxKind.TypeOfExpression => "typeof",
             SyntaxKind.InterfaceDeclaration => "interface",
             SyntaxKind.RecordDeclaration => "record",
-            SyntaxKind.PropertyDeclaration => "property",
+            SyntaxKind.InitAccessorDeclaration => "init accessor",
             SyntaxKind.IndexerDeclaration => "indexer",
             SyntaxKind.EventDeclaration or SyntaxKind.EventFieldDeclaration => "event",
             SyntaxKind.DelegateDeclaration => "delegate",
@@ -89,13 +90,21 @@ sealed class Check
         switch (n)
         {
             case RefTypeSyntax r:
-                No(n, r.Parent is MethodDeclarationSyntax ? "ref return" : "ref local");
+                No(n, r.Parent is MethodDeclarationSyntax or PropertyDeclarationSyntax ? "ref return" : "ref local");
                 break;
             case ArrayRankSpecifierSyntax { Rank: > 1 }: No(n, "multi-dimensional array"); break;
             case ClassDeclarationSyntax k: Class(k, (INamedTypeSymbol)model.GetDeclaredSymbol(k)); break;
             case FieldDeclarationSyntax d:
                 if (d.Modifiers.Any(SyntaxKind.StaticKeyword)) No(d, "static field");
                 TypeAt(d.Declaration.Type, model);
+                break;
+            case PropertyDeclarationSyntax p:
+                if (p.Modifiers.Any(SyntaxKind.StaticKeyword)
+                    && p.AccessorList?.Accessors.Any(a => a.Body == null && a.ExpressionBody == null) == true) No(p, "static field");
+                TypeAt(p.Type, model);
+                break;
+            case AccessorDeclarationSyntax { Parent.Parent.Parent: StructDeclarationSyntax } a when a.IsKind(SyntaxKind.SetAccessorDeclaration):
+                No(a, "setter of a property of a struct");
                 break;
             case VariableDeclarationSyntax v when v.Parent is not BaseFieldDeclarationSyntax: TypeAt(v.Type, model); break;
             case ParameterSyntax { Type: { } t }: TypeAt(t, model); break;
@@ -111,10 +120,10 @@ sealed class Check
 
     void Class(ClassDeclarationSyntax n, INamedTypeSymbol t)
     {
-        if (t.BaseType?.ToDisplayString() == "UdonSharp.UdonSharpBehaviour" && t.Interfaces.Length == 0) return;
-        bool behaviour = false;
-        for (var b = t.BaseType; b != null; b = b.BaseType) behaviour |= b.Name == "UdonSharpBehaviour";
-        No(n, behaviour || t.Interfaces.Length > 0 ? "inheritance" : "class that is not a script");
+        bool script = false;
+        for (var b = t.BaseType; b != null; b = b.BaseType) script |= Compiler.IsBehaviour(b);
+        if (t.Interfaces.Length > 0) No(n, "interface");
+        else if (!script) No(n, "class that is not a script");
     }
 
     void TypeAt(TypeSyntax at, SemanticModel model)
@@ -154,6 +163,9 @@ sealed class Check
                 No(at, op.Type.SpecialType == SpecialType.System_Double ? "double" : "decimal");
             switch (op)
             {
+                case ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property: { SetMethod: null, OverriddenProperty: null } } }:
+                    No(at, "assignment to a get-only property");
+                    break;
                 case IConversionOperation v: Conversion(v); break;
                 case IBinaryOperation b:
                     if (b.IsLifted) No(at, "nullable");
@@ -189,12 +201,7 @@ sealed class Check
         var l = Body.Bare(b.LeftOperand).Type;
         var r = Body.Bare(b.RightOperand).Type;
         if (l == null || r == null || b.LeftOperand.ConstantValue.HasValue || b.RightOperand.ConstantValue.HasValue) return false; // null
-        return c.IsScript(l) != c.IsScript(r) || !(Is(l, r) || Is(r, l));
-        static bool Is(ITypeSymbol t, ITypeSymbol of)
-        {
-            for (; t != null; t = t.BaseType) if (SymbolEqualityComparer.Default.Equals(t, of)) return true;
-            return false;
-        }
+        return c.IsScript(l) != c.IsScript(r) || !(Compiler.IsA(l, r) || Compiler.IsA(r, l));
     }
 
     void Conversion(IConversionOperation v)

@@ -133,6 +133,18 @@ public class CompilerTests
     }
 
     [Fact]
+    public void the_world_knows_the_classes_of_scripts()
+    {
+        var source = Class("public B b;") + "public abstract class B : UdonSharpBehaviour { }\npublic class C : B { }\npublic class D : C { }\n";
+        string One(string name, int k) => string.Join("\n", Compile(source,
+            "{\"scripts\":[{\"class\":\"A\",\"object\":1,\"fields\":{\"b\":{\"script\":" + k + "}}},{\"class\":\"" + name + "\",\"object\":2}]}").Errors);
+        Assert.Equal("", One("C", 1));
+        Assert.Equal("", One("D", 1));
+        Assert.Contains("A.b", One("D", 0));
+        Assert.Equal("world.json(1,1): error: class B: abstract", One("B", 1));
+    }
+
+    [Fact]
     public void the_same_input_gives_the_same_bytes()
     {
         var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "scripts"), "*.cs").Select(p => (Path.GetFileName(p), File.ReadAllText(p))).ToList();

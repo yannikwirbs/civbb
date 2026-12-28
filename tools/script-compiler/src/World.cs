@@ -21,6 +21,7 @@ static class World
                 var name = s.GetProperty("class").GetString();
                 var found = scripts.Where(t => t.Name == name || t.ToDisplayString() == name).ToList();
                 if (found.Count != 1) throw Fail(path, $"class {name}: {(found.Count == 0 ? "no such script" : "ambiguous")}");
+                if (found[0].IsAbstract) throw Fail(path, $"class {name}: abstract");
                 var fields = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
                 if (s.TryGetProperty("fields", out var f))
                     foreach (var p in f.EnumerateObject()) fields[p.Name] = p.Value.Clone();
