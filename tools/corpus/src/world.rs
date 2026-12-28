@@ -8,8 +8,8 @@ use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::material::{AlphaMode, Material, MaterialModel, Pbr};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::mesh::{Mesh, Submesh};
-use civbb_format::world::{Rules, Station, World};
-use civbb_format::{Document, Role};
+use civbb_format::world::{Rules, Scripts, Station, World};
+use civbb_format::{BlobId, Document, Role};
 
 use crate::{cross, normalize, sub};
 
@@ -31,6 +31,13 @@ pub const EXIT: Vec3 = [0.0, 0.0, -2.4];
 /// The mirror (ADR 0174): its middle, and from there to its right and its upper edge for who looks into it. It faces
 /// the origin across the way to the ramp, 8 m wide and 3 m high; not a mesh, so nobody walks into it.
 pub const MIRROR: [Vec3; 3] = [[0.0, 1.5, 3.0], [-4.0, 0.0, 0.0], [0.0, 1.5, 0.0]];
+
+/// The module of [`scripted`]: `turntable/Turntable.cs` and `turntable/world.json` as the script compiler makes it
+/// (ADR 0281). In this folder:
+/// `dotnet ../../../script-compiler/bin/Debug/net6.0/script-compiler.dll world.json <folder of the .cs> -o turntable.wasm`
+pub const TURNTABLE: &[u8] = include_bytes!("turntable/turntable.wasm");
+/// Where the turntable of [`scripted`] turns: above everybody's reach, since what a player walks on stays at rest.
+pub const TURNTABLE_AT: Vec3 = [-5.0, 2.6, 3.0];
 
 /// Flat-shaded triangles of one material.
 #[derive(Default)]
@@ -187,6 +194,41 @@ pub fn world() -> Document {
     }
 }
 
+/// [`world`] with a turntable in the air that [`TURNTABLE`] turns: its node is the last one.
+pub fn scripted() -> Document {
+    let mut document = world();
+    let node = document.hierarchy.nodes.len() as u32;
+    document.hierarchy.nodes.push(Node {
+        name: "Turntable".into(),
+        parent: Some(0),
+        rest: Transform {
+            translation: TURNTABLE_AT,
+            ..Transform::IDENTITY
+        },
+        active: true,
+    });
+    let mut bar = Part::default();
+    bar.cuboid([-0.6, 0.0, -0.15], [0.6, 0.2, 0.15]);
+    // Seen from below, which a cuboid leaves open.
+    bar.face(&[
+        [-0.6, 0.0, -0.15],
+        [0.6, 0.0, -0.15],
+        [0.6, 0.0, 0.15],
+        [-0.6, 0.0, 0.15],
+    ]);
+    let material = document.materials.len() as u32;
+    document.materials.push(pbr("Turntable", [0.85, 0.75, 0.2]));
+    document.meshes.push(Mesh {
+        node,
+        ..bar.mesh("Turntable", material)
+    });
+    if let Role::World(role) = &mut document.role {
+        let module = BlobId::of(TURNTABLE);
+        role.scripts = Some(Scripts { module });
+    }
+    document
+}
+
 #[cfg(test)]
 mod tests {
     use civbb_format::{Caps, validate};
@@ -203,5 +245,10 @@ mod tests {
         let ramp = &w.meshes[2];
         assert!((ramp.normals[0][1] - 30f32.to_radians().cos()).abs() < 1e-5);
         assert!(ramp.normals[0][2] < 0.0);
+        let scripted = scripted();
+        validate(&scripted, &Caps::default(), |id| id == BlobId::of(TURNTABLE)).unwrap_or_else(|e| panic!("{e:?}"));
+        let turntable = scripted.meshes.last().unwrap();
+        assert_eq!(turntable.node as usize, scripted.hierarchy.nodes.len() - 1);
+        assert!(turntable.normals.iter().any(|n| n[1] < -0.99), "it is seen from below");
     }
 }

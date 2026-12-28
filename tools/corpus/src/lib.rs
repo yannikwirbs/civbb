@@ -7,7 +7,7 @@ pub mod items;
 pub mod scales;
 pub mod world;
 
-pub use world::world;
+pub use world::{TURNTABLE, TURNTABLE_AT, scripted, world};
 
 use civbb_format::animator::*;
 use civbb_format::constraint::{Constraint, ConstraintKind, ConstraintSource};
