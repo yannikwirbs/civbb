@@ -437,7 +437,11 @@ impl Scripts {
                 for deed in &deeds.list {
                     match *deed {
                         Deed::RenderProbe(_) => self.say("a reflection probe"),
-                        Deed::Drop(object) => self.drop_object(object),
+                        Deed::Drop(object) => {
+                            // Where the script puts what it drops counts, not where the hand had it.
+                            let placed = changed.iter().any(|c| c.0 == object);
+                            self.drop_object(object, placed);
+                        }
                         Deed::Pulse {
                             hand: hand @ (1 | 2),
                             seconds,

@@ -122,6 +122,8 @@ pub(crate) fn pickups_system(
         (is, !was)
     });
     pickups.targets = [None; 2];
+    // At a desk the one mouse button is the right hand's if that holds something, else the left's.
+    let mouse_hand = usize::from(scripts.holds(1).is_some());
     let (Some(input), Some(player)) = (input.as_deref_mut(), player) else {
         return;
     };
@@ -152,6 +154,7 @@ pub(crate) fn pickups_system(
                 continue;
             }
             let (is, new) = pulls[h];
+            let is = is && (poses.is_some() || h == mouse_hand);
             if !is || shut {
                 scripts.using(h, false);
             } else if new {
@@ -160,7 +163,8 @@ pub(crate) fn pickups_system(
             continue;
         }
         let Some((own, own_shows)) = own else { continue };
-        if shut || toys.as_ref().is_some_and(|t| t.busy(h)) {
+        // A hand with a toy or a bone takes nothing.
+        if shut || toys.as_ref().is_some_and(|t| t.busy(h)) || grabs.as_ref().is_some_and(|g| g.holds(h)) {
             continue;
         }
         let size = size_of(own, own_shows);

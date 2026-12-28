@@ -4,19 +4,25 @@ use std::time::Duration;
 
 use civbb_client::controls::Controls;
 use civbb_client::frame::Runtime;
-use civbb_client::menu::Overlay;
+use civbb_client::grabs::Grabs;
+use civbb_client::menu::{ExpressionMenu, Overlay};
+use civbb_client::package::Package;
 use civbb_client::player::{Input, Player};
 use civbb_client::scripts::Scripts;
+use civbb_client::toys::shape::TALL;
+use civbb_client::toys::{Folder, Toys};
 use civbb_client::vr::{HeadsetPoses, Vr};
 use civbb_core::math::{Pose, add, conj, length, mul, rotate, sub};
 use civbb_format::math::Vec3;
 use civbb_format::world::{ScriptObject, Scripts as Listed, StartValue};
 use civbb_format::{BlobId, Document, Role};
+use civbb_protocol::thing::Spot;
 use civbb_script_host::Limits;
-use civbb_xr::{Fingers, Poses};
+use civbb_xr::{Fingers, Poses, xr};
 
+use crate::hands_touch::hanging;
 use crate::press::{document, module, posef, runtime, settle};
-use crate::toys::lean;
+use crate::toys::{Dir, SCREEN, item, lean, offered, open_items, press, things, until};
 
 const DT: f32 = 0.1;
 
@@ -93,8 +99,12 @@ fn lone() -> Document {
 
 /// [`runtime`] of a player with an avatar, whose arms and hands show.
 fn player(document: Document, wasm: Vec<u8>, limits: Limits) -> Runtime {
+    player_with(document, wasm, limits, None)
+}
+
+fn player_with(document: Document, wasm: Vec<u8>, limits: Limits, folder: Option<Folder>) -> Runtime {
     let mut runtime = runtime(document, wasm, limits);
-    runtime.add_toys(None);
+    runtime.add_toys(folder);
     runtime.extract_to_snapshot();
     let e = runtime.spawn_package(&lean(), 0, true, Pose::IDENTITY);
     runtime.world.resource_mut::<Player>().island = Some(e);
@@ -433,4 +443,156 @@ fn in_vr_a_hand_that_closes_takes_what_it_touches_or_points_at() {
         "{:?} {wrist:?}",
         at(&runtime, THING)
     );
+}
+
+/// [`player`] with one toy lying on the floor, a metre ahead.
+fn with_toy(dir: &Dir, document: Document) -> Runtime {
+    let mut runtime = player_with(document, watching(""), Limits::default(), Some(dir.folder()));
+    runtime.world.resource_mut::<ExpressionMenu>().screen = SCREEN;
+    until(&mut [&mut runtime], "the folder is read", |r| offered(r[0]) == 1);
+    open_items(&mut runtime);
+    press(&mut runtime, 5, 4);
+    runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
+    settle(&mut runtime);
+    assert_eq!(things(&runtime).len(), 1);
+    runtime
+}
+
+fn toy_lies(runtime: &Runtime) -> bool {
+    matches!(things(runtime)[0].spot, Spot::Lying(_))
+}
+
+#[test]
+fn a_press_that_lets_go_of_hair_takes_no_pickup() {
+    // The pickup is there while H is held.
+    let mut runtime = desk(r#"(call $set_active (i32.const 3) (i32.and (call $key (i32.const 104)) (i32.const 1)))"#);
+    // Another's hanging chain, its tip before the eyes.
+    let eyes = lean().avatar.avatar().map_or(TALL, |a| a.viewpoint[1]);
+    let mut other = hanging(Vec::new());
+    other.avatar_mut().expect("an avatar").viewpoint = [0.0, TALL, 0.0];
+    let pos = [0.0, eyes - 0.7, 1.0];
+    let at = Pose { pos, ..Pose::IDENTITY };
+    runtime.spawn_package(&Package::new(other, Vec::new()), (1 << 32) | 5, false, at);
+    settle(&mut runtime);
+    assert_eq!(rings(&runtime), 0);
+    key(&mut runtime, 1);
+    let hair = |r: &Runtime| r.world.resource::<Grabs>().holds(1);
+    assert!(hair(&runtime));
+    code(&mut runtime, 104, true);
+    assert!(rings(&runtime) > 0, "the left hand's, or the right's");
+    key(&mut runtime, 1);
+    assert!(!hair(&runtime));
+    assert_eq!((holds(&runtime, 1), kinds(&runtime)), (None, String::new()));
+}
+
+#[test]
+fn a_pickup_looked_at_comes_before_a_toy_that_is_only_near() {
+    let dir = Dir::new("pickup-near", &[item("Low", 0.0)]);
+    let mut runtime = with_toy(&dir, lone());
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    assert!(toy_lies(&runtime), "{:?}", things(&runtime));
+    // It was near enough all along.
+    key(&mut runtime, 0);
+    assert!(!toy_lies(&runtime), "{:?}", things(&runtime));
+}
+
+#[test]
+fn a_press_that_lets_go_of_a_pickup_takes_no_toy() {
+    let dir = Dir::new("pickup-full", &[item("Low", 0.0)]);
+    let mut runtime = with_toy(&dir, lone());
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    key(&mut runtime, 1);
+    assert_eq!((holds(&runtime, 1), kinds(&runtime)), (None, "12".into()));
+    assert!(toy_lies(&runtime), "{:?}", things(&runtime));
+}
+
+#[test]
+fn in_vr_a_closing_hand_takes_a_toy_or_a_pickup_not_both() {
+    let dir = Dir::new("pickup-vr", &[item("Low", 0.0)]);
+    let mut document = document(&[([0.0, 1.1, 0.45], 0)], &[]);
+    board(&mut document, 2, [-0.1, -0.1], [0.1, 0.1]);
+    scripted(&mut document, &[2], Vec::new());
+    let mut runtime = with_toy(&dir, document);
+    runtime.add_headset(Vr::default());
+    let mut grips = [[-0.25, 1.1, -0.35], [0.25, 1.1, -0.35]];
+    vr(&mut runtime, grips, [false; 2], 0.0);
+    reach(&mut runtime, &mut grips, [false; 2], 1, [0.0, 1.1, 0.45]);
+    assert_eq!(rings(&runtime), 1, "the pickup is touched");
+    // The same hand points at the toy.
+    let [x, y, z] = sub([0.0, 0.05, -1.0], grips[1]);
+    let far = length([x, y, z]);
+    // The turn that brings -Z to there.
+    let turn = [y, -x, 0.0, far - z];
+    let long = turn.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let [qx, qy, qz, qw] = turn.map(|v| v / long);
+    for closed in [false, true] {
+        let mut poses = runtime.world.resource::<HeadsetPoses>().0;
+        poses.aims[1] = Some(xr::Posef {
+            orientation: xr::Quaternionf {
+                x: qx,
+                y: qy,
+                z: qz,
+                w: qw,
+            },
+            ..posef(grips[1])
+        });
+        poses.fingers[1] = Some(Fingers {
+            squeeze: if closed { 1.0 } else { 0.0 },
+            ..Fingers::default()
+        });
+        runtime.world.insert_resource(HeadsetPoses(poses));
+        settle(&mut runtime);
+        if !closed {
+            assert!(runtime.world.resource::<Toys>().targets()[1].is_some());
+        }
+    }
+    assert!(!toy_lies(&runtime), "{:?}", things(&runtime));
+    assert_eq!(holds(&runtime, 1), None);
+}
+
+#[test]
+fn with_both_hands_full_the_mouse_uses_the_right_ones() {
+    // A second board behind the first.
+    let mut document = document(&[([0.0, 1.4, 1.5], 0), ([0.0, 1.4, 2.5], 0)], &[]);
+    board(&mut document, 2, [-0.4, -0.6], [0.4, 1.0]);
+    board(&mut document, 3, [-0.5, -0.6], [0.5, 0.6]);
+    scripted(&mut document, &[2, 3], Vec::new());
+    let mut runtime = player(document, watching(""), Limits::default());
+    key(&mut runtime, 1);
+    key(&mut runtime, 0);
+    assert_eq!((holds(&runtime, 0), holds(&runtime, 1)), (Some(3), Some(2)));
+    // Each event and the hand of its object.
+    let since = |r: &Runtime, n: usize| -> Vec<String> {
+        let each = events(r).into_iter().skip(n);
+        each.map(|l| format!("{}{}", &l[..1], &l[2..3])).collect()
+    };
+    code(&mut runtime, 323, true);
+    code(&mut runtime, 323, false);
+    assert_eq!(since(&runtime, 2), ["32", "42"]);
+    // Still held as the right hand lets go: no press for the left.
+    code(&mut runtime, 323, true);
+    key(&mut runtime, 1);
+    assert_eq!(since(&runtime, 4), ["32", "40", "20"]);
+    code(&mut runtime, 323, false);
+    code(&mut runtime, 323, true);
+    code(&mut runtime, 323, false);
+    assert_eq!(since(&runtime, 7), ["31", "41"]);
+}
+
+#[test]
+fn a_script_that_drops_it_and_puts_it_elsewhere_has_it_there() {
+    let update = r#"(if (i32.and (call $key (i32.const 104)) (i32.const 2)) (then
+        (call $drop (i32.const 3))
+        (call $set_local_position (i32.const 3) (f32.const 0.5) (f32.const 1) (f32.const 1))))"#;
+    let mut runtime = desk(update);
+    key(&mut runtime, 1);
+    code(&mut runtime, 104, true);
+    assert_eq!((holds(&runtime, 1), kinds(&runtime)), (None, "12".into()));
+    settle(&mut runtime);
+    for node in [THING, 1] {
+        let [x, y, z] = at(&runtime, node);
+        assert!(close([x.abs(), y, z], [0.5, 1.0, 1.0]), "{node}: {x} {y} {z}");
+    }
 }

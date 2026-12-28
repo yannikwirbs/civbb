@@ -193,11 +193,15 @@ impl Scripts {
         }
     }
 
-    /// A script's `Drop` of `node`.
-    pub(super) fn drop_object(&mut self, node: u32) {
+    /// A script's `Drop` of `node`. With `placed` the script has put it somewhere since, so where the hand had it is
+    /// forgotten.
+    pub(super) fn drop_object(&mut self, node: u32, placed: bool) {
         for h in 0..2 {
             if self.holds(h) == Some(node) {
                 self.let_go(h);
+                if placed {
+                    self.holding.moved.retain(|m| m.0 != node);
+                }
             }
         }
     }

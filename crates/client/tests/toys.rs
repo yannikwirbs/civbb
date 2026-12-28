@@ -38,7 +38,7 @@ const DT: f32 = 1.0 / 60.0;
 const WAIT: Duration = Duration::from_secs(20);
 /// Once more poses than that are sent, the node has one: it does nothing for who has no place, and a request may overtake the first.
 const POSES: u64 = 5;
-const SCREEN: [f32; 2] = [1280.0, 720.0];
+pub(crate) const SCREEN: [f32; 2] = [1280.0, 720.0];
 
 /// An item: the plain box, by another name and that much higher off its origin.
 pub(crate) fn item(name: &str, up: f32) -> Document {
@@ -111,7 +111,7 @@ impl Dir {
         Dir(dir)
     }
 
-    fn folder(&self) -> Folder {
+    pub(crate) fn folder(&self) -> Folder {
         Folder {
             dir: self.0.clone(),
             keys: self.0.join("key"),
@@ -213,7 +213,7 @@ pub(crate) fn press(runtime: &mut Runtime, n: usize, i: usize) {
 }
 
 /// Opens the menu and enters its page of items: the avatar's pages, locomotion, items and, with a network, safety.
-fn open_items(runtime: &mut Runtime) {
+pub(crate) fn open_items(runtime: &mut Runtime) {
     let pages = pages();
     runtime.world.resource_mut::<ExpressionMenu>().toggle = true;
     runtime.step(DT);
