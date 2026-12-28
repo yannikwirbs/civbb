@@ -24,6 +24,8 @@ public class Engine : UdonSharpBehaviour
         child.forward = new Vector3(Random.value, Random.Range(-1f, 1f), 1f);
         Debug.Log("random " + Random.Range(-5, 5) + " " + Random.Range(3, 3) + " " + Random.Range(5, 1));
         Debug.Log("keys " + Input.GetKey(KeyCode.W) + Input.GetKeyDown(KeyCode.Space) + Input.GetKeyUp(KeyCode.LeftShift) + Input.GetButton("Jump") + Input.GetButtonDown("Fire1") + Input.GetButtonUp("x"));
+        Debug.Log("more " + Input.GetKey(KeyCode.F12) + Input.GetKeyDown(KeyCode.JoystickButton15) + Input.GetMouseButton(0) + Input.GetMouseButtonDown(1) + Input.GetMouseButtonUp(2) + (Input.GetAxisRaw("Vertical") == Input.GetAxis("Vertical")));
+        Debug.Log($"{KeyCode.F1} {KeyCode.LeftCommand} {KeyCode.Delete} {KeyCode.PageDown} {KeyCode.BackQuote} {KeyCode.KeypadEnter}");
         t.position = new Vector3(Input.GetAxis("Horizontal"), Mathf.Sin(Time.timeSinceLevelLoad) * tint.g, Mathf.Repeat(Time.time * 100f, 2f));
         if (child.parent == t) child.gameObject.SetActive(Time.time < 0.03f);
     }

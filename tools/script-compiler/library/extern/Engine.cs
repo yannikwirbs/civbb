@@ -94,11 +94,19 @@ namespace UnityEngine
     public enum KeyCode
     {
         None = 0, Backspace = 8, Tab = 9, Return = 13, Escape = 27, Space = 32,
+        Quote = 39, Comma = 44, Minus, Period, Slash, Semicolon = 59, Equals = 61,
+        LeftBracket = 91, Backslash, RightBracket, BackQuote = 96, Delete = 127,
         Alpha0 = 48, Alpha1, Alpha2, Alpha3, Alpha4, Alpha5, Alpha6, Alpha7, Alpha8, Alpha9,
         A = 97, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
         Keypad0 = 256, Keypad1, Keypad2, Keypad3, Keypad4, Keypad5, Keypad6, Keypad7, Keypad8, Keypad9,
-        UpArrow = 273, DownArrow, RightArrow, LeftArrow,
-        RightShift = 303, LeftShift, RightControl, LeftControl, RightAlt, LeftAlt
+        KeypadPeriod = 266, KeypadDivide, KeypadMultiply, KeypadMinus, KeypadPlus, KeypadEnter,
+        UpArrow = 273, DownArrow, RightArrow, LeftArrow, Insert, Home, End, PageUp, PageDown,
+        F1 = 282, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+        RightShift = 303, LeftShift, RightControl, LeftControl, RightAlt, LeftAlt, RightCommand = 309, LeftCommand,
+        Mouse0 = 323, Mouse1, Mouse2,
+        JoystickButton0 = 330, JoystickButton1, JoystickButton2, JoystickButton3, JoystickButton4, JoystickButton5,
+        JoystickButton6, JoystickButton7, JoystickButton8, JoystickButton9, JoystickButton10, JoystickButton11,
+        JoystickButton12, JoystickButton13, JoystickButton14, JoystickButton15
     }
 
     public static class Input
@@ -110,6 +118,10 @@ namespace UnityEngine
         public static bool GetButtonDown(string name) => (Host.Button(name) & 2) != 0;
         public static bool GetButtonUp(string name) => (Host.Button(name) & 4) != 0;
         public static float GetAxis(string name) => Host.Axis(name);
+        public static float GetAxisRaw(string name) => Host.Axis(name); // the host's axes aren't smoothed
+        public static bool GetMouseButton(int button) => GetKey(KeyCode.Mouse0 + button);
+        public static bool GetMouseButtonDown(int button) => GetKeyDown(KeyCode.Mouse0 + button);
+        public static bool GetMouseButtonUp(int button) => GetKeyUp(KeyCode.Mouse0 + button);
     }
 
     public static class Debug

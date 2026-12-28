@@ -25,7 +25,8 @@ culture is the invariant one.
 ## Layers
 
 - `src/`: `Check` finds what is not supported; `Compiler` binds and numbers functions; `Body`, `Expr`, `Places`, `Calls`
-  and `Start` turn Roslyn's operations into the intermediate form (`Ir`); `Optimize` is one pass over it; `Wasm` writes it.
+  `Flow` (foreach, switch,
+  patterns), `Nulls` (`?.`, `??`, `??=`) and `Start` turn Roslyn's operations into the intermediate form (`Ir`); `Optimize` is one pass over it; `Wasm` writes it.
   `Text` and `Formats` make text of values;
   `Types` and `Memory` describe how values and static data lie in memory.
 - `library/pure`: `Vector3`, `Quaternion`, `Mathf` and so on, in C#, compiled into the module.
