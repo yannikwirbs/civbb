@@ -86,3 +86,6 @@ Read by the coordinator of a sprint.
 - A brief that builds on an ADR names the odd cases of that ADR: mine for #351 said "a mesh is drawn at its own object while that shows it" and forgot that ADR 0294 hangs a mesh only scripts name from a
   spare node, so no script could ever have shown one. Found in the review of the diff, not by the worker's tests, which had the same gap (session 96).
 - Four briefs, their reading and two merges are what one coordinator holds: whole files of the client (`island.rs`, `sources.rs`, `gpu.rs`'s sync) cost 60 k tokens where a range would have done (session 96).
+- Reading the code before handing out a prepared brief found a gap again: "collect the changes of owner where they are made" would have missed the master leaving; comparing with what was told covers every cause (session 97).
+- The gate of a commit made after it started counts for nothing at the push: commit first, then `cargo xtask ci`, and let one gate cover the coordinator's commits and the next merge (session 97).
+- Two briefs, an ADR with its wire and the reading for three more briefs took the coordinator to 255 k tokens before a third worker had started: hand out the first ready brief before reading for the next (session 97).
