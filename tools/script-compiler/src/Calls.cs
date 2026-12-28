@@ -158,6 +158,7 @@ sealed partial class Body
             f.Tee(t); f.I32(8); f.Op(0x6A); f.Get(t); f.Load32(4);
         }
         f.Call(c.Import(i.TargetMethod));
+        if (c.Switches && i.TargetMethod.Name == "SetActive") f.Call(c.Switched());
     }
 
     void MathCall(IInvocationOperation i)

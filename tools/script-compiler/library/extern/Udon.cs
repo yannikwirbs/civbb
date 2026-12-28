@@ -10,6 +10,7 @@ namespace UdonSharp
         public virtual void OnPickupUseUp() { }
         public virtual void OnPlayerJoined(VRC.SDKBase.VRCPlayerApi player) { }
         public virtual void OnPlayerLeft(VRC.SDKBase.VRCPlayerApi player) { }
+        public virtual void PostLateUpdate() { }
         // What travels between the players' clients (ADR 0297).
         public virtual void OnPreSerialization() { }
         public virtual void OnDeserialization() { }

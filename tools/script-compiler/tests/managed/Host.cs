@@ -107,7 +107,12 @@ namespace UnityEngine
         public static Vector3 VectorToLocal(Object h, Vector3 v) => V("vector_to_local", h.handle, v.x, v.y, v.z);
         public static Transform Parent(Object h) => (Transform)Get(I("parent", h.handle), typeof(Transform));
         public static bool Active(Object h) => I("active", h.handle) != 0;
-        public static void SetActive(Object h, bool on) => Call("set_active", h.handle, on ? 1 : 0);
+        public static Action switched; // ManagedRun's: what follows a SetActive
+        public static void SetActive(Object h, bool on)
+        {
+            Call("set_active", h.handle, on ? 1 : 0);
+            switched?.Invoke();
+        }
         public static bool ActiveInScene(Object h) => I("active_in_scene", h.handle) != 0;
         public static int Key(int code) => I("key", code);
         public static int Button(string name) => I("button", name);

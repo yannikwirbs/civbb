@@ -1,0 +1,9 @@
+{"scripts": [
+  {"class": "Watched", "object": 5, "fields": {"tag0": "sleeper"}},
+  {"class": "Enabling", "object": 4, "fields": {"sleeper": {"object": 5}, "parent": {"object": 2}}},
+  {"class": "Chained", "object": 5, "fields": {"other": {"object": 6}}},
+  {"class": "Watched", "object": 6, "fields": {"tag0": "chained"}},
+  {"class": "Watched", "object": 3, "fields": {"tag0": "child"}},
+  {"class": "EnablingDerived", "object": 3, "fields": {"tag0": "child"}},
+  {"class": "OnlyOff", "object": 5},
+  {"class": "Watched", "object": 0, "fields": {"tag0": "nowhere"}}]}

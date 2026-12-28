@@ -233,6 +233,16 @@ public sealed partial class Compiler
     internal IMethodSymbol TextMethod(ITypeSymbol t) => !Types.IsStruct(t) ? null : t.GetMembers("ToString")
         .OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.Length == 0 && m.IsOverride && IsCompiled(m));
 
+    internal bool Switches; // whether a script of the world has OnEnable or OnDisable (ADR 0301)
+    Func switched;
+    internal Func Switched()
+    {
+        if (switched != null) return switched;
+        switched = NewFunc("switched", Array.Empty<byte>(), Array.Empty<byte>());
+        new Body(this, new Method { Func = switched }).Switched();
+        return switched;
+    }
+
     // The function that gives the text of a value of the enum t.
     internal Func EnumText(INamedTypeSymbol t)
     {
@@ -303,6 +313,7 @@ public sealed partial class Compiler
         var scripts = classes.Where(t => !t.IsStatic).ToList();
         WorldPath = worldPath;
         World = ScriptCompiler.World.Read(worldPath, worldJson, scripts);
+        Switches = World.Any(i => Body.Message(i, "OnEnable") != null || Body.Message(i, "OnDisable") != null);
         // known before any body is: the queue has a root, and update runs what is due
         Delayed = Trees(Layer.Script).Any(t => t.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
             .Any(n => n.Identifier.ValueText.StartsWith("SendCustomEventDelayed", StringComparison.Ordinal)));

@@ -11,7 +11,7 @@ sealed class Check
     // Unity and Udon events that would silently not happen.
     static readonly HashSet<string> Events = new(StringComparer.Ordinal)
     {
-        "Awake", "OnEnable", "OnDisable", "OnDestroy", "LateUpdate", "FixedUpdate", "PostLateUpdate", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnCollisionEnter",
+        "Awake", "OnDestroy", "FixedUpdate", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnCollisionEnter",
         "OnCollisionStay", "OnCollisionExit", "OnAnimatorMove", "OnAudioFilterRead",
     };
 

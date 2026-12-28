@@ -22,6 +22,8 @@ sealed class ManagedRun
     readonly MethodInfo get, player, delayed;
     readonly List<int> objects = new();
     readonly HashSet<int> started = new();
+    readonly HashSet<int> enabled = new(); // told OnEnable, or would have been, and not OnDisable since
+    List<int> order;
 
     public ManagedRun(IEnumerable<(string Path, string Text)> files, string worldJson)
     {
@@ -45,6 +47,7 @@ sealed class ManagedRun
         get = host.GetMethod("Get");
         delayed = host.GetMethod("RunDelayed");
         player = host.GetMethod("Player");
+        host.GetField("switched").SetValue(null, (Action)Switch);
         var all = (System.Collections.IList)host.GetField("scripts").GetValue(null);
         var world = JsonDocument.Parse(worldJson).RootElement.GetProperty("scripts").EnumerateArray().ToList();
         foreach (var s in world)
@@ -110,9 +113,32 @@ sealed class ManagedRun
         if (started.Add(i)) Message(scripts[i], "Start")?.Invoke(scripts[i], null);
     }
 
+    static int Order(object s)
+    {
+        for (var t = s.GetType(); t != null; t = t.BaseType)
+            foreach (var a in t.CustomAttributes)
+                if (a.AttributeType.Name == "DefaultExecutionOrder") return (int)a.ConstructorArguments[0].Value;
+        return 0;
+    }
+
+    // OnEnable and OnDisable for every script that is not as it was told; nothing before the fields are set.
+    void Switch()
+    {
+        if (order == null) return;
+        foreach (int i in order)
+        {
+            bool now = Active(i);
+            if (now == enabled.Contains(i)) continue;
+            if (now) enabled.Add(i); else enabled.Remove(i);
+            Message(scripts[i], now ? "OnEnable" : "OnDisable")?.Invoke(scripts[i], null);
+        }
+    }
+
     public void Start()
     {
-        for (int i = 0; i < scripts.Count; i++)
+        order = Enumerable.Range(0, scripts.Count).OrderBy(i => Order(scripts[i])).ToList();
+        Switch();
+        foreach (int i in order)
             if (Message(scripts[i], "Start") != null && Active(i)) Begin(i);
     }
 
@@ -142,12 +168,20 @@ sealed class ManagedRun
     public void Update()
     {
         Scene.NextFrame();
+        Switch();
         delayed.Invoke(null, null);
-        for (int i = 0; i < scripts.Count; i++)
+        foreach (int i in order)
         {
             if (!Active(i)) continue;
             Begin(i);
             Message(scripts[i], "Update")?.Invoke(scripts[i], null);
         }
+        foreach (var name in new[] { "LateUpdate", "PostLateUpdate" })
+            foreach (int i in order)
+            {
+                if (Message(scripts[i], name) is not { } m || !Active(i)) continue;
+                Begin(i);
+                m.Invoke(scripts[i], null);
+            }
     }
 }

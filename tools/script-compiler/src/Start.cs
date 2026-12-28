@@ -1,6 +1,7 @@
-// The exports: start makes the instances, gives them their values and calls Start; update calls Update; event calls what
-// the player did to an object; player_event says who joined or left; wants says which events an object has a method for. The calls are only on active objects,
-// and Start once, before the first Update or event.
+// The exports: start makes the instances, gives them their values and calls Start; update calls Update, then LateUpdate, then
+// PostLateUpdate; event calls what the player did to an object; player_event says who joined or left; wants says which events an
+// object has a method for. These calls are only on active objects, and Start once, before the first of them. OnEnable and
+// OnDisable follow whether the object is active: before the Starts, at the start of update and after each SetActive (ADR 0301).
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -70,7 +71,8 @@ sealed partial class Body
                 End();
             }
         }
-        for (int i = 0; i < world.Count; i++)
+        if (c.Switches) f.Call(c.Switched());
+        foreach (int i in Ordered())
             if (Message(i, "Start") is { } m) WhenActive(i, () => Begin(i, m));
         f.Call(c.Runtime("Heap", "Collect"));
     }
@@ -116,10 +118,42 @@ sealed partial class Body
         End();
     }
 
+    // The scripts' numbers in the order their messages run: by DefaultExecutionOrder, then as in world.json.
+    IEnumerable<int> Ordered() => Enumerable.Range(0, world.Count).OrderBy(i => Compiler.Chain(world[i].Class)
+        .SelectMany(t => t.GetAttributes())
+        .FirstOrDefault(a => a.AttributeClass.ToDisplayString() == "UnityEngine.DefaultExecutionOrder")
+        ?.ConstructorArguments[0].Value as int? ?? 0);
+
+    // Tells every script whose object is now active, or no longer, unlike what it was told last.
+    public void Switched()
+    {
+        foreach (int i in Ordered())
+        {
+            var on = Message(i, "OnEnable");
+            var off = Message(i, "OnDisable");
+            if (on == null && off == null) continue;
+            int told = c.Memory.Word(), now = f.Local(V.I32);
+            if (world[i].Object == 0) f.I32(1);
+            else { f.I32(world[i].Object); f.Call(c.HostImport("ActiveInScene")); }
+            f.Set(now);
+            f.Get(now); f.I32(told); f.Load(0x2D, 0); f.Op(0x47);
+            Open(0x04);
+            f.I32(told); f.Get(now); f.Load(0x3A, 0); // first, so that a SetActive in the handler finds it told
+            f.Get(now);
+            Open(0x04);
+            if (on != null) Call(i, on);
+            Else();
+            if (off != null) Call(i, off);
+            End();
+            End();
+        }
+    }
+
     public void Update()
     {
+        if (c.Switches) f.Call(c.Switched());
         if (c.Delayed) RunDelayed();
-        for (int i = 0; i < world.Count; i++)
+        foreach (int i in Ordered())
         {
             var start = Message(i, "Start");
             var update = Message(i, "Update");
@@ -136,6 +170,9 @@ sealed partial class Body
                 End();
             }
         }
+        foreach (var name in new[] { "LateUpdate", "PostLateUpdate" })
+            foreach (int i in Ordered())
+                if (Message(i, name) is { } late) Tell(i, () => Call(i, late));
         f.Call(c.Runtime("Heap", "Collect"));
     }
 

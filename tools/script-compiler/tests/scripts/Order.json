@@ -1,0 +1,6 @@
+{"scripts": [
+  {"class": "Last", "object": 1},
+  {"class": "Order", "object": 1, "fields": {"tag0": "one"}},
+  {"class": "First", "object": 1},
+  {"class": "Order", "object": 0, "fields": {"tag0": "nowhere"}},
+  {"class": "Heir", "object": 1}]}

@@ -1,8 +1,11 @@
-// Attributes that only the editor reads: they bind, and change nothing in the module.
+// Attributes scripts carry. Only DefaultExecutionOrder changes the module; the others are the editor's.
 using System;
 
 namespace UnityEngine
 {
+    // Scripts with a lower number hear their messages first (ADR 0301).
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class DefaultExecutionOrder : Attribute { public DefaultExecutionOrder(int order) { } }
     public sealed class SerializeFieldAttribute : Attribute { }
     public sealed class HideInInspectorAttribute : Attribute { }
     [AttributeUsage(AttributeTargets.Field, AllowMultiple = true)]
