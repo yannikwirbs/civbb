@@ -63,3 +63,4 @@ Read before working in `civbb-client` or `civbb-xr`.
 - A client test that reaches for something needs `Player.view = View::First` (the default is `Orbit`) and an avatar with a `viewpoint`: `Document::default()` has 0,
   so its size is 0 and its hands reach nothing (#261).
 - `Island::matrix` panics before the island's first step, its world placements are empty: step once before asking where a node is (#341).
+- The test world's role names nodes (its station's): a test that cuts its hierarchy short has to reset the role, or `Station::all` panics (#342).
