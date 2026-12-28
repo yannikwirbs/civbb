@@ -37,7 +37,7 @@ public class A : UdonSharpBehaviour
     void Take(out int d) { d = 0; }
     void Statements(int[] a)
     {
-        `switch (f) { default: break; } //! switch
+        switch (f) { case 1: `goto case 2; case 2: break; } //! goto
         foreach (Transform child in `t) f++; //! foreach over Transform
         `t.GetEnumerator(); //! Transform.GetEnumerator
         foreach (`Component c in many) f++; //! a script as UnityEngine.Component
@@ -57,13 +57,12 @@ public class A : UdonSharpBehaviour
     }
     void Expressions(int[] a, string s, float x)
     {
-        f = `f switch { _ => 1 }; //! switch
         s = $"{`this}"; //! boxing
         s = `s?.ToString(); //! ?.
         s = `s ?? "x"; //! ??
         `s ??= "x"; //! ??=
-        bool c = `b is null; //! pattern
-        c = `b is B { n: 1 }; //! pattern
+        bool c = b is `B { n: 1 }; //! pattern
+        f = f switch { `{ } => 1 }; //! pattern
         c = `t is Transform; //! is of an engine type
         t = `t as Transform; //! as of an engine type
         Component any = null;

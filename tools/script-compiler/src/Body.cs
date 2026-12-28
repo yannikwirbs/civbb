@@ -151,6 +151,7 @@ sealed partial class Body
                 Loop(l, l.Condition, () => Stmt(l.Body), () => { foreach (var x in l.AtLoopBottom) Stmt(x); }, false);
                 break;
             case IForEachLoopOperation l: ForEach(l); break;
+            case ISwitchOperation s: Switch(s); break;
             case IWhileLoopOperation w:
                 if (w.ConditionIsUntil || w.IgnoredCondition != null) throw Fail(w, "until loop");
                 Loop(w, w.Condition, () => Stmt(w.Body), null, !w.ConditionIsTop);

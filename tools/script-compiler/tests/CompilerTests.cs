@@ -48,6 +48,7 @@ public class CompilerTests
     }
 
     [Theory]
+    [InlineData("int i = 3; int j = i switch { 1 => 2 };", "no arm matches")]
     [InlineData("int[] a; a = null; a[0] = 1;", "null reference")]
     [InlineData("int[] a = new int[2]; int i = -1; a[i]++;", "index out of range")]
     [InlineData("int[] a = new int[2]; long i = 1L << 32; a[i] = 3;", "index out of range")]
@@ -116,7 +117,7 @@ public class CompilerTests
     public void errors_are_in_the_order_of_their_places()
     {
         // an error of C# itself, one found by the check, both of one run
-        var o = Compile(Class("int a = 1.5f.GetHashCode();\nvoid Start() { int b = \"x\"; }\nvoid F() { switch (1) { default: break; } }"));
+        var o = Compile(Class("int a = 1.5f.GetHashCode();\nvoid Start() { int b = \"x\"; }\nvoid F() { lock (this) { } }"));
         Assert.Null(o.Wasm);
         Assert.Equal(new[] { 4, 5, 6 }, o.Errors.Select(e => int.Parse(Regex.Match(e, @"^A\.cs\((\d+),\d+\): error: ").Groups[1].Value)).ToArray());
         // found only while emitting: an initialiser does not hide a method's

@@ -48,7 +48,6 @@ sealed class Check
     {
         var what = n.Kind() switch
         {
-            SyntaxKind.SwitchStatement or SyntaxKind.SwitchExpression => "switch",
             SyntaxKind.ForEachVariableStatement => "foreach",
             SyntaxKind.GotoStatement or SyntaxKind.GotoCaseStatement or SyntaxKind.GotoDefaultStatement => "goto",
             SyntaxKind.LabeledStatement => "label",
@@ -174,10 +173,7 @@ sealed class Check
                 case IIsTypeOperation t:
                     if (!(c.IsScript(t.ValueOperand.Type) && c.IsScript(t.TypeOperand))) No(at, "is of an engine type");
                     break;
-                case IIsPatternOperation p:
-                    if (p.Pattern is not IDeclarationPatternOperation { MatchesNull: false, MatchedType: { } matched }) No(at, "pattern");
-                    else if (!(c.IsScript(p.Value.Type) && c.IsScript(matched))) No(at, "is of an engine type");
-                    break;
+                case IPatternOperation p: Pattern(p); break;
                 case IBinaryOperation b:
                     if (b.IsLifted) No(at, "nullable");
                     else if (Mixed(b)) No(at, $"comparing {Body.Bare(b.LeftOperand).Type.Name} with {Body.Bare(b.RightOperand).Type.Name}");
@@ -243,6 +239,23 @@ sealed class Check
         var r = Body.Bare(b.RightOperand).Type;
         if (l == null || r == null || b.LeftOperand.ConstantValue.HasValue || b.RightOperand.ConstantValue.HasValue) return false; // null
         return c.IsScript(l) != c.IsScript(r) || !(Compiler.IsA(l, r) || Compiler.IsA(r, l));
+    }
+
+    // Body.Match knows these; a class is asked for only between scripts.
+    void Pattern(IPatternOperation p)
+    {
+        switch (p)
+        {
+            case IConstantPatternOperation or IDiscardPatternOperation or IRelationalPatternOperation
+                or INegatedPatternOperation or IBinaryPatternOperation or IDeclarationPatternOperation { MatchesNull: true }: break;
+            case IDeclarationPatternOperation d: Class(d.MatchedType); break;
+            case ITypePatternOperation t: Class(t.MatchedType); break;
+            default: No(p.Syntax, "pattern"); break;
+        }
+        void Class(ITypeSymbol matched)
+        {
+            if (!(c.IsScript(p.InputType) && c.IsScript(matched))) No(p.Syntax, "is of an engine type");
+        }
     }
 
     void ForEach(IForEachLoopOperation l)

@@ -1,0 +1,5 @@
+{"scripts": [
+  {"class": "Switch", "object": 1, "fields": {"words": ["a", "", "sea", "bee", "no"], "pets": [{"script": 1}, {"script": 2}, {"script": 3}, null]}},
+  {"class": "Pet", "object": 2, "fields": {"age": 3}},
+  {"class": "Hound", "object": 3, "fields": {"age": 1, "tricks": 5}},
+  {"class": "Hound", "object": 4, "fields": {"age": 4, "tricks": 1}}]}

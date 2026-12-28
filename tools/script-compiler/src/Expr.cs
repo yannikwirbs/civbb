@@ -24,7 +24,8 @@ sealed partial class Body
             case IInterpolatedStringOperation s: Interpolated(s); break;
             case IConversionOperation v: Conversion(v); break;
             case IIsTypeOperation t: Expr(t.ValueOperand); ClassIs(t.TypeOperand); break;
-            case IIsPatternOperation p: IsDeclaration(p); break;
+            case IIsPatternOperation p: Expr(p.Value); Match(p.Pattern, Stash(p.Value.Type)); break;
+            case ISwitchExpressionOperation s: SwitchValue(s); break;
             case IBinaryOperation b: Binary(b); break;
             case IUnaryOperation u: Unary(u); break;
             case ISimpleAssignmentOperation a: Assign(a, true); break;
@@ -169,17 +170,6 @@ sealed partial class Body
         f.Tee(t); f.I32(0);
         f.Get(t); ClassIs(v.Type);
         f.Op(0x1B);
-    }
-
-    // `x is T name`
-    void IsDeclaration(IIsPatternOperation p)
-    {
-        var declared = (IDeclarationPatternOperation)p.Pattern;
-        Expr(p.Value);
-        int t = f.Local(V.I32);
-        f.Tee(t);
-        if (declared.DeclaredSymbol is ILocalSymbol l) { f.Get(t); f.Set((vars[l] = new[] { f.Local(V.I32) })[0]); }
-        ClassIs(declared.MatchedType);
     }
 
     void Unary(IUnaryOperation u)

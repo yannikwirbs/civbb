@@ -1,4 +1,4 @@
-// foreach over arrays and strings.
+// foreach over arrays and strings, switch, and the patterns of switch and is.
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -36,5 +36,93 @@ sealed partial class Body
         Br(top);
         End();
         End();
+    }
+
+    // A block per section, the dispatch in the innermost: the clauses in their order, `default` last.
+    void Switch(ISwitchOperation s)
+    {
+        Expr(s.Value);
+        var value = Stash(s.Value.Type);
+        var exit = labels[s.ExitLabel] = Open(0x02);
+        var sections = new Label[s.Cases.Length];
+        for (int k = sections.Length - 1; k >= 0; k--) sections[k] = Open(0x02);
+        var rest = exit;
+        for (int k = 0; k < sections.Length; k++)
+            foreach (var clause in s.Cases[k].Clauses)
+                switch (clause)
+                {
+                    case IDefaultCaseClauseOperation: rest = sections[k]; break;
+                    case ISingleValueCaseClauseOperation v: Is(v, s.Value.Type, value, v.Value); BrIf(sections[k]); break;
+                    case IPatternCaseClauseOperation { Guard: null } q: Match(q.Pattern, value); BrIf(sections[k]); break;
+                    case IPatternCaseClauseOperation q:
+                        var next = Open(0x02);
+                        Match(q.Pattern, value); f.Op(0x45); BrIf(next);
+                        Expr(q.Guard); BrIf(sections[k]);
+                        End();
+                        break;
+                    default: throw Fail(clause, "case");
+                }
+        Br(rest);
+        foreach (var section in s.Cases)
+        {
+            End();
+            foreach (var x in section.Body) Stmt(x); // C# lets none of them go on into the next
+        }
+        End();
+    }
+
+    void SwitchValue(ISwitchExpressionOperation s)
+    {
+        Expr(s.Value);
+        var value = Stash(s.Value.Type);
+        var done = Open(0x02, c.Types.Vals(s.Type));
+        foreach (var arm in s.Arms)
+        {
+            var next = Open(0x02);
+            Match(arm.Pattern, value); f.Op(0x45); BrIf(next);
+            if (arm.Guard != null) { Expr(arm.Guard); f.Op(0x45); BrIf(next); }
+            Expr(arm.Value);
+            Br(done);
+            End();
+        }
+        Trap(s, "no arm matches");
+        f.Op(0x00);
+        End();
+    }
+
+    // Pushes whether the value of type t in the locals is the constant.
+    void Is(IOperation at, ITypeSymbol t, int[] value, IOperation constant)
+    {
+        Gets(value);
+        if (t.SpecialType == SpecialType.System_String) { Expr(constant); f.Call(c.Runtime("Strings", "Equal")); }
+        else if (constant.ConstantValue is { HasValue: true, Value: float x } && float.IsNaN(x)) { Gets(value); f.Op(0x5C); } // only NaN differs from itself
+        else { Expr(constant); Arithmetic(at, BinaryOperatorKind.Equals, t, constant); }
+    }
+
+    // Pushes whether the value in the locals matches p; a name that p declares gets it.
+    void Match(IPatternOperation p, int[] value)
+    {
+        switch (p)
+        {
+            case IConstantPatternOperation k: Is(p, p.InputType, value, k.Value); break;
+            case IDiscardPatternOperation: f.I32(1); break;
+            case IRelationalPatternOperation r:
+                Gets(value); Expr(r.Value);
+                Arithmetic(r, r.OperatorKind, p.InputType, r.Value);
+                break;
+            case INegatedPatternOperation n: Match(n.Pattern, value); f.Op(0x45); break;
+            case IBinaryPatternOperation b: // neither side does anything but look
+                Match(b.LeftPattern, value);
+                Match(b.RightPattern, value);
+                f.Op((byte)(b.OperatorKind == BinaryOperatorKind.And ? 0x71 : 0x72));
+                break;
+            case ITypePatternOperation t: Gets(value); ClassIs(t.MatchedType); break;
+            case IDeclarationPatternOperation d:
+                if (d.DeclaredSymbol is ILocalSymbol l) { Gets(value); Sets(vars[l] = Temps(c.Types.Vals(l.Type))); }
+                if (d.MatchesNull) f.I32(1); // `var x`
+                else { Gets(value); ClassIs(d.MatchedType); }
+                break;
+            default: throw Fail(p, "pattern");
+        }
     }
 }
