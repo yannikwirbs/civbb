@@ -96,7 +96,7 @@ Internal deps: civbb-format
 
 Client: wires the avatar systems into per-avatar islands and frames; a headless benchmark and a desktop viewer in Phase 0.
 
-Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-hub-client, civbb-protocol, civbb-render, civbb-texture, civbb-ui, civbb-xr
+Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-hub-client, civbb-protocol, civbb-render, civbb-script-host, civbb-texture, civbb-ui, civbb-xr
 
 - `src/affinity.rs`: Pins the calling thread to a performance core, so one-worker timings on hybrid CPUs do not depend on where the
 - `src/bench.rs`: Headless CPU benchmark: N avatar islands stepped for a number of frames at each worker count (design doc §21).
@@ -146,6 +146,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
+- `src/scripts.rs`: A world's scripts, run on a thread of their own, and what they do to the world's island (ADR 0281).
 - `src/settings/avatars.rs`: The `saved` parameters of the avatars the player wore (ADR 0230) and the calibration of the body trackers for each (ADR
 - `src/settings/file.rs`: The settings' file (ADR 0230): read once at the start, then written by a thread of its own, which gathers changes and puts
 - `src/settings/items.rs`: How the worn items sit (ADR 0235): what the player dialled is kept by the item's content id and the part, and given to the
@@ -178,6 +179,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/toys.rs`: The toy box in the world (ADRs 0217, 0222, 0225): an island for every thing, at the place where it lies, in the hand of its holder or
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
 - `src/unpacked.rs`: A package's textures unpacked, several at once, and those that had to be transcoded kept on disk (ADR 0252): an avatar seen
+- `src/view/orbit.rs`: The viewer's orbit camera, and where it starts: the grid of copies and an avatar's bounds.
 - `src/view/start.rs`: The viewer with the start screen in front (ADR 0229): it changes the world for the one of the instance that the player goes into,
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
@@ -211,6 +213,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/reconnect.rs`: A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
+- `tests/scripts.rs`: A world's scripts in the client (ADR 0281).
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
@@ -302,7 +305,7 @@ Internal deps: none
 - `src/validate/dynamics.rs`: Validation of what moves nodes after the animator: chains, colliders, contacts and constraints.
 - `src/validate/item.rs`: Validation of the item role, and the limits that are smaller for an item than for an avatar (ADR 0217).
 - `src/validate/limits.rs`: Tests of the caps on lists and the ranges of numbers (ADR 0179): one avatar per rule, each refused where it breaks it.
-- `src/validate/world.rs`: Validation of the world role: its stations and rules (ADR 0271).
+- `src/validate/world.rs`: Validation of the world role: its stations, rules and scripts (ADRs 0271, 0281).
 - `src/validate.rs`: Structural validation and hard caps for untrusted avatars and items. After [`validate`] passes, every index is in range.
 - `src/world.rs`: The world role: what a document that is a world says about it, its rules and stations (ADRs 0270, 0271).
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
@@ -920,6 +923,7 @@ Internal deps: none
 - `docs/adr/0278-the-script-host-flat-imports-handles-and-limits.md`: 0278: The script host: a flat list of imports, handles that name, and limits that stop for good
 - `docs/adr/0279-the-script-compiler.md`: 0279: The script compiler: a .NET program, a library of our own, a copying collector
 - `docs/adr/0280-the-script-compiler-properties-inheritance-and-activity.md`: 0280: The script compiler: properties, inheritance between scripts and activity
+- `docs/adr/0281-world-scripts-in-the-client.md`: 0281: World scripts in the client
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
