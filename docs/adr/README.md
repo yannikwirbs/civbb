@@ -172,3 +172,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0289 builds on 0167, 0182 and 0284: a world may name the node where players start; the rings of places go around it, nothing may stand between, and it is the way back after a fall.
 - 0290 builds on 0278, 0279 and 0280: a module's `event` export takes what a player does to an object (Interact, pickup events), within the update's limits; `SendCustomEvent` runs at once inside the module.
 - 0291 builds on 0278, 0279 and 0290: a component is a kind on an object, its properties are numbers in one table behind four pairs of imports; assets have numbers of their own; the host reports changed state, and `wants` says which events an object has.
+- 0292 builds on 0279, 0288 and 0291: the world export takes the scene's UdonSharp scripts along, compiled with Unity's own .NET; `script-compiler --reach` picks the files by name; scripts that do not compile are left out and said.

@@ -79,3 +79,5 @@ Read by the coordinator of a sprint.
 - An issue that builds on a finished but unmerged one can start at once: a spare worktree, `slot.sh`, then `git reset --hard sprint/<the finished one>`; `merge.sh` leaves out the commits that `main` has by then (session 91).
 - Reading the code that a prepared brief changes before starting its worker paid off: it showed a simpler layout (statics as one heap object) and an error (all arrays of one element size shared a type), and the worker had no failed try (#340, session 92).
 - A test that needs a menu's glyphs needs a player with an avatar and `View::First`: without them no label and no camera (#344, session 92).
+- Two halves over a new interface ran at once and merged at the first try because the coordinator fixed the ADR with its number table and the whole `api.txt` first, and both committed that same file (#340, session 94).
+- Reading for four issues took the coordinator to 255 k tokens with three workers started: the fourth got its brief as a file for the next session (session 94).

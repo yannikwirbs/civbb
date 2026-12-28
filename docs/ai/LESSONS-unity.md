@@ -166,3 +166,5 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - References can be rendered without the SDK: `corpus/local/unity-nosdk` (all avatars, exporter, lilToon, Poiyomi, UTS2), `Reference.Render` as in the exporter's
   README. The first import takes 2 minutes, then 6 to 10 s per avatar. Pink there is one of the SDK's own `VRChat/Mobile` shaders (#333).
 - In batch mode objects made by a script don't mark a scene dirty: save the scene first, then check that `isDirty` stays false (#343).
+- `NewScene(EmptyScene)` still has `RenderSettings.skybox` set, which the world export counts as left out (#343).
+- What a .NET program started from Unity prints is read as UTF-8 only if that program sets `Console.OutputEncoding` (#343).
