@@ -163,3 +163,5 @@ run that takes minutes.
 - Script compiler tests: one test compiles all of `tests/scripts/*.cs` together, so class names must differ between the cases (#340).
 - A case of the script compiler's tests plays 5 frames and the collector starts at 256 KB: a test about collection must allocate more than that itself, or it tests nothing (#340).
 - Script compiler tests: the comparison with .NET proves only what a case triggers. Take each new call out once and see a case fail; what changes from outside the scripts, the test's loop has to change (#340).
+- Script compiler tests: .NET and the module run the same `library/extern/*.cs` (only `Host.cs` differs), so a mistake there is on both sides and the comparison stays green. What a library member asks of the host needs an assertion of its own on `Scene.Trace`, and a new import that changes something has to be in the filter of `Scene.Call`, or it leaves no trace (#349).
+- A new kind, property or import of the script host: the tests have the next free number written in as "does not exist" (`tests/components.rs`, the odd values of `tests/generate.rs`), so grep for it before adding one (#349).
