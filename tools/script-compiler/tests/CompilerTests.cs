@@ -80,6 +80,18 @@ public class CompilerTests
         Assert.Equal(new[] { "A.cs:6: invalid cast" }, m.Scene.Logs);
     }
 
+    [Fact]
+    public void a_script_is_valid_while_it_is_not_null()
+    {
+        const string world = "{\"scripts\":[{\"class\":\"A\",\"object\":1,\"fields\":{\"other\":{\"script\":1}}},{\"class\":\"B\",\"object\":2}]}";
+        var o = Compile(Class("public B other, none; void Start() { var u = VRC.SDKBase.Utilities.IsValid(this); Debug.Log(u);\n"
+            + "Debug.Log(VRC.SDKBase.Utilities.IsValid(other)); Debug.Log(VRC.SDKBase.Utilities.IsValid(none)); }") + "public class B : UdonSharpBehaviour { }\n", world);
+        Assert.True(o.Errors.Count == 0, string.Join("\n", o.Errors));
+        using var m = new ModuleRun(o.Wasm);
+        m.Start();
+        Assert.Equal(new[] { "True", "True", "False" }, m.Scene.Logs);
+    }
+
     [Theory]
     [InlineData("object o = 1L; int i = (int)o;")]
     [InlineData("object o = null; int i = (int)o;")]
