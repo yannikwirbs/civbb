@@ -60,6 +60,9 @@ pub(super) struct Sending {
     queued: BTreeSet<u32>,
     /// The bytes last sent of each script whose object is the local player's.
     kept: BTreeMap<u32, Vec<u8>>,
+    /// Scripts whose sent bytes were forgotten when the object was another's: the node may yet give back an older state
+    /// of ours.
+    undone: BTreeSet<u32>,
 }
 
 fn local(frame: &Frame) -> u32 {
@@ -102,14 +105,24 @@ impl Sending {
     }
 
     /// Takes out of `frame` the states of the player's objects, `ours`, whose script it has sent: it has the newer
-    /// word, which is sent again if the node's differs. Any other state replaces what was sent.
+    /// word, which is sent again if the node's differs. Any other state is loaded, and forgets what was sent if it differs.
+    /// The player's state of a script whose sent bytes were forgotten is loaded and sent, once, so that all have it.
     fn keep_ours(&mut self, frame: &mut Frame, ours: &BTreeSet<u32>, out: &mut Outgoing) {
         frame.states.retain(|(script, bytes)| {
             if !ours.contains(script) {
-                self.kept.remove(script);
+                // The very bytes sent stay known: a node that refuses them gives them back, and they are not sent again.
+                if self.kept.get(script).is_some_and(|kept| kept != bytes) {
+                    self.kept.remove(script);
+                    self.undone.insert(*script);
+                }
                 return true;
             }
-            let (Some(of), Some(kept)) = (self.of(*script), self.kept.get(script)) else {
+            let Some(of) = self.of(*script) else { return true };
+            let Some(kept) = self.kept.get(script) else {
+                if self.undone.remove(script) {
+                    self.kept.insert(*script, bytes.clone());
+                    out.states.push((of, bytes.clone()));
+                }
                 return true;
             };
             if kept != bytes {
@@ -135,7 +148,14 @@ impl Sending {
         }
         let objects = &self.objects;
         let ours = |actor: &Actor, script: &u32| objects.get(script).is_some_and(|&o| actor.owner(o) == own);
-        self.kept.retain(|script, _| ours(actor, script));
+        let undone = &mut self.undone;
+        self.kept.retain(|script, _| {
+            let still = ours(actor, script);
+            if !still {
+                undone.insert(*script);
+            }
+            still
+        });
         if shared {
             if fresh {
                 // The node may have started anew.
@@ -158,6 +178,7 @@ impl Sending {
             self.save(actor, own, out);
         }
         out.owners = actor.take_owners();
+        self.taken(&out.owners);
         let sends = actor.take_sends();
         if shared {
             out.dropped = sends.dropped;
@@ -172,6 +193,17 @@ impl Sending {
                 })
                 .collect();
         }
+    }
+
+    /// The scripts have given these objects new owners. Who takes one anew without saving still gets the last owner's
+    /// states that are on their way, which count as the player's by then: sent back, they would overwrite a newer one.
+    fn taken(&mut self, owners: &[(u32, u32)]) {
+        let objects = &self.objects;
+        self.undone.retain(|script| {
+            objects
+                .get(script)
+                .is_none_or(|object| owners.iter().all(|(o, _)| o != object))
+        });
     }
 
     /// Saves what is queued, for [`SAVING`] at most.
@@ -294,6 +326,78 @@ mod tests {
         });
         assert_ne!(older, newer);
         (older, newer)
+    }
+
+    /// A frame in which the object is another's and one in which it is the player's again, with the node's word `back`.
+    fn lost_and_back(theirs: &[u8], back: &[u8], split: bool) -> (Vec<Turn>, Turn) {
+        let other = Player {
+            number: 2,
+            ..Player::default()
+        };
+        let [mut first, mut second, mut own] = [(); 3].map(|()| {
+            let mut turn = turn(&[], false);
+            turn.frame.players.push(other.clone());
+            turn
+        });
+        first.frame.owners = vec![(0, 2)];
+        let lost = if split {
+            second.frame.states = vec![(0, theirs.to_vec())];
+            vec![first, second]
+        } else {
+            first.frame.states = vec![(0, theirs.to_vec())];
+            vec![first]
+        };
+        own.frame.owners = vec![(0, 1)];
+        own.frame.states = vec![(0, back.to_vec())];
+        own.ours = BTreeSet::from([0]);
+        (lost, own)
+    }
+
+    #[test]
+    fn an_older_state_of_ours_that_comes_back_is_sent_once() {
+        for split in [false, true] {
+            let (mut actor, mut sending) = started();
+            let (older, newer) = two_states(&mut actor, &mut sending);
+            let (lost, back) = lost_and_back(&older, &newer, split);
+            for turn in lost {
+                assert_eq!(sending.run(&mut actor, turn).states, []);
+            }
+            let sent = sending.run(&mut actor, back).states;
+            assert_eq!(
+                sent,
+                [(Script { object: 0, script: 0 }, newer.clone())],
+                "split: {split}"
+            );
+            let (_, back) = lost_and_back(&older, &newer, split);
+            assert_eq!(sending.run(&mut actor, back).states, []);
+        }
+    }
+
+    #[test]
+    fn a_state_in_flight_after_taking_is_only_loaded() {
+        let (mut actor, mut sending) = started();
+        let (older, newer) = two_states(&mut actor, &mut sending);
+        let (lost, back) = lost_and_back(&older, &newer, false);
+        for turn in lost {
+            sending.run(&mut actor, turn);
+        }
+        sending.taken(&[(0, 1)]);
+        assert_eq!(sending.run(&mut actor, back).states, []);
+        assert_eq!(actor.save(0), Some(newer));
+    }
+
+    #[test]
+    fn a_refused_state_is_not_sent_for_ever() {
+        let (mut actor, mut sending) = started();
+        let (older, _) = two_states(&mut actor, &mut sending);
+        for sent in [1, 0] {
+            let mut theirs = turn(&[], false);
+            theirs.frame.states = vec![(0, older.clone())];
+            assert_eq!(sending.run(&mut actor, theirs).states, []);
+            sending.enqueue(0, true);
+            assert_eq!(sending.run(&mut actor, turn(&[], false)).states.len(), sent);
+            assert_eq!(actor.save(0), Some(older.clone()));
+        }
     }
 
     #[test]

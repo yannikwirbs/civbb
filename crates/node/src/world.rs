@@ -177,7 +177,10 @@ impl World {
         self.states.insert(of, bytes);
         for m in self.members.iter_mut().filter(|m| m.asked) {
             if m.player != from {
-                m.echoes.remove(&of);
+                if m.echoes.remove(&of) {
+                    // Its own, told it no longer, counts as told: it may still write over another's.
+                    m.told.insert(of);
+                }
                 m.states.insert(of);
             } else if m.told.remove(&of) || m.echoes.contains(&of) {
                 // It may have taken the one it was told for the newest: its own comes back to it.
@@ -323,6 +326,18 @@ mod tests {
         assert_eq!(w.take(B, usize::MAX).states, [state(3, &[3])]);
         w.state(B, state(3, &[4]));
         assert_eq!(w.take(B, usize::MAX).states, []);
+    }
+
+    #[test]
+    fn what_was_to_come_back_counts_as_told_when_anothers_replaces_it() {
+        let mut w = table(&[A, B]);
+        w.state(A, state(3, &[1]));
+        assert_eq!(w.take(B, usize::MAX).states, [state(3, &[1])]);
+        for (player, byte) in [(B, 2), (A, 3), (B, 4)] {
+            w.own(player, owner(3, player));
+            w.state(player, state(3, &[byte]));
+        }
+        assert_eq!(w.take(B, usize::MAX).states, [state(3, &[4])]);
     }
 
     fn state(object: u32, bytes: &[u8]) -> State {
