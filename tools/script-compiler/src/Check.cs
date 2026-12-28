@@ -66,7 +66,7 @@ sealed class Check
             SyntaxKind.QueryExpression => "query expression",
             SyntaxKind.RangeExpression or SyntaxKind.IndexExpression => "index or range",
             SyntaxKind.AnonymousObjectCreationExpression => "anonymous object",
-            SyntaxKind.TypeOfExpression => "typeof",
+            SyntaxKind.TypeOfExpression when n.FirstAncestorOrSelf<AttributeSyntax>() == null => "typeof",
             SyntaxKind.InterfaceDeclaration => "interface",
             SyntaxKind.RecordDeclaration => "record",
             SyntaxKind.InitAccessorDeclaration => "init accessor",
@@ -88,6 +88,8 @@ sealed class Check
             case ClassDeclarationSyntax k: Class(k, (INamedTypeSymbol)model.GetDeclaredSymbol(k)); break;
             case FieldDeclarationSyntax d:
                 TypeAt(d.Declaration.Type, model);
+                foreach (var a in d.AttributeLists.SelectMany(l => l.Attributes))
+                    if (model.GetTypeInfo(a).Type?.Name == "UdonSyncedAttribute") No(a, "synced field");
                 foreach (var v in d.Declaration.Variables)
                     if (model.GetDeclaredSymbol(v) is IFieldSymbol field && Compiler.Callback(field) is { } callback
                         && Compiler.CallbackProperty(field, callback) == null)

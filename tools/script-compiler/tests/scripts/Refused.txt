@@ -26,6 +26,8 @@ public class A : UdonSharpBehaviour
     `Exception wrong; //! type System.Exception
     `double exact; //! double
     `decimal money; //! decimal
+    [`UdonSynced] int shared; //! synced field
+    [`UdonSynced(UdonSyncMode.Linear)] int smooth; //! synced field
     int f; B b; Transform t; A[] many;
     `A() { } //! constructor of a script
     `void LateUpdate() { } //! event LateUpdate

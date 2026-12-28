@@ -9,7 +9,8 @@ dotnet build tools/script-compiler
 dotnet tools/script-compiler/bin/Debug/net6.0/script-compiler.dll world.json Scripts/ -o world.wasm
 ```
 
-`world.json` lists the script instances, in the order their `Start` and `Update` run (only on active objects):
+`world.json` lists the script instances, in the order their `Start` and `Update` run (only on active objects) and
+in which those on one object get its events (`Interact`, `OnPickup` and so on, ADR 0290):
 
 ```json
 {"scripts": [{"class": "Door", "object": 3, "fields": {"speed": 2.5, "other": {"script": 1}, "hinge": {"object": 4}, "names": ["a", null]}}]}

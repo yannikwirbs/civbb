@@ -148,10 +148,4 @@ namespace UnityEngine
         public static void LogError(char message) => Host.Log(message.ToString());
         public static void LogError(float message) => Host.Log(message.ToString());
     }
-
-    public sealed class SerializeFieldAttribute : System.Attribute { }
-    public sealed class HideInInspectorAttribute : System.Attribute { }
-    public sealed class HeaderAttribute : System.Attribute { public HeaderAttribute(string header) { } }
-    public sealed class TooltipAttribute : System.Attribute { public TooltipAttribute(string tooltip) { } }
-    public sealed class RangeAttribute : System.Attribute { public RangeAttribute(float min, float max) { } }
 }
