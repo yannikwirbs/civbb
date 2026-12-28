@@ -15,6 +15,7 @@ use civbb_client::toys::shape::{TALL, palm};
 
 use civbb_core::math::{Pose, add, conj, length, rotate, scale, sub};
 use civbb_format::Document;
+use civbb_format::dynamics::Touch;
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::math::{Transform, Vec3};
 use civbb_protocol::grab::{Hold, Request};
@@ -211,6 +212,47 @@ fn a_chain_that_disallows_it_is_not_held() {
         steps(&mut runtime, 0.2);
         assert!(close(tip(&runtime, THEIRS), HANGS, 1e-4), "{:?}", tip(&runtime, THEIRS));
     }
+}
+
+#[test]
+fn a_chain_only_its_wearer_may_grab_is_not_held_by_another() {
+    let only = |own| Touch { own, others: !own };
+    let filtered = |grab, pose| {
+        let mut a = tall(hanging(Vec::new()));
+        (a.dynamics.chains[0].grab_filter, a.dynamics.chains[0].pose_filter) = (grab, pose);
+        a
+    };
+    // Another's, which this hand is at the tip of.
+    let mut there = beside(filtered(Some(only(true)), None));
+    grip(&mut there, true, 0.0);
+    assert_eq!(held(&there), None);
+    let mut there = beside(filtered(Some(only(false)), None));
+    grip(&mut there, true, 0.0);
+    assert!(held(&there).is_some());
+
+    // The own one, which the network says another holds, and this player's own hand.
+    for (own, pulled) in [(true, false), (false, true)] {
+        let mut there = runtime(&shown(filtered(Some(only(own)), None)));
+        another(&mut there, &shown(nothing()), THEIRS, [0.15, 0.7, 0.0]);
+        networked(&mut there);
+        let hold = Hold {
+            on: PlayerId(1),
+            chain: 0,
+            bone: 3,
+        };
+        says(&mut there, OTHER, Hand::Right, hold);
+        steps(&mut there, 0.5);
+        assert_eq!(!close(tip(&there, 0), HANGS, 0.01), pulled, "{:?}", tip(&there, 0));
+    }
+
+    // Whom only posing is denied still pulls, and it hangs again after.
+    let mut there = beside(filtered(None, Some(only(true))));
+    grip(&mut there, true, 0.0);
+    moved(&mut there, [0.15, 0.0, 0.0]);
+    assert!(!close(tip(&there, THEIRS), HANGS, 0.05));
+    grip(&mut there, false, 1.0);
+    steps(&mut there, 2.0);
+    assert!(close(tip(&there, THEIRS), HANGS, 0.01), "{:?}", tip(&there, THEIRS));
 }
 
 /// Gives the runtime a node that says nothing by itself, to which this player is number 1.

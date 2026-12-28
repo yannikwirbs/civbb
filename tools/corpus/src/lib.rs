@@ -533,7 +533,9 @@ pub fn generate(spec: &Spec) -> Document {
                 max_stretch: graded(0.1),
                 max_squish: graded(0.1),
                 allow_grab: true,
+                grab_filter: None,
                 allow_posing: true,
+                pose_filter: None,
                 touch: Default::default(),
                 outputs: Default::default(),
             });

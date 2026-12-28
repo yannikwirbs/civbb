@@ -1,7 +1,9 @@
 //! Compiles an avatar's chains into one flat particle list, parents first, with per-particle parameters (ADR 0049).
 
 use civbb_format::Document;
-use civbb_format::dynamics::{Chain, Collider, Graded, ImmobileType, Integration, Limit, MultiChild, Shared, Version};
+use civbb_format::dynamics::{
+    Chain, Collider, Graded, ImmobileType, Integration, Limit, MultiChild, Shared, Touch, Version,
+};
 use civbb_format::hierarchy::NodeIndex;
 use civbb_format::math::{Quat, Vec3};
 
@@ -43,10 +45,10 @@ pub struct ChainRig {
     pub immobile_world: bool,
     /// How the root aims at several children.
     pub multi_child: MultiChild,
-    /// Grabbing allowed.
-    pub allow_grab: bool,
-    /// Posing allowed.
-    pub allow_posing: bool,
+    /// Who may grab it.
+    pub grab: Touch,
+    /// Who may pose it.
+    pub pose: Touch,
     /// Indices into [`Rig::colliders`], the avatar's own hands among them where they push this chain.
     pub colliders: Vec<u32>,
     /// Other avatars' hands push it ([`crate::State::visit`]).
@@ -263,13 +265,22 @@ impl Rig {
             } else {
                 MultiChild::First
             },
-            allow_grab: c.allow_grab,
-            allow_posing: c.allow_posing,
+            grab: who(c.allow_grab, c.grab_filter),
+            pose: who(c.allow_posing, c.pose_filter),
             colliders,
             others: c.touch.others,
             limit,
             limit_rotation: limit_rotation(rotation),
         });
+    }
+}
+
+/// Whom a permission and its filter let.
+fn who(allowed: bool, filter: Option<Touch>) -> Touch {
+    if allowed {
+        filter.unwrap_or(Touch::ALL)
+    } else {
+        Touch::default()
     }
 }
 

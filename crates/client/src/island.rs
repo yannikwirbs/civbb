@@ -23,6 +23,7 @@ use civbb_format::Document;
 use civbb_format::animator::AudioProperty;
 use civbb_format::animator::{PosePart, PoseSource};
 use civbb_format::audio::{AudioSource, AudioSourceIndex};
+use civbb_format::dynamics::Touch;
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::material::{Material, MaterialField};
 use civbb_format::math::{Mat4, Quat, Transform, Vec3};
@@ -683,6 +684,13 @@ impl Island {
     /// How many chains the avatar has.
     pub(crate) fn chain_count(&self) -> usize {
         self.model.chains.chains.len()
+    }
+
+    /// Whether `chain` lets its wearer (`own`), or others, grab it and pose it.
+    pub(crate) fn lets(&self, chain: usize, own: bool) -> (bool, bool) {
+        let may = |t: Touch| if own { t.own } else { t.others };
+        let chain = self.model.chains.chains.get(chain);
+        chain.map_or((false, false), |c| (may(c.grab), may(c.pose)))
     }
 
     /// The bone of `chain` nearest to the segment from `from` to `to`, as last shown ([`State::nearest`]).

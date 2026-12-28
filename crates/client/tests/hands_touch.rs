@@ -73,7 +73,9 @@ pub(crate) fn hanging(global: Vec<Collider>) -> Document {
         max_stretch: g(0.0),
         max_squish: g(0.0),
         allow_grab: true,
+        grab_filter: None,
         allow_posing: true,
+        pose_filter: None,
         outputs: Default::default(),
     };
     Document {

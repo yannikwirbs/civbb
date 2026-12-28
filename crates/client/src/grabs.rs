@@ -161,7 +161,7 @@ impl<'a> Among<'a, '_, '_> {
                 let theirs = self
                     .net
                     .is_some_and(|n| n.grabs.held.iter().any(|(&k, x)| k != mine && same(x)));
-                if other || theirs || (on == me && target.hangs_from(h, c)) {
+                if other || theirs || !target.lets(c, on == me).0 || (on == me && target.hangs_from(h, c)) {
                     continue;
                 }
                 let Some(near) = target.bone_near(c, from, to).filter(|n| n.gap <= most) else {
@@ -368,6 +368,7 @@ pub(crate) fn hold_system(
             continue;
         }
         if let Ok((_, mut island, _)) = islands.get_mut(entity)
+            && island.lets(usize::from(hold.chain), by == hold.on).0
             && island.hold(usize::from(hold.chain), u32::from(hold.bone), palm)
         {
             next.push((key, hold));
@@ -391,7 +392,9 @@ pub(crate) fn hold_system(
         if let Some(entity) = on.map(|(e, ..)| e)
             && let Ok((_, mut island, _)) = islands.get_mut(entity)
         {
-            island.let_go(usize::from(hold.chain), pose);
+            let chain = usize::from(hold.chain);
+            let pose = pose && island.lets(chain, by == hold.on).1;
+            island.let_go(chain, pose);
         }
     }
     std::mem::swap(applied, next);

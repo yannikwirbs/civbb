@@ -39,6 +39,8 @@ namespace Civbb.Exporter.StandIns
         public AnimationCurve maxAngleXCurve, maxAngleZCurve;
         public Vector3 limitRotation;
         public AdvancedBool allowGrabbing = AdvancedBool.True, allowPosing = AdvancedBool.True;
+        public PermissionFilter grabFilter = new PermissionFilter { allowSelf = true, allowOthers = true };
+        public PermissionFilter poseFilter = new PermissionFilter { allowSelf = true, allowOthers = true };
         public float maxStretch, maxSquish;
         public AnimationCurve maxStretchCurve, maxSquishCurve;
         public string parameter;

@@ -215,7 +215,9 @@ fn chain(root: NodeIndex, ignore: Vec<NodeIndex>, endpoint: Vec3, p: &Params, co
         max_stretch: constant(0.0),
         max_squish: constant(0.0),
         allow_grab: true,
+        grab_filter: None,
         allow_posing: true,
+        pose_filter: None,
         outputs: Default::default(),
     }
 }

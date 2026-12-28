@@ -34,7 +34,7 @@ pub struct Shared {
     pub touch: Touch,
 }
 
-/// Whose global colliders push a chain, besides the colliders it names.
+/// Who may do something to a chain: whose global colliders push it besides the colliders it names, whose hands grab or pose it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Touch {
@@ -45,7 +45,13 @@ pub struct Touch {
 }
 
 impl Touch {
-    /// Neither: only the chain's own colliders push it.
+    /// Everybody.
+    pub const ALL: Touch = Touch {
+        own: true,
+        others: true,
+    };
+
+    /// Neither: nobody.
     pub fn is_none(&self) -> bool {
         !self.own && !self.others
     }
@@ -116,8 +122,14 @@ pub struct Chain {
     pub max_squish: Graded,
     /// Grabbing allowed.
     pub allow_grab: bool,
+    /// Who may grab it, where grabbing is allowed; everybody without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grab_filter: Option<Touch>,
     /// Posing (leaving grabbed bones in place) allowed.
     pub allow_posing: bool,
+    /// Who may pose it, where posing is allowed; everybody without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose_filter: Option<Touch>,
     /// State entries the chain writes every frame.
     pub outputs: ChainOutputs,
 }

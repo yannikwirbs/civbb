@@ -425,8 +425,14 @@ public static class StandInCase
   maxAngleX: 30
   maxAngleZ: 20
   limitRotation: {x: 10, y: 0, z: 0}
-  allowGrabbing: 1
-  allowPosing: 0
+  allowGrabbing: 2
+  grabFilter:
+    allowSelf: 1
+    allowOthers: 0
+  allowPosing: 2
+  poseFilter:
+    allowSelf: 0
+    allowOthers: 0
   maxStretch: 0.35
   maxSquish: 0.25
   parameter: Tail

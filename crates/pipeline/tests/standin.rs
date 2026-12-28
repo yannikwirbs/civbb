@@ -329,7 +329,16 @@ fn a_phys_bone_has_its_values_and_its_collider() {
             }
         )
     );
-    assert_eq!((tail.allow_grab, tail.allow_posing), (true, false));
+    let wearer = Touch {
+        own: true,
+        others: false,
+    };
+    assert_eq!((tail.allow_grab, tail.grab_filter), (true, Some(wearer)));
+    assert_eq!(
+        (tail.allow_posing, tail.pose_filter),
+        (false, None),
+        "a filter that lets nobody"
+    );
 }
 
 /// One that starts disabled is there when a clip switches it on, and only then.

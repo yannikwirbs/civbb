@@ -18,10 +18,10 @@ pub struct Near {
 
 impl State {
     /// The bone of chain `chain` nearest to the segment from `from` to `to` (a point where both are the same), as last
-    /// shown; `world` is the avatar's nodes after that step. `None` for a chain that disallows grabbing, one the rig
+    /// shown; `world` is the avatar's nodes after that step. `None` for a chain that lets nobody grab it, one the rig
     /// lacks, and before the first step.
     pub fn nearest(&self, rig: &Rig, world: &[Pose], chain: usize, from: Vec3, to: Vec3) -> Option<Near> {
-        let ch = rig.chains.get(chain).filter(|ch| ch.allow_grab)?;
+        let ch = rig.chains.get(chain).filter(|ch| !ch.grab.is_none())?;
         if self.last.is_empty() || world.is_empty() {
             return None;
         }
@@ -64,12 +64,13 @@ impl State {
     }
 
     /// Holds chain `chain`'s particle `particle` (counted from the chain root, 0) at world position `target`,
-    /// moving it there each step until [`State::release`]. Refused (false) if the chain disallows grabbing or the
+    /// moving it there each step until [`State::release`]. Whether this holder may is for the
+    /// caller to ask ([`crate::rig::ChainRig::grab`]). Refused (false) if the chain lets nobody grab it or the
     /// particle is pinned or fixed. Grabbing clears a pose.
     pub fn grab(&mut self, rig: &Rig, chain: usize, particle: u32, target: Vec3) -> bool {
         let ch = &rig.chains[chain];
         let k = (ch.first + particle.min(ch.count)) as usize;
-        if !ch.allow_grab || particle >= ch.count || rig.pinned[k] || rig.fixed[k] {
+        if ch.grab.is_none() || particle >= ch.count || rig.pinned[k] || rig.fixed[k] {
             return false;
         }
         self.grab[chain] = Some((ch.first + particle, target));
@@ -77,13 +78,13 @@ impl State {
         true
     }
 
-    /// Lets go of chain `chain`. With `pose` (and posing allowed) its current shape becomes its rest shape, relative
+    /// Lets go of chain `chain`. With `pose` (and posing allowed to anybody) its current shape becomes its rest shape, relative
     /// to the chain's frame, until it is grabbed again or [`State::unpose`]d.
     pub fn release(&mut self, rig: &Rig, chain: usize, pose: bool) {
         self.grab[chain] = None;
         let ch = &rig.chains[chain];
         let Some(frame) = self.frame[chain] else { return };
-        if pose && ch.allow_posing {
+        if pose && !ch.pose.is_none() {
             let range = ch.first as usize..(ch.first + ch.count) as usize;
             let pos = &self.p.pos;
             // No pose while the frame is scaled flat.

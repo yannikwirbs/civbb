@@ -184,7 +184,9 @@ impl Case {
             max_stretch: g("maxStretch"),
             max_squish: g("maxSquish"),
             allow_grab: false,
+            grab_filter: None,
             allow_posing: false,
+            pose_filter: None,
             touch: Default::default(),
             outputs: Default::default(),
         };

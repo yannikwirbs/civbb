@@ -367,9 +367,17 @@ namespace Civbb.Exporter
                             used.Add(k);
                         }
                     }
-                    var allow = EnumName(P(so, "allowCollision"));
-                    bool own = allow == "True" || (allow == "Other" && P(so, "collisionFilter.allowSelf").boolValue);
-                    bool others = allow == "True" || (allow == "Other" && P(so, "collisionFilter.allowOthers").boolValue);
+                    // Whom a permission lets: the avatar's own hands, others'.
+                    (bool own, bool others) Who(string allow, string filter)
+                    {
+                        var mode = EnumName(P(so, allow));
+                        return (mode == "True" || (mode == "Other" && P(so, filter + ".allowSelf").boolValue),
+                            mode == "True" || (mode == "Other" && P(so, filter + ".allowOthers").boolValue));
+                    }
+                    var (own, others) = Who("allowCollision", "collisionFilter");
+                    string Permission(string name, string filterName, (bool own, bool others) who) =>
+                        $"\"{name}\":{Bool(who.own || who.others)}," +
+                        (who.own != who.others ? $"\"{filterName}\":{{\"own\":{Bool(who.own)},\"others\":{Bool(who.others)}}}," : "");
                     string G(string field) => Graded(so, field);
                     var rotation = Euler(P(so, "limitRotation").vector3Value);
                     string limit;
@@ -389,8 +397,8 @@ namespace Civbb.Exporter
                         $"\"gravity_falloff\":{G("gravityFalloff")},\"immobile\":{G("immobile")}," +
                         $"\"immobile_type\":\"{EnumName(P(so, "immobileType"))}\",\"limit\":{limit},\"radius\":{G("radius")}," +
                         $"\"colliders\":[{string.Join(",", used)}],\"touch\":{{\"own\":{Bool(own)},\"others\":{Bool(others)}}},\"max_stretch\":{G("maxStretch")},\"max_squish\":{G("maxSquish")}," +
-                        $"\"allow_grab\":{Bool(EnumName(P(so, "allowGrabbing")) != "False")}," +
-                        $"\"allow_posing\":{Bool(EnumName(P(so, "allowPosing")) != "False")}," +
+                        Permission("allow_grab", "grab_filter", Who("allowGrabbing", "grabFilter")) +
+                        Permission("allow_posing", "pose_filter", Who("allowPosing", "poseFilter")) +
                         $"\"parameter\":{(string.IsNullOrEmpty(parameter) ? "null" : Str(parameter))}}}");
                 }
                 catch (MissingFieldException)

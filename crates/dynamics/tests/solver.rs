@@ -50,7 +50,9 @@ pub(crate) fn chain(root: u32) -> Chain {
         max_stretch: g(0.0),
         max_squish: g(0.0),
         allow_grab: true,
+        grab_filter: None,
         allow_posing: true,
+        pose_filter: None,
         touch: Default::default(),
         outputs: Default::default(),
     }

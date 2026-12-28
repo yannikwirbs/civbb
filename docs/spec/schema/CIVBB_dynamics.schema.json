@@ -31,6 +31,17 @@
           "minItems": 3,
           "type": "array"
         },
+        "grab_filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Touch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who may grab it, where grabbing is allowed; everybody without."
+        },
         "gravity": {
           "$ref": "#/$defs/Graded",
           "description": "Gravity, -1 to 1."
@@ -79,6 +90,17 @@
         "outputs": {
           "$ref": "#/$defs/ChainOutputs",
           "description": "State entries the chain writes every frame."
+        },
+        "pose_filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Touch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who may pose it, where posing is allowed; everybody without."
         },
         "pull": {
           "$ref": "#/$defs/Graded",
@@ -492,7 +514,7 @@
     },
     "Touch": {
       "additionalProperties": false,
-      "description": "Whose global colliders push a chain, besides the colliders it names.",
+      "description": "Who may do something to a chain: whose global colliders push it besides the colliders it names, whose hands grab or pose it.",
       "properties": {
         "others": {
           "description": "Other avatars'.",

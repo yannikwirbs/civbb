@@ -15,7 +15,8 @@ PhysBone parameters. Schema: [`schema/CIVBB_dynamics.schema.json`](schema/CIVBB_
     `gravity_falloff`, `immobile` (with `immobile_type`), `radius`, `max_stretch` and `max_squish` (fractions of bone
     length).
   - `limit`: `none`, `angle` or `hinge` (`max_angle`, `rotation`) or `polar` (`max_pitch`, `max_yaw`, `rotation`).
-  - `colliders`: indices into `colliders`. `grab` and `pose` allow grabbing and posing.
+  - `colliders`: indices into `colliders`. `allow_grab` and `allow_posing` allow grabbing and posing; the
+    optional `grab_filter` and `pose_filter` `{own, others}` say to whom: the wearer, others. Absent is both.
   - `touch`: optional `{own, others}`, whose `global` colliders push the chain besides its `colliders`: the
     avatar's own, other avatars'. Absent is neither.
   - `outputs`: optional state entries the chain writes after each frame (ADR 0088): `is_grabbed`, `is_posed`,
