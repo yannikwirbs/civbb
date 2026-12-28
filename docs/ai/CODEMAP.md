@@ -419,6 +419,7 @@ Internal deps: civbb-format, civbb-protocol
 - `src/things.rs`: The things in one instance (ADRs 0217, 0225): what lies where, who holds or wears what and who waits for it, and the rules by which
 - `src/validate.rs`: What the node accepts from a client (ADR 0146): rates as token buckets, pose values in range, root speeds, and
 - `src/voice.rs`: Who hears whom (design doc §13, ADR 0159): each listener gets the frames of the nearest players talking, up to a
+- `src/world.rs`: What players share of their world's scripts in one instance (ADR 0298): who owns which object, each script's newest
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/apart.rs`: Two accounts of which one has blocked the other get nothing of each other from a node, and everybody else gets everything
 - `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.

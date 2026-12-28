@@ -23,6 +23,7 @@ pub mod secret;
 mod things;
 mod validate;
 mod voice;
+mod world;
 
 use std::io;
 use std::net::SocketAddr;
