@@ -19,7 +19,7 @@ use civbb_format::{Document, Role};
 use civbb_script_host::{Limits, MODULE, interface};
 use civbb_xr::{Fingers, Poses};
 
-const DT: f32 = 0.1;
+pub(crate) const DT: f32 = 0.1;
 
 /// The import of one host function, typed as the host writes it, under `$name`.
 fn import(name: &str) -> String {
@@ -35,7 +35,7 @@ fn import(name: &str) -> String {
     )
 }
 
-fn module(imports: &[&str], body: &str) -> Vec<u8> {
+pub(crate) fn module(imports: &[&str], body: &str) -> Vec<u8> {
     let imports: String = imports.iter().map(|n| import(n)).collect();
     let text = format!(r#"(module {imports} (memory (export "memory") 1) {body})"#);
     wat::parse_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
@@ -52,7 +52,7 @@ fn world_of(nodes: Vec<Node>, wasm: Vec<u8>, limits: Limits) -> Handle {
     scripted(document, wasm, limits)
 }
 
-fn scripted(document: Document, wasm: Vec<u8>, limits: Limits) -> Handle {
+pub(crate) fn scripted(document: Document, wasm: Vec<u8>, limits: Limits) -> Handle {
     let module = Module {
         bytes: wasm,
         cache: None,
@@ -61,7 +61,7 @@ fn scripted(document: Document, wasm: Vec<u8>, limits: Limits) -> Handle {
     Package::scripted(document, Vec::new(), module)
 }
 
-fn node(translation: Vec3, parent: u32) -> Node {
+pub(crate) fn node(translation: Vec3, parent: u32) -> Node {
     Node {
         name: "node".into(),
         parent: Some(parent),
@@ -73,19 +73,19 @@ fn node(translation: Vec3, parent: u32) -> Node {
     }
 }
 
-fn runtime(world: &Handle) -> Runtime {
+pub(crate) fn runtime(world: &Handle) -> Runtime {
     let mut runtime = Runtime::default();
     runtime.add_world(world);
     runtime.add_player();
     runtime
 }
 
-fn scripts(runtime: &Runtime) -> &Scripts {
+pub(crate) fn scripts(runtime: &Runtime) -> &Scripts {
     runtime.world.resource::<Scripts>()
 }
 
 /// Steps `dt` seconds at a time until `done`, for several seconds at most.
-fn until(runtime: &mut Runtime, dt: f32, mut done: impl FnMut(&Runtime) -> bool) {
+pub(crate) fn until(runtime: &mut Runtime, dt: f32, mut done: impl FnMut(&Runtime) -> bool) {
     let start = Instant::now();
     // At least one step: an island stands nowhere before it.
     runtime.step(dt);
@@ -101,11 +101,11 @@ fn until(runtime: &mut Runtime, dt: f32, mut done: impl FnMut(&Runtime) -> bool)
 }
 
 /// Where `local`, a point of `node`, is in the world.
-fn point(runtime: &Runtime, node: usize, local: Vec3) -> Vec3 {
+pub(crate) fn point(runtime: &Runtime, node: usize, local: Vec3) -> Vec3 {
     transform_point(&runtime.islands()[0].matrix(node as u32), local)
 }
 
-fn close(a: Vec3, b: Vec3) -> bool {
+pub(crate) fn close(a: Vec3, b: Vec3) -> bool {
     a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-3)
 }
 
@@ -335,12 +335,12 @@ fn counts(runtime: &Runtime) -> [f32; 2] {
     [-x, y]
 }
 
-fn press(runtime: &mut Runtime, code: i32, pressed: bool) {
+pub(crate) fn press(runtime: &mut Runtime, code: i32, pressed: bool) {
     runtime.world.resource_mut::<Controls>().set(code, pressed);
 }
 
 /// Steps until the scripts have answered for every frame that could have carried something.
-fn settle(runtime: &mut Runtime) {
+pub(crate) fn settle(runtime: &mut Runtime) {
     for _ in 0..20 {
         runtime.step(DT);
         std::thread::sleep(Duration::from_millis(5));
@@ -485,7 +485,7 @@ fn walled(import_: &str, body: &str) -> Runtime {
     world_with_quad(&[[0.0; 3], [0.0, 0.0, 1.5]], true, WALL, wasm)
 }
 
-const WALL: [Vec3; 4] = [[-1.0, 0.0, 0.0], [-1.0, 3.0, 0.0], [1.0, 3.0, 0.0], [1.0, 0.0, 0.0]];
+pub(crate) const WALL: [Vec3; 4] = [[-1.0, 0.0, 0.0], [-1.0, 3.0, 0.0], [1.0, 3.0, 0.0], [1.0, 0.0, 0.0]];
 
 /// A floor on a node below the one a script has as handle 2, `height` up.
 fn floored(height: f32, imports: &[&str], body: &str) -> Runtime {
@@ -503,7 +503,7 @@ fn player(runtime: &Runtime) -> Player {
 }
 
 /// Walks forward for 3 s from the origin.
-fn walk_on(runtime: &mut Runtime) -> f32 {
+pub(crate) fn walk_on(runtime: &mut Runtime) -> f32 {
     runtime.world.resource_mut::<Player>().pos = [0.0; 3];
     runtime.world.resource_mut::<Input>().forward = 1.0;
     for _ in 0..30 {
@@ -514,7 +514,7 @@ fn walk_on(runtime: &mut Runtime) -> f32 {
 }
 
 /// How far the player gets held by the wall.
-const HELD: f32 = 1.5 - RADIUS;
+pub(crate) const HELD: f32 = 1.5 - RADIUS;
 
 #[test]
 fn a_player_walks_through_a_door_that_a_script_opens() {

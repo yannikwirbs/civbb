@@ -38,7 +38,7 @@ pub(super) struct Moving {
     place: Mat4,
     /// The box around it in the world.
     bounds: Bounds,
-    /// Its node and all above it are active, and its place is finite.
+    /// Its node and all above it are active, its collider blocks (ADR 0296), and its place is finite.
     on: bool,
 }
 
@@ -146,13 +146,19 @@ pub(crate) fn collision_system(
     islands: Query<(&Island, &Shows)>,
     mut world: ResMut<WorldMesh>,
 ) {
-    let (island, fresh) = scripts.moved();
-    if let Ok((island, shows)) = islands.get(island) {
-        // Only asked for nodes a script has changed, which the island has stepped with since.
-        world.follow(&shows.0.avatar, &fresh, |n| {
-            (island.matrix(n), island.active()[n as usize])
-        });
+    // An island stands nowhere before its first step.
+    let Ok((island, shows)) = islands.get(scripts.island()) else {
+        return;
+    };
+    if island.world().is_empty() {
+        return;
     }
+    let fresh = scripts.moved();
+    // Only asked for nodes a script has changed or made passable.
+    world.follow(&shows.0.avatar, &fresh, |n| {
+        let on = island.active()[n as usize] && scripts.blocks(n);
+        (island.matrix(n), on)
+    });
 }
 
 #[cfg(test)]

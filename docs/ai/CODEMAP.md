@@ -119,6 +119,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/grabs.rs`: What hands do with bones (ADR 0266): which bone each own hand takes, holds and lets go of, and pulling every held bone to the
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
 - `src/hearing.rs`: What the player wants to hear (design doc §13, ADR 0172): the volume of everything, each other player's volume and mute,
+- `src/island/scripted.rs`: What a world's scripts change on the renderers of an island (ADR 0296).
 - `src/island.rs`: One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
 - `src/look.rs`: Automatic eyes (design doc §7, ADR 0168): the system that lets every avatar blink and look at the nearest head in view,
@@ -149,6 +150,8 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
+- `src/scripts/scene.rs`: What of a world's script list the client works with: what the scripts start from, and what their changes mean
+- `src/scripts/sound.rs`: What a world's scripts do to its sounds, handed to the island's audio sources (#351).
 - `src/scripts.rs`: A world's scripts, run on a thread of their own, and what they do to the world's island (ADR 0281).
 - `src/settings/avatars.rs`: The `saved` parameters of the avatars the player wore (ADR 0230) and the calibration of the body trackers for each (ADR
 - `src/settings/file.rs`: The settings' file (ADR 0230): read once at the start, then written by a thread of its own, which gathers changes and puts
@@ -219,6 +222,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
 - `tests/scripts.rs`: A world's scripts in the client (ADR 0281).
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
+- `tests/shown.rs`: What a world's scripts change on renderers, materials, meshes, blendshapes and colliders, as the client shows it
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening
 - `tests/start/avatars.rs`: Choosing the avatar (#308, ADR 0240): uploaded ones are listed, chosen, worn without leaving and again after a restart. Skips
@@ -952,6 +956,7 @@ Internal deps: none
 - `docs/adr/0293-pressing-what-a-worlds-script-can-be-pressed.md`: 0293: Pressing what a world's script can be pressed
 - `docs/adr/0294-a-world-carries-what-its-scripts-may-name.md`: 0294: A world carries what its scripts may name: components, their start values and assets
 - `docs/adr/0295-players-owners-and-synced-fields-in-world-scripts.md`: 0295: Players, owners and synced fields in world scripts
+- `docs/adr/0296-what-scripts-change-is-shown.md`: 0296: How the client shows what scripts change on renderers and colliders
 - `docs/adr/0297-synced-fields-as-bytes-and-who-hears-of-an-owner.md`: 0297: Synced fields as bytes, and who hears of a new owner
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

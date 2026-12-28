@@ -34,6 +34,10 @@ use civbb_protocol::thing::Part;
 
 use crate::sounds::sources::{Emitter, Playing, Sources};
 
+mod scripted;
+
+pub(crate) use scripted::Change;
+
 /// The number of the first of an author's global colliders among what pushes others' chains: beyond any hand's.
 const FIRST_SHARED: u32 = 64;
 
@@ -314,6 +318,8 @@ pub struct Island {
     own_active: Vec<bool>,
     /// The rest pose and switches this island has in place of the model's, once a script changed one (ADR 0281).
     changed: Option<(Vec<Transform>, Vec<bool>)>,
+    /// What its renderers show in place of the model's, once a script changed one (ADR 0296).
+    scripted: Option<Box<scripted::Scripted>>,
     active: Vec<bool>,
     /// Per mesh, whether it is drawn.
     drawn: Vec<bool>,
@@ -348,6 +354,7 @@ impl Island {
             locals: model.rest.clone(),
             own_active: model.active.clone(),
             changed: None,
+            scripted: None,
             active: vec![false; n],
             drawn: vec![false; model.meshes.len()],
             world: Vec::with_capacity(n),
@@ -517,25 +524,21 @@ impl Island {
     }
 
     /// A script's change to a source, applied in the next step after the animator's (#351).
-    #[allow(dead_code)]
     pub(crate) fn sound_event(&mut self, event: civbb_anim::action::AudioEvent) {
         self.sounds.queue(event);
     }
 
     /// `clip` once beside what `source` plays, if it is on after the next step (#351).
-    #[allow(dead_code)]
     pub(crate) fn one_shot(&mut self, source: AudioSourceIndex, clip: AudioClipIndex, volume: f32) {
         self.sounds.one_shot(source, clip, volume);
     }
 
     /// `clip` once from a point in the world (#351).
-    #[allow(dead_code)]
     pub(crate) fn play_at(&mut self, clip: AudioClipIndex, at: Vec3, volume: f32) {
         self.sounds.play_at(clip, at, volume);
     }
 
     /// The first audio source on `node`.
-    #[allow(dead_code)]
     pub(crate) fn audio_source(&self, node: NodeIndex) -> Option<AudioSourceIndex> {
         let at = self.model.audio.iter().position(|s| s.node == node)?;
         Some(at as AudioSourceIndex)
@@ -574,6 +577,7 @@ impl Island {
         if let Some(m) = self.free_mouth() {
             self.mouth.shapes(m, &self.model.shapes, out);
         }
+        self.scripted_weights(out);
     }
 
     /// Moves the mouth as in `mouth` from the next step on: the platform values the animator reads and the visemes'
@@ -655,9 +659,12 @@ impl Island {
     }
 
     /// The material index each submesh of `mesh` draws with after the last step, into `out`, when the animator
-    /// swaps any of its material slots; `out` is left empty otherwise. A blend of indices rounds to the nearest.
+    /// swaps any of its material slots or a script has changed them; `out` is left empty otherwise. A blend of indices rounds to the nearest.
     pub fn submesh_materials(&self, avatar: &Document, mesh: MeshIndex, out: &mut Vec<u32>) {
         out.clear();
+        if self.scripted_materials(avatar, mesh as usize, out) {
+            return;
+        }
         let swaps = &self.model.swaps[mesh as usize];
         let Some(a) = self.animator.as_ref().filter(|_| !swaps.is_empty()) else {
             return;
@@ -808,6 +815,7 @@ impl Island {
             locals,
             own_active,
             changed,
+            scripted,
             active,
             drawn,
             world,
@@ -894,6 +902,9 @@ impl Island {
                     let node = m.meshes[mesh as usize].0;
                     drawn[mesh as usize] = on(a.pose()[slot as usize]) && active[node as usize];
                 }
+            }
+            if let Some(s) = scripted {
+                s.draw(&m.meshes, active, drawn);
             }
         });
         // In the step itself, so that no event is lost however often an island steps between frames.

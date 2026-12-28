@@ -1017,8 +1017,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   raises `Interact`, the pickup ones not yet, #349), `wants` (object handle to a bit per `Event`; `Actor::wants`).
 - Components (ADR 0291, `components.rs`): `Scene::with_components(kind masks, asset list)`; property table `Property`, material
   values by name, blend shapes, texts, `Deed`s. An asset's handle is `1 << 30` + index + 1. The host's side uses
-  `Components::set`/`get`; scripts' writes come out of `take_changes` (state, once each) and `take_deeds`. Nothing fills
-  components or shows changes and deeds yet: in the client every `GetComponent` gives null.
+  `Components::set`/`get`; scripts' writes come out of `take_changes` (state, once each) and `take_deeds`.
+- The client fills them from the world's list (`client/src/scripts/scene.rs`, which also sorts each write) and shows
+  renderers, material slot 0, mesh swaps and blendshapes (`island/scripted.rs`) and lets the player through colliders
+  that are off or triggers (ADR 0296). Said once, not shown: texts, rigidbodies, probes, box and sphere sizes, material
+  values, one mesh wanted by two objects. Sounds go to the island's sources (`scripts/sound.rs`).
 - Players and owners (ADR 0295, `players.rs`): every `Frame` has all `players` (none listed: nobody is there), `Frame::owners`
   only the host's changes. The export `player_event` (0 joined, 1 left) runs in `update` before the events, `start` tells
   nobody. Out come `Actor::take_owners`, `take_speeds` (the local player's 4 to 8) and `Deed::Pulse`. Another player's speeds

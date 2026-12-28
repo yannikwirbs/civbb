@@ -9,14 +9,19 @@ use bevy_ecs::prelude::*;
 use civbb_core::schedule::Dt;
 use civbb_format::Document;
 use civbb_format::math::Transform;
-use civbb_script_host::{Actor, Event, Frame, Host, Limits, Log, Object, Scene, Stop};
+use civbb_script_host::{Actor, Deed, Deeds, Event, Frame, Host, Limits, Log, Object, Scene, Stop, Target, Value};
 
 use crate::controls::Controls;
-use crate::island::Island;
+use crate::island::{Change, Island};
 use crate::menu::ExpressionMenu;
 use crate::package::{Handle, Module, Package};
 use crate::player::Input;
 use crate::vr::HeadsetPoses;
+
+mod scene;
+mod sound;
+
+use scene::{Listed, Sorted, Start};
 
 /// Log lines of one world that are printed.
 const LOG_LINES: usize = 100;
@@ -33,6 +38,10 @@ enum Message {
     Answer {
         /// Changed nodes: index, local transform in Unity's axes, own active flag.
         changed: Vec<(u32, Transform, bool)>,
+        /// Values the scripts wrote, each once.
+        changes: Vec<(Target, Value)>,
+        /// What they did that is no value.
+        deeds: Deeds,
         log: Log,
         stop: Option<Stop>,
     },
@@ -73,6 +82,11 @@ pub struct Scripts {
     pressable: Vec<bool>,
     /// The nodes pressed since the last frame given.
     presses: Vec<u32>,
+    listed: Listed,
+    /// Per node of the world why its meshes don't block, as bits; 0 where they do.
+    passable: Vec<u8>,
+    /// What the scripts have changed that nothing shows, each said once.
+    unshown: Vec<&'static str>,
 }
 
 /// Unity's left-handed axes from ours and back, as the exporter mirrors x: signs only, so values return bit for bit.
@@ -96,6 +110,7 @@ fn run(
     cache: Option<PathBuf>,
     limits: Limits,
     objects: Vec<Object>,
+    start: Option<Start>,
     frames: Receiver<Frame>,
     answers: Sender<Message>,
 ) {
@@ -105,7 +120,11 @@ fn run(
     // The host stays: its clock holds the module to its time.
     let loaded = Host::new(limits).and_then(|host| {
         let loaded = host.load(&wasm, cache.as_deref())?;
-        let actor = Actor::new(&host, &loaded, Scene::new(objects)?, seed)?;
+        let mut scene = Scene::new(objects)?;
+        if let Some(start) = start {
+            scene = start.fill(scene)?;
+        }
+        let actor = Actor::new(&host, &loaded, scene, seed)?;
         Ok((host, actor))
     });
     let (_host, mut actor) = match loaded {
@@ -139,8 +158,12 @@ fn run(
         let changed = (changed.into_iter())
             .filter_map(|i| actor.scene().object(i).map(|o| (i, o.local, o.active)))
             .collect();
+        let components = actor.scene_mut().components_mut();
+        let (changes, deeds) = (components.take_changes(), components.take_deeds());
         let answer = Message::Answer {
             changed,
+            changes,
+            deeds,
             log: actor.take_log(),
             stop: actor.stopped().cloned(),
         };
@@ -160,12 +183,21 @@ impl Scripts {
                 active: n.active,
             })
             .collect();
+        let (listed, start) = Listed::of(world);
+        let mut passable = vec![0; world.hierarchy.nodes.len()];
+        let mut fresh = Vec::new();
+        for (node, why) in start.iter().flat_map(|start| listed.passable(start)) {
+            if let Some(p) = passable.get_mut(node as usize) {
+                *p |= why;
+                fresh.push(node);
+            }
+        }
         let (frames, taken) = channel();
         let (given, answers) = channel();
         let (wasm, cache, limits) = (module.bytes.clone(), module.cache.clone(), module.limits);
         let spawned = std::thread::Builder::new()
             .name("civbb scripts".into())
-            .spawn(move || run(wasm, cache, limits, objects, taken, given));
+            .spawn(move || run(wasm, cache, limits, objects, start, taken, given));
         let mut scripts = Self {
             island,
             frames: Some(frames),
@@ -177,9 +209,12 @@ impl Scripts {
             logged: 0,
             trouble: None,
             seen: vec![false; world.hierarchy.nodes.len()],
-            fresh: Vec::new(),
+            fresh,
             pressable: vec![false; world.hierarchy.nodes.len()],
             presses: Vec::with_capacity(PRESSES),
+            listed,
+            passable,
+            unshown: Vec::new(),
         };
         if let Err(e) = spawned {
             scripts.fail("scripts not loaded", &e.to_string());
@@ -209,9 +244,48 @@ impl Scripts {
         self.island
     }
 
-    /// The world's island, and the nodes the scripts have changed for the first time since the last call.
-    pub(crate) fn moved(&mut self) -> (Entity, Vec<u32>) {
-        (self.island, std::mem::take(&mut self.fresh))
+    /// The nodes whose collision the scripts have changed since the last call: moved for the first time, or passable or
+    /// not.
+    pub(crate) fn moved(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.fresh)
+    }
+
+    /// Whether the meshes of `node` block: its collider is neither off nor a trigger.
+    pub(crate) fn blocks(&self, node: u32) -> bool {
+        self.passable.get(node as usize).is_none_or(|&p| p == 0)
+    }
+
+    /// What the scripts have changed that is not shown, by kind.
+    pub fn unshown(&self) -> &[&'static str] {
+        &self.unshown
+    }
+
+    fn say(&mut self, what: &'static str) {
+        if !self.unshown.contains(&what) {
+            eprintln!("civbb-client: the world's scripts change {what}, which is not shown");
+            self.unshown.push(what);
+        }
+    }
+
+    /// What the written values mean: kept here for collision, or returned for the island.
+    fn sort(&mut self, changes: &[(Target, Value)]) -> Vec<Change> {
+        let mut shown = Vec::new();
+        for (target, value) in changes {
+            match self.listed.sort(target, value) {
+                Some(Sorted::Island(change)) => shown.push(change),
+                Some(Sorted::Passable(node, why, on)) => {
+                    if let Some(p) = self.passable.get_mut(node as usize) {
+                        let now = if on { *p | why } else { *p & !why };
+                        if std::mem::replace(p, now) != now {
+                            self.fresh.push(node);
+                        }
+                    }
+                }
+                Some(Sorted::NotShown(what)) => self.say(what),
+                None => {}
+            }
+        }
+        shown
     }
 
     /// Why the scripts do not run, once they do not.
@@ -265,10 +339,27 @@ impl Scripts {
                         *p = true;
                     }
                 }
+                if let Some(mut island) = island {
+                    island.change(&self.listed.spare());
+                }
             }
             Ok(Message::Failed(why)) => self.fail("scripts not loaded", &why),
-            Ok(Message::Answer { changed, log, stop }) => {
+            Ok(Message::Answer {
+                changed,
+                changes,
+                deeds,
+                log,
+                stop,
+            }) => {
                 self.waiting = false;
+                let shown = self.sort(&changes);
+                for deed in &deeds.list {
+                    match deed {
+                        Deed::RenderProbe(_) => self.say("a reflection probe"),
+                        Deed::Pulse { .. } => self.say("a controller's shaking"),
+                        _ => {}
+                    }
+                }
                 if let Some(mut island) = island {
                     for (node, local, active) in changed {
                         island.set_node(node, mirrored(local), active);
@@ -277,6 +368,16 @@ impl Scripts {
                         {
                             self.fresh.push(node);
                         }
+                    }
+                    if island.change(&shown) {
+                        self.say("a mesh two objects want");
+                    }
+                    let mut lacks = None;
+                    sound::hear(&self.listed, &mut island, &changes, &deeds.list, |what| {
+                        lacks = Some(what)
+                    });
+                    if let Some(what) = lacks {
+                        self.say(what);
                     }
                 }
                 self.print(log);

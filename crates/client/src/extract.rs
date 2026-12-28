@@ -174,6 +174,12 @@ impl IslandSnapshot {
             if drawn[m] && self.faded < 1.0 && (!island.hide_all || seen == Seen::InMirror) {
                 let joints = self.joints[m].get_or_insert_with(|| std::mem::take(&mut self.spare[m]));
                 skin_matrices(mesh, island, joints);
+                // An unskinned mesh that a script shows on another node (ADR 0296).
+                if let Some(node) = island.place_of(m)
+                    && mesh.skin.as_ref().is_none_or(|s| s.joints.is_empty())
+                {
+                    joints[0] = island.matrix(node);
+                }
                 if let Some((under, head)) = hidden {
                     shrink(mesh, under, head.pos, joints);
                 }

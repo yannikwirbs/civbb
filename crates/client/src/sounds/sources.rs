@@ -298,7 +298,13 @@ impl Sources {
         let mut cues = std::mem::take(&mut self.2);
         for cue in cues.drain(..) {
             match cue {
-                Cue::Event(e) => self.0[e.source as usize].apply(&e, clips),
+                Cue::Event(e) => {
+                    if e.stop {
+                        // Unity's `Stop` ends the source's one-shots, too.
+                        (self.1).retain(|shot| !matches!(shot.from, From::Source(i) if i == e.source));
+                    }
+                    self.0[e.source as usize].apply(&e, clips);
+                }
                 Cue::Shot(source, clip, volume) => self.shoot(clip, volume, From::Source(source)),
             }
         }
