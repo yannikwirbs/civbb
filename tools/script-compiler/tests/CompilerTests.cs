@@ -159,6 +159,9 @@ public class CompilerTests
         Assert.Contains("A.other", One("\"other\":{\"script\":1}"));
         Assert.Contains("A.t", One("\"t\":{\"script\":1}"));
         Assert.Contains("class B: no such script", Compile(source, "{\"scripts\":[{\"class\":\"B\",\"object\":1}]}").Errors.Single());
+        const string twins = "using UdonSharp; public class A : UdonSharpBehaviour { } namespace N { public class A : UdonSharpBehaviour { } } namespace M { public class C : UdonSharpBehaviour { } } namespace N { public class C : UdonSharpBehaviour { } }";
+        Assert.Empty(Compile(twins, "{\"scripts\":[{\"class\":\"A\",\"object\":1},{\"class\":\"N.A\",\"object\":1}]}").Errors);
+        Assert.Contains("class C: ambiguous", Compile(twins, "{\"scripts\":[{\"class\":\"C\",\"object\":1}]}").Errors.Single());
         Assert.Single(Compile(source, "{").Errors);
         Assert.Single(Compile(source, "{\"scripts\":[7]}").Errors);
     }
