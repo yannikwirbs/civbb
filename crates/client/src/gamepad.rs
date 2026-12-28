@@ -2,7 +2,7 @@
 //! [`Input`], on top of keyboard and mouse, with snap or smooth turning.
 
 use civbb_ui::radial::Pointer;
-use gilrs::{Axis, Button};
+use gilrs::{Axis, Button, Event, EventType, Gilrs};
 
 use crate::player::Input;
 
@@ -143,6 +143,31 @@ impl Pad {
             }
         };
         input.look[1] += ty * PITCH * dt;
+    }
+}
+
+/// The PC's gamepads, or none, with the reason printed.
+pub fn open() -> Option<Gilrs> {
+    Gilrs::new()
+        .inspect_err(|e| eprintln!("gamepads: none can be read: {e}"))
+        .ok()
+}
+
+/// Prints what `event` says about a pad that does nothing (#195): which one came or went, how its buttons are known, and
+/// a button without a name.
+pub fn tell(pads: &Gilrs, Event { id, event, .. }: &Event) {
+    let pad = pads.gamepad(*id);
+    match event {
+        EventType::Connected => eprintln!(
+            "gamepad {id}: {} ({:04x}:{:04x}), buttons from {:?}",
+            pad.name(),
+            pad.vendor_id().unwrap_or(0),
+            pad.product_id().unwrap_or(0),
+            pad.mapping_source()
+        ),
+        EventType::Disconnected => eprintln!("gamepad {id}: gone"),
+        EventType::ButtonPressed(Button::Unknown, code) => eprintln!("gamepad {id}: unknown button {code}"),
+        _ => {}
     }
 }
 

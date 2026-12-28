@@ -29,7 +29,7 @@ use crate::comfort::Comfort;
 use crate::controller::WorldMesh;
 use crate::extract::{Camera, Snapshot};
 use crate::frame::Runtime;
-use crate::gamepad::{Pad, Turning};
+use crate::gamepad::{self, Pad, Turning};
 use crate::gpu::Gpu;
 use crate::hearing::{Devices, Hearing};
 use crate::island::Island;
@@ -432,7 +432,7 @@ impl Viewer {
             cursor: None,
             held: HashSet::new(),
             walk: cfg.walk,
-            pads: gilrs::Gilrs::new().ok(),
+            pads: gamepad::open(),
             pad: Pad::new(cfg.turning),
             msaa: cfg.msaa,
             captured: false,
@@ -667,9 +667,10 @@ impl Viewer {
         (input.forward, input.right, input.run) = (forward, right, run);
         input.talk = self.held.contains(&KeyCode::KeyT);
         let (mut cycle, mut menu, mut pointer, mut stick) = (false, false, Pointer::default(), false);
-        while let Some(gilrs::Event { event, .. }) = self.pads.as_mut().and_then(|p| p.next_event()) {
+        while let Some((pads, event)) = self.pads.as_mut().and_then(|p| p.next_event().map(|e| (p, e))) {
             use gilrs::{Axis, Button, EventType as E};
-            match event {
+            gamepad::tell(pads, &event);
+            match event.event {
                 E::ButtonPressed(Button::Start, _) => menu = true,
                 // The open menu takes the pad's buttons: South acts, East goes back, the rest do nothing (#158).
                 E::ButtonPressed(b, _) if open => _ = Pad::menu_button(b, true, &mut pointer),

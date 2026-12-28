@@ -625,7 +625,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   half/quarter speed), Shift+F1..F8 gestures, AFK while unfocused; it sets the island's platform values each frame
   (`Island::set_platform`). Gamepads (#148, ADR 0115): `gamepad.rs`, `Pad` (all pads merged; `button`, `axis`,
   `reset`, `apply` adds the sticks to the keys' `Input` each frame), `Turning::Smooth(rad/s)`/`Snap(rad)`; the
-  viewer polls gilrs in `Viewer::frame`, `view --turn smooth|snap`. Start opens the expression menu (#149).
+  viewer polls gilrs in `Viewer::frame`, `view --turn smooth|snap`; `tell` prints each pad's name, ids and mapping, and buttons without a name (#195). Start opens the expression menu (#149).
 - Expression menu (#149, ADR 0117): `menu.rs`, `Runtime::add_menu` (`ExpressionMenu` and `Overlay` resources;
   `menu_system` in `PosesIn` before the player's): reads the player island's package menu, applies `Tab`/Start
   toggles and the viewer's `Pointer` (position, press, release, back; presses cleared after each frame), writes
