@@ -58,3 +58,4 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - What the client's scripts own by their own view and what `Shared::owners` lists can differ since #361 (the client skips an `Own` the node's table implies). Anything that resets owners must not rely on `Shared::owners` alone.
 - A request that the server answers to its sender too needs no timer to survive a lost line: keep it until any answer about that object, and compare the new table with what was named before (`Shared::unheard`, #358).
 - Dropping a state "because the bytes are equal to what was sent" is wrong when the script may have moved on: load it, and only keep the memory of what was sent (#360).
+- `Link::numbering` doesn't change when a reopened instance gives a client its old number again: whatever must match the node's new table is reset at `News::fresh`, not at renumbering (#365).
