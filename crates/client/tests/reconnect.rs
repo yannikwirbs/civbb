@@ -253,7 +253,14 @@ fn meet(a: &mut Client, b: &mut Client) {
     a.runtime.world.resource_mut::<Input>().forward = 1.0;
     until("walked", a, b, |a, _| apart(a.place(), from) > 1.0);
     a.runtime.world.resource_mut::<Input>().forward = 0.0;
-    until("stands", a, b, |a, b| a.meets(b) && b.meets(a));
+    // For longer than a pose takes: one shown ahead of its time may be in the right place before the last one is there (#355).
+    let mut since = Instant::now();
+    until("stands", a, b, |a, b| {
+        if !(a.meets(b) && b.meets(a)) {
+            since = Instant::now();
+        }
+        since.elapsed() > Duration::from_millis(500)
+    });
 }
 
 const MUTED: Other = Other {
