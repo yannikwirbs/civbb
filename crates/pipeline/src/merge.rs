@@ -40,6 +40,10 @@ struct Key {
 
 /// Merges meshes of a validated, pruned avatar in place; it stays valid and looks the same in every state.
 pub fn merge(a: &mut Document) -> Merged {
+    // A world's meshes stay on their nodes: scripts move those, and what is skinned is not walked on (ADR 0284).
+    if a.world().is_some() {
+        return Merged::default();
+    }
     let meshes_before = a.meshes.len();
     let submeshes_before: usize = a.meshes.iter().map(|m| m.submeshes.len()).sum();
     let n = a.hierarchy.nodes.len();

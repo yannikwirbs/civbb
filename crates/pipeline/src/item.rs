@@ -13,7 +13,7 @@ use crate::Imported;
 
 /// Largest settings file.
 pub const MAX_SETTINGS: usize = 64 << 10;
-/// Characters of an item's name at most: it stands on a button of the menu.
+/// Characters of an item's or a world's name at most: it stands on a button of the menu.
 const MAX_NAME: usize = 40;
 /// An item with a side beyond these, in metres, was hardly meant so: a model in centimetres is 100 times too large.
 const SIZES: std::ops::RangeInclusive<f32> = 0.01..=3.0;
@@ -63,6 +63,14 @@ struct Fit {
     /// The direction in which its front is, by default the model's.
     #[serde(default = "front")]
     front: Vec3,
+}
+
+/// The name of an item or a world.
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
+        return Err(format!("name: 1 to {MAX_NAME} characters on one line"));
+    }
+    Ok(())
 }
 
 /// [`Effects`] as a settings file says them: all that it leaves out is none.
@@ -251,10 +259,7 @@ impl Settings {
             return Err(format!("more than {MAX_SETTINGS} bytes"));
         }
         let settings: Self = toml::from_str(text).map_err(|e| e.to_string())?;
-        let name = &settings.name;
-        if name.trim().is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
-            return Err(format!("name: 1 to {MAX_NAME} characters on one line"));
-        }
+        check_name(&settings.name)?;
         if let Some(hold) = &settings.grip {
             hold.grip()?;
         }

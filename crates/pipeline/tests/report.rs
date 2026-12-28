@@ -16,6 +16,7 @@ fn lean() -> (Vec<u8>, Report) {
         avatar: civbb_corpus::generate(&civbb_corpus::lean()),
         blobs: Default::default(),
         warnings: Vec::new(),
+        numbering: Default::default(),
     };
     compile(imported, Platform::Desktop, &SigningKey::from_bytes(&KEY), None, |_| {}).unwrap()
 }

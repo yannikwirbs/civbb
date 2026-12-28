@@ -468,6 +468,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/renumber.rs`: One remap of curve targets and avatar mask nodes for every stage that renumbers nodes, meshes, blend shapes or
 - `src/report.rs`: The per-avatar report: counts after every compiler stage, the package size and measured times, as JSON and
 - `src/texture.rs`: Compiler stage 4 texture compression: images capped per platform and encoded to KTX2 with Basis Universal, UASTC
+- `src/world.rs`: Worlds from plain models (ADR 0284): a creator's settings file beside the model says the world's name, rules, stations and
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/audio.rs`: Audio through the whole compiler (ADR 0162): a package holds only Opus clips, each where its index says, and a clip
 - `tests/cli.rs`: `civbb` end to end: keygen, build (pruning, atlasing, merging, LOD chain, compression; ADRs 0026, 0027, 0029, 0031)
@@ -502,6 +503,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/unity_export.rs`: The Unity exporter's output against Unity itself (#36): clips sampled by civbb-anim on an exported GLB match
 - `tests/unity_layers.rs`: What dialect 1's animator layers mean in VRChat: the group that adds (ADR 0197) and the mask FX gets (ADR 0262).
 - `tests/unity_material.rs`: Unity materials from `X_toon_material` (ADR 0043): shader families fingerprinted by GUID, name and markers, and
+- `tests/world.rs`: Worlds (ADR 0284) from a model and a settings file through `civbb build --world` to what the client loads and runs, and
 
 ## `crates/protocol` (civbb-protocol)
 
@@ -927,6 +929,7 @@ Internal deps: none
 - `docs/adr/0281-world-scripts-in-the-client.md`: 0281: World scripts in the client
 - `docs/adr/0282-text-in-world-scripts.md`: 0282. Text in world scripts
 - `docs/adr/0283-scripts-get-the-players-keys.md`: 0283: World scripts get the player's keys, buttons and axes
+- `docs/adr/0284-worlds-from-plain-models.md`: 0284: Worlds from plain models
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

@@ -26,7 +26,8 @@ pub struct Pruned {
 pub fn prune(a: &mut Document) -> Pruned {
     let joints = prune_joints(a);
     let shapes = prune_shapes(a);
-    let nodes = prune_nodes(a);
+    // A world's module and settings name nodes by number, and its scripts may move or hide any (ADR 0284).
+    let nodes = if a.world().is_some() { 0 } else { prune_nodes(a) };
     Pruned { joints, nodes, shapes }
 }
 

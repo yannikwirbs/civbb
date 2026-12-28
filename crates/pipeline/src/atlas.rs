@@ -594,7 +594,8 @@ fn compact(imported: &mut Imported) {
         image.texture = map[image.texture as usize];
     }
     let clips = a.audio.clips.iter().map(|c| c.blob);
-    let held: Vec<BlobId> = a.textures.iter().map(|t| t.blob).chain(clips).collect();
+    let module = a.world().and_then(|w| w.scripts).map(|s| s.module);
+    let held: Vec<BlobId> = a.textures.iter().map(|t| t.blob).chain(clips).chain(module).collect();
     imported.blobs.retain(|id, _| held.contains(id));
 }
 

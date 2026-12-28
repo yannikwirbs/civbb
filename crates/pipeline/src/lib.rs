@@ -13,11 +13,12 @@ pub mod prune;
 mod renumber;
 pub mod report;
 pub mod texture;
+pub mod world;
 
 pub use atlas::{Atlased, atlas};
 pub use audio::{Sounds, encode_clips};
 pub use collapse::collapse;
-pub use gltf_import::{ImportError, Imported, Limits, import};
+pub use gltf_import::{ImportError, Imported, Limits, Numbering, import};
 pub use lod::{Lods, lod};
 pub use merge::{Merged, merge};
 pub use package::{COMPILER, Level, Stats, package, stats};

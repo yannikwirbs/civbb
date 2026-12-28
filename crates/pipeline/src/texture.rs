@@ -266,7 +266,8 @@ pub fn compress_cached(
         c.capped += usize::from(capped);
         c.cached += usize::from(cached);
     }
-    let used: Vec<BlobId> = a.textures.iter().map(|t| t.blob).collect();
+    let module = a.world().and_then(|w| w.scripts).map(|s| s.module);
+    let used: Vec<BlobId> = a.textures.iter().map(|t| t.blob).chain(module).collect();
     imported.blobs.retain(|id, _| used.contains(id));
     c.bytes_after = imported.blobs.values().map(Vec::len).sum();
     Ok(c)

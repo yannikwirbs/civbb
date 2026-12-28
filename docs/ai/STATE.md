@@ -243,6 +243,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   point and width each `item::Part` has. `Item::effects: Option<Effects>` (ADR 0255, settings `[effects]`: shares 0 to 1 of the
   client's caps, `waves` 1 to 10) with `image: Option<item::Image>` (ADR 0257, `[effects.image]`: `file`, a square PNG/JPEG beside the settings,
   read by `item::item` through `dir_resolver`; atlas keeps it as its own texture). Examples: `civbb_corpus::items`. Test: `crates/pipeline/tests/item.rs`.
+- Worlds (ADR 0284, #343): `civbb build <model.glb> --world <settings.toml>` (`crates/pipeline/src/world.rs`: name, `scripts`
+  module file, `[rules]` flight and eye_height, `[[stations]]`). Nodes keep their numbers (not pruned; `Imported.numbering`
+  says where the import could not), meshes are not merged, the module's blob survives atlas and compress. Test:
+  `crates/pipeline/tests/world.rs`.
 - Importer layout (health check): `gltf_import.rs` (entry, parsing, URI resolver, buffers, hierarchy) with
   `gltf_import/{material,mesh,animation,source,unity_clip,unity_material,unity_state}.rs` and `vrm.rs` (entry, humanoid, node constraints,
   first person) with `vrm/{springs,mtoon,expressions,meta}.rs`. vrm keeps its own `qmul`/`rotate`/`from_to` (core's
@@ -1007,6 +1011,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `civbb_corpus::scripted()` (module `tools/corpus/src/turntable/`, command at `TURNTABLE`). Input (ADR 0283):
   `client/src/controls.rs`, resource `Controls`, Unity's key numbers, button and axis names. Not there: input events,
   moving collision, sync, an exporter.
+- A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
 
 ## Network (`protocol`, `node`, `hub`)

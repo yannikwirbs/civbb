@@ -211,6 +211,8 @@ struct Contents {
     clips: Vec<Arc<Clip>>,
     /// The textures that `unpacked` may keep.
     fresh: Vec<Fresh>,
+    /// A world's compiled scripts.
+    module: Option<Vec<u8>>,
 }
 
 /// The avatar in the file `path`; textures that `unpacked` has are not transcoded.
@@ -234,12 +236,9 @@ fn read_bytes(
         .unwrap_or(Err(PackageError::BadSignature))
         .map_err(|e| e.to_string())?;
     if pkg.header.kind != kind {
-        let article = if pkg.header.kind == ContentKind::World {
-            "a"
-        } else {
-            "an"
-        };
-        return Err(format!("it holds {article} {}, not an {kind}", pkg.header.kind));
+        let a = |kind| if kind == ContentKind::World { "a" } else { "an" };
+        let held = pkg.header.kind;
+        return Err(format!("it holds {} {held}, not {} {kind}", a(held), a(kind)));
     }
     let avatar = pkg.document(&limits).map_err(|e| e.to_string())?;
     validate(&avatar, &Caps::of(kind), |id| pkg.blob(id).is_some()).map_err(|errors| {
@@ -248,12 +247,15 @@ fn read_bytes(
     })?;
     let (textures, fresh) = textures(unpacked, &avatar, |id| pkg.blob(id));
     let clips = clips(&avatar, &pkg);
+    let module = avatar.world().and_then(|w| w.scripts);
+    let module = module.and_then(|s| pkg.blob(s.module)).map(<[u8]>::to_vec);
     Ok(Contents {
         id: AvatarId(pkg.id().0),
         avatar,
         textures,
         clips,
         fresh,
+        module,
     })
 }
 
@@ -308,6 +310,22 @@ pub fn load_item(path: &Path, keys: &Path) -> Result<Handle, String> {
     Ok(Package::sounding(item.avatar, item.textures, item.clips, Some(item.id)))
 }
 
+/// Loads the world (ADR 0284) in the package at `path`, signed by a key in the file `keys`; its scripts' machine code is
+/// kept in the folder `cache`.
+pub fn load_world(path: &Path, keys: &Path, cache: Option<PathBuf>) -> Result<Handle, String> {
+    let failed = |e: String| format!("{}: {e}", path.display());
+    let bytes = std::fs::read(path).map_err(|e| failed(e.to_string()))?;
+    let keys = trusted_keys(keys)?;
+    let world = read_bytes(&bytes, &keys, ContentKind::World, None).map_err(failed)?;
+    let scripts = world.module.map(|bytes| Module {
+        bytes,
+        cache,
+        limits: Limits::default(),
+    });
+    let package = Package::build(world.avatar, world.textures, world.clips, Some(world.id), scripts);
+    Ok(Arc::new(package))
+}
+
 /// Finds items among the packages in `dir` signed by a key in the file `keys`, as [`load_item`] loads them.
 pub fn item_finder(dir: PathBuf, keys: PathBuf) -> Loader {
     Box::new(move |id| {
@@ -353,6 +371,7 @@ fn shown(read: Contents, lod: usize, unpacked: Option<&Arc<Unpacked>>) -> Handle
         textures,
         clips,
         fresh,
+        module: _,
     } = read;
     civbb_anim::defaults::apply(&mut avatar);
     if lod > 0 {

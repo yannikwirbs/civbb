@@ -33,7 +33,8 @@ const USAGE: &str = "usage:
   civbb-client bench [--avatars N] [--threads T[,T...]] [--frames F] [--warmup W]
                      [--avatar lean|bloated | --package <package.civpkg> --key <public-key-file>]
   civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
-                    [--warmup W] [--lod L] [--world [--mirror on|off|near]] [--trackers 3|6|10] [--walk R,F,S]
+                    [--warmup W] [--lod L] [--world [--mirror on|off|near] | --world-file <world.civpkg>]
+                    [--trackers 3|6|10] [--walk R,F,S]
                     [--tone] [--avatar-sounds 0..1]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
@@ -63,7 +64,8 @@ orbit, scroll to zoom; CPU and GPU frame times are in the title. With --frames i
 (default W 60; the first creates the swapchain) and prints a summary of the last F. --lod draws every mesh at level L of its LOD chain (0 is full, default; past a mesh's last level, its
 last). --offscreen draws the --frames to a target of that size, without a window and unpaced: 4128x2208 has the
 pixels of both Quest 3 eyes. --world shows the generated test world (ground, stairs, ramps, a platform, a wall) and the player walks
-through it (ADR 0110); E sits on its bench and gets up again, = and - scale the avatar (ADR 0114). X cycles
+through it (ADR 0110). --world-file shows the world of a package instead, signed by a key in --key (`civbb build
+--world` makes one), and runs its scripts (ADR 0284). In the test world E sits on its bench and gets up again, = and - scale the avatar (ADR 0114). X cycles
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
 world allows it (the test world does; ADR 0119). M, or Mirror on the menu's Locomotion page, switches a mirror 3 m in
 front of the player's start on and off (ADR 0174). In an instance P, or Friends only on the menu's Safety page, shows
@@ -313,7 +315,7 @@ fn generated(avatar: civbb_corpus::Spec) -> Task<Result<Handle, String>> {
 fn run_view(args: &[String]) -> ExitCode {
     let (mut packages, mut key, mut corpus, mut copies, mut frames, mut lod) = (Vec::new(), None, None, 1, None, 0);
     let mut warmup = 60;
-    let (mut world, mut mirror) = (false, None);
+    let (mut world, mut mirror, mut world_file) = (false, None, None);
     let (mut trackers, mut walk) = (None, None);
     let mut flags = Flags::default();
     let mut msaa = view::MSAA;
@@ -335,6 +337,7 @@ fn run_view(args: &[String]) -> ExitCode {
                 world = true;
                 Some(())
             }
+            "--world-file" => it.next().map(|v| world_file = Some(PathBuf::from(v))),
             "--mirror" => (match it.next().map(String::as_str) {
                 Some("on") => Some((true, Faced::Over)),
                 Some("off") => Some((false, Faced::Over)),
@@ -431,6 +434,10 @@ fn run_view(args: &[String]) -> ExitCode {
         eprintln!("civbb-client: --mirror needs --world\n{USAGE}");
         return ExitCode::from(2);
     }
+    if world && world_file.is_some() {
+        eprintln!("civbb-client: --world is the test world, --world-file another one\n{USAGE}");
+        return ExitCode::from(2);
+    }
     if hub.is_some() && (connect.is_some() || cert.is_some()) {
         eprintln!("civbb-client: --ticket says where to connect, without --connect and --cert\n{USAGE}");
         return ExitCode::from(2);
@@ -473,6 +480,24 @@ fn run_view(args: &[String]) -> ExitCode {
             eprintln!("civbb-client: --hub needs --account and --cache\n{USAGE}");
             return ExitCode::from(2);
         }
+    };
+    // Runs of so many frames are for measuring and looking (all --offscreen ones are): the same on every PC.
+    let data = data.or_else(|| frames.is_none().then(data::folder).flatten());
+    let scripts = data.as_ref().map(|d| d.join("scripts"));
+    // Before the window opens: without its world there is nothing to show.
+    let shown_world = match (&world_file, &key) {
+        (Some(file), Some(key)) => match package::load_world(file, Path::new(key), scripts) {
+            Ok(world) => Some(world),
+            Err(e) => {
+                eprintln!("civbb-client: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        (Some(_), None) => {
+            eprintln!("civbb-client: --world-file needs the --key it is signed with\n{USAGE}");
+            return ExitCode::from(2);
+        }
+        (None, _) => world.then(|| scripts::test_world(scripts)),
     };
     let loads = match (packages.is_empty(), key, corpus) {
         (false, Some(key), None) => (packages.into_iter())
@@ -522,9 +547,6 @@ fn run_view(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // Runs of so many frames are for measuring and looking (all --offscreen ones are): the same on every PC.
-    let data = data.or_else(|| frames.is_none().then(data::folder).flatten());
-    let scripts = data.as_ref().map(|d| d.join("scripts"));
     let mut kept = data.map(Kept::open);
     let set = flags.over(kept.as_mut(), xr);
     let cfg = view::Config {
@@ -532,7 +554,7 @@ fn run_view(args: &[String]) -> ExitCode {
         copies,
         frames,
         warmup,
-        world: world.then(|| scripts::test_world(scripts)),
+        world: shown_world,
         mirror: world.then(|| test_mirror(mirror)),
         trackers,
         walk,

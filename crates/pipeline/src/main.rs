@@ -10,13 +10,14 @@ use civbb_format::package::Platform;
 use civbb_format::{Caps, Package, ReadLimits, SigningKey, validate};
 use civbb_hub_client::{Hub, device_key};
 use civbb_pipeline::gltf_import::dir_resolver;
-use civbb_pipeline::{Imported, Limits, compile, import, item, package, stats};
+use civbb_pipeline::{Imported, Limits, compile, import, item, package, stats, world};
 
 const USAGE: &str = "usage:
   civbb keygen <key-file>
   civbb build <source.gltf|.glb|.vrm> --key <key-file> [-o <out.civpkg>] [--quest] [--texture-cache <dir>]
       [--report <r.json> [--measure] | --unstaged]
   civbb build <model.gltf|.glb> --item <settings.toml> --key <key-file> [-o <out.civpkg>] [--quest]
+  civbb build <model.gltf|.glb> --world <settings.toml> --key <key-file> [-o <out.civpkg>] [--quest]
   civbb validate <package.civpkg> --key <key-file>
   civbb inspect <source or package.civpkg> [--key <key-file>]
   civbb upload <package.civpkg> --hub <https://...> --account <key-file>
@@ -38,6 +39,17 @@ model's space:
   wrist = [0.0, 0.1, -0.08]   # where the wrist is; the palm's middle is 6 cm further along the fingers
   fingers = [0.0, 0.0, 1.0]   # where straight fingers point
   back = [-1.0, 0.0, 0.0]     # where the back of the hand looks
+--world makes a world of a plain model in metres. Nodes keep their numbers in the file; with a module or a node named by
+number, they have to come after their parents, under one root. The settings:
+  name = \"Test world\"
+  scripts = \"turntable.wasm\"  # a compiled module beside the settings; optional
+  [rules]
+  flight = true
+  eye_height = [0.5, 2.0]     # lowest and highest, in metres
+  [[stations]]
+  seat = \"Seat\"               # a node by its name, or by its number in the file
+  exit = 7
+  seated = true               # the default
 upload sends a package to a hub, for the account whose key --account holds. The hub checks it, signs it with its own key, and
 gives it to everybody there who meets the avatar (ADR 0210). uploads lists the account's packages with their ids; remove takes
 one back. An account's key is another file than the one that signs packages.";
@@ -79,6 +91,7 @@ struct Args {
     unstaged: bool,
     texture_cache: Option<PathBuf>,
     item: Option<PathBuf>,
+    world: Option<PathBuf>,
     hub: Option<String>,
     account: Option<PathBuf>,
 }
@@ -94,6 +107,7 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
         unstaged: false,
         texture_cache: None,
         item: None,
+        world: None,
         hub: None,
         account: None,
     };
@@ -109,6 +123,7 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
             "--unstaged" => a.unstaged = true,
             "--texture-cache" => a.texture_cache = Some(it.next().ok_or(Error::Usage)?.into()),
             "--item" => a.item = Some(it.next().ok_or(Error::Usage)?.into()),
+            "--world" => a.world = Some(it.next().ok_or(Error::Usage)?.into()),
             "--hub" => a.hub = Some(it.next().ok_or(Error::Usage)?.clone()),
             "--account" => a.account = Some(it.next().ok_or(Error::Usage)?.into()),
             s if s.starts_with('-') || input.is_some() => return Err(Error::Usage),
@@ -116,8 +131,12 @@ fn parse(rest: &[String]) -> Result<Args, Error> {
         }
     }
     a.input = input.ok_or(Error::Usage)?;
-    // What measures an avatar has no hand to put an item in.
-    if (a.measure && (a.report.is_none() || a.item.is_some())) || (a.unstaged && a.report.is_some()) {
+    // What measures an avatar has no hand to put an item in, and no ground for a world.
+    let not_an_avatar = a.item.is_some() || a.world.is_some();
+    if (a.measure && (a.report.is_none() || not_an_avatar))
+        || (a.unstaged && a.report.is_some())
+        || (a.item.is_some() && a.world.is_some())
+    {
         return Err(Error::Usage);
     }
     Ok(a)
@@ -138,9 +157,10 @@ fn run(args: &[String]) -> Result<(), Error> {
             let key = read_key(key_path)?;
             let public_path = write_public(key_path, &key)?;
             let platform = if a.quest { Platform::Quest } else { Platform::Desktop };
-            let imported = match &a.item {
-                Some(settings) => import_item(&a.input, settings)?,
-                None => import_file(&a.input)?,
+            let imported = match (&a.item, &a.world) {
+                (Some(settings), _) => import_item(&a.input, settings)?,
+                (_, Some(settings)) => import_world(&a.input, settings)?,
+                _ => import_file(&a.input)?,
             };
             let out = a.out.unwrap_or_else(|| a.input.with_extension("civpkg"));
             if a.unstaged {
@@ -155,13 +175,14 @@ fn run(args: &[String]) -> Result<(), Error> {
                     avatar: imported.avatar.clone(),
                     blobs: imported.blobs.clone(),
                     warnings: Vec::new(),
+                    numbering: Default::default(),
                 };
                 package(copy, platform).encode_signed(&key)
             });
             let (bytes, mut report) = compile(imported, platform, &key, a.texture_cache.as_deref(), |l| {
                 println!("{l}")
             })?;
-            if a.item.is_some() {
+            if a.item.is_some() || a.world.is_some() {
                 // The stages may add to what the import found small enough.
                 check_package(&bytes, &key)?;
             }
@@ -350,19 +371,36 @@ fn read_key(path: &Path) -> Result<SigningKey, Error> {
 }
 
 /// The item that the model at `path` and the file `settings` make.
-fn import_item(path: &Path, path_of_settings: &Path) -> Result<Imported, Error> {
+fn import_item(path: &Path, settings: &Path) -> Result<Imported, Error> {
+    import_with(path, settings, item::Settings::parse, item::item)
+}
+
+/// The world that the model at `path` and the file `settings` make.
+fn import_world(path: &Path, settings: &Path) -> Result<Imported, Error> {
+    import_with(path, settings, world::Settings::parse, world::world)
+}
+
+/// What gives an import its role, by settings and the files beside them.
+type Role<S> = fn(&mut Imported, &S, &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<(), String>;
+
+fn import_with<S>(
+    path: &Path,
+    path_of_settings: &Path,
+    parse: fn(&str) -> Result<S, String>,
+    role: Role<S>,
+) -> Result<Imported, Error> {
     let failed = |e: String| format!("{}: {e}", path_of_settings.display());
     let mut text = String::new();
     // One byte more than allowed is enough to be refused.
     (fs::File::open(path_of_settings).map(|f| f.take(item::MAX_SETTINGS as u64 + 1)))
         .and_then(|mut f| f.read_to_string(&mut text))
         .map_err(|e| failed(e.to_string()))?;
-    let settings = item::Settings::parse(&text).map_err(failed)?;
+    let settings = parse(&text).map_err(failed)?;
     let mut imported = import_file(path)?;
     let warned = imported.warnings.len();
     let folder = path_of_settings.parent().unwrap_or(Path::new("."));
     let files = dir_resolver(folder, Limits::default().bytes);
-    item::item(&mut imported, &settings, &files).map_err(|e| format!("{}: {e}", path.display()))?;
+    role(&mut imported, &settings, &files).map_err(|e| format!("{}: {e}", path.display()))?;
     imported.warnings[warned..]
         .iter()
         .for_each(|w| eprintln!("warning: {w}"));

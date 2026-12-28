@@ -5,7 +5,7 @@
 //! [`Limits::bytes`], and the result passes [`civbb_format::validate`]. Coordinates and UVs keep glTF conventions.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -60,6 +60,17 @@ pub struct Imported {
     pub blobs: BTreeMap<BlobId, Vec<u8>>,
     /// Things skipped or approximated.
     pub warnings: Vec<String>,
+    /// What became of the file's node numbers and names.
+    pub numbering: Numbering,
+}
+
+/// What a world's settings and module name nodes by (ADR 0284), against what the file has.
+#[derive(Clone, Debug, Default)]
+pub struct Numbering {
+    /// Some node's number is no longer its number in the file.
+    pub changed: bool,
+    /// Names that siblings have in common in the file, and that the import told apart.
+    pub shared: BTreeSet<String>,
 }
 
 /// Why an import failed.
@@ -120,6 +131,7 @@ pub fn import(
         shadows: HashMap::new(),
         blobs: BTreeMap::new(),
         warnings: Vec::new(),
+        numbering: Numbering::default(),
         vertices_left: limits.caps.vertices,
         indices_left: limits.caps.indices,
         deltas_left: limits.caps.shape_deltas,
@@ -230,6 +242,7 @@ pub fn import(
         avatar,
         blobs: im.blobs,
         warnings: im.warnings,
+        numbering: im.numbering,
     })
 }
 
@@ -401,6 +414,7 @@ pub(crate) struct Importer<'a> {
     shadows: HashMap<ShadowKey, Result<unity_material::Shadow, String>>,
     blobs: BTreeMap<BlobId, Vec<u8>>,
     warnings: Vec<String>,
+    numbering: Numbering,
     vertices_left: usize,
     indices_left: usize,
     deltas_left: usize,
@@ -516,6 +530,9 @@ impl<'a> Importer<'a> {
                     || !taken.insert((parent, name.clone()))
                 {
                     k += 1;
+                    if node.name().is_some() {
+                        self.numbering.shared.insert(base.clone());
+                    }
                     name = format!("{base} ({k})");
                 }
                 let (translation, rotation, scale) = node.transform().decomposed();
@@ -534,6 +551,7 @@ impl<'a> Importer<'a> {
                 });
             }
         }
+        self.numbering.changed = (self.map.iter().enumerate()).any(|(i, &m)| m.is_some_and(|m| m as usize != i));
         Ok(self.nodes[0].name.clone())
     }
 }
