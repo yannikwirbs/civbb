@@ -23,6 +23,7 @@ pub(super) async fn relay(
         poses,
         requests,
         avatar,
+        module,
         events,
         spoken,
         heard,
@@ -39,6 +40,8 @@ pub(super) async fn relay(
     while requests.try_recv().is_ok() {}
     // An avatar named before the join is sent now.
     avatar.mark_changed();
+    // The node forgets who shares the world's scripts with the connection.
+    module.mark_changed();
     let mut acks = BTreeMap::new();
     let mut ack = tokio::time::interval(ACKS);
     ack.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -90,6 +93,12 @@ pub(super) async fn relay(
                 if let Some(avatar) = named {
                     let m = frame::encode(&ClientControl::Avatar { avatar });
                     send.write_all(&m).await?;
+                }
+            }
+            Ok(()) = module.changed() => {
+                let named = *module.borrow_and_update();
+                if let Some(module) = named {
+                    send.write_all(&frame::encode(&ClientControl::World { module })).await?;
                 }
             }
             m = control.next() => match m? {
@@ -151,6 +160,18 @@ pub(super) async fn relay(
                 }
                 ServerControl::LetGo { by, hand, pose } => {
                     let _ = events.send(Event::LetGo { by, hand, pose }).await;
+                }
+                ServerControl::World { shared, master } => {
+                    let _ = events.send(Event::World { shared, master }).await;
+                }
+                ServerControl::Owners { owners } => {
+                    let _ = events.send(Event::Owners(owners)).await;
+                }
+                ServerControl::States { states } => {
+                    let _ = events.send(Event::States(states)).await;
+                }
+                ServerControl::Called { of, name } => {
+                    let _ = events.send(Event::Called { of, name }).await;
                 }
                 other => return Err(End::Over(format!("node sent {other:?} after the join"))),
             },

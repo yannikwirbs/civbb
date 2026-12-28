@@ -141,6 +141,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/net/names.rs`: The names of the players in an instance (ADR 0242): a node announces accounts' ids only, so the hub is asked, on a thread of its own.
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
 - `src/net/remote.rs`: Remote players (design doc §12 Join flow step 5, ADR 0141): an island per other player in the instance, showing
+- `src/net/shared.rs`: What the node says of the world's scripts (ADR 0298), kept until the scripts take it.
 - `src/net/things.rs`: The toy box as the node tells it (ADRs 0217, 0222): the items there are to spawn, and every thing made of them. The network
 - `src/net/ticket.rs`: What a hub gives to who may join an instance (ADR 0204): the node's address and certificate, and a token.
 - `src/net.rs`: The client's network side (design doc §12, ADR 0140): the [`Network`] resource, which holds the network thread's

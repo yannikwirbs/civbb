@@ -10,6 +10,7 @@ pub mod link;
 pub mod names;
 pub mod pose;
 pub mod remote;
+pub mod shared;
 pub mod things;
 pub mod ticket;
 
@@ -34,6 +35,7 @@ use crate::island::Island;
 use crate::player::{Input, Player};
 use crate::spawn::{self, Start};
 use grabs::Grabs;
+use shared::{Answer, Shared};
 use things::{Dressing, Things};
 
 /// Seconds between the player's poses: 30 Hz (design doc §12 State sync).
@@ -78,6 +80,8 @@ pub struct Network {
     pub things: Things,
     /// Whose hand holds which bone (ADR 0266).
     pub grabs: Grabs,
+    /// What the world's scripts share (ADR 0298).
+    pub shared: Shared,
     /// Nobody hears this player: the instance's owner or a moderator has it muted (ADR 0233).
     pub muted: bool,
     /// Poses handed to the network thread.
@@ -111,6 +115,7 @@ impl Network {
             players: BTreeMap::new(),
             things: Things::default(),
             grabs: Grabs::default(),
+            shared: Shared::default(),
             muted: false,
             sent: 0,
             moved: None,
@@ -156,6 +161,18 @@ impl Network {
         matches!(self.status, Status::Joined(_)) && self.link.grab(request)
     }
 
+    /// Names the world's script module by its hash, now and after every join; the answer is [`Shared::answer`].
+    pub fn share(&self, module: [u8; 32]) {
+        self.link.set_module(module);
+    }
+
+    /// As [`Network::ask`], for the world's scripts; `false` also while the node doesn't share them.
+    pub fn script(&self, request: civbb_protocol::script::Request) -> bool {
+        matches!(self.status, Status::Joined(_))
+            && self.shared.answer().is_some_and(|answer| answer.shared)
+            && self.link.script(request)
+    }
+
     /// Whether `player` is this one or another in the instance: about nobody else a node can say anything.
     fn knows(&self, player: PlayerId) -> bool {
         self.things.you == Some(player) || self.players.contains_key(&player)
@@ -188,6 +205,7 @@ impl Network {
                 (self.present, self.muted) = (false, false);
                 self.things.join(you);
                 self.grabs = Grabs::default();
+                self.shared.join();
                 let numbering = self.link.numbering();
                 if std::mem::replace(&mut self.numbering, numbering) != numbering {
                     self.renumbered = true;
@@ -221,6 +239,7 @@ impl Network {
                 self.players.remove(&p);
                 self.things.dressing.remove(&p);
                 self.grabs.leave(p);
+                self.shared.leave(p);
             }
             Event::Pose {
                 player,
@@ -254,6 +273,10 @@ impl Network {
                     self.grabs.let_go(by, hand, pose);
                 }
             }
+            Event::World { shared, master } => self.shared.world(Answer { shared, master }),
+            Event::Owners(owners) => self.shared.owned(owners),
+            Event::States(states) => self.shared.stated(states),
+            Event::Called { of, name } => self.shared.called(of, name),
             Event::Muted(muted) => {
                 let now = if muted {
                     "nobody hears you"
@@ -277,6 +300,7 @@ impl Network {
                 self.status = Status::Ended(why);
                 self.players.clear();
                 self.grabs = Grabs::default();
+                self.shared = Shared::default();
                 self.things = Things {
                     lists: self.things.lists.wrapping_add(1),
                     settled: true,

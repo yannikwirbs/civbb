@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use civbb_protocol::grab::{self, Hold};
 use civbb_protocol::pose::Pose;
+use civbb_protocol::script::{self, Owner, Script, State};
 use civbb_protocol::thing::{Hand, Item, MAX_THINGS, Request, Thing, ThingId};
 use civbb_protocol::{
     ALPN, AvatarId, ClientControl, Identity, InstanceId, PlayerId, Refusal, SeatKey, ServerControl, Token, VERSION,
@@ -131,6 +132,24 @@ pub enum Event {
     },
     /// Everyone who was in the instance at the join has been reported, with the poses they had.
     Present,
+    /// What the node says to the script module named (ADR 0298): whether the instance has it, and who is master.
+    World {
+        /// Whether it is the instance's.
+        shared: bool,
+        /// The master, or [`script::SOMEBODY`].
+        master: PlayerId,
+    },
+    /// Whose objects are.
+    Owners(Vec<Owner>),
+    /// What scripts keep in step.
+    States(Vec<State>),
+    /// Somebody called a script's method.
+    Called {
+        /// Whose.
+        of: Script,
+        /// The method.
+        name: String,
+    },
     /// A player wears another avatar.
     Avatar {
         /// The player.
@@ -264,6 +283,7 @@ pub struct Link {
     poses: mpsc::Sender<(i64, Pose)>,
     requests: mpsc::Sender<ClientControl>,
     avatar: watch::Sender<Option<AvatarId>>,
+    module: watch::Sender<Option<[u8; 32]>>,
     events: mpsc::Receiver<Event>,
     clock: Arc<Clock>,
     line: Option<Line>,
@@ -285,6 +305,7 @@ impl Link {
         let (requests, requests_rx) = mpsc::channel(REQUESTS);
         let (events_tx, events) = mpsc::channel(EVENTS);
         let (avatar, avatar_rx) = watch::channel(None);
+        let (module, module_rx) = watch::channel(None);
         let (spoken, spoken_rx) = mpsc::channel(SPOKEN);
         let (heard_tx, heard) = mpsc::channel(HEARD);
         let clock = Arc::new(Clock::default());
@@ -297,6 +318,7 @@ impl Link {
             poses: poses_rx,
             requests: requests_rx,
             avatar: avatar_rx,
+            module: module_rx,
             events: events_tx,
             spoken: spoken_rx,
             heard: heard_tx,
@@ -316,6 +338,7 @@ impl Link {
             poses,
             requests,
             avatar,
+            module,
             events,
             line: Some(Line {
                 spoken,
@@ -346,6 +369,17 @@ impl Link {
     /// As [`Link::ask`], for what a hand does with bones (ADR 0266).
     pub fn grab(&self, request: grab::Request) -> bool {
         self.requests.try_send(ClientControl::Grab { request }).is_ok()
+    }
+
+    /// As [`Link::ask`], for a world's scripts (ADR 0298).
+    pub fn script(&self, request: script::Request) -> bool {
+        self.requests.try_send(ClientControl::Script { request }).is_ok()
+    }
+
+    /// Names the world's script module by its hash; sent once joined and again after every join. The answer is
+    /// [`Event::World`].
+    pub fn set_module(&self, module: [u8; 32]) {
+        self.module.send_replace(Some(module));
     }
 
     /// The server clock now, in microseconds: synced before [`Event::Joined`], refined by a ping a second.
@@ -551,6 +585,7 @@ struct Far {
     poses: mpsc::Receiver<(i64, Pose)>,
     requests: mpsc::Receiver<ClientControl>,
     avatar: watch::Receiver<Option<AvatarId>>,
+    module: watch::Receiver<Option<[u8; 32]>>,
     events: mpsc::Sender<Event>,
     spoken: mpsc::Receiver<Spoken>,
     heard: mpsc::Sender<Heard>,
