@@ -175,6 +175,7 @@ Older exports lack what these need. The guide is `tools/unity-exporter/README.md
 - [ ] **Who may grab (#335),** a PhysBone set to "Other": only the hand that is allowed gets hold of it.
 - [ ] **Global colliders (#332):** one set to global pushes another avatar's hair, and the export's notes count it.
 - [ ] **Without the VRChat SDK (#217):** export from a project without it, then crouch, lie down and walk.
+- [ ] **A world out of Unity (#343, #348):** open a saved world scene, *Tools > CIVBB > Export world*, Export, then `target/release/civbb-client view out/checks/Cokoro.civpkg --key out/checks/both.pub --world-file <the .civpkg>`. `both.pub` holds both keys: `cat corpus/local/unity-ref/key.pub "$LOCALAPPDATA/CIVBB/signing.key.pub" > out/checks/both.pub`. You start at the scene's spawn, look its way and come back there after a jump off the edge; walls block, seats seat you. What the window lists as left out is what you miss.
 
 ## 6. To do, not to check
 

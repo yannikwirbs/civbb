@@ -20,11 +20,11 @@ touches the node. Open until the owner has it running from the egg and a friend 
 
 **#109** (pose states), for a session of its own, not for workers: rendering each state from rest comes first (its last comment); Yumeka is red from
 `VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth).
-**Next #340 part 2c, second half** (static fields and classes, `object`), one worker or one session: the brief is `scratch/340/brief-c2.md` in the main checkout, for the worktree `slot-b`. Then #340 part 3: the ten
-real projects. Beside it: **#343 part 2** (a Unity exporter for a scene; the split is on the issue; part 1, `civbb build --world` and `view --world-file`, is there, ADR 0284: nodes have to come parents first under one root) needs reading and a
-brief; #344 (a note in the headset that scripts stopped) and #347 (what is off from the start still blocks) are small. #346 (scripts in step between players) needs a design first. Text, `foreach`, `switch` and null operators work (ADRs 0282, 0286), scripts get keys, buttons and axes (#342, ADR 0283).
-Read ADRs 0276 and 0278 to 0286 first. The gate doesn't test the compiler: `dotnet test tools/script-compiler/tests` (10 s). The spike's code is in `scratch/213/` of the main checkout, the sources in
-`corpus/local/udonsharp/`. Nothing else is prepared; #127 (events) needs the script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
+**Next #340 part 3**, the ten real projects: compile the sources in `corpus/local/udonsharp/`, list what each lacks, then the events and externs the billiards world needs and its shot
+with the reference's result (the spike's code: `scratch/213/`). Part 2, the language, is finished (ADRs 0279, 0280, 0282, 0286, 0287); the issue's last comment names three silent differences around `object`. Beside it **#343 part 3**
+(scripts from Unity: `world.json` from the UdonSharp components, compiled with Unity's own .NET; the issue's last comment has the starting points): the Unity exporter writes the open scene as a world (part 2, ADR 0288), with its spawn point (#348,
+ADR 0289). #346 (scripts in step between players) needs a design first. Read ADRs 0276 and 0278 to 0289 first. The gate doesn't test the compiler: `dotnet test tools/script-compiler/tests` (15 s). Nothing is briefed; #127 (events) needs the
+script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
 are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
 all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
 `pipeline/tests/unity_dialect.rs` is at 954 of 1,000 lines: split it before the next test.
@@ -38,7 +38,7 @@ at 974, `node/src/instance.rs` at 946: split them before adding there. #276 wait
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 91, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 92, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -76,6 +76,6 @@ notes under a box become issues. The owner wants to do them in one go on 2026-12
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-28 (89): thirty-first sprint: #339 closed (scripts run in wasmtime within limits, host calls 2 to 41 ns, fuzzed, ADR 0278) by a worker, #340 part 1 (the compiler as a tool in the repository, strings and arrays freed by a copying collector, 41 tests against .NET, ADR 0279) by two workers, one handoff for context; #194 built (Docker image, Pelican egg, clean stop, ADR 0277), open for the owner. The coordinator joined host and compiler in a test. #341 filed. No failed try, no parity run: nothing drawn changed. Next: #340 part 2, #341; #202 and #194 by the owner.
 - 2026-12-28 (90): thirty-second sprint, two workers: #340 part 2a (properties, inheritance with virtual calls, casts, FieldChangeCallback, `Start` and `Update` only on active objects, ADR 0280), #341 closed (a world's scripts run in the client on a thread of their own, one frame behind; the test world has a turntable, ADR 0281). The coordinator split part 2 in three and measured how Unity's Mono prints floats (7 digits, halves away from zero: 600,032 floats without a difference). #342 to #346 filed. No failed try, no parity run: no avatar is drawn otherwise. Next: #340 part 2b and 2c from the written briefs; #202 and #194 by the owner.
 - 2026-12-28 (91): thirty-third sprint, five workers: #342 closed (scripts get keys, buttons and axes, ADR 0283), #345 closed (collision follows what scripts move and hide, nobody is carried sideways, ADR 0285), #340 part 2b (text, floats as Unity's Mono prints them, ADR 0282) and the first half of 2c (`foreach`, `switch`, patterns, `?.`, `??`, ADR 0286), #343 split in three and part 1 built (a world from a model file through `civbb build --world` to `view --world-file`, ADR 0284). No handoff, no failed try, no parity run: avatars take the same path as before. Next: #340 part 2c second half from the written brief, #343 part 2, #344; #202 and #194 by the owner.
+- 2026-12-28 (92): thirty-fourth sprint, three workers: #340 part 2 finished (static fields and classes, values of type `object`, ADR 0287), #343 part 2 (the Unity exporter writes the open scene as a world, ADR 0288), #348 filed and closed (a world says where players start, ADR 0289; the coordinator added the exporter's side). By the coordinator: #347 closed (what is off from the start blocks only once a script shows it), #344 closed (a plate before the eyes says once that a world's scripts do not run). No handoff, no failed try, no parity run: avatars take the same path as before, and their exports are byte for byte the same. Next: #340 part 3, #343 part 3; #202 and #194 by the owner.
