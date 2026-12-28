@@ -1,4 +1,5 @@
-// The window of Tools > CIVBB > Export avatar (ADR 0261): UI only, the steps are `AvatarExport`'s.
+// What the windows of Tools > CIVBB share (ADRs 0261, 0288): the program, the folder, the buttons, the compile and its
+// report. UI only.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,43 +8,44 @@ using UnityEngine;
 
 namespace Civbb.Exporter
 {
-    public sealed class ExportWindow : EditorWindow
+    public abstract class ExportWindow : EditorWindow
     {
         const string ExePref = "civbb.exporter.exe", OutPref = "civbb.exporter.out";
 
-        [SerializeField] GameObject avatar;
+        /// What an export writes: the files' name, the GLB, of a world also the settings file, and what was left out.
+        protected sealed class Written
+        {
+            public string name, toml;
+            public byte[] glb;
+            public List<(string what, int count)> dropped;
+        }
+
         AvatarExport.Build build;
         string exe, folder, package, error, done, report;
         List<(string what, int count)> dropped;
         Vector2 scroll;
 
-        static string Key => Path.Combine(AvatarExport.UserFolder, "signing.key");
+        /// "avatar" or "world", as the window says it.
+        protected abstract string What { get; }
 
-        [MenuItem("Tools/CIVBB/Export avatar")]
-        static void Open()
-        {
-            var window = GetWindow<ExportWindow>("CIVBB export");
-            var selected = AvatarExport.Root(Selection.activeGameObject);
-            if (selected != null && window.build == null)
-            {
-                window.Choose(selected);
-            }
-        }
+        /// The fields that say what is exported.
+        protected abstract void Fields();
 
-        void Choose(GameObject other)
-        {
-            if (other != avatar)
-            {
-                avatar = other;
-                Clear();
-            }
-        }
+        /// Why it cannot be exported, or null.
+        protected abstract string NotReady();
 
-        void Clear()
+        /// Writes what is exported; null if there is nothing to write.
+        protected abstract Written Write();
+
+        protected bool Busy => build != null;
+
+        protected void Clear()
         {
             error = done = report = null;
             dropped = null;
         }
+
+        static string Key => Path.Combine(AvatarExport.UserFolder, "signing.key");
 
         void OnEnable()
         {
@@ -65,23 +67,15 @@ namespace Civbb.Exporter
         {
             using (new EditorGUI.DisabledScope(build != null))
             {
-                var picked = (GameObject)EditorGUILayout.ObjectField("Avatar", avatar, typeof(GameObject), true);
-                if (picked != avatar)
-                {
-                    var root = AvatarExport.Root(picked);
-                    Choose(root != null ? root : picked);
-                }
+                Fields();
                 exe = PathField("civbb program", exe, ExePref,
                     () => EditorUtility.OpenFilePanel("The civbb program", "", Application.platform == RuntimePlatform.WindowsEditor ? "exe" : ""));
                 folder = PathField("Output folder", folder, OutPref,
                     () => EditorUtility.OpenFolderPanel("Output folder", folder, ""));
             }
-            var target = AvatarExport.Root(avatar);
             string noCheck = build != null ? "Compiling..."
                 : EditorApplication.isPlayingOrWillChangePlaymode ? "Leave play mode first."
-                : avatar == null ? "Choose your avatar."
-                : target == null ? "This is no avatar: it needs a humanoid Animator or a VRChat avatar descriptor."
-                : null;
+                : NotReady();
             string noExport = noCheck ?? (!File.Exists(exe) ? "Choose the civbb program (civbb.exe)."
                 : string.IsNullOrWhiteSpace(folder) ? "Choose an output folder." : null);
             using (new EditorGUILayout.HorizontalScope())
@@ -91,14 +85,14 @@ namespace Civbb.Exporter
                 {
                     if (GUILayout.Button("Check"))
                     {
-                        EditorApplication.delayCall += () => Run(target, false);
+                        EditorApplication.delayCall += () => Run(false);
                     }
                 }
                 using (new EditorGUI.DisabledScope(noExport != null))
                 {
                     if (GUILayout.Button("Export"))
                     {
-                        EditorApplication.delayCall += () => Run(target, true);
+                        EditorApplication.delayCall += () => Run(true);
                     }
                 }
             }
@@ -118,7 +112,7 @@ namespace Civbb.Exporter
             }
             if (done != null)
             {
-                EditorGUILayout.HelpBox($"Exported to {done}\nWhoever shall see the avatar also needs your public key: {Key}.pub",
+                EditorGUILayout.HelpBox($"Exported to {done}\nWhoever shall see the {What} also needs your public key: {Key}.pub",
                     MessageType.Info);
                 if (GUILayout.Button("Show in folder"))
                 {
@@ -164,27 +158,39 @@ namespace Civbb.Exporter
             return next;
         }
 
-        void Run(GameObject target, bool compile)
+        void Run(bool compile)
         {
-            if (target == null || build != null)
+            if (build != null)
             {
                 return;
             }
             Clear();
-            string glb = null;
+            string temporary = null;
             try
             {
-                EditorUtility.DisplayProgressBar("CIVBB", $"Writing {target.name}", 0.5f);
-                var written = AvatarExport.Write(target);
+                EditorUtility.DisplayProgressBar("CIVBB", $"Writing your {What}", 0.5f);
+                var written = Write();
+                if (written == null)
+                {
+                    return;
+                }
                 dropped = written.dropped;
                 if (compile)
                 {
-                    glb = Path.GetFullPath(FileUtil.GetUniqueTempPathInProject() + ".glb");
+                    temporary = Path.GetFullPath(FileUtil.GetUniqueTempPathInProject());
+                    Directory.CreateDirectory(temporary);
+                    var glb = Path.Combine(temporary, "export.glb");
                     File.WriteAllBytes(glb, written.glb);
-                    package = Path.GetFullPath(Path.Combine(folder, AvatarExport.FileName(target.name) + ".civpkg"));
-                    build = AvatarExport.Compile(exe, Key, glb, package);
-                    var temporary = glb;
-                    build.WhenDone(() => File.Delete(temporary));
+                    string settings = null;
+                    if (written.toml != null)
+                    {
+                        settings = Path.Combine(temporary, "export.toml");
+                        File.WriteAllText(settings, written.toml);
+                    }
+                    package = Path.GetFullPath(Path.Combine(folder, AvatarExport.FileName(written.name) + ".civpkg"));
+                    build = AvatarExport.Compile(exe, Key, glb, package, settings);
+                    var files = temporary;
+                    build.WhenDone(() => Directory.Delete(files, true));
                     // A domain reload would lose track of the compile.
                     EditorApplication.LockReloadAssemblies();
                     EditorApplication.update += Poll;
@@ -194,9 +200,9 @@ namespace Civbb.Exporter
             {
                 Debug.LogException(e);
                 error = e.Message;
-                if (glb != null)
+                if (temporary != null && Directory.Exists(temporary))
                 {
-                    File.Delete(glb);
+                    Directory.Delete(temporary, true);
                 }
             }
             finally
