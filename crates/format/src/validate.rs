@@ -282,6 +282,8 @@ impl V {
         match &a.role {
             Role::Avatar(r) => self.avatar(r, a),
             Role::Item(i) => self.item(i, a.textures.len()),
+            // Rules are flags: the shared parts are all there is to check.
+            Role::World(_) => {}
         }
     }
 

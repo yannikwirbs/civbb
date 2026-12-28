@@ -8,6 +8,7 @@ use civbb_anim::defaults::{CROUCH_BELOW, POSE, PRONE_BELOW};
 use civbb_audio::spatial::Falloff;
 use civbb_core::math::{add, dot, length, scale, sub};
 use civbb_core::schedule::Dt;
+use civbb_format::Document;
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::state::Platform;
 
@@ -85,13 +86,23 @@ pub struct Input {
     pub grips: Option<[bool; 2]>,
 }
 
-/// What the world allows the player (ADR 0119); worlds set it from their document in Phase 2.
+/// What the world allows the player (ADR 0119), from its document (ADR 0270).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct WorldRules {
     /// Flying.
     pub flight: bool,
     /// How far voices carry (ADR 0165). Past the node's 25 m (ADR 0159) none arrive, whatever this says.
     pub voice: Falloff,
+}
+
+impl WorldRules {
+    /// The rules that `document` carries; one that is no world allows nothing extra.
+    pub fn of(document: &Document) -> Self {
+        WorldRules {
+            flight: document.world().is_some_and(|w| w.rules.flight),
+            ..Self::default()
+        }
+    }
 }
 
 /// How upright the player is.

@@ -8,7 +8,8 @@ use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::material::{AlphaMode, Material, MaterialModel, Pbr};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::mesh::{Mesh, Submesh};
-use civbb_format::{Avatar, Document, Role};
+use civbb_format::world::{Rules, World};
+use civbb_format::{Document, Role};
 
 use crate::{cross, normalize, sub};
 
@@ -162,8 +163,9 @@ pub fn world() -> Document {
             pbr("Wall", [0.35, 0.6, 0.35]),
             pbr("Bench", [0.5, 0.33, 0.2]),
         ],
-        // Until Phase 2 adds a world role (ADR 0110).
-        role: Role::Avatar(Avatar::default()),
+        role: Role::World(World {
+            rules: Rules { flight: true },
+        }),
         ..Document::default()
     }
 }

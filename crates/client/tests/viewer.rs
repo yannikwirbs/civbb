@@ -1,6 +1,7 @@
 //! The client as it is put together (#258): two viewers without a window join a node, with avatars loaded from packages. Each
 //! walks, sees the other walk in its own avatar, and both blink; both hear a third player talk. Whatever `Viewer::new` or
-//! `load_avatar` leaves out is missing here. Skips without a graphics device.
+//! `load_avatar` leaves out is missing here. A viewer in the test world flies or not as its document says (ADR 0270). Skips
+//! without a graphics device.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
@@ -14,13 +15,13 @@ use civbb_client::frame::Runtime;
 use civbb_client::hearing::Hearing;
 use civbb_client::net::remote::RemotePlayer;
 use civbb_client::net::{Connect, Event, Link, Network};
-use civbb_client::package::{self, load_avatar};
-use civbb_client::player::{Input, Player};
+use civbb_client::package::{self, load_avatar, load_item};
+use civbb_client::player::{Input, Player, WorldRules};
 use civbb_client::view::{Config, run_watched};
 use civbb_client::voice::{Talk, Voice};
 use civbb_format::hierarchy::HumanBone;
 use civbb_format::package::{ContentKind, Header, Platform};
-use civbb_format::{BlobId, FORMAT_VERSION, Package, SigningKey};
+use civbb_format::{BlobId, Document, FORMAT_VERSION, Package, Role, SigningKey};
 use civbb_node::Node;
 use civbb_protocol::pose::Pose;
 use civbb_protocol::{AvatarId, InstanceId, PlayerId};
@@ -271,4 +272,102 @@ fn two_viewers_see_each_other_walk_and_blink_and_hear_a_third_player() {
         assert!(r.heard, "and heard: {r:?}");
     }
     assert_ne!(reports[0].avatar, reports[1].avatar);
+}
+
+/// The rules a viewer in `world` took, and whether its player flew on asking to.
+fn asks_to_fly(world: Document) -> Option<(bool, bool)> {
+    let lean = || {
+        let avatar = civbb_corpus::generate(&civbb_corpus::lean());
+        Ok(package::Package::new(avatar, Vec::new()))
+    };
+    let cfg = Config {
+        packages: vec![package::spawn(lean)],
+        copies: 1,
+        frames: Some(u32::MAX),
+        warmup: 0,
+        world: Some(package::Package::new(world, Vec::new())),
+        stations: Vec::new(),
+        mirror: None,
+        trackers: None,
+        walk: None,
+        turning: Default::default(),
+        steer: Default::default(),
+        vignette: 0.0,
+        seated: false,
+        one_handed: None,
+        msaa: 1,
+        connect: None,
+        talk: Talk::Off,
+        sounds: None,
+        find: None,
+        people: None,
+        items: None,
+        kept: None,
+    };
+    let (mut asked, mut answer, start) = (false, None, Instant::now());
+    let ran = run_watched(cfg, 64, 64, |runtime: &mut Runtime| {
+        let player = runtime.world.resource::<Player>();
+        if asked {
+            answer = Some((runtime.world.resource::<WorldRules>().flight, player.flying));
+        } else if player.island.is_some() {
+            runtime.world.resource_mut::<Input>().fly = true;
+            asked = true;
+        } else {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        answer.is_none() && start.elapsed() < WAIT
+    });
+    match ran {
+        Ok(_) => Some(answer.expect("the avatar loads in time")),
+        Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => {
+            eprintln!("skipped: {e}");
+            None
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+#[test]
+fn the_player_flies_only_where_the_worlds_document_allows_it() {
+    let mut world = civbb_corpus::world();
+    let Some(allowed) = asks_to_fly(world.clone()) else {
+        return;
+    };
+    assert_eq!(allowed, (true, true));
+    let Role::World(role) = &mut world.role else {
+        panic!("the test world is a world");
+    };
+    role.rules.flight = false;
+    assert_eq!(asks_to_fly(world), Some((false, false)));
+}
+
+#[test]
+fn a_world_is_neither_an_avatar_nor_an_item() {
+    let dir = std::env::temp_dir().join(format!("civbb-viewer-world-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let header = Header {
+        format_version: FORMAT_VERSION,
+        compiler: "test".into(),
+        kind: ContentKind::World,
+        platform: Platform::Desktop,
+        root: BlobId([0; 32]),
+        cost: None,
+    };
+    let package = Package {
+        header,
+        blobs: Default::default(),
+    };
+    let key = SigningKey::from_bytes(&[3; 32]);
+    let (path, keys) = (dir.join("world.civpkg"), dir.join("key"));
+    let bytes = package.with_document(&civbb_corpus::world()).encode_signed(&key);
+    std::fs::write(&path, bytes).expect("the package is written");
+    let public: String = (key.verifying_key().as_bytes().iter())
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    std::fs::write(&keys, public).expect("the key is written");
+    let as_avatar = load_avatar(&path, &keys, 0, None).err().expect("refused");
+    let as_item = load_item(&path, &keys).err().expect("refused");
+    assert!(as_avatar.contains("holds a world, not an avatar"), "{as_avatar}");
+    assert!(as_item.contains("holds a world, not an item"), "{as_item}");
+    std::fs::remove_dir_all(&dir).expect("the directory goes");
 }

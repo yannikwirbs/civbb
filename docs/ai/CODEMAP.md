@@ -302,6 +302,7 @@ Internal deps: none
 - `src/validate/item.rs`: Validation of the item role, and the limits that are smaller for an item than for an avatar (ADR 0217).
 - `src/validate/limits.rs`: Tests of the caps on lists and the ranges of numbers (ADR 0179): one avatar per rule, each refused where it breaks it.
 - `src/validate.rs`: Structural validation and hard caps for untrusted avatars and items. After [`validate`] passes, every index is in range.
+- `src/world.rs`: The world role: what a document that is a world says about it, its rules (ADR 0270).
 - `tests/migrate.rs`: Per-extension migrations (ADR 0087): a test-only chain moves a frozen fixture through two versions, versions
 
 ## `crates/hub` (civbb-hub)
@@ -882,6 +883,7 @@ Internal deps: none
 - `docs/adr/0267-branching-bones-do-not-turn.md`: 0267: A branching bone inside a chain does not turn
 - `docs/adr/0268-hair-looked-at-before-near-things.md`: 0268: Hair that is looked at comes before a thing that is only near
 - `docs/adr/0269-outdated-packages-take-no-room.md`: 0269: Outdated packages stay and take no room
+- `docs/adr/0270-worlds-carry-their-rules.md`: 0270: Worlds carry their rules in their document
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

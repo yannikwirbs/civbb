@@ -13,6 +13,7 @@ use crate::material::{Material, Texture};
 use crate::mesh::Mesh;
 use crate::package::ContentKind;
 use crate::state::StateTable;
+use crate::world::World;
 
 /// A complete document. Cross references are indices into the vectors here; `validate` checks them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -43,7 +44,7 @@ pub struct Document {
     pub constraints: Vec<Constraint>,
     /// Audio sources and their clips; the bytes live in blobs.
     pub audio: Audio,
-    /// What the document is; Phase 2 adds worlds.
+    /// What the document is.
     pub role: Role,
 }
 
@@ -56,6 +57,8 @@ pub enum Role {
     Avatar(Avatar),
     /// Held by users (ADR 0217).
     Item(Item),
+    /// Visited by users: its rules (ADR 0270).
+    World(World),
 }
 
 impl Default for Role {
@@ -69,7 +72,7 @@ impl Document {
     pub fn avatar(&self) -> Option<&Avatar> {
         match &self.role {
             Role::Avatar(a) => Some(a),
-            Role::Item(_) => None,
+            Role::Item(_) | Role::World(_) => None,
         }
     }
 
@@ -77,7 +80,7 @@ impl Document {
     pub fn avatar_mut(&mut self) -> Option<&mut Avatar> {
         match &mut self.role {
             Role::Avatar(a) => Some(a),
-            Role::Item(_) => None,
+            Role::Item(_) | Role::World(_) => None,
         }
     }
 
@@ -85,7 +88,15 @@ impl Document {
     pub fn item(&self) -> Option<&Item> {
         match &self.role {
             Role::Item(i) => Some(i),
-            Role::Avatar(_) => None,
+            Role::Avatar(_) | Role::World(_) => None,
+        }
+    }
+
+    /// The world role, if this document is a world.
+    pub fn world(&self) -> Option<&World> {
+        match &self.role {
+            Role::World(w) => Some(w),
+            Role::Avatar(_) | Role::Item(_) => None,
         }
     }
 
@@ -94,6 +105,7 @@ impl Document {
         match self.role {
             Role::Avatar(_) => ContentKind::Avatar,
             Role::Item(_) => ContentKind::Item,
+            Role::World(_) => ContentKind::World,
         }
     }
 }

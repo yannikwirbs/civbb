@@ -21,6 +21,7 @@ pub mod migrate;
 pub mod package;
 pub mod state;
 pub mod validate;
+pub mod world;
 
 pub use avatar::Avatar;
 pub use blob::BlobId;

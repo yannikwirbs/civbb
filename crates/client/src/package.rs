@@ -205,7 +205,12 @@ fn read_bytes(
         .unwrap_or(Err(PackageError::BadSignature))
         .map_err(|e| e.to_string())?;
     if pkg.header.kind != kind {
-        return Err(format!("it holds an {}, not an {kind}", pkg.header.kind));
+        let article = if pkg.header.kind == ContentKind::World {
+            "a"
+        } else {
+            "an"
+        };
+        return Err(format!("it holds {article} {}, not an {kind}", pkg.header.kind));
     }
     let avatar = pkg.document(&limits).map_err(|e| e.to_string())?;
     validate(&avatar, &Caps::of(kind), |id| pkg.blob(id).is_some()).map_err(|errors| {

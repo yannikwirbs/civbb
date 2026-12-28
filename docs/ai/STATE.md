@@ -225,7 +225,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Document root (ADR 0085 points 5 and 6, #122, format v34): `civbb_format::Document` holds the shared parts
   (nodes, meshes, materials, textures, state, animator, clips, dynamics, contacts, constraints) and `role: Role`;
   `Role::Avatar(Avatar {humanoid, viewpoint, face, expressions, meta})` (viewpoint left `Humanoid`). Access with
-  `doc.avatar()` / `avatar_mut()` (`Option`, so Phase 2's `Role::World` adds no panics); `Package::with_document`
+  `doc.avatar()` / `avatar_mut()` / `item()` / `world()` (`Option`); `Role::World(World { rules })` (`world.rs`,
+  ADR 0270: `Rules::flight`, off by default, unknown fields refused); `Package::with_document`
   sets the content kind from the role, `Package::document` decodes and refuses another role than the manifest's kind. Avatar-role checks in `validate/avatar.rs`.
   `HumanBone` is VRM 1.0's set (thumb metacarpal, proximal, distal), serialised camelCase (`leftThumbMetacarpal`);
   Unity names map by `civbb_anim::muscle::unity_bone(_name)` (Unity's thumb proximal is the metacarpal): X_avatar
@@ -664,8 +665,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`FloorPose` Sitting/Lying), X or D-pad down cycles it (`Input::pose`), only when the island's document has
   `defaults::POSE`; posed the body neither walks, turns nor jumps, moving or jumping ends it; the player system
   writes `FloorPose::value` into that entry. Flight (ADR 0119): `Player::flying`, F or D-pad up toggles it
-  (`Input::fly`) only while `WorldRules::flight` (resource, off by default; `view --world` turns it on; the world
-  format's rule is #161, the server check #159); `Body::fly` slides along the view direction without gravity,
+  (`Input::fly`) only while `WorldRules::flight` (resource, off by default; `WorldRules::of` takes it from the
+  world's document, ADR 0270; off inside a hub's instance; the server check #159); `Body::fly` slides along the view direction without gravity,
   never grounded. Radial menu page for both: ADR 0121 (see the expression menu).
 - Character controller (#144, ADR 0110; Jolt deferred to Phase 2 world content): `controller.rs`, `WorldMesh`
   (static world triangles, brute force; `plane()` is `add_player`'s default, `from_document` takes rigid meshes)
@@ -673,8 +674,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   only where `WorldMesh::fits`); overlap resolution in substeps of r/2; walkable ≤ 45° pushes
   straight up; an edge or corner contact below the feet's sphere and within the 0.3 m step of the frame's starting
   feet height is a step edge, lifted onto; taller risers up to 0.3 m by up-across-down; snap down a step when walking
-  off, else fall; `Grounded` = walkable within 1 cm). Test world `civbb_corpus::world()` (CC0 rigid meshes, avatar
-  role until a world role exists): `civbb-client view --world` spawns it at the origin as an island; the player
+  off, else fall; `Grounded` = walkable within 1 cm). Test world `civbb_corpus::world()` (CC0 rigid meshes, world
+  role, flight allowed): `civbb-client view --world` spawns it at the origin as an island; the player
   starts at the origin facing +Z towards it, so the orbit camera (at +Z) has it behind.
 - Built-in locomotion (#143, #151, #152; ADRs 0108, 0109): `civbb_anim::defaults::apply(&mut Document)` merges generated
   muscle-space clips into a humanoid with muscle frames: fills empty `proxy_*` clips by name (`defaults::proxy`;
