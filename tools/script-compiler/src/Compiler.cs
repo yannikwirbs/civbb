@@ -54,6 +54,8 @@ public sealed partial class Compiler
     internal Memory Memory;
     internal List<Instance> World;
     internal string WorldPath;
+    internal bool Delayed; // whether a script sends an event for later (ADR 0300)
+    internal int SaidFull; // the address of the word that says the full queue was logged
 
     // The library's sources, for whoever wants to compile the same with .NET.
     public static IEnumerable<(string Path, string Text)> Library()
@@ -290,7 +292,11 @@ public sealed partial class Compiler
         var scripts = classes.Where(t => !t.IsStatic).ToList();
         WorldPath = worldPath;
         World = ScriptCompiler.World.Read(worldPath, worldJson, scripts);
-        Memory = new Memory(World.Count + 1); // the statics' object is the last root
+        // known before any body is: the queue has a root, and update runs what is due
+        Delayed = Trees(Layer.Script).Any(t => t.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
+            .Any(n => n.Identifier.ValueText.StartsWith("SendCustomEventDelayed", StringComparison.Ordinal)));
+        Memory = new Memory(World.Count + (Delayed ? 2 : 1)); // after the instances the statics' object, then the queue
+        if (Delayed) SaidFull = Memory.Word();
         Number(scripts);
         var layouts = scripts.ToDictionary(t => t, t => Object(t), (IEqualityComparer<INamedTypeSymbol>)SymbolEqualityComparer.Default);
 

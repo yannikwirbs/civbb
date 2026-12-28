@@ -24,6 +24,8 @@ namespace UnityEngine
         public static extern T Same<T>(Object o);
         public static extern T Find<T>(Object o);
         public static extern void Send(UdonSharp.UdonSharpBehaviour to, string name);
+        public static extern void Delay(UdonSharp.UdonSharpBehaviour to, string name, float seconds);
+        public static extern void DelayFrames(UdonSharp.UdonSharpBehaviour to, string name, int frames);
         public static extern void RequestSerialization(UdonSharp.UdonSharpBehaviour from);
         public static extern void SendNetwork(UdonSharp.UdonSharpBehaviour from, VRC.Udon.Common.Interfaces.NetworkEventTarget target, string name);
         public static extern string GetText(Object h, int property);

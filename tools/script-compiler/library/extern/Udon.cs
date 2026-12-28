@@ -19,6 +19,13 @@ namespace UdonSharp
             UnityEngine.Host.SendNetwork(this, target, eventName);
         // Calls the public method of that name without parameters, at once; nothing when there is none.
         public void SendCustomEvent(string eventName) => UnityEngine.Host.Send(this, eventName);
+        // The same at a later update (ADR 0300). There is one update, so the timing says nothing.
+        public void SendCustomEventDelayedSeconds(string eventName, float delaySeconds,
+            VRC.Udon.Common.Enums.EventTiming eventTiming = VRC.Udon.Common.Enums.EventTiming.Update) =>
+            UnityEngine.Host.Delay(this, eventName, delaySeconds);
+        public void SendCustomEventDelayedFrames(string eventName, int delayFrames,
+            VRC.Udon.Common.Enums.EventTiming eventTiming = VRC.Udon.Common.Enums.EventTiming.Update) =>
+            UnityEngine.Host.DelayFrames(this, eventName, delayFrames);
     }
 
     // A write to the field through another reference calls the property's setter when it changes the value.
@@ -31,6 +38,7 @@ namespace UdonSharp
 
 namespace VRC.SDK3.Components { static class Nothing { } }
 namespace VRC.Udon { static class Nothing { } }
+namespace VRC.Udon.Common.Enums { public enum EventTiming { Update, LateUpdate, FixedUpdate, PostLateUpdate } }
 namespace VRC.Udon.Common.Interfaces { public enum NetworkEventTarget { All, Owner, Others, Self } }
 namespace VRC.SDK3.UdonNetworkCalling
 {

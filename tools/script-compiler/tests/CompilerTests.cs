@@ -32,6 +32,26 @@ public class CompilerTests
     }
 
     [Fact]
+    public void a_module_without_delayed_events_has_no_queue()
+    {
+        using var without = Run("void Start() { SendCustomEvent(\"Hit\"); }");
+        using var with = Run("void Start() { SendCustomEventDelayedFrames(\"Hit\", 1); }");
+        Assert.Equal(2, without.Memory.ReadInt32(12)); // the roots: the script, the statics, and the queue
+        Assert.Equal(3, with.Memory.ReadInt32(12));
+    }
+
+    [Fact]
+    public void too_many_delayed_events_are_dropped_and_said_once()
+    {
+        using var m = Run("int n; public void Hit() { n++; }\nvoid Start() { for (int i = 0; i < 5000; i++) SendCustomEventDelayedFrames(\"Hit\", 1); }\n"
+            + "void Update() { Debug.Log(n); }");
+        m.Start();
+        m.Update();
+        m.Update();
+        Assert.Equal(new[] { "too many delayed events", "4096", "4096" }, m.Scene.Logs);
+    }
+
+    [Fact]
     public void one_that_keeps_everything_ends_at_the_limit()
     {
         using var m = Run("int[][] kept = new int[100000][]; int n; void Update() { kept[n++] = new int[1000]; }");

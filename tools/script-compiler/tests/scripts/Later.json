@@ -1,0 +1,3 @@
+{"scripts": [
+  {"class": "Later", "object": 1, "fields": {"bell": {"script": 1}}},
+  {"class": "Bell", "object": 2}]}

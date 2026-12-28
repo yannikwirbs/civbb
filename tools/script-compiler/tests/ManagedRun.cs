@@ -19,7 +19,7 @@ sealed class ManagedRun
     public readonly Assembly Assembly;
     public readonly Scene Scene = new();
     readonly List<object> scripts = new();
-    readonly MethodInfo get, player;
+    readonly MethodInfo get, player, delayed;
     readonly List<int> objects = new();
     readonly HashSet<int> started = new();
 
@@ -43,6 +43,7 @@ sealed class ManagedRun
         var host = Assembly.GetType("UnityEngine.Host", true);
         host.GetField("scene").SetValue(null, Scene);
         get = host.GetMethod("Get");
+        delayed = host.GetMethod("RunDelayed");
         player = host.GetMethod("Player");
         var all = (System.Collections.IList)host.GetField("scripts").GetValue(null);
         var world = JsonDocument.Parse(worldJson).RootElement.GetProperty("scripts").EnumerateArray().ToList();
@@ -141,6 +142,7 @@ sealed class ManagedRun
     public void Update()
     {
         Scene.NextFrame();
+        delayed.Invoke(null, null);
         for (int i = 0; i < scripts.Count; i++)
         {
             if (!Active(i)) continue;

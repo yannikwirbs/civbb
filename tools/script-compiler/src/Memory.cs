@@ -15,9 +15,11 @@ sealed class Memory
     readonly Dictionary<string, int> entries = new();
     readonly Dictionary<string, int> strings = new(StringComparer.Ordinal);
     readonly int stringType;
+    public readonly int Count; // of the roots
 
     public Memory(int roots)
     {
+        Count = roots;
         data.AddRange(new byte[roots * 4 + (roots + 3) / 4 * 4]);
         Put(RootCount, roots);
         stringType = TypeEntry(2, 0, StringKind, Array.Empty<int>());
@@ -30,6 +32,14 @@ sealed class Memory
     }
 
     void Add(int v) { data.AddRange(new byte[4]); Put(data.Count - 4, v); }
+
+    // A word of the runtime's own, zero at first.
+    public int Word()
+    {
+        int at = data.Count;
+        Add(0);
+        return at;
+    }
 
     public int TypeEntry(int element, int size, int number, IReadOnlyCollection<int> refs)
     {

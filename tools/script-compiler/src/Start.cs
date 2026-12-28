@@ -98,8 +98,27 @@ sealed partial class Body
             _ => null
         };
 
+    // The root that holds the delayed events.
+    int Queue => Root(world.Count + 1);
+
+    // What is due runs before the Updates. It is taken out of the queue first, so what it sends waits for the next one.
+    void RunDelayed()
+    {
+        int e = f.Local(V.I32);
+        f.I32(Queue); f.Call(c.Runtime("Later", "Take")); f.Set(e);
+        var exit = Open(0x02);
+        var top = Open(0x03);
+        f.Get(e); f.Op(0x45); BrIf(exit);
+        f.Get(e); f.Load32(8); f.Get(e); f.Load32(12); f.Call(c.CustomEvent());
+        f.Get(e); f.Load32(4); f.Set(e);
+        Br(top);
+        End();
+        End();
+    }
+
     public void Update()
     {
+        if (c.Delayed) RunDelayed();
         for (int i = 0; i < world.Count; i++)
         {
             var start = Message(i, "Start");
@@ -209,7 +228,7 @@ sealed partial class Body
         .OfType<IMethodSymbol>().FirstOrDefault(m => Compiler.IsMessage(m, name));
 
     // The byte that says whether instance i has started.
-    int Started(int i) => Root(world.Count + 1) + i;
+    int Started(int i) => Root(c.Memory.Count) + i;
 
     void Call(int i, IMethodSymbol m)
     {

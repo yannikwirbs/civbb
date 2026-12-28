@@ -51,6 +51,20 @@ public class ScriptTests
         Assert.True(module.Memory.GetLength() < 1 << 20, $"{module.Memory.GetLength()} bytes");
     }
 
+    [Fact]
+    public void delayed_events_survive_collections()
+    {
+        var (files, world) = Read("Later");
+        var managed = new ManagedRun(files, world);
+        using var module = new ModuleRun(Build("Later"));
+        managed.Start();
+        module.Start();
+        for (int i = 0; i < 1000; i++) { managed.Update(); module.Update(); }
+        Assert.True(managed.Scene.Logs.Count > 300);
+        Assert.Equal(managed.Scene.Logs, module.Scene.Logs);
+        Assert.True(module.Memory.GetLength() < 1 << 20, $"{module.Memory.GetLength()} bytes");
+    }
+
     static byte[] Build(string name)
     {
         var (files, world) = Read(name);

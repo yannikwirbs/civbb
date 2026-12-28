@@ -61,6 +61,7 @@ sealed partial class Body
             case "Grow": f.Op(0x40); break;
             case "Trap": f.Op(0x00); break;
             case "Bits": f.Op(0xBC); break;
+            case "Float": f.Op(0xBE); break;
             case "Address" or "String": break; // a string is its address
             default: throw Fail(i, "intrinsic");
         }
@@ -85,6 +86,13 @@ sealed partial class Body
             foreach (var a in i.Arguments) Expr(a.Value);
             f.Call(c.Runtime("Sync", i.TargetMethod.Name == "SendNetwork" ? "Send" : "Request"));
             c.Networked = true;
+            return;
+        }
+        if (i.TargetMethod.Name is "Delay" or "DelayFrames")
+        {
+            f.I32(Queue); f.I32(c.Memory.TypeEntry(0, 24, 0, new[] { 4, 8, 12 })); f.I32(c.SaidFull); // library/runtime/Later.cs
+            foreach (var a in i.Arguments) Expr(a.Value);
+            f.Call(c.Runtime("Later", i.TargetMethod.Name == "Delay" ? "Seconds" : "Frames"));
             return;
         }
         if (i.TargetMethod.Name == "Send")

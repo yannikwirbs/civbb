@@ -53,6 +53,26 @@ namespace UnityEngine
                 }
         }
 
+        // The queue of library/runtime/Later.cs.
+        sealed class Waiting { public UdonSharp.UdonSharpBehaviour to; public string name; public float due; public int left; public bool counts; }
+        static List<Waiting> waiting = new List<Waiting>();
+
+        static void Wait(Waiting w) { if (waiting.Count < 4096) waiting.Add(w); }
+        public static void Delay(UdonSharp.UdonSharpBehaviour to, string name, float seconds) =>
+            Wait(new Waiting { to = to, name = name, due = seconds > 0f ? TimeSinceLoad() + seconds : 0f });
+        public static void DelayFrames(UdonSharp.UdonSharpBehaviour to, string name, int frames) =>
+            Wait(new Waiting { to = to, name = name, left = Math.Max(frames, 1), counts = true });
+
+        public static void RunDelayed()
+        {
+            var now = TimeSinceLoad();
+            var due = new List<Waiting>();
+            var kept = new List<Waiting>();
+            foreach (var w in waiting) ((w.counts ? --w.left <= 0 : now >= w.due) ? due : kept).Add(w);
+            waiting = kept;
+            foreach (var w in due) Send(w.to, w.name);
+        }
+
         // Saving and loading happen in the module alone.
         public static void RequestSerialization(UdonSharp.UdonSharpBehaviour from) => Call("request_state", scripts.IndexOf(from));
         public static void SendNetwork(UdonSharp.UdonSharpBehaviour from, VRC.Udon.Common.Interfaces.NetworkEventTarget target, string name) =>
