@@ -60,8 +60,6 @@ sealed class Check
             SyntaxKind.ConditionalAccessExpression => "?.",
             SyntaxKind.CoalesceExpression => "??",
             SyntaxKind.CoalesceAssignmentExpression => "??=",
-            SyntaxKind.IsExpression or SyntaxKind.IsPatternExpression => "is",
-            SyntaxKind.AsExpression => "as",
             SyntaxKind.NullableType => "nullable",
             SyntaxKind.TupleExpression or SyntaxKind.TupleType => "tuple",
             SyntaxKind.YieldReturnStatement or SyntaxKind.YieldBreakStatement => "yield",
@@ -97,6 +95,10 @@ sealed class Check
             case FieldDeclarationSyntax d:
                 if (d.Modifiers.Any(SyntaxKind.StaticKeyword)) No(d, "static field");
                 TypeAt(d.Declaration.Type, model);
+                foreach (var v in d.Declaration.Variables)
+                    if (model.GetDeclaredSymbol(v) is IFieldSymbol field && Compiler.Callback(field) is { } callback
+                        && Compiler.CallbackProperty(field, callback) == null)
+                        No(v, "FieldChangeCallback naming no settable property");
                 break;
             case PropertyDeclarationSyntax p:
                 if (p.Modifiers.Any(SyntaxKind.StaticKeyword)
@@ -161,12 +163,20 @@ sealed class Check
             if (op.Type?.SpecialType is SpecialType.System_Double or SpecialType.System_Decimal
                 && op.Parent?.Type?.SpecialType != op.Type.SpecialType)
                 No(at, op.Type.SpecialType == SpecialType.System_Double ? "double" : "decimal");
+            Callbacks(op);
             switch (op)
             {
                 case ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property: { SetMethod: null, OverriddenProperty: null } } }:
                     No(at, "assignment to a get-only property");
                     break;
                 case IConversionOperation v: Conversion(v); break;
+                case IIsTypeOperation t:
+                    if (!(c.IsScript(t.ValueOperand.Type) && c.IsScript(t.TypeOperand))) No(at, "is of an engine type");
+                    break;
+                case IIsPatternOperation p:
+                    if (p.Pattern is not IDeclarationPatternOperation { MatchesNull: false, MatchedType: { } matched }) No(at, "pattern");
+                    else if (!(c.IsScript(p.Value.Type) && c.IsScript(matched))) No(at, "is of an engine type");
+                    break;
                 case IBinaryOperation b:
                     if (b.IsLifted) No(at, "nullable");
                     else if (Mixed(b)) No(at, $"comparing {Body.Bare(b.LeftOperand).Type.Name} with {Body.Bare(b.RightOperand).Type.Name}");
@@ -194,6 +204,32 @@ sealed class Check
         }
     }
 
+    // What a FieldChangeCallback field of another reference does not allow: all that writes it without its setter.
+    void Callbacks(IOperation op)
+    {
+        switch (op)
+        {
+            case IAssignmentOperation a when Outside(a.Target, whole: false): Part(a.Target); break;
+            case IIncrementOrDecrementOperation d when Outside(d.Target, whole: false): Part(d.Target); break;
+            case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } r when Outside(r.Value, whole: true):
+                No(r.Value.Syntax, "ref or out of a FieldChangeCallback field from outside");
+                break;
+            case IInvocationOperation { Instance: { } i } call when Types.IsStruct(call.TargetMethod.ContainingType) && Outside(i, whole: true)
+                && c.IsCompiled(call.TargetMethod) && Body.WritesThis(c, call.TargetMethod):
+                Part(i);
+                break;
+        }
+        void Part(IOperation at) => No(at.Syntax, "writing a part of a FieldChangeCallback field from outside");
+    }
+
+    // Whether op lies in such a field; `whole`: or is one.
+    static bool Outside(IOperation op, bool whole)
+    {
+        if (op is not IFieldReferenceOperation { Instance: { } i } r) return false;
+        if (whole && i is not IInstanceReferenceOperation && Compiler.Callback(r.Field) != null) return true;
+        return Types.IsStruct(r.Field.ContainingType) && Outside(i, whole: true);
+    }
+
     // An object and its Transform have one number, and a script has an address: only references of one type compare.
     bool Mixed(IBinaryOperation b)
     {
@@ -208,7 +244,11 @@ sealed class Check
     {
         var from = v.Operand.Type;
         var conv = v.GetConversion();
-        if (v.IsTryCast) return; // `as`, found by its syntax
+        if (v.IsTryCast)
+        {
+            if (!(c.IsScript(from) && c.IsScript(v.Type))) No(v.Syntax, "as of an engine type");
+            return;
+        }
         if (conv.IsNullable) { No(v.Syntax, "nullable"); return; }
         if (conv.IsUnboxing) { No(v.Syntax, "unboxing"); return; }
         // what a concatenation boxes is looked at there
@@ -216,6 +256,8 @@ sealed class Check
             && v.Type.SpecialType == SpecialType.System_Object;
         if (concat) return;
         if (conv.IsBoxing) { No(v.Syntax, "boxing"); return; }
+        // nothing says what class an engine's number stands for
+        if (from is { IsReferenceType: true } && !conv.IsImplicit && c.IsScript(v.Type) && !c.IsScript(from)) No(v.Syntax, "a cast of an engine type");
         if (from == null || !c.IsScript(from) || c.IsScript(v.Type)) return;
         // a script is an UnityEngine.Object only to be compared, and a Component to reach its members
         bool compared = v.Parent is IBinaryOperation { OperatorMethod.ContainingType.Name: "Object" }

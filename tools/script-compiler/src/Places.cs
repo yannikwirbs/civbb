@@ -46,6 +46,50 @@ sealed partial class Body
         }
     }
 
+    // A FieldChangeCallback field of another reference: what changes it is its property's setter, which is called while
+    // the field still holds the old value; the field itself is not written here.
+    sealed class CallbackPlace : Place
+    {
+        readonly MemPlace field;
+        readonly IMethodSymbol set;
+        public CallbackPlace(Body b, MemPlace field, IMethodSymbol set) : base(b, field.Type) { this.field = field; this.set = set; }
+        public override void Load() => field.Load();
+        public override void EndStore()
+        {
+            var value = B.Stash(Type);
+            int leaf = 0, offset = field.Offset;
+            B.Same(Type, field.Addr, value, ref leaf, ref offset);
+            B.f.Op(0x45);
+            B.Open(0x04);
+            B.f.Get(field.Addr);
+            B.Gets(value);
+            B.f.Call(B.c.Overridable(set) ? B.c.Virtual(set) : B.c.Use(set).Func);
+            B.End();
+        }
+    }
+
+    // Pushes whether the value in the locals equals the one of type t in memory: leaf by leaf, strings by their text.
+    void Same(ITypeSymbol t, int addr, int[] value, ref int leaf, ref int offset)
+    {
+        if (Types.IsStruct(t))
+        {
+            int n = 0;
+            foreach (var field in Types.Fields(t))
+            {
+                Same(field.Type, addr, value, ref leaf, ref offset);
+                if (n++ > 0) f.Op(0x71);
+            }
+            return;
+        }
+        var l = c.Types.Of(t)[0];
+        f.Get(addr); f.Load(l.LoadOp, offset);
+        f.Get(value[leaf]);
+        if (t.SpecialType == SpecialType.System_String) f.Call(c.Runtime("Strings", "Equal"));
+        else f.Op((byte)(l.T == V.I64 ? 0x51 : l.T == V.F32 ? 0x5B : l.T == V.F64 ? 0x61 : 0x46));
+        leaf++;
+        offset += l.Size;
+    }
+
     sealed class PropertyPlace : Place
     {
         readonly int[] receiver;
@@ -148,7 +192,9 @@ sealed partial class Body
                         int a = Address(r.Instance);
                         int keep = f.Local(V.I32);
                         f.Get(a); f.Set(keep);
-                        return new MemPlace(this, field.Type, keep, c.FieldOffset(field));
+                        var place = new MemPlace(this, field.Type, keep, c.FieldOffset(field));
+                        if (r.Instance is IInstanceReferenceOperation || Compiler.Callback(field) is not { } name) return place;
+                        return new CallbackPlace(this, place, Accessor(Compiler.CallbackProperty(field, name), get: false));
                     }
                     return null;
                 }

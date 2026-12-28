@@ -68,6 +68,16 @@ public class CompilerTests
     }
 
     [Fact]
+    public void a_bad_cast_says_where()
+    {
+        var o = Compile(Class("void Start() {\nUdonSharpBehaviour u = this;\nB b = (B)u;\nDebug.Log(\"after\"); }") + "public class B : UdonSharpBehaviour { }\n");
+        Assert.True(o.Errors.Count == 0, string.Join("\n", o.Errors));
+        using var m = new ModuleRun(o.Wasm);
+        Assert.ThrowsAny<Wasmtime.WasmtimeException>(m.Start);
+        Assert.Equal(new[] { "A.cs:6: invalid cast" }, m.Scene.Logs);
+    }
+
+    [Fact]
     public void an_array_of_impossible_length_ends_the_actor()
     {
         foreach (var length in new[] { "int n = -1;", "long n = 1L << 32;", "uint n = 4000000000;" })

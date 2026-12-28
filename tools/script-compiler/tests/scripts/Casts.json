@@ -1,0 +1,6 @@
+{"scripts": [
+  {"class": "Casts", "object": 1, "fields": {"animals": [{"script": 1}, {"script": 2}, {"script": 3}, {"script": 4}], "any": {"script": 1}}},
+  {"class": "Cat", "object": 2, "fields": {"age": 3}},
+  {"class": "Dog", "object": 3, "fields": {"age": 4}},
+  {"class": "Puppy", "object": 4, "fields": {"age": 1}},
+  {"class": "Animal", "object": 5, "fields": {"age": 7}}]}

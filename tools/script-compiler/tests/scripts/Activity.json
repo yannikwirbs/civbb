@@ -1,0 +1,9 @@
+{"scripts": [
+  {"class": "Both", "object": 5, "fields": {"tag0": "early"}},
+  {"class": "Activity", "object": 4, "fields": {"sleeper": {"object": 5}, "parent": {"object": 2}}},
+  {"class": "Both", "object": 5, "fields": {"tag0": "late"}},
+  {"class": "OnlyStart", "object": 5, "fields": {"tag0": "late"}},
+  {"class": "OnlyUpdate", "object": 5, "fields": {"tag0": "late"}},
+  {"class": "Both", "object": 3, "fields": {"tag0": "child"}},
+  {"class": "OnlyStart", "object": 3, "fields": {"tag0": "child"}},
+  {"class": "Both", "object": 0, "fields": {"tag0": "nowhere"}}]}

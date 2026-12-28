@@ -15,10 +15,13 @@ sealed class ManagedRun
     public readonly Scene Scene = new();
     readonly List<object> scripts = new();
     readonly MethodInfo get;
+    readonly List<int> objects = new();
+    readonly HashSet<int> started = new();
 
     public ManagedRun(IEnumerable<(string Path, string Text)> files, string worldJson)
     {
-        var parse = new CSharpParseOptions(LanguageVersion.CSharp9);
+        // MANAGED: where a script spells out for .NET what only the module does by itself
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp9, preprocessorSymbols: new[] { "MANAGED" });
         var sources = files.Concat(Compiler.Library().Where(l => !l.Path.StartsWith("library/runtime/") && l.Path != "library/extern/Host.cs"))
             .Append(("Host.cs", File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "managed", "Host.cs"))));
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator)
@@ -42,6 +45,7 @@ sealed class ManagedRun
             var o = Activator.CreateInstance(Assembly.GetType(s.GetProperty("class").GetString(), true));
             Assembly.GetType("UnityEngine.Object").GetField("handle", All).SetValue(o, s.GetProperty("object").GetInt32());
             scripts.Add(o);
+            objects.Add(s.GetProperty("object").GetInt32());
             all.Add(o);
         }
         for (int i = 0; i < world.Count; i++)
@@ -87,13 +91,31 @@ sealed class ManagedRun
     }
 
     // As Unity does: the most derived method of that name, private or not.
-    void Send(string message)
+    static MethodInfo Message(object s, string name) => Chain(s)
+        .Select(t => t.GetMethod(name, All | BindingFlags.DeclaredOnly, Type.EmptyTypes))
+        .FirstOrDefault(m => m != null && m.ReturnType == typeof(void));
+
+    bool Active(int i) => objects[i] == 0 || (int)Scene.Call("active_in_scene", new object[] { objects[i] })[0] != 0;
+
+    void Begin(int i)
     {
-        foreach (var s in scripts)
-            Chain(s).Select(t => t.GetMethod(message, All | BindingFlags.DeclaredOnly, Type.EmptyTypes))
-                .FirstOrDefault(m => m != null && m.ReturnType == typeof(void))?.Invoke(s, null);
+        if (started.Add(i)) Message(scripts[i], "Start")?.Invoke(scripts[i], null);
     }
 
-    public void Start() => Send("Start");
-    public void Update() { Scene.NextFrame(); Send("Update"); }
+    public void Start()
+    {
+        for (int i = 0; i < scripts.Count; i++)
+            if (Message(scripts[i], "Start") != null && Active(i)) Begin(i);
+    }
+
+    public void Update()
+    {
+        Scene.NextFrame();
+        for (int i = 0; i < scripts.Count; i++)
+        {
+            if (!Active(i)) continue;
+            Begin(i);
+            Message(scripts[i], "Update")?.Invoke(scripts[i], null);
+        }
+    }
 }

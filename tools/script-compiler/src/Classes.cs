@@ -26,6 +26,19 @@ public sealed partial class Compiler
     // Those of a base come first, so that they lie at the same place in every class derived from it.
     internal static IEnumerable<IFieldSymbol> ScriptFields(ITypeSymbol t) => Chain(t).Reverse().SelectMany(Types.Fields);
 
+    // The property a FieldChangeCallback field names, or null without the attribute.
+    internal static string Callback(IFieldSymbol f) => f.GetAttributes()
+        .FirstOrDefault(a => a.AttributeClass.Name == "FieldChangeCallbackAttribute")?.ConstructorArguments.FirstOrDefault().Value as string;
+
+    // The property, when it can take the field's value.
+    internal static IPropertySymbol CallbackProperty(IFieldSymbol f, string name)
+    {
+        var p = Chain(f.ContainingType).SelectMany(t => t.GetMembers(name).OfType<IPropertySymbol>()).FirstOrDefault();
+        if (p == null || p.IsStatic || !SymbolEqualityComparer.Default.Equals(p.Type, f.Type)) return null;
+        for (var b = p; b != null; b = b.OverriddenProperty) if (b.SetMethod != null) return p;
+        return null;
+    }
+
     // In preorder over the hierarchy, from 1.
     void Number(List<INamedTypeSymbol> scripts)
     {

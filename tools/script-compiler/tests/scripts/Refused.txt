@@ -7,6 +7,13 @@ struct Set { public int n; public int P { get { return n; } `set { n = value; } 
 struct Got { public int P { get; } public Got(int x) { `P = x; } } //! assignment to a get-only property
 `struct Empty { } //! struct without fields
 public class B : UdonSharpBehaviour { public int n; }
+public struct Duo { public int x; public void Bump() { x++; } }
+public class C : UdonSharpBehaviour
+{
+    [FieldChangeCallback("Nope")] public int `a; //! FieldChangeCallback naming no settable property
+    [FieldChangeCallback("P")] public Duo duo;
+    public Duo P { set { duo = value; } get { return duo; } }
+}
 public class A : UdonSharpBehaviour
 {
     `static int shared; //! static field
@@ -25,6 +32,9 @@ public class A : UdonSharpBehaviour
     void Generic`<T>() { } //! generics
     `ref int Ref() { return ref f; } //! ref return
     int Two(int a, int b) { return a - b; }
+    C other;
+    void Take(ref Duo d) { }
+    void Take(out int d) { d = 0; }
     void Statements(int[] a)
     {
         `switch (f) { default: break; } //! switch
@@ -50,8 +60,17 @@ public class A : UdonSharpBehaviour
         s = `s?.ToString(); //! ?.
         s = `s ?? "x"; //! ??
         `s ??= "x"; //! ??=
-        bool c = `b is B; //! is
-        b = `b as B; //! as
+        bool c = `b is null; //! pattern
+        c = `b is B { n: 1 }; //! pattern
+        c = `t is Transform; //! is of an engine type
+        t = `t as Transform; //! as of an engine type
+        Component any = null;
+        b = `(B)any; //! a cast of an engine type
+        `other.duo.x = 1; //! writing a part of a FieldChangeCallback field from outside
+        `other.duo.x++; //! writing a part of a FieldChangeCallback field from outside
+        `other.duo.Bump(); //! writing a part of a FieldChangeCallback field from outside
+        Take(ref `other.duo); //! ref or out of a FieldChangeCallback field from outside
+        Take(out `other.duo.x); //! ref or out of a FieldChangeCallback field from outside
         `int? maybe = null; //! nullable
         f = Two(`(1, 2).Item1, 3); //! tuple
         f = `Two(b: 1, a: 2); //! named arguments out of order

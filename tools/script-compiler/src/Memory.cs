@@ -2,7 +2,8 @@
 namespace Civbb.ScriptCompiler;
 
 // Layout: [0,8) zero (so a null string reads as empty), 8 the string type, 12 number of roots, 16 heap top,
-// 20 start of the heap in use, 24 bytes live after the last collection, 28 start of the heap, 32 the roots.
+// 20 start of the heap in use, 24 bytes live after the last collection, 28 start of the heap, 32 the roots, then a
+// byte for each of them: whether its Start has been called.
 // A type entry is {element size (0: not an array), object size, class number (0: no script), n, n offsets of addresses}; an object begins with its
 // entry's address, an array or string has its length in the second word.
 sealed class Memory
@@ -16,7 +17,7 @@ sealed class Memory
 
     public Memory(int roots)
     {
-        data.AddRange(new byte[roots * 4]);
+        data.AddRange(new byte[roots * 4 + (roots + 3) / 4 * 4]);
         Put(RootCount, roots);
         stringType = TypeEntry(2, 0, 0, Array.Empty<int>());
         Put(StringType, stringType);

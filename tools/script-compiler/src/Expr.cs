@@ -22,6 +22,8 @@ sealed partial class Body
             case IPropertyReferenceOperation p: PropertyLoad(p); break;
             case IInvocationOperation i: Invoke(i); break;
             case IConversionOperation v: Conversion(v); break;
+            case IIsTypeOperation t: Expr(t.ValueOperand); ClassIs(t.TypeOperand); break;
+            case IIsPatternOperation p: IsDeclaration(p); break;
             case IBinaryOperation b: Binary(b); break;
             case IUnaryOperation u: Unary(u); break;
             case ISimpleAssignmentOperation a: Assign(a, true); break;
@@ -120,6 +122,7 @@ sealed partial class Body
             return;
         }
         if (from == null) { if (v.Operand is IDefaultValueOperation || v.Operand.ConstantValue.HasValue) { Zeros(to); return; } throw Fail(v, "untyped operand"); }
+        if (v.IsTryCast) { TryCast(v); return; }
         var conv = v.GetConversion();
         if (conv.IsNullable) throw Fail(v, "nullable");
         if (conv.IsBoxing) throw Fail(v, "boxing");
@@ -130,6 +133,46 @@ sealed partial class Body
             if (!Types.IsStruct(to) && !Types.IsStruct(from)) Numeric(from, to);
             else if (!SymbolEqualityComparer.Default.Equals(from, to)) throw Fail(v, "struct conversion");
         }
+        // down the hierarchy of scripts: null, or of the class
+        else if (c.IsScript(from) && c.IsScript(to) && !Compiler.IsA(from, to))
+        {
+            int t = f.Local(V.I32);
+            f.Tee(t); ClassIs(to); f.Op(0x45);
+            f.Get(t); f.I32(0); f.Op(0x47); f.Op(0x71);
+            Open(0x04);
+            Trap(v, "invalid cast");
+            End();
+            f.Get(t);
+        }
+    }
+
+    // The address on the stack becomes whether it is a script of class t; null is none.
+    void ClassIs(ITypeSymbol t)
+    {
+        var (first, last) = c.Numbers(t);
+        f.I32(first); f.I32(last - first);
+        f.Call(c.Runtime("Classes", "Is"));
+    }
+
+    void TryCast(IConversionOperation v)
+    {
+        Expr(v.Operand);
+        if (Compiler.IsA(v.Operand.Type, v.Type)) return;
+        int t = f.Local(V.I32);
+        f.Tee(t); f.I32(0);
+        f.Get(t); ClassIs(v.Type);
+        f.Op(0x1B);
+    }
+
+    // `x is T name`
+    void IsDeclaration(IIsPatternOperation p)
+    {
+        var declared = (IDeclarationPatternOperation)p.Pattern;
+        Expr(p.Value);
+        int t = f.Local(V.I32);
+        f.Tee(t);
+        if (declared.DeclaredSymbol is ILocalSymbol l) { f.Get(t); f.Set((vars[l] = new[] { f.Local(V.I32) })[0]); }
+        ClassIs(declared.MatchedType);
     }
 
     void Unary(IUnaryOperation u)

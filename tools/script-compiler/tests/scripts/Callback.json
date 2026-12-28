@@ -1,0 +1,4 @@
+{"scripts": [
+  {"class": "Callback", "object": 1, "fields": {"radio": {"script": 1}}},
+  {"class": "Loud", "object": 2},
+  {"class": "Radio", "object": 1, "fields": {"volume": 1}}]}

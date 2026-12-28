@@ -1,4 +1,5 @@
-// The two exports: start makes the instances, gives them their values and calls every Start; update calls every Update.
+// The two exports: start makes the instances, gives them their values and calls Start; update calls Update. Both only on
+// active objects, and Start once, before the first Update.
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -62,7 +63,8 @@ sealed partial class Body
                 End();
             }
         }
-        Messages("Start");
+        for (int i = 0; i < world.Count; i++)
+            if (Message(i, "Start") is { } m) WhenActive(i, () => Begin(i, m));
         f.Call(c.Runtime("Heap", "Collect"));
     }
 
@@ -77,21 +79,59 @@ sealed partial class Body
 
     public void Update()
     {
-        Messages("Update");
+        for (int i = 0; i < world.Count; i++)
+        {
+            var start = Message(i, "Start");
+            var update = Message(i, "Update");
+            if (update != null)
+                WhenActive(i, () =>
+                {
+                    if (start != null) { NotStarted(i); Begin(i, start); End(); }
+                    Call(i, update);
+                });
+            else if (start != null)
+            {
+                NotStarted(i);
+                WhenActive(i, () => Begin(i, start));
+                End();
+            }
+        }
         f.Call(c.Runtime("Heap", "Collect"));
     }
 
-    void Messages(string name)
+    // The most derived method of that name, private ones too, and only that one.
+    IMethodSymbol Message(int i, string name) => Compiler.Chain(world[i].Class).SelectMany(t => t.GetMembers(name))
+        .OfType<IMethodSymbol>().FirstOrDefault(m => Compiler.IsMessage(m, name));
+
+    // The byte that says whether instance i has started.
+    int Started(int i) => Root(world.Count) + i;
+
+    void Call(int i, IMethodSymbol m)
     {
-        for (int i = 0; i < world.Count; i++)
-        {
-            // the most derived one, private ones too, and only that one
-            var m = Compiler.Chain(world[i].Class).SelectMany(t => t.GetMembers(name)).OfType<IMethodSymbol>()
-                .FirstOrDefault(m => Compiler.IsMessage(m, name));
-            if (m == null) continue;
-            Instance(i);
-            f.Call(c.Use(m).Func);
-        }
+        Instance(i);
+        f.Call(c.Use(m).Func);
+    }
+
+    void Begin(int i, IMethodSymbol start)
+    {
+        f.I32(Started(i)); f.I32(1); f.Load(0x3A, 0);
+        Call(i, start);
+    }
+
+    void NotStarted(int i)
+    {
+        f.I32(Started(i)); f.Load(0x2D, 0); f.Op(0x45);
+        Open(0x04);
+    }
+
+    // The host is asked whether the object of instance i is active; no object always is.
+    void WhenActive(int i, Action then)
+    {
+        if (world[i].Object == 0) { then(); return; }
+        f.I32(world[i].Object); f.Call(c.HostImport("ActiveInScene"));
+        Open(0x04);
+        then();
+        End();
     }
 
     // Stores an inspector value of type t at the address in `at` plus offset.
