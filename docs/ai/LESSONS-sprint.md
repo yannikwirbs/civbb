@@ -55,3 +55,5 @@ Read by the coordinator of a sprint.
   avatar has it already (session 83).
 - Two halves over a new message: the coordinator commits the wire, its spec and the client's copy of the node's table first; then neither worker waits, and the test over
   both halves passed at the first run (#261, session 84). Don't edit `main` while a gate runs there: that run is lost.
+- Before planning an issue, grep the code for its number: #234 (third-party notices) was built already but for one line and nobody had said so in the issue (session 85).
+- Run `cargo clippy -p <crate>` before the coordinator's own commit too: a style finding cost a whole gate (session 85).
