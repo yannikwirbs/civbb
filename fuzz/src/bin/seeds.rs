@@ -90,6 +90,9 @@ fn main() {
     let (part, adjust) = (Part::Face, Adjust { shift: [1, -2, 3], turn: [4, 5, -6], size: 7 });
     let worn = Thing { spot: Spot::Worn { by: PlayerId(1), part, adjust }, ..lying };
     let asks = |request| ClientControl::Thing { request }.encode();
+    use civbb_protocol::grab::{self, Hold};
+    let hold = Hold { on: PlayerId(1), chain: 2, bone: 3 };
+    let grabs = |request| ClientControl::Grab { request }.encode();
     let messages = [
         ClientDatagram::Pose { time: 1_000_000, update: Update::new(9, &pose, None).into() }.encode(),
         ClientDatagram::Pose { time: 1_033_333, update: Update::new(9, &pose, Some((8, &Pose::default()))).into() }.encode(),
@@ -114,11 +117,16 @@ fn main() {
         asks(Request::AskToDress { who: PlayerId(2) }),
         asks(Request::MayDress { who: PlayerId(2), may: true }),
         asks(Request::Dress { thing, who: PlayerId(2), part }),
+        grabs(grab::Request::Grab { hand: Hand::Right, hold }),
+        grabs(grab::Request::LetGo { hand: Hand::Left, pose: true }),
+        grabs(grab::Request::ShakeOff { by: PlayerId(2), hand: Hand::Left }),
         ServerControl::Items { host: true, items: vec![Item { package: [0x5a; 32], name: "Cup".into() }] }.encode(),
         ServerControl::Things { things: vec![lying, held, worn] }.encode(),
         ServerControl::ThingsGone { things: vec![thing] }.encode(),
         ServerControl::Muted { muted: true }.encode(),
         ServerControl::Dressing { who: PlayerId(2), asks: true, lets: false, may: true }.encode(),
+        ServerControl::Grabbed { by: PlayerId(2), hand: Hand::Right, hold }.encode(),
+        ServerControl::LetGo { by: PlayerId(2), hand: Hand::Right, pose: true }.encode(),
     ];
     for (i, m) in messages.iter().enumerate() {
         write("protocol_decode", &format!("message-{i}.bin"), m);

@@ -493,6 +493,7 @@ Network messages between clients and nodes, their bounded wire encoding and vers
 Internal deps: none
 
 - `src/frame.rs`: Messages on a reliable stream: each one prefixed by its varint length, at most `MAX_FRAME` bytes.
+- `src/grab.rs`: Hands on avatars' bones on the wire (ADR 0266): which bone a hand holds, and what a client asks for.
 - `src/hex.rs`: Bytes as lowercase hex, the text form of keys, ids and join tokens between hub, node and client.
 - `src/lib.rs`: Network messages between clients and nodes (design doc §12, ADR 0137): bounded canonical encoding, framing, versions.
 - `src/message.rs`: The messages of the protocol, one enum per direction and channel, and their canonical encoding.
@@ -869,6 +870,7 @@ Internal deps: none
 - `docs/adr/0263-curves-on-audio-sources.md`: 0263: Curves on audio sources
 - `docs/adr/0264-authors-global-colliders.md`: 0264: An author's own global colliders
 - `docs/adr/0265-receivers-hold-poses-to-the-avatar.md`: 0265: Receivers hold a pose to the avatar, the node does not
+- `docs/adr/0266-grabbing-physbones.md`: 0266: Hands grab PhysBones
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

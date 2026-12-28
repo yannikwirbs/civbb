@@ -35,12 +35,22 @@ pub struct Place {
 }
 
 /// Which of a player's hands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Hand {
     /// The left one.
     Left,
     /// The right one.
     Right,
+}
+
+impl Hand {
+    pub(crate) fn write(self, out: &mut Vec<u8>) {
+        out.push((self == Hand::Right).into());
+    }
+
+    pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        Ok(if flag(r, "hand")? { Hand::Right } else { Hand::Left })
+    }
 }
 
 /// How a hand holds a thing.
@@ -309,7 +319,7 @@ impl Place {
 
 impl Grip {
     fn write(&self, out: &mut Vec<u8>) {
-        out.push((self.hand == Hand::Right).into());
+        self.hand.write(out);
         for v in self.offset.pos.0 {
             out.extend_from_slice(&v.to_le_bytes());
         }
@@ -317,7 +327,7 @@ impl Grip {
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
-        let hand = if flag(r, "hand")? { Hand::Right } else { Hand::Left };
+        let hand = Hand::read(r)?;
         let mut pos = [0; 3];
         for v in &mut pos {
             *v = i16::from_le_bytes(r.array("grip")?);

@@ -3,9 +3,10 @@
 use std::fmt;
 
 use crate::VERSION;
+use crate::grab::{self, Hold};
 use crate::pose::Update;
 use crate::seat::{Identity, SeatKey};
-use crate::thing::{self, Item, Request, Thing, ThingId};
+use crate::thing::{self, Hand, Item, Request, Thing, ThingId};
 use crate::token::Token;
 use crate::wire::{Error, Reader, put_blob, put_u16, put_u32, put_u64, put_varint};
 
@@ -196,6 +197,11 @@ pub enum ClientControl {
         /// What.
         request: Request,
     },
+    /// What a hand does with an avatar's bones (ADR 0266), after the join.
+    Grab {
+        /// What.
+        request: grab::Request,
+    },
 }
 
 impl Message for ClientControl {
@@ -229,6 +235,10 @@ impl Message for ClientControl {
                 out.push(7);
                 request.write(out);
             }
+            ClientControl::Grab { request } => {
+                out.push(8);
+                request.write(out);
+            }
         }
     }
 
@@ -255,6 +265,9 @@ impl Message for ClientControl {
             },
             7 => ClientControl::Thing {
                 request: Request::read(r)?,
+            },
+            8 => ClientControl::Grab {
+                request: grab::Request::read(r)?,
             },
             tag => {
                 return Err(Error::UnknownTag {
@@ -353,6 +366,25 @@ pub enum ServerControl {
         /// The client lets `who` dress it.
         may: bool,
     },
+    /// A hand holds a bone of an avatar (ADR 0266), and nothing it held before. The receiver's own hands are told too. In the join
+    /// snapshot, after the players, one for every hand that does.
+    Grabbed {
+        /// Whose hand.
+        by: PlayerId,
+        /// Which.
+        hand: Hand,
+        /// What it holds.
+        hold: Hold,
+    },
+    /// A hand holds no bone any more, or was refused the one it asked for.
+    LetGo {
+        /// Whose hand.
+        by: PlayerId,
+        /// Which.
+        hand: Hand,
+        /// The chain stays in the shape it has, where its avatar allows that.
+        pose: bool,
+    },
 }
 
 impl Message for ServerControl {
@@ -424,6 +456,18 @@ impl Message for ServerControl {
                 put_u16(out, who.0);
                 out.extend([*asks, *lets, *may].map(u8::from));
             }
+            ServerControl::Grabbed { by, hand, hold } => {
+                out.push(13);
+                put_u16(out, by.0);
+                hand.write(out);
+                hold.write(out);
+            }
+            ServerControl::LetGo { by, hand, pose } => {
+                out.push(14);
+                put_u16(out, by.0);
+                hand.write(out);
+                out.push(u8::from(*pose));
+            }
         }
     }
 
@@ -486,6 +530,16 @@ impl Message for ServerControl {
                 asks: thing::flag(r, "asks")?,
                 lets: thing::flag(r, "lets")?,
                 may: thing::flag(r, "may")?,
+            },
+            13 => ServerControl::Grabbed {
+                by: PlayerId(r.u16("player")?),
+                hand: Hand::read(r)?,
+                hold: Hold::read(r)?,
+            },
+            14 => ServerControl::LetGo {
+                by: PlayerId(r.u16("player")?),
+                hand: Hand::read(r)?,
+                pose: thing::flag(r, "pose")?,
             },
             tag => {
                 return Err(Error::UnknownTag {

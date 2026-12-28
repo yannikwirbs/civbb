@@ -2,6 +2,7 @@
 //! and checks that decoding hostile bytes fails cleanly and that whatever decodes re-encodes to the same bytes.
 
 use civbb_protocol::frame::{self, MAX_FRAME};
+use civbb_protocol::grab::{self, Hold};
 use civbb_protocol::message::{MAX_ACKS, MAX_BUILD, MAX_VOICE};
 use civbb_protocol::pose::{self, Eyes, Goal, MAX_PARAMS, Platform, Point, Pose, Update};
 use civbb_protocol::thing::{
@@ -128,8 +129,39 @@ fn client_controls() -> Vec<(ClientControl, &'static str)> {
             }),
             "07 09 0201 0403 06",
         ),
+        (
+            grabs(grab::Request::Grab {
+                hand: Hand::Right,
+                hold: HOLD,
+            }),
+            "08 01 01 0403 0605 0807",
+        ),
+        (
+            grabs(grab::Request::LetGo {
+                hand: Hand::Left,
+                pose: true,
+            }),
+            "08 02 00 01",
+        ),
+        (
+            grabs(grab::Request::ShakeOff {
+                by: PlayerId(0x0304),
+                hand: Hand::Right,
+            }),
+            "08 03 0403 01",
+        ),
     ]
 }
+
+fn grabs(request: grab::Request) -> ClientControl {
+    ClientControl::Grab { request }
+}
+
+const HOLD: Hold = Hold {
+    on: PlayerId(0x0304),
+    chain: 0x0506,
+    bone: 0x0708,
+};
 
 const THING: ThingId = ThingId(0x0102);
 const PLACE: Place = Place {
@@ -295,6 +327,22 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
                 may: true,
             },
             "0c 0403 01 00 01",
+        ),
+        (
+            ServerControl::Grabbed {
+                by: PlayerId(0x0102),
+                hand: Hand::Right,
+                hold: HOLD,
+            },
+            "0d 0201 01 0403 0605 0807",
+        ),
+        (
+            ServerControl::LetGo {
+                by: PlayerId(0x0102),
+                hand: Hand::Left,
+                pose: true,
+            },
+            "0e 0201 00 01",
         ),
     ]
 }
@@ -466,6 +514,7 @@ const WIRE: &[(u16, u64)] = &[
     (6, 0x77a3_0529_6f3a_2487),
     (7, 0xb047_331c_d297_4dc3),
     (8, 0x9e5b_dfab_672c_f79e),
+    (9, 0xecca_3252_f09b_338f),
 ];
 
 /// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
@@ -511,6 +560,7 @@ fn wire() -> u64 {
         messages(server_datagrams()),
         tags::<ClientControl>(&[]),
         tags::<ClientControl>(&[7]),
+        tags::<ClientControl>(&[8]),
         tags::<ServerControl>(&[]),
         tags::<ServerControl>(&[5]),
         tags::<ClientDatagram>(&[]),

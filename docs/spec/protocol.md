@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 8
+# CIVBB network protocol, version 9
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -33,6 +33,7 @@ Every encoding is canonical: a message has exactly one byte form.
 | 5 | `Ping` | `time: u64` |
 | 6 | `Enter` | `token`: 152 bytes, see Join tokens, `key`: 16 bytes, see Seats |
 | 7 | `Thing` | `request: Request`, see Things |
+| 8 | `Grab` | `request: GrabRequest`, see Grabbing |
 
 `ServerControl` (node to client, control stream):
 
@@ -50,6 +51,8 @@ Every encoding is canonical: a message has exactly one byte form.
 | 10 | `ThingsGone` | `things`: varint count (at most 64) of `thing: u16` |
 | 11 | `Muted` | `muted: flag`, see Muting |
 | 12 | `Dressing` | `who: u16`, `asks: flag`, `lets: flag`, `may: flag`, see Dressing another |
+| 13 | `Grabbed` | `by: u16`, `hand: flag`, `hold`, see Grabbing |
+| 14 | `LetGo` | `by: u16`, `hand: flag`, `pose: flag`, see Grabbing |
 
 `avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
 bits above bit 1 fail the message.
@@ -224,6 +227,25 @@ before a withdrawal stays. `Dressing` says all there is between the receiver and
 and has no answer, `lets` that `who` lets the receiver dress it, `may` that the receiver lets `who`. The node sends it to both when any of it
 changes, and after a join for every player with whom one of the three holds (a kept seat knows it again). Leave ends when either player
 leaves; `PlayerLeft` says so, not `Dressing`. A refused `Dress` is answered like any refused request.
+
+## Grabbing
+
+A hand may hold a bone of an avatar's hair, tail or skirt (ADR 0266). `hold`: `on: u16` (whose avatar, one's own included), `chain: u16`
+(its place in the package's `dynamics.chains`), `bone: u16` (its place among the chain's particles, the root is 0). `hand`: 0 left, 1 right.
+
+`GrabRequest`: tag 1 `Grab { hand: flag, hold }`, tag 2 `LetGo { hand: flag, pose: flag }`, tag 3 `ShakeOff { by: u16, hand: flag }`.
+
+- `Grab` ends what the hand held. It is refused unless `on` is there, no other hand holds the chain, and the roots of the two newest poses
+  are in reach of each other, as with things. The answer to a refused one is `LetGo` for the asking hand, to the client alone.
+- `LetGo` with `pose` leaves the chain in its shape where its avatar allows posing, until somebody grabs it again.
+- `ShakeOff` ends the hold of `by`'s hand if that is on the client's own avatar. A client sends it for whom its user doesn't let touch it.
+- The node tells everybody, the asking client too, with `Grabbed` and `LetGo`, at once. The node doesn't know avatars: a client ignores a hold whose
+  chain or bone the avatar lacks, or that its avatar doesn't allow.
+- What is sent is only who holds what. Every client simulates the chain itself and pulls the bone to the palm of the holder as it shows it.
+- When a player names another avatar, holds on it end: `LetGo` is told before `Avatar`. When a player leaves, its holds and those on it end with
+  `PlayerLeft`; no `LetGo` is told. Players apart hear of no hold that one of them has part in, and becoming apart ends holds between the two.
+- The join snapshot has a `Grabbed` for every hold, after the players. Shapes left by `pose` are not in it.
+- A `Grab` past 10 at once and 4 a second is dropped without an answer; `LetGo` and `ShakeOff` count too, in a budget of their own of the same size.
 
 ## Session
 
