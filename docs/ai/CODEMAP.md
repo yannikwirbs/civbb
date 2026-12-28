@@ -136,6 +136,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/net/clock.rs`: The server clock as the client estimates it (design doc §12 Timing, ADR 0148): an offset to the local clock from
 - `src/net/fetch.rs`: Other players' avatars from the hub (ADR 0210): what the cache lacks is downloaded, checked like a file from anybody, shown,
 - `src/net/grabs.rs`: Whose hand holds which bone, as the node tells it (ADR 0266).
+- `src/net/link/relay.rs`: What goes both ways between the network thread and the node, from the join to the end of the connection.
 - `src/net/link.rs`: The network thread (design doc §5 Threads, §12 Transport; ADR 0140): QUIC I/O on its own Tokio runtime, joined to
 - `src/net/names.rs`: The names of the players in an instance (ADR 0242): a node announces accounts' ids only, so the hub is asked, on a thread of its own.
 - `src/net/pose.rs`: The local player's pose for the wire (ADR 0139): the island's IK targets, root and heading, the player's platform
