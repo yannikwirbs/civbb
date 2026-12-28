@@ -46,8 +46,8 @@ pub struct WorldMesh {
 /// One run of [`WorldMesh`]'s triangles.
 #[derive(Clone, Debug, PartialEq)]
 struct Run {
-    /// The mesh of the world's document it is, if it is one.
-    mesh: Option<usize>,
+    /// The mesh of the world's document it is, if it is one, and that mesh's node.
+    mesh: Option<(usize, u32)>,
     triangles: Range<usize>,
 }
 
@@ -83,7 +83,7 @@ impl WorldMesh {
             let triangles = on[m.node as usize].then(|| m.indices.as_chunks::<3>().0.iter());
             let triangles = triangles.into_iter().flatten();
             mesh.run(
-                Some(k),
+                Some((k, m.node)),
                 triangles.map(|t| t.map(|i| transform_point(place, m.positions[i as usize]))),
             );
         }
@@ -95,7 +95,7 @@ impl WorldMesh {
         self.run(None, triangles);
     }
 
-    fn run(&mut self, mesh: Option<usize>, triangles: impl IntoIterator<Item = [Vec3; 3]>) {
+    fn run(&mut self, mesh: Option<(usize, u32)>, triangles: impl IntoIterator<Item = [Vec3; 3]>) {
         let start = self.triangles.len();
         self.triangles.extend(triangles);
         let triangles = start..self.triangles.len();
@@ -111,21 +111,25 @@ impl WorldMesh {
     pub fn ray(&self, from: Vec3, along: Vec3, max: f32) -> Option<f32> {
         let end = add(from, scale(along, max));
         let near = self.near(widened(around([from, end]), SKIN));
-        let hits = self.solid(&near).filter_map(|[a, b, c]| {
-            // Moller and Trumbore's: where the ray meets the plane, in the triangle's own coordinates.
-            let (ab, ac, to) = (sub(b, a), sub(c, a), sub(from, a));
-            let p = cross(along, ac);
-            let det = dot(ab, p);
-            if det.abs() < 1e-9 {
-                return None;
-            }
-            let (u, q) = (dot(to, p) / det, cross(to, ab));
-            let (v, t) = (dot(along, q) / det, dot(ac, q) / det);
-            // A little over the edges, so that nothing falls through between two triangles.
-            const EDGE: f32 = 1e-4;
-            (u >= -EDGE && v >= -EDGE && u + v <= 1.0 + EDGE && t >= 0.0 && t <= max).then_some(t)
-        });
+        let hits = self.solid(&near).filter_map(|t| meets(from, along, max, t));
         hits.min_by(f32::total_cmp)
+    }
+
+    /// The first triangle of a mesh of the world on the way [`WorldMesh::ray`] goes: how far it is, and its mesh's node.
+    pub fn hit(&self, from: Vec3, along: Vec3, max: f32) -> Option<(f32, u32)> {
+        let end = add(from, scale(along, max));
+        let near = self.near(widened(around([from, end]), SKIN));
+        let still = self
+            .still
+            .iter()
+            .filter_map(|r| Some((r.mesh?.1, &self.triangles[r.triangles.clone()])));
+        let still =
+            still.flat_map(|(node, t)| t.iter().filter_map(move |t| Some((meets(from, along, max, *t)?, node))));
+        let moved = near.iter().flat_map(|m| {
+            let triangles = m.triangles();
+            triangles.filter_map(move |t| Some((meets(from, along, max, t)?, m.node())))
+        });
+        still.chain(moved).min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
     /// Moves a capsule standing at `pos` by `delta` and pushes it out of the triangles; returns where it ends and what
@@ -240,6 +244,22 @@ impl WorldMesh {
 }
 
 /// `bounds` grown by `by` on every side.
+/// How far from `from` along the unit vector `along` it meets the triangle, up to `max` metres.
+fn meets(from: Vec3, along: Vec3, max: f32, [a, b, c]: [Vec3; 3]) -> Option<f32> {
+    // Moller and Trumbore's: where the ray meets the plane, in the triangle's own coordinates.
+    let (ab, ac, to) = (sub(b, a), sub(c, a), sub(from, a));
+    let p = cross(along, ac);
+    let det = dot(ab, p);
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let (u, q) = (dot(to, p) / det, cross(to, ab));
+    let (v, t) = (dot(along, q) / det, dot(ac, q) / det);
+    // A little over the edges, so that nothing falls through between two triangles.
+    const EDGE: f32 = 1e-4;
+    (u >= -EDGE && v >= -EDGE && u + v <= 1.0 + EDGE && t >= 0.0 && t <= max).then_some(t)
+}
+
 fn widened([lo, hi]: moving::Bounds, by: f32) -> moving::Bounds {
     [lo.map(|v| v - by), hi.map(|v| v + by)]
 }

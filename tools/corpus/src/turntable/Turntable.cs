@@ -3,6 +3,8 @@ using UnityEngine;
 
 public class Turntable : UdonSharpBehaviour
 {
+    public bool turning = true;
+
     void Start()
     {
         Debug.Log("the turntable turns");
@@ -10,6 +12,9 @@ public class Turntable : UdonSharpBehaviour
 
     void Update()
     {
-        transform.Rotate(Vector3.up, 45f * Time.deltaTime);
+        if (turning)
+        {
+            transform.Rotate(Vector3.up, 45f * Time.deltaTime);
+        }
     }
 }

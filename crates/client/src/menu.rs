@@ -315,6 +315,8 @@ pub struct Overlay {
     pub talkers: Vec<Talker>,
     /// The marks on things ([`crate::toys::marks`]).
     pub marks: Vec<Mark>,
+    /// The ring around what can be pressed and is meant ([`crate::press`]).
+    pub presses: Vec<Mark>,
     /// An item's image over the view (ADR 0257), drawn under all of the above.
     pub image: Option<Picture>,
 }

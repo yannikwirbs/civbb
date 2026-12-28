@@ -32,12 +32,14 @@ pub const EXIT: Vec3 = [0.0, 0.0, -2.4];
 /// the origin across the way to the ramp, 8 m wide and 3 m high; not a mesh, so nobody walks into it.
 pub const MIRROR: [Vec3; 3] = [[0.0, 1.5, 3.0], [-4.0, 0.0, 0.0], [0.0, 1.5, 0.0]];
 
-/// The module of [`scripted`]: `turntable/Turntable.cs` and `turntable/world.json` as the script compiler makes it
-/// (ADR 0281). In this folder:
+/// The module of [`scripted`]: `turntable/Turntable.cs`, `turntable/Button.cs` and `turntable/world.json` as the script
+/// compiler makes it (ADR 0281). In this folder:
 /// `dotnet ../../../script-compiler/bin/Debug/net6.0/script-compiler.dll world.json <folder of the .cs> -o turntable.wasm`
 pub const TURNTABLE: &[u8] = include_bytes!("turntable/turntable.wasm");
 /// Where the turntable of [`scripted`] turns: above everybody's reach, since what a player walks on stays at rest.
 pub const TURNTABLE_AT: Vec3 = [-5.0, 2.6, 3.0];
+/// Where the button of [`scripted`] stands, which stops and starts the turntable.
+pub const BUTTON_AT: Vec3 = [-5.0, 0.0, 1.8];
 
 /// Flat-shaded triangles of one material.
 #[derive(Default)]
@@ -195,7 +197,8 @@ pub fn world() -> Document {
     }
 }
 
-/// [`world`] with a turntable in the air that [`TURNTABLE`] turns: its node is the last one.
+/// [`world`] with a turntable in the air that [`TURNTABLE`] turns, and a button on a post that stops and starts it: after the
+/// world's nodes, the turntable's, then the button's and below that the one of its mesh.
 pub fn scripted() -> Document {
     let mut document = world();
     let node = document.hierarchy.nodes.len() as u32;
@@ -223,6 +226,27 @@ pub fn scripted() -> Document {
         node,
         ..bar.mesh("Turntable", material)
     });
+    let child = |name: &str, parent, translation| Node {
+        name: name.into(),
+        parent: Some(parent),
+        rest: Transform {
+            translation,
+            ..Transform::IDENTITY
+        },
+        active: true,
+    };
+    let button = document.hierarchy.nodes.len() as u32;
+    document.hierarchy.nodes.push(child("Button", 0, BUTTON_AT));
+    document.hierarchy.nodes.push(child("Cap", button, [0.0, 1.0, 0.0]));
+    // On the mesh's node a post down to the ground.
+    let mut post = Part::default();
+    post.cuboid([-0.12, -1.0, -0.12], [0.12, 0.05, 0.12]);
+    let material = document.materials.len() as u32;
+    document.materials.push(pbr("Button", [0.8, 0.15, 0.1]));
+    document.meshes.push(Mesh {
+        node: button + 1,
+        ..post.mesh("Button", material)
+    });
     if let Role::World(role) = &mut document.role {
         let module = BlobId::of(TURNTABLE);
         role.scripts = Some(Scripts { module });
@@ -248,8 +272,12 @@ mod tests {
         assert!(ramp.normals[0][2] < 0.0);
         let scripted = scripted();
         validate(&scripted, &Caps::default(), |id| id == BlobId::of(TURNTABLE)).unwrap_or_else(|e| panic!("{e:?}"));
-        let turntable = scripted.meshes.last().unwrap();
-        assert_eq!(turntable.node as usize, scripted.hierarchy.nodes.len() - 1);
+        let [.., turntable, button] = scripted.meshes.as_slice() else {
+            panic!("{}", scripted.meshes.len())
+        };
+        let nodes = &scripted.hierarchy.nodes;
+        assert_eq!(turntable.node as usize, nodes.len() - 3);
+        assert_eq!(nodes[button.node as usize].parent, Some(button.node - 1));
         assert!(turntable.normals.iter().any(|n| n[1] < -0.99), "it is seen from below");
     }
 }

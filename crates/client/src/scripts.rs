@@ -3,13 +3,13 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::prelude::*;
 use civbb_core::schedule::Dt;
 use civbb_format::Document;
 use civbb_format::math::Transform;
-use civbb_script_host::{Actor, Frame, Host, Limits, Log, Object, Scene, Stop};
+use civbb_script_host::{Actor, Event, Frame, Host, Limits, Log, Object, Scene, Stop};
 
 use crate::controls::Controls;
 use crate::island::Island;
@@ -20,10 +20,15 @@ use crate::vr::HeadsetPoses;
 
 /// Log lines of one world that are printed.
 const LOG_LINES: usize = 100;
+/// How long the module has to say what of the world can be pressed.
+const ASKING: Duration = Duration::from_secs(1);
+/// Presses that wait for the next frame at most.
+const PRESSES: usize = 16;
 
 /// What the thread says: first that it is ready or why not, then one answer per [`Frame`].
 enum Message {
-    Ready,
+    /// The nodes that can be pressed.
+    Ready(Vec<u32>),
     Failed(String),
     Answer {
         /// Changed nodes: index, local transform in Unity's axes, own active flag.
@@ -64,6 +69,10 @@ pub struct Scripts {
     seen: Vec<bool>,
     /// Those changed for the first time, until [`Scripts::moved`] takes them.
     fresh: Vec<u32>,
+    /// Per node of the world whether it can be pressed.
+    pressable: Vec<bool>,
+    /// The nodes pressed since the last frame given.
+    presses: Vec<u32>,
 }
 
 /// Unity's left-handed axes from ours and back, as the exporter mirrors x: signs only, so values return bit for bit.
@@ -107,7 +116,17 @@ fn run(
             return;
         }
     };
-    if answers.send(Message::Ready).is_err() {
+    let asked = Instant::now();
+    let count = actor.scene().len() as u32;
+    let pressable = (0..count)
+        .take_while(|_| asked.elapsed() < ASKING)
+        .filter(|&i| actor.wants(i) & (1 << Event::Interact as u32) != 0)
+        .collect();
+    if let Some(stop) = actor.stopped() {
+        let _ = answers.send(Message::Failed(stop.to_string()));
+        return;
+    }
+    if answers.send(Message::Ready(pressable)).is_err() {
         return;
     }
     let mut started = false;
@@ -159,6 +178,8 @@ impl Scripts {
             trouble: None,
             seen: vec![false; world.hierarchy.nodes.len()],
             fresh: Vec::new(),
+            pressable: vec![false; world.hierarchy.nodes.len()],
+            presses: Vec::with_capacity(PRESSES),
         };
         if let Err(e) = spawned {
             scripts.fail("scripts not loaded", &e.to_string());
@@ -169,6 +190,23 @@ impl Scripts {
     /// The module is loaded.
     pub fn ready(&self) -> bool {
         self.ready
+    }
+
+    /// Whether `node` of the world can be pressed: a script on it has an `Interact`.
+    pub fn pressable(&self, node: u32) -> bool {
+        self.pressable.get(node as usize).is_some_and(|&p| p)
+    }
+
+    /// The player has pressed `node`; the scripts hear of it with their next frame.
+    pub(crate) fn press(&mut self, node: u32) {
+        if self.presses.len() < PRESSES {
+            self.presses.push(node);
+        }
+    }
+
+    /// The world's island.
+    pub(crate) fn island(&self) -> Entity {
+        self.island
     }
 
     /// The world's island, and the nodes the scripts have changed for the first time since the last call.
@@ -194,6 +232,7 @@ impl Scripts {
             self.trouble = Some((note, why));
         }
         self.frames = None;
+        self.pressable.fill(false);
     }
 
     fn print(&mut self, log: Log) {
@@ -219,7 +258,14 @@ impl Scripts {
             Err(_) => Err(TryRecvError::Disconnected),
         };
         match message {
-            Ok(Message::Ready) => (self.ready, self.waiting) = (true, false),
+            Ok(Message::Ready(pressable)) => {
+                (self.ready, self.waiting) = (true, false);
+                for node in pressable {
+                    if let Some(p) = self.pressable.get_mut(node as usize) {
+                        *p = true;
+                    }
+                }
+            }
             Ok(Message::Failed(why)) => self.fail("scripts not loaded", &why),
             Ok(Message::Answer { changed, log, stop }) => {
                 self.waiting = false;
@@ -259,7 +305,7 @@ impl Scripts {
             delta,
             since_load: self.since_load,
             input: controls.map(Controls::take).unwrap_or_default(),
-            events: Vec::new(),
+            events: self.presses.drain(..).map(|node| (Event::Interact, node)).collect(),
         };
         // A thread that is gone shows as a closed channel of answers.
         self.waiting = frames.send(frame).is_ok();

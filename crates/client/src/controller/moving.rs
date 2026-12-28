@@ -58,6 +58,15 @@ impl Moving {
         }
     }
 
+    pub(super) fn node(&self) -> u32 {
+        self.node
+    }
+
+    /// Its triangles in the world.
+    pub(super) fn triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        self.local.iter().map(|t| t.map(|p| transform_point(&self.place, p)))
+    }
+
     fn put(&mut self, place: Mat4, on: bool) {
         let [lo, hi] = self.held;
         let corners: [Vec3; 8] = std::array::from_fn(|c| {
@@ -98,12 +107,12 @@ impl WorldMesh {
             }
         }
         self.still.retain(|run| {
-            let Some(mesh) = run.mesh.map(|k| &document.meshes[k]) else {
+            let Some((mesh, node)) = run.mesh else {
                 return true;
             };
-            let moves = under[mesh.node as usize];
+            let moves = under[node as usize];
             if moves {
-                self.moving.push(Moving::new(mesh));
+                self.moving.push(Moving::new(&document.meshes[mesh]));
             }
             !moves
         });
@@ -126,7 +135,7 @@ impl WorldMesh {
     /// The triangles that stand still, then those of `near`, in the world.
     pub(super) fn solid<'a>(&'a self, near: &'a [&'a Moving]) -> impl Iterator<Item = [Vec3; 3]> + 'a {
         let still = self.still.iter().flat_map(|r| &self.triangles[r.triangles.clone()]);
-        let moved = (near.iter()).flat_map(|m| m.local.iter().map(|t| t.map(|p| transform_point(&m.place, p))));
+        let moved = near.iter().flat_map(|m| m.triangles());
         still.copied().chain(moved)
     }
 }

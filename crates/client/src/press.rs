@@ -1,0 +1,198 @@
+//! What of a world a script can be pressed (ADR 0293): what the player means by looking or pointing at it, the press
+//! of it, and the ring around it.
+
+use bevy_ecs::prelude::*;
+use civbb_core::math::{add, length, rotate, scale, sub, transform_point};
+use civbb_format::Document;
+use civbb_format::math::Vec3;
+
+use crate::controller::WorldMesh;
+use crate::extract::Camera;
+use crate::frame::Shows;
+use crate::island::Island;
+use crate::menu::{ExpressionMenu, Overlay};
+use crate::player::{Input, Player, View};
+use crate::scripts::Scripts;
+use crate::toys::marks::{Mark, Says};
+use crate::toys::reach::{GOT, sight};
+use crate::voice;
+use crate::vr::{Haptics, HeadsetPoses, from_play_space};
+
+/// How far one presses from, in metres, for who is up to [`TALL`]; taller ones further by as much.
+const REACH: f32 = 3.0;
+const TALL: f32 = 1.6;
+/// The trigger is pulled from here on, and let go below the second.
+const PULL: [f32; 2] = [0.5, 0.3];
+
+/// What would be pressed, and the triggers.
+#[derive(Resource, Debug, Default)]
+pub struct Press {
+    /// The node each hand means; on the desktop the first is what the eyes mean.
+    targets: [Option<u32>; 2],
+    pulled: [bool; 2],
+}
+
+/// The object meant by a ray that meets `node` first: it, or the nearest above it that can be pressed.
+fn object(scripts: &Scripts, world: &Document, node: u32) -> Option<u32> {
+    let mut at = Some(node);
+    while let Some(n) = at {
+        if scripts.pressable(n) {
+            return Some(n);
+        }
+        at = world.hierarchy.nodes.get(n as usize)?.parent;
+    }
+    None
+}
+
+/// The system of `PosesIn` before the player's: E on the desktop and the triggers in a headset press what is meant.
+pub(crate) fn press_system(
+    mut press: ResMut<Press>,
+    mut input: Option<ResMut<Input>>,
+    mut scripts: ResMut<Scripts>,
+    world: Res<WorldMesh>,
+    (player, camera): (Option<Res<Player>>, Option<Res<Camera>>),
+    (poses, mut haptics): (Option<Res<HeadsetPoses>>, Option<ResMut<Haptics>>),
+    (menu, islands): (Option<Res<ExpressionMenu>>, Query<&Shows>),
+) {
+    let shut = menu.is_some_and(|m| m.radial.is_open() || m.covered);
+    // Followed while the menu is open too: a trigger held as it closes is no pull.
+    let pulls: [bool; 2] = std::array::from_fn(|h| {
+        let fingers = poses.as_ref().and_then(|p| p.0.fingers[h]);
+        let was = press.pulled[h];
+        let is = fingers.is_some_and(|f| f.trigger >= PULL[usize::from(was)]);
+        press.pulled[h] = is;
+        is && !was
+    });
+    press.targets = [None; 2];
+    let Some(player) = player else { return };
+    let Ok(shows) = islands.get(scripts.island()) else {
+        return;
+    };
+    if shut {
+        return;
+    }
+    let own = player.island.and_then(|e| islands.get(e).ok());
+    let eyes = own.and_then(|s| s.0.avatar.avatar().map(|a| a.viewpoint[1]));
+    let eyes = eyes.unwrap_or(TALL) * player.scale;
+    let reach = REACH * (eyes / TALL).max(1.0);
+    let meant = |(from, along): (Vec3, Vec3)| {
+        let (_, node) = world.hit(from, along, reach)?;
+        object(&scripts, &shows.0.avatar, node)
+    };
+    match &poses {
+        Some(poses) => {
+            let stage = camera.and_then(|c| c.stage);
+            press.targets = std::array::from_fn(|h| {
+                let (stage, aim) = stage.zip(poses.0.aims[h])?;
+                let aim = from_play_space(&stage, &aim);
+                meant((aim.pos, rotate(aim.rot, [0.0, 0.0, -1.0])))
+            });
+        }
+        // In a seat E gets up, and the orbit's view is not the player's own.
+        None if player.view != View::Orbit && player.station.is_none() => {
+            press.targets[0] = meant((add(player.pos, [0.0, eyes, 0.0]), sight(&player)));
+        }
+        None => {}
+    }
+    let Some(poses) = poses else {
+        if let (Some(node), Some(input)) = (press.targets[0], &mut input)
+            && input.interact
+        {
+            scripts.press(node);
+            // Taken: no station is sat in.
+            input.interact = false;
+        }
+        return;
+    };
+    for h in (0..2).filter(|&h| pulls[h] && poses.0.aims[h].is_some()) {
+        if let Some(node) = press.targets[h] {
+            scripts.press(node);
+            if let Some(haptics) = &mut haptics {
+                haptics.pulse(h, GOT);
+            }
+        }
+    }
+}
+
+/// The boxes of one target's meshes, each in its node's space.
+#[derive(Default)]
+pub(crate) struct Ringed {
+    of: Option<u32>,
+    boxes: Vec<(u32, [Vec3; 2])>,
+}
+
+impl Ringed {
+    /// Those of the meshes at or below `object`.
+    fn take(&mut self, world: &Document, object: u32) {
+        self.of = Some(object);
+        self.boxes.clear();
+        let nodes = &world.hierarchy.nodes;
+        for mesh in world.meshes.iter().filter(|m| m.skin.is_none()) {
+            let mut at = Some(mesh.node);
+            while at.is_some_and(|n| n != object) {
+                at = at.and_then(|n| nodes[n as usize].parent);
+            }
+            if at.is_some() {
+                self.boxes.push((mesh.node, around(mesh.positions.iter().copied())));
+            }
+        }
+    }
+
+    /// The middle and the radius of what of it is shown.
+    fn at(&self, island: &Island) -> Option<(Vec3, f32)> {
+        let shown = self.boxes.iter().filter(|(node, _)| island.active()[*node as usize]);
+        let corners = shown.flat_map(|&(node, [lo, hi])| {
+            let place = island.matrix(node);
+            (0..8).map(move |c| {
+                let corner = std::array::from_fn(|k| if c >> k & 1 == 0 { lo[k] } else { hi[k] });
+                transform_point(&place, corner)
+            })
+        });
+        let [lo, hi] = around(corners);
+        let middle = scale(add(lo, hi), 0.5);
+        let radius = 0.5 * length(sub(hi, lo));
+        radius.is_finite().then_some((middle, radius))
+    }
+}
+
+/// The box around `points`; inside out without any.
+fn around(points: impl Iterator<Item = Vec3>) -> [Vec3; 2] {
+    let none = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
+    points.fold(none, |[lo, hi], p| {
+        [
+            std::array::from_fn(|k| lo[k].min(p[k])),
+            std::array::from_fn(|k| hi[k].max(p[k])),
+        ]
+    })
+}
+
+/// The system of `Extract` that rings what would be pressed.
+pub(crate) fn press_marks_system(
+    press: Res<Press>,
+    scripts: Res<Scripts>,
+    camera: Res<Camera>,
+    headset: Option<Res<HeadsetPoses>>,
+    islands: Query<(&Island, &Shows)>,
+    overlay: Option<ResMut<Overlay>>,
+    mut ringed: Local<[Ringed; 2]>,
+) {
+    let Some(mut overlay) = overlay else { return };
+    overlay.presses.clear();
+    let Ok((island, shows)) = islands.get(scripts.island()) else {
+        return;
+    };
+    let (eye, [right, up, _]) = voice::head(&camera, headset.as_deref());
+    let [first, second] = press.targets;
+    // Both hands on one thing ring it once.
+    let targets = [first, second.filter(|&s| first != Some(s))];
+    for (target, ringed) in targets.into_iter().zip(ringed.iter_mut()) {
+        let Some(target) = target else { continue };
+        if ringed.of != Some(target) {
+            ringed.take(&shows.0.avatar, target);
+        }
+        if let Some((middle, radius)) = ringed.at(island) {
+            let mark = Mark::around(middle, radius, [eye, right, up], Says::Take);
+            overlay.presses.push(mark);
+        }
+    }
+}

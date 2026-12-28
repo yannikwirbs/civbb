@@ -231,6 +231,7 @@ pub(crate) fn extract_system(
             s.talkers.clone_from(&o.talkers);
             s.plates.clone_from(&o.plates);
             s.marks.clone_from(&o.marks);
+            s.presses.clone_from(&o.presses);
             s.image = o.image;
         }
         None => *s = Overlay::default(),

@@ -145,6 +145,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
+- `src/press.rs`: What of a world a script can be pressed (ADR 0293): what the player means by looking or pointing at it, the press
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
@@ -212,6 +213,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/overload.rs`: Real-time tests on a loaded PC (#286): a priority for what stands in for devices, lines and other PCs, and a second and
 - `tests/parity.rs`: FLIP parity scoring without a device (ADR 0033): FLIP of an image against itself is 0, a known perturbation
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
+- `tests/press.rs`: Pressing what a world's script can be pressed (ADR 0293).
 - `tests/reconnect.rs`: A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
@@ -943,6 +945,7 @@ Internal deps: none
 - `docs/adr/0290-events-in-world-scripts.md`: 0290: Events in world scripts: what a player does to an object, and events by name
 - `docs/adr/0291-components-and-assets-in-world-scripts.md`: 0291: Components and assets in world scripts: one table of properties, assets with numbers of their own
 - `docs/adr/0292-world-export-takes-scripts-along.md`: 0292: The world export takes the scene's UdonSharp scripts along
+- `docs/adr/0293-pressing-what-a-worlds-script-can-be-pressed.md`: 0293: Pressing what a world's script can be pressed
 - `docs/adr/0294-a-world-carries-what-its-scripts-may-name.md`: 0294: A world carries what its scripts may name: components, their start values and assets
 - `docs/adr/0295-players-owners-and-synced-fields-in-world-scripts.md`: 0295: Players, owners and synced fields in world scripts
 - `docs/adr/README.md`: Architecture decision records

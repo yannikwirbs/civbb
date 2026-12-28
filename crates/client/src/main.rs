@@ -65,7 +65,8 @@ orbit, scroll to zoom; CPU and GPU frame times are in the title. With --frames i
 last). --offscreen draws the --frames to a target of that size, without a window and unpaced: 4128x2208 has the
 pixels of both Quest 3 eyes. --world shows the generated test world (ground, stairs, ramps, a platform, a wall) and the player walks
 through it (ADR 0110). --world-file shows the world of a package instead, signed by a key in --key (`civbb build
---world` makes one), and runs its scripts (ADR 0284). In the test world E sits on its bench and gets up again, = and - scale the avatar (ADR 0114). X cycles
+--world` makes one), and runs its scripts (ADR 0284). In the test world E presses the button
+that stops its turntable (a hand's trigger in VR), sits on its bench and gets up again, = and - scale the avatar (ADR 0114). X cycles
 floor poses (sitting, lying, none) on avatars without their own Action layer and F flies along the view, where the
 world allows it (the test world does; ADR 0119). M, or Mirror on the menu's Locomotion page, switches a mirror 3 m in
 front of the player's start on and off (ADR 0174). In an instance P, or Friends only on the menu's Safety page, shows

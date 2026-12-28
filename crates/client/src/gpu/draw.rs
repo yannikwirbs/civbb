@@ -234,6 +234,7 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
     crate::nameplates::draw(&o.plates, atlas, out);
     crate::talking::draw(&o.talkers, out);
     crate::toys::marks::draw(&o.marks, out);
+    crate::toys::marks::draw(&o.presses, out);
     crate::nameplates::draw(o.note.as_slice(), atlas, out);
     crate::comfort::vignette(o.vignette, out);
     out.extend(o.list.vertices.iter().map(|v| Vertex {

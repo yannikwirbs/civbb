@@ -1010,8 +1010,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Host::new(Limits)`, `Host::load(wasm, cache dir)`, `Actor::new(host, loaded, Scene, seed)`, `start`/`update(Frame)`.
 - Interface `civbb:world@0`: flat imports with numbers only, listed in `crates/script-host/api.txt` (written from the table in
   `api.rs`; `CIVBB_BLESS=1` rewrites). A handle is object index + 1, checked on every use; strings are UTF-16 in the module's
-  memory. Exports: `memory`, `start`, `update`, `event` (ADR 0290: `Frame::events`, before the update, within its limits; nothing
-  in the client raises them yet, #349), `wants` (object handle to a bit per `Event`; `Actor::wants`).
+  memory. Exports: `memory`, `start`, `update`, `event` (ADR 0290: `Frame::events`, before the update, within its limits; the client
+  raises `Interact`, the pickup ones not yet, #349), `wants` (object handle to a bit per `Event`; `Actor::wants`).
 - Components (ADR 0291, `components.rs`): `Scene::with_components(kind masks, asset list)`; property table `Property`, material
   values by name, blend shapes, texts, `Deed`s. An asset's handle is `1 << 30` + index + 1. The host's side uses
   `Components::set`/`get`; scripts' writes come out of `take_changes` (state, once each) and `take_deeds`. Nothing fills
@@ -1023,7 +1023,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   `civbb_corpus::scripted()` (module `tools/corpus/src/turntable/`, command at `TURNTABLE`). Input (ADR 0283):
   `client/src/controls.rs`, resource `Controls`, Unity's key numbers, button and axis names. Collision follows
   what they move and hide (ADR 0285, `collision_system`); what is off at rest blocks once a script shows it (#347). That they
-  do not run is said once before the player's eyes (`nameplates::note_system`, #344). Not there: input events, sync.
+  do not run is said once before the player's eyes (`nameplates::note_system`, #344). Pressing (ADR 0293, `press.rs`): the
+  scripts' thread asks `wants` once at load; E (desktop) or a hand's trigger on what `WorldMesh::hit` meets (3 m) rings it
+  (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable. Not there:
+  holding things, input events, sync.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.
 

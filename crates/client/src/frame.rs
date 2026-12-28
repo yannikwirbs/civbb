@@ -32,6 +32,7 @@ use crate::net::remote::{self, Library, remote_system};
 use crate::net::{Link, Network, network_system, place_system};
 use crate::package::{self, Handle, Package};
 use crate::player::{Input, Player, WorldRules, player_system};
+use crate::press::{Press, press_marks_system, press_system};
 use crate::reaching::Reaching;
 use crate::safety::{self, Safety, safety_system, space_system};
 use crate::scripts::{Scripts, scripts_system};
@@ -457,6 +458,14 @@ impl Runtime {
             // What they move collides where it is (ADR 0285), for all that moves the player.
             let system = collision_system.before(return_system);
             self.schedule.add_systems(system.in_set(Step::PosesIn));
+            self.world.init_resource::<Press>();
+            let press = press_system
+                .after(collision_system)
+                .after(menu_system)
+                .before(player_system);
+            self.schedule.add_systems(press.in_set(Step::PosesIn));
+            let ring = press_marks_system.after(plates_system).before(extract_system);
+            self.schedule.add_systems(ring.in_set(Step::Extract));
             let note = note_system.after(plates_system).before(extract_system);
             self.schedule.add_systems(note.in_set(Step::Extract));
         }
