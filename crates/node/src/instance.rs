@@ -27,6 +27,12 @@ use crate::things::{Change, Stand, Table, is_host};
 use crate::validate::{self, Bucket, Climb, Reason};
 use crate::voice;
 
+mod apart;
+mod holds;
+
+use apart::block;
+use holds::{grab, tell_ended};
+
 /// QUIC application close code for a client that doesn't take in its control messages.
 pub const CLOSE_SLOW: u32 = 2;
 
@@ -415,74 +421,16 @@ fn stand(players: &BTreeMap<PlayerId, Player>, id: PlayerId) -> Option<Stand> {
     Some(Stand::of(&players.get(&id)?.newest.as_ref()?.pose))
 }
 
-/// Tells a message about `by`'s hold on `on`'s avatar to every player that is apart from neither.
-fn tell_hold(players: &BTreeMap<PlayerId, Player>, by: PlayerId, on: PlayerId, m: &ServerControl) {
-    for p in players.values().filter(|p| p.sees(by, on)) {
-        p.tell(m.clone());
-    }
-}
-
-/// Tells that holds have ended.
-fn tell_ended(players: &BTreeMap<PlayerId, Player>, ended: Vec<Held>) {
-    for (by, hand, hold) in ended {
-        let pose = false;
-        tell_hold(players, by, hold.on, &ServerControl::LetGo { by, hand, pose });
-    }
-}
-
-/// What player `me`, who is here, asks for with a hand on a bone, told at once (ADR 0266).
-fn grab(players: &BTreeMap<PlayerId, Player>, grabs: &mut Grabs, me: PlayerId, request: grab::Request) {
-    match request {
-        grab::Request::Grab { hand, hold } => {
-            // One's own avatar is where one is; another is in reach, as with things.
-            let near = !players[&me].apart.contains(&hold.on)
-                && stand(players, me)
-                    .is_some_and(|s| hold.on == me || stand(players, hold.on).is_some_and(|o| s.meets(&o)));
-            let before = grabs.all().find(|&(by, h, _)| (by, h) == (me, hand));
-            let before = before.map(|(_, _, hold)| hold.on);
-            let pose = false;
-            let let_go = ServerControl::LetGo { by: me, hand, pose };
-            if near && grabs.grab(me, hand, hold) {
-                tell_hold(players, me, hold.on, &ServerControl::Grabbed { by: me, hand, hold });
-                // Who saw the old hold and may not see the new one would take it to go on.
-                if let Some(before) = before {
-                    for p in players.values() {
-                        if p.sees(me, before) && !p.sees(me, hold.on) {
-                            p.tell(let_go.clone());
-                        }
-                    }
-                }
-            } else {
-                // The client opened that hand to grab anew: what it held ends too.
-                grabs.let_go(me, hand);
-                match before {
-                    Some(on) => tell_hold(players, me, on, &let_go),
-                    None => players[&me].tell(let_go),
-                }
-            }
-        }
-        grab::Request::LetGo { hand, pose } => {
-            if let Some(hold) = grabs.let_go(me, hand) {
-                tell_hold(players, me, hold.on, &ServerControl::LetGo { by: me, hand, pose });
-            }
-        }
-        grab::Request::ShakeOff { by, hand } => {
-            if grabs.shake_off(me, by, hand) {
-                let pose = false;
-                tell_hold(players, by, me, &ServerControl::LetGo { by, hand, pose });
-            }
-        }
-    }
+/// What an instance keeps beside its players.
+struct Shared {
+    table: Table,
+    leaves: Leaves,
+    grabs: Grabs,
 }
 
 /// Takes a player out and tells the others; `None` if it is not there.
-fn remove(
-    players: &mut BTreeMap<PlayerId, Player>,
-    table: &mut Table,
-    leaves: &mut Leaves,
-    grabs: &mut Grabs,
-    player: PlayerId,
-) -> Option<Player> {
+fn remove(players: &mut BTreeMap<PlayerId, Player>, shared: &mut Shared, player: PlayerId) -> Option<Player> {
+    let Shared { table, leaves, grabs } = shared;
     // First: the table knows nothing of who has sent no pose.
     leaves.leave(player);
     // Told by `PlayerLeft` alone.
@@ -502,74 +450,6 @@ fn remove(
     Some(gone)
 }
 
-/// `account` has blocked those in `list` and nobody else: its player, if it is here, and each player that it is apart from
-/// now leave each other, and who no longer is joins (ADR 0245). A list that is not newer than the player's does nothing.
-fn block(
-    players: &mut BTreeMap<PlayerId, Player>,
-    table: &mut Table,
-    leaves: &mut Leaves,
-    grabs: &mut Grabs,
-    account: AccountId,
-    list: Arc<List>,
-) {
-    let Some((&me, p)) = players.iter_mut().find(|(_, p)| p.account == Some(account)) else {
-        return;
-    };
-    if p.blocks.as_ref().is_some_and(|b| b.changes >= list.changes) {
-        return;
-    }
-    p.blocks = Some(list);
-    // What is yet to be told goes first, so that nobody misses a change or hears an old one afterwards.
-    let news = table.news();
-    players.values().for_each(|p| p.tell_change(&news));
-    let mine = players[&me].party();
-    let turned: Vec<_> = (players.iter())
-        .filter(|&(&id, _)| id != me)
-        .filter_map(|(&id, p)| {
-            let apart = blocks::apart(mine, p.party());
-            (apart != p.apart.contains(&me)).then_some((id, apart))
-        })
-        .collect();
-    for (other, apart) in turned {
-        if apart {
-            table.part(me, other);
-            leaves.part(me, other);
-            // Before `turn` says that they left: who sees them still does.
-            tell_ended(players, grabs.part(me, other));
-        }
-        turn(players, table, grabs, me, other, apart);
-        turn(players, table, grabs, other, me, apart);
-    }
-}
-
-/// Player `me` and `other` are apart from now on, or no longer: what that means for `me`.
-fn turn(
-    players: &mut BTreeMap<PlayerId, Player>,
-    table: &Table,
-    grabs: &Grabs,
-    me: PlayerId,
-    other: PlayerId,
-    apart: bool,
-) {
-    let Some(mut p) = players.remove(&me) else {
-        return;
-    };
-    if apart {
-        // First, so that no thing is ever in the hand of nobody.
-        p.tell_change(&table.all().gone_with(other));
-        p.tell(ServerControl::PlayerLeft { player: other });
-        p.relays.remove(&other);
-        p.hears.retain(|&heard| heard != other);
-        p.apart.insert(other);
-    } else if let Some(o) = players.get(&other) {
-        p.apart.remove(&other);
-        p.meet(other, o);
-        p.tell_change(&table.all().of(other));
-        p.tell_holds(grabs.all().filter(|&(by, _, hold)| by == other || hold.on == other));
-    }
-    players.insert(me, p);
-}
-
 /// Runs the instance until [`Event::Close`]; `count` is kept at the number of players, each of whom has one of the node's `seats`.
 pub async fn run(
     id: InstanceId,
@@ -580,9 +460,11 @@ pub async fn run(
     seats: Seats,
 ) {
     let counters = &metrics.dropped;
-    let mut table = Table::new(rules.items.len());
-    let mut leaves = Leaves::default();
-    let mut grabs = Grabs::default();
+    let mut shared = Shared {
+        table: Table::new(rules.items.len()),
+        leaves: Leaves::default(),
+        grabs: Grabs::default(),
+    };
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let (mut next, mut joins) = (0u16, 0u64);
     let start = tokio::time::Instant::now();
@@ -602,14 +484,14 @@ pub async fn run(
                 Some(event) => event,
                 None => return,
             },
-            _ = ticks.tick(), if waiting || table.has_news() => {
+            _ = ticks.tick(), if waiting || shared.table.has_news() => {
                 // Ticks are counted by the clock, so coarse timers and skipped ticks don't stretch the rates.
                 let tick = (start.elapsed().as_nanos() / TICK.as_nanos()) as u64;
                 let began = Instant::now();
                 waiting = relay(&mut players, tick);
-                if table.has_news() && tick >= tell {
+                if shared.table.has_news() && tick >= tell {
                     tell = tick + TELL;
-                    let news = table.news();
+                    let news = shared.table.news();
                     players.values().for_each(|p| p.tell_change(&news));
                 }
                 metrics.tick(began.elapsed());
@@ -635,7 +517,7 @@ pub async fn run(
                 let account = known.and_then(|id| players[&id].account).or(guest.account);
                 let list = account.and_then(|a| seats.blocks.of(a));
                 if let (Some(_), Some(account), Some(list)) = (known, account, list.clone()) {
-                    block(&mut players, &mut table, &mut leaves, &mut grabs, account, list);
+                    block(&mut players, &mut shared, account, list);
                 }
                 let known = known.and_then(|id| Some((id, players.remove(&id)?)));
                 let back = known.is_some();
@@ -738,14 +620,14 @@ pub async fn run(
                         items: rules.items.to_vec(),
                     });
                 }
-                player.tell_change(&table.all());
+                player.tell_change(&shared.table.all());
                 // A seat that comes back knows again what it and the others let each other do.
                 for &other in players.keys() {
-                    if let Some(m) = leaves.between(you, other) {
+                    if let Some(m) = shared.leaves.between(you, other) {
                         player.tell(m);
                     }
                 }
-                player.tell_holds(grabs.all());
+                player.tell_holds(shared.grabs.all());
                 players.insert(you, player);
                 count.store(players.len(), Relaxed);
                 let _ = reply.send(Ok(Seat {
@@ -845,7 +727,7 @@ pub async fn run(
                 if before != Some(avatar) {
                     // The bones were the old one's.
                     if before.is_some() {
-                        tell_ended(&players, grabs.on(player));
+                        tell_ended(&players, shared.grabs.on(player));
                     }
                     for (&other, p) in &players {
                         if other != player && !p.apart.contains(&player) {
@@ -861,7 +743,7 @@ pub async fn run(
                 let me = seat.player;
                 // A thing that it may not see is not there for it.
                 if let Some(thing) = blocks::named(&request)
-                    && table.about([thing]).hidden(&players[&me].apart)
+                    && shared.table.about([thing]).hidden(&players[&me].apart)
                 {
                     let gone = vec![thing];
                     players[&me].tell(ServerControl::ThingsGone { things: gone });
@@ -873,19 +755,19 @@ pub async fn run(
                             && players.contains_key(&who)
                             && !players[&me].apart.contains(&who)
                             && match request {
-                                Request::MayDress { may, .. } => leaves.let_(who, me, may),
-                                _ => leaves.ask(me, who),
+                                Request::MayDress { may, .. } => shared.leaves.let_(who, me, may),
+                                _ => shared.leaves.ask(me, who),
                             };
                         if changed {
-                            players[&me].tell(leaves.state(me, who));
-                            players[&who].tell(leaves.state(who, me));
+                            players[&me].tell(shared.leaves.state(me, who));
+                            players[&who].tell(shared.leaves.state(who, me));
                         }
                     }
-                    Request::Dress { who, .. } if !leaves.may(me, who) => {
-                        players[&me].tell_change(&table.truth(&request));
+                    Request::Dress { who, .. } if !shared.leaves.may(me, who) => {
+                        players[&me].tell_change(&shared.table.truth(&request));
                     }
                     _ => {
-                        if let Err(truth) = table.ask(me, host, &request, |id| stand(&players, id)) {
+                        if let Err(truth) = shared.table.ask(me, host, &request, |id| stand(&players, id)) {
                             players[&me].tell_change(&truth);
                         }
                     }
@@ -893,7 +775,7 @@ pub async fn run(
             }
             Event::Grab { seat, request } => {
                 if sits(&mut players, seat).is_some() {
-                    grab(&players, &mut grabs, seat.player, request);
+                    grab(&players, &mut shared.grabs, seat.player, request);
                 }
             }
             Event::Mute { changes, accounts } => {
@@ -911,7 +793,7 @@ pub async fn run(
                 }
             }
             Event::Blocks { account, list } => {
-                block(&mut players, &mut table, &mut leaves, &mut grabs, account, list);
+                block(&mut players, &mut shared, account, list);
             }
             Event::Close => return,
             Event::List { reply } => {
@@ -926,7 +808,7 @@ pub async fn run(
             }
             Event::Leave { seat } => {
                 if sits(&mut players, seat).is_some() {
-                    remove(&mut players, &mut table, &mut leaves, &mut grabs, seat.player);
+                    remove(&mut players, &mut shared, seat.player);
                     count.store(players.len(), Relaxed);
                 }
             }
@@ -935,7 +817,7 @@ pub async fn run(
                     .iter()
                     .find(|(_, p)| p.account == Some(account))
                     .map(|(&id, _)| id);
-                if let Some(p) = there.and_then(|id| remove(&mut players, &mut table, &mut leaves, &mut grabs, id)) {
+                if let Some(p) = there.and_then(|id| remove(&mut players, &mut shared, id)) {
                     count.store(players.len(), Relaxed);
                     // Its connection says so and ends. If that is lost already, nobody comes back to the seat.
                     let _ = p.over.send(Refusal::Token);

@@ -404,6 +404,8 @@ Internal deps: civbb-format, civbb-protocol
 - `src/door.rs`: Who comes in on a node of a hub (ADR 0204): checks each join token alone, without asking the hub, and takes it once.
 - `src/dressing.rs`: Who may put things on whom in one instance (ADR 0244): one asks, the other allows or refuses and can withdraw at any time. No
 - `src/grabs.rs`: Whose hand holds which bone in one instance (ADR 0266): one hand holds one, and a chain is held by one hand, first come first
+- `src/instance/apart.rs`: Who becomes apart or meets again when an account's blocks change (ADR 0245).
+- `src/instance/holds.rs`: What a hand on a bone asks of an instance, and who is told of holds (ADR 0266).
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 - `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 - `src/items.rs`: The items a node offers (ADR 0217): the packages in a folder, known by their heads; nothing of their content is read.
