@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use civbb_protocol::{AvatarId, ClientControl, ClientDatagram, Message, Refusal, ServerControl, frame, negotiate};
+use civbb_protocol::{
+    AvatarId, ClientControl, ClientDatagram, Message, Refusal, ServerControl, frame, grab, negotiate,
+};
 use quinn::ConnectionError;
 use tokio::sync::{mpsc, oneshot};
 
@@ -15,7 +17,7 @@ use crate::metrics::Meter;
 use crate::validate::{self, Bucket, Reason};
 
 /// Control messages queued for one client before it counts as too slow ([`CLOSE_SLOW`]).
-const CONTROL_QUEUE: usize = 256;
+const CONTROL_QUEUE: usize = 512;
 /// How long a client gets to receive what is still queued for it, a refusal last, before the connection closes.
 const LINGER: Duration = Duration::from_secs(2);
 /// How long a connection may exist without being in an instance: before its join and after leaving.
@@ -133,6 +135,9 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
     let mut acks = Bucket::new(acks_per_second, acks_per_second);
     let mut avatars = Bucket::new(validate::AVATAR_BURST, validate::AVATARS_PER_SECOND);
     let mut things = Bucket::new(validate::THING_BURST, validate::THINGS_PER_SECOND);
+    let mut grabs = Bucket::new(validate::THING_BURST, validate::THINGS_PER_SECOND);
+    // Of their own, so that a hand can always open.
+    let mut releases = Bucket::new(validate::THING_BURST, validate::THINGS_PER_SECOND);
     let mut pings = Bucket::new(validate::PING_BURST, validate::PINGS_PER_SECOND);
     let mut joins = Bucket::new(validate::JOIN_BURST, validate::JOINS_PER_SECOND);
     let mut strikes = Bucket::new(validate::STRIKES, validate::STRIKES_PER_SECOND);
@@ -199,6 +204,17 @@ async fn session(conn: quinn::Connection, manager: &Manager, clock: Clock) {
                 Ok(Some(ClientControl::Thing { request })) if let Some(Joined { seat, events, .. }) = &joined => {
                     if things.take(1.0) {
                         let _ = events.send(Event::Thing { seat: *seat, request }).await;
+                    } else {
+                        counters.count(Reason::Rate);
+                    }
+                }
+                Ok(Some(ClientControl::Grab { request })) if let Some(Joined { seat, events, .. }) = &joined => {
+                    let bucket = match request {
+                        grab::Request::Grab { .. } => &mut grabs,
+                        grab::Request::LetGo { .. } | grab::Request::ShakeOff { .. } => &mut releases,
+                    };
+                    if bucket.take(1.0) {
+                        let _ = events.send(Event::Grab { seat: *seat, request }).await;
                     } else {
                         counters.count(Reason::Rate);
                     }

@@ -3,6 +3,7 @@
 mod apart;
 mod client;
 mod dressing;
+mod grabs;
 mod hostile;
 mod loopback;
 mod manager;

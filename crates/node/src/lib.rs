@@ -12,6 +12,7 @@ mod connection;
 pub mod dev;
 mod door;
 mod dressing;
+mod grabs;
 mod instance;
 mod interest;
 pub mod items;

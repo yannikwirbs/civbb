@@ -271,5 +271,5 @@ A hand may hold a bone of an avatar's hair, tail or skirt (ADR 0266). `hold`: `o
 7. When an instance is closed, its players are sent `Refused(Closed)` and the connection closes.
 8. A message that fails to decode or arrives out of order is answered with `Refused(Protocol)` and the connection
    closes.
-9. A client reads its control stream: the node closes the connection when a message waits 10 s for room on it, or when 256
+9. A client reads its control stream: the node closes the connection when a message waits 10 s for room on it, or when 512
    messages wait (code 2).

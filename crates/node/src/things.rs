@@ -53,7 +53,7 @@ impl Stand {
     }
 
     /// Whether one of the two reaches the other: what is held is at its holder, whose arms may be the long ones.
-    fn meets(&self, other: &Stand) -> bool {
+    pub(crate) fn meets(&self, other: &Stand) -> bool {
         length(self.to(other.root)) <= self.reach.max(other.reach)
     }
 

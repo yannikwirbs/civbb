@@ -1,6 +1,6 @@
 //! One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 //! every tick acknowledged and relayed to the players they are due for, against each one's acknowledged state. What becomes of
-//! things is decided in [`things`](crate::things).
+//! things is decided in [`things`](crate::things), who holds whose bone in [`grabs`](crate::grabs).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use civbb_protocol::grab;
 use civbb_protocol::pose::{self, Pose, Update};
 use civbb_protocol::thing::{Item, Request};
 use civbb_protocol::{
@@ -18,6 +19,7 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
 use crate::blocks::{self, List};
 use crate::dressing::Leaves;
+use crate::grabs::{Grabs, Held};
 use crate::interest::{Rate, TICK};
 use crate::manager::Seats;
 use crate::metrics::Metrics;
@@ -119,6 +121,13 @@ pub enum Event {
         seat: Seat,
         /// What.
         request: Request,
+    },
+    /// A player asks for something to be done with its hands on avatars' bones.
+    Grab {
+        /// Who.
+        seat: Seat,
+        /// What.
+        request: grab::Request,
     },
     /// A player left, or has not come back in time.
     Leave {
@@ -244,6 +253,18 @@ impl Player {
     fn tell_change(&self, change: &Change) {
         for m in change.seen_by(&self.apart).messages() {
             self.tell(m);
+        }
+    }
+
+    /// Whether it may hear of `by`'s hold on `on`'s avatar: it is apart from neither.
+    fn sees(&self, by: PlayerId, on: PlayerId) -> bool {
+        !self.apart.contains(&by) && !self.apart.contains(&on)
+    }
+
+    /// Tells it of those of `held` that it may see.
+    fn tell_holds(&self, held: impl Iterator<Item = Held>) {
+        for (by, hand, hold) in held.filter(|&(by, _, hold)| self.sees(by, hold.on)) {
+            self.tell(ServerControl::Grabbed { by, hand, hold });
         }
     }
 
@@ -394,15 +415,78 @@ fn stand(players: &BTreeMap<PlayerId, Player>, id: PlayerId) -> Option<Stand> {
     Some(Stand::of(&players.get(&id)?.newest.as_ref()?.pose))
 }
 
+/// Tells a message about `by`'s hold on `on`'s avatar to every player that is apart from neither.
+fn tell_hold(players: &BTreeMap<PlayerId, Player>, by: PlayerId, on: PlayerId, m: &ServerControl) {
+    for p in players.values().filter(|p| p.sees(by, on)) {
+        p.tell(m.clone());
+    }
+}
+
+/// Tells that holds have ended.
+fn tell_ended(players: &BTreeMap<PlayerId, Player>, ended: Vec<Held>) {
+    for (by, hand, hold) in ended {
+        let pose = false;
+        tell_hold(players, by, hold.on, &ServerControl::LetGo { by, hand, pose });
+    }
+}
+
+/// What player `me`, who is here, asks for with a hand on a bone, told at once (ADR 0266).
+fn grab(players: &BTreeMap<PlayerId, Player>, grabs: &mut Grabs, me: PlayerId, request: grab::Request) {
+    match request {
+        grab::Request::Grab { hand, hold } => {
+            // One's own avatar is where one is; another is in reach, as with things.
+            let near = !players[&me].apart.contains(&hold.on)
+                && stand(players, me)
+                    .is_some_and(|s| hold.on == me || stand(players, hold.on).is_some_and(|o| s.meets(&o)));
+            let before = grabs.all().find(|&(by, h, _)| (by, h) == (me, hand));
+            let before = before.map(|(_, _, hold)| hold.on);
+            let pose = false;
+            let let_go = ServerControl::LetGo { by: me, hand, pose };
+            if near && grabs.grab(me, hand, hold) {
+                tell_hold(players, me, hold.on, &ServerControl::Grabbed { by: me, hand, hold });
+                // Who saw the old hold and may not see the new one would take it to go on.
+                if let Some(before) = before {
+                    for p in players.values() {
+                        if p.sees(me, before) && !p.sees(me, hold.on) {
+                            p.tell(let_go.clone());
+                        }
+                    }
+                }
+            } else {
+                // The client opened that hand to grab anew: what it held ends too.
+                grabs.let_go(me, hand);
+                match before {
+                    Some(on) => tell_hold(players, me, on, &let_go),
+                    None => players[&me].tell(let_go),
+                }
+            }
+        }
+        grab::Request::LetGo { hand, pose } => {
+            if let Some(hold) = grabs.let_go(me, hand) {
+                tell_hold(players, me, hold.on, &ServerControl::LetGo { by: me, hand, pose });
+            }
+        }
+        grab::Request::ShakeOff { by, hand } => {
+            if grabs.shake_off(me, by, hand) {
+                let pose = false;
+                tell_hold(players, by, me, &ServerControl::LetGo { by, hand, pose });
+            }
+        }
+    }
+}
+
 /// Takes a player out and tells the others; `None` if it is not there.
 fn remove(
     players: &mut BTreeMap<PlayerId, Player>,
     table: &mut Table,
     leaves: &mut Leaves,
+    grabs: &mut Grabs,
     player: PlayerId,
 ) -> Option<Player> {
     // First: the table knows nothing of who has sent no pose.
     leaves.leave(player);
+    // Told by `PlayerLeft` alone.
+    grabs.leave(player);
     table.leave(player, |id| stand(players, id));
     let gone = players.remove(&player)?;
     let news = table.news();
@@ -424,6 +508,7 @@ fn block(
     players: &mut BTreeMap<PlayerId, Player>,
     table: &mut Table,
     leaves: &mut Leaves,
+    grabs: &mut Grabs,
     account: AccountId,
     list: Arc<List>,
 ) {
@@ -449,14 +534,23 @@ fn block(
         if apart {
             table.part(me, other);
             leaves.part(me, other);
+            // Before `turn` says that they left: who sees them still does.
+            tell_ended(players, grabs.part(me, other));
         }
-        turn(players, table, me, other, apart);
-        turn(players, table, other, me, apart);
+        turn(players, table, grabs, me, other, apart);
+        turn(players, table, grabs, other, me, apart);
     }
 }
 
 /// Player `me` and `other` are apart from now on, or no longer: what that means for `me`.
-fn turn(players: &mut BTreeMap<PlayerId, Player>, table: &Table, me: PlayerId, other: PlayerId, apart: bool) {
+fn turn(
+    players: &mut BTreeMap<PlayerId, Player>,
+    table: &Table,
+    grabs: &Grabs,
+    me: PlayerId,
+    other: PlayerId,
+    apart: bool,
+) {
     let Some(mut p) = players.remove(&me) else {
         return;
     };
@@ -471,6 +565,7 @@ fn turn(players: &mut BTreeMap<PlayerId, Player>, table: &Table, me: PlayerId, o
         p.apart.remove(&other);
         p.meet(other, o);
         p.tell_change(&table.all().of(other));
+        p.tell_holds(grabs.all().filter(|&(by, _, hold)| by == other || hold.on == other));
     }
     players.insert(me, p);
 }
@@ -487,6 +582,7 @@ pub async fn run(
     let counters = &metrics.dropped;
     let mut table = Table::new(rules.items.len());
     let mut leaves = Leaves::default();
+    let mut grabs = Grabs::default();
     let mut players = BTreeMap::<PlayerId, Player>::new();
     let (mut next, mut joins) = (0u16, 0u64);
     let start = tokio::time::Instant::now();
@@ -539,7 +635,7 @@ pub async fn run(
                 let account = known.and_then(|id| players[&id].account).or(guest.account);
                 let list = account.and_then(|a| seats.blocks.of(a));
                 if let (Some(_), Some(account), Some(list)) = (known, account, list.clone()) {
-                    block(&mut players, &mut table, &mut leaves, account, list);
+                    block(&mut players, &mut table, &mut leaves, &mut grabs, account, list);
                 }
                 let known = known.and_then(|id| Some((id, players.remove(&id)?)));
                 let back = known.is_some();
@@ -649,6 +745,7 @@ pub async fn run(
                         player.tell(m);
                     }
                 }
+                player.tell_holds(grabs.all());
                 players.insert(you, player);
                 count.store(players.len(), Relaxed);
                 let _ = reply.send(Ok(Seat {
@@ -741,9 +838,15 @@ pub async fn run(
             Event::Avatar { seat, avatar } => {
                 let player = seat.player;
                 // Who comes back names the one it wears.
-                if let Some(p) = sits(&mut players, seat)
-                    && p.avatar.replace(avatar) != Some(avatar)
-                {
+                let Some(p) = sits(&mut players, seat) else {
+                    continue;
+                };
+                let before = p.avatar.replace(avatar);
+                if before != Some(avatar) {
+                    // The bones were the old one's.
+                    if before.is_some() {
+                        tell_ended(&players, grabs.on(player));
+                    }
                     for (&other, p) in &players {
                         if other != player && !p.apart.contains(&player) {
                             p.tell(ServerControl::Avatar { player, avatar });
@@ -788,6 +891,11 @@ pub async fn run(
                     }
                 }
             }
+            Event::Grab { seat, request } => {
+                if sits(&mut players, seat).is_some() {
+                    grab(&players, &mut grabs, seat.player, request);
+                }
+            }
             Event::Mute { changes, accounts } => {
                 if changes <= muted.0 {
                     continue;
@@ -802,7 +910,9 @@ pub async fn run(
                     }
                 }
             }
-            Event::Blocks { account, list } => block(&mut players, &mut table, &mut leaves, account, list),
+            Event::Blocks { account, list } => {
+                block(&mut players, &mut table, &mut leaves, &mut grabs, account, list);
+            }
             Event::Close => return,
             Event::List { reply } => {
                 let list = players.iter().map(|(&player, p)| PlayerInfo {
@@ -816,7 +926,7 @@ pub async fn run(
             }
             Event::Leave { seat } => {
                 if sits(&mut players, seat).is_some() {
-                    remove(&mut players, &mut table, &mut leaves, seat.player);
+                    remove(&mut players, &mut table, &mut leaves, &mut grabs, seat.player);
                     count.store(players.len(), Relaxed);
                 }
             }
@@ -825,7 +935,7 @@ pub async fn run(
                     .iter()
                     .find(|(_, p)| p.account == Some(account))
                     .map(|(&id, _)| id);
-                if let Some(p) = there.and_then(|id| remove(&mut players, &mut table, &mut leaves, id)) {
+                if let Some(p) = there.and_then(|id| remove(&mut players, &mut table, &mut leaves, &mut grabs, id)) {
                     count.store(players.len(), Relaxed);
                     // Its connection says so and ends. If that is lost already, nobody comes back to the seat.
                     let _ = p.over.send(Refusal::Token);

@@ -382,6 +382,7 @@ Internal deps: civbb-format, civbb-protocol
 - `src/dev.rs`: Development TLS: the node's self-signed certificate, kept in a file or fresh, and the client config that trusts one.
 - `src/door.rs`: Who comes in on a node of a hub (ADR 0204): checks each join token alone, without asking the hub, and takes it once.
 - `src/dressing.rs`: Who may put things on whom in one instance (ADR 0244): one asks, the other allows or refuses and can withdraw at any time. No
+- `src/grabs.rs`: Whose hand holds which bone in one instance (ADR 0266): one hand holds one, and a chain is held by one hand, first come first
 - `src/instance.rs`: One instance's actor: its players, joins and leaves announced to the others, poses applied as they arrive, and at
 - `src/interest.rs`: Interest management (design doc §12, ADR 0156): how often a receiver hears a sender, from the distance between
 - `src/items.rs`: The items a node offers (ADR 0217): the packages in a folder, known by their heads; nothing of their content is read.
@@ -399,6 +400,7 @@ Internal deps: civbb-format, civbb-protocol
 - `tests/apart.rs`: Two accounts of which one has blocked the other get nothing of each other from a node, and everybody else gets everything
 - `tests/client/mod.rs`: A test client of the node, shared by the integration tests: hello, join, control messages and poses.
 - `tests/dressing.rs`: Putting things on another player over the network (ADR 0244): nothing lands without its leave, what was let is known again after
+- `tests/grabs.rs`: Hands on avatars' bones over the network (ADR 0266): who is told of a hold, what is refused, and when one ends by itself. The
 - `tests/hostile.rs`: What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
 - `tests/loopback.rs`: A node on loopback with test clients: joins and leaves announced, poses relayed, refusals for wrong versions,
 - `tests/manager.rs`: The node's manager (#189, ADR 0157): limits on instances, players and egress refuse what is past them, closing an

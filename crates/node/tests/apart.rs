@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use civbb_node::admin::Ready;
 use civbb_node::{Config, Node};
+use civbb_protocol::grab::Request as GrabRequest;
 use civbb_protocol::pose::{self, Pose};
 use civbb_protocol::thing::{Grip, Hand, Part, Request, Spot, ThingId};
 use civbb_protocol::token::{Claims, LIFE, SigningKey};
@@ -17,6 +18,7 @@ use civbb_protocol::{
 use tokio::time::timeout;
 
 use crate::client::{Client, WAIT, key};
+use crate::grabs::{ask as ask_hand, bone, grab, grabbed, let_go};
 use crate::seats::{frail, lost};
 use crate::things::{GRIP, ask, held, items, place, stands, thing};
 use crate::tokens::{api, ask as join, ask_as, host, hub, node};
@@ -25,6 +27,7 @@ use crate::voice::{Someone, talk};
 const ANNA: AccountId = AccountId([0xa; 16]);
 const BEN: AccountId = AccountId([0xb; 16]);
 const CEM: AccountId = AccountId([0xc; 16]);
+const DEE: AccountId = AccountId([0xd; 16]);
 
 /// Tells the node whom `account` has blocked.
 async fn block(
@@ -465,4 +468,79 @@ async fn a_list_with_something_that_is_no_account_is_refused() {
         let answer = api("PUT", &format!("/accounts/{account}/blocks"), body).await;
         assert_eq!(answer, (400, "account".into()));
     }
+}
+
+/// What each of `all` is told until it is quiet is `want`.
+async fn each_told(all: &mut [&mut Someone], want: &[ServerControl]) {
+    for s in all {
+        assert_eq!(told(&mut s.c).await, want, "player {:?}", s.id);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn holds_of_who_is_apart_are_not_there() {
+    let (hub, node) = (hub(), node(Some(&hub())));
+    let api = api(&node).await;
+    let ready = open(&node, &hub, &api).await;
+    block(&api, DEE, 1, &[ANNA]).await;
+    let mut anna = inside(join(&node, enter(&node, &ready, ANNA, key())).await, 0.0).await;
+    let mut ben = inside(join(&node, enter(&node, &ready, BEN, key())).await, 0.5).await;
+    let mut cem = inside(join(&node, enter(&node, &ready, CEM, key())).await, 1.0).await;
+    for s in [&mut anna, &mut ben, &mut cem] {
+        told(&mut s.c).await;
+    }
+    let (a, b, c) = (anna.id, ben.id, cem.id);
+    let (l, r) = (Hand::Left, Hand::Right);
+    let cem_holds_anna = grabbed(c, l, bone(a, 0));
+    let ben_holds_cem = grabbed(b, l, bone(c, 0));
+    for (s, hold) in [(&mut anna, bone(b, 0)), (&mut cem, bone(a, 0)), (&mut ben, bone(c, 0))] {
+        grab(&mut s.c, l, hold).await;
+    }
+    for s in [&mut anna, &mut ben, &mut cem] {
+        assert_eq!(told(&mut s.c).await.len(), 3);
+    }
+
+    // Who comes in apart from Anna hears of the one hold that she has no part in.
+    let mut dee = inside(join(&node, enter(&node, &ready, DEE, key())).await, 1.5).await;
+    let snapshot = told(&mut dee.c).await;
+    assert_eq!(snapshot.len(), 3, "{snapshot:?}");
+    assert_eq!(snapshot[2], ben_holds_cem);
+    for s in [&mut anna, &mut ben, &mut cem] {
+        told(&mut s.c).await;
+    }
+    let d = dee.id;
+
+    // A hand that goes from what Dee sees to what it doesn't is open, for all Dee knows.
+    grab(&mut ben.c, l, bone(a, 1)).await;
+    each_told(&mut [&mut anna, &mut ben, &mut cem], &[grabbed(b, l, bone(a, 1))]).await;
+    each_told(&mut [&mut dee], &[let_go(b, l, false)]).await;
+    grab(&mut ben.c, l, bone(c, 0)).await;
+    each_told(
+        &mut [&mut anna, &mut ben, &mut cem, &mut dee],
+        std::slice::from_ref(&ben_holds_cem),
+    )
+    .await;
+    grab(&mut dee.c, l, bone(a, 2)).await;
+    each_told(&mut [&mut dee], &[let_go(d, l, false)]).await;
+    grab(&mut ben.c, r, bone(a, 1)).await;
+    each_told(&mut [&mut anna, &mut ben, &mut cem], &[grabbed(b, r, bone(a, 1))]).await;
+    each_told(&mut [&mut dee], &[]).await;
+
+    block(&api, BEN, 1, &[ANNA]).await;
+    let ended = [let_go(a, l, false), let_go(b, r, false)];
+    let [left_a, left_b] = [a, b].map(|player| ServerControl::PlayerLeft { player });
+    each_told(&mut [&mut anna], &[ended[0].clone(), ended[1].clone(), left_b]).await;
+    each_told(&mut [&mut ben], &[ended[0].clone(), ended[1].clone(), left_a]).await;
+    each_told(&mut [&mut cem], &ended).await;
+    each_told(&mut [&mut dee], &[]).await;
+    ask_hand(&mut ben.c, GrabRequest::ShakeOff { by: c, hand: l }).await;
+    each_told(&mut [&mut anna, &mut ben, &mut cem, &mut dee], &[]).await;
+
+    block(&api, BEN, 2, &[]).await;
+    for (s, other, hold) in [(&mut anna, b, &ben_holds_cem), (&mut ben, a, &cem_holds_anna)] {
+        let got = told(&mut s.c).await;
+        let joins = matches!(got.first(), Some(ServerControl::PlayerJoined { player, .. }) if *player == other);
+        assert!(joins && got.len() == 2 && got[1] == *hold, "{got:?}");
+    }
+    each_told(&mut [&mut cem, &mut dee], &[]).await;
 }

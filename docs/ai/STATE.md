@@ -1069,6 +1069,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   Dressing another (ADR 0244, wire 8): `node/src/dressing.rs` `Leaves` by (dresser, wearer): `AskToDress`, `MayDress`, `Dress` (checked
   against it in `instance.rs`, the rest in `Table`: own hand, nobody waiting, free part, the two meet). A refusal or withdrawal stays for
   the stay; `ServerControl::Dressing` tells both on a change and who joins; it ends at `remove()`, not at a lost line.
+  Grabbing (ADR 0266, wire 9): `node/src/grabs.rs` `Grabs`, hold by (holder, hand), one hand per chain. `instance.rs` `grab` checks presence,
+  apart and reach and tells `Grabbed`/`LetGo` at once to all who are apart from neither side; also in the join snapshot, after a block ends,
+  and `LetGo` before a changed `Avatar` or a parting's `PlayerLeft` (a leaver's by `PlayerLeft` alone). Rates: two buckets in
+  `connection.rs` (grab; let go and shake off). Tests: `grabs.rs`, `node/tests/grabs.rs`, `tests/apart.rs`.
 - Client `net` (ADR 0140): `net::Link::connect(Connect { addr, certificate (DER), instance })` starts thread
   `civbb-net` (current-thread Tokio, quinn ring; its own copy of the dev client config, server name `localhost`):
   connect + hello + ping (clock synced before the join) + join within 10 s, then a `select!` over the pose queue (4 deep, `Link::send` try-sends), the
