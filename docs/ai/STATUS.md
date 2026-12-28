@@ -15,14 +15,16 @@ about hostile clients and avatars are fixed. The proving tests of the open ones 
 `cargo xtask pack` after a push writes the zip, its `README.txt` is the guide (ADR 0181). Wire 9 and format 41 are new: everybody needs the
 same new zip, and packages built before have to be built again. Nothing else should be built on voice, eyes or the mirror before somebody has heard and seen them.
 
-**Then #336 and #335** (small follow-ups of grabbing, #261, ADR 0266; `client/src/grabs.rs`, `toys/reach.rs`), then **#110** and **#109**
-(Cokoro's and Yumeka's states; first see how much of their red is only the pose). #242 waits for an avatar that needs it. #270, #260 and #238
+**Then #110 and #109** (Cokoro's and Yumeka's states), for a session of their own, not for workers. From the scores of `s84-267`: Cokoro's `07_mat`, `07_monitor` and
+`07_emission` are red in the interior too, `07_coat`, `07_shirt` and `07_botoms` only just (0.12 in one view). Yumeka is red from `VelocityX=1` on because the states
+stack: rendering each state from rest comes first (#109's last comment). Small: what is left of #234 (a line in the client that names the notices). For workers: #156 (stations and
+eye-height limits in the world role, ADR 0270). #242 waits for an avatar that needs it. #270, #260 and #238
 are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
 all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
 `render/tests/draw.rs` is at 980 of 1,000 lines and `pipeline/tests/unity_dialect.rs` at 954: split them before the next test.
 #300 is closed with all three parts (ADRs 0253, 0255, 0257). The effects' pass is still to be measured at headset resolution (no flag of the viewer switches it on).
 #205 (loading) is closed: 13 avatars show in 0.7 s from a warm cache (ADR 0252).
-#204 (safety) is closed with all its parts. `client/src/view.rs` is at 996 of 1,000 lines, `node/src/things.rs`
+#204 (safety) is closed with all its parts. `client/src/view.rs` is at 992 of 1,000 lines, `node/src/things.rs`
 at 974, `node/src/instance.rs` at 946: split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading still needs `civbb upload`. Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
 98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s); session 78: 67, 74 and 178 s (beside release builds); session 79: 158 s (beside a worker) and 176 s (beside parity); session 80: 200 s (beside a worker) and 58 s; session 81: 92 and 141 s (beside a worker, after a format change); session 84: 177, 222 and 159 s (beside workers, parity or release builds). #61 (pipeline cache) has no number that asks for it.
 
@@ -30,7 +32,7 @@ at 974, `node/src/instance.rs` at 946: split them before adding there. #276 wait
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 84, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 85, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -164,8 +166,11 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
   - Loading (#205): start the viewer twice with several real avatars and `--cache <dir>`, a few seconds the first time: the second start shows them at once, and
     `<dir>/unpacked` holds files. Joining from another PC also tries the node's new address check (#262).
   - Grabbing (#261, ADR 0266; new zip, node too): in the headset close a hand at your own or a friend's hair, tail or skirt, pull, open; open with the trigger pulled: it stays so
-    until grabbed again. At a desktop in first or third person look at it from within 1.5 m, Q or R, again to let go, with Shift to leave it (no item may lie near, #336).
+    until grabbed again. At a desktop in first or third person look at it from within 1.5 m, Q or R, again to let go, with Shift to leave it; also with an item lying near, which has no ring while you look at somebody's hair (#336).
     Do both see the same? "Who touches me", Nobody: the other's hand comes off. Is 8 cm around the palm enough to catch a strand?
+  - Who may grab (#335): an avatar with a PhysBone whose grabbing or posing is "Other" (self only or others only), exported again: the other's hand doesn't get hold of it, the own one does.
+  - Outdated packages (#291, ADR 0269; hub new), after the next format version: `civbb uploads` and the start screen's avatar page mark them, and a new upload fits.
+  - Flying in the test world (#161): `civbb-client view --world`, F.
   - Blackbird (#107): no new build needed; with its wings open the feathers sag and the forearms stay up.
 - **#174**: headset recheck of #196, #197 and #199 (steps in each issue's last comment); ask when the owner is around.
   Rig: Quest over ALVR into SteamVR, Touch, hand tracking, 120 Hz. #197's guesses to tune: `hands::WRIST_FROM_GRIP` and
@@ -179,9 +184,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-27 (82): twenty-fourth sprint, three issues closed: #270 (VRChat's default FX mask and Unity's zeroing of muscles, ADR 0262; 226 more of 844 recordings agree) by the
-  coordinator, #260 (export window in Unity, ADR 0261) and #238 (curves on audio sources, format 41, ADR 0263) by workers. No failed try. #333 filed. Next: #202 by the owner, #333.
 - 2026-12-28 (83): twenty-fifth sprint, five issues closed: #332 (authors' global colliders, ADR 0264) by a worker; #200 (receivers hold a stranger's size and reach
   to the avatar, ADR 0265), #333 (new references for Inuinu and Blackbird without the SDK), #303 (voice threads are never more than 3 ms late, whatever the load), #210 (CI runs the device tests on lavapipe) by the
   coordinator. CI was red from a settings test on a slow disk: fixed. No failed try. #334 filed. Next: #202 by the owner, #107.
 - 2026-12-28 (84): twenty-sixth sprint, two issues closed: #261 (hands grab and pose PhysBones, wire 9, ADR 0266: the wire and the test over both halves by the coordinator, node and client by a worker each) and #107 (a branching bone inside a chain doesn't turn, ADR 0267: Blackbird's wings from 0.165 to 0.042) by the coordinator. No failed try. The load test didn't run: nothing in the relay of poses changed. #335 and #336 filed. Next: #202 by the owner, #336.
+- 2026-12-28 (85): twenty-seventh sprint, four issues closed: #336 (at a desktop another's hair that is looked at comes before a thing that is only near, ADR 0268) and #335 (who may grab and pose a PhysBone, from the avatar's own filter) by the coordinator, #291 (outdated packages at the hub are marked and take no room, ADR 0269) and #161 (a world role in the format that carries the rules, ADR 0270) by a worker each. No failed try. #234 is built but for showing the notices in the client. No parity run: nothing drawn changed. Next: #202 by the owner, #110.
