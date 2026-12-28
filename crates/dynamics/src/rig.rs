@@ -89,6 +89,9 @@ pub struct Rig {
     pub parent: Vec<u32>,
     /// Held at the animated pose: the root, and with `MultiChild::Ignore` also the root's children.
     pub pinned: Vec<bool>,
+    /// Fixed to its parent bone, which has several children and is not the root: with `MultiChild::Ignore` such a bone doesn't turn, and each
+    /// child starts a chain of its own (ADR 0267).
+    pub fixed: Vec<bool>,
     /// For endpoint tips, the offset in the parent node's space.
     pub endpoint: Vec<Vec3>,
     /// Pull, 0 to 1.
@@ -199,6 +202,11 @@ impl Rig {
                 rotation,
             } => (LimitKind::Polar, Some(max_pitch), Some(max_yaw), *rotation),
         };
+        let ignore = c.multi_child == MultiChild::Ignore;
+        let mut children = vec![0; order.len()];
+        for o in order.iter().filter(|o| o.1 != NO_PARENT) {
+            children[o.1 as usize] += 1;
+        }
         for &(node, parent, depth) in &order {
             let d = depth as f32 / deepest;
             let unit = |g: &Graded| eval(g, d).clamp(0.0, 1.0);
@@ -206,6 +214,8 @@ impl Rig {
             self.parent
                 .push(if parent == NO_PARENT { NO_PARENT } else { first + parent });
             self.pinned.push(parent == NO_PARENT || (ignore_root && parent == 0));
+            let branches = parent != NO_PARENT && parent != 0 && children[parent as usize] > 1;
+            self.fixed.push(ignore && branches);
             self.endpoint.push(if node.is_none() { c.endpoint } else { [0.0; 3] });
             self.pull.push(unit(&c.pull));
             self.spring.push(unit(&c.spring));

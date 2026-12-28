@@ -341,7 +341,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Against Unity, `parity` starts our avatar at the reference's own start values (`rig.json`, which our `rig` wrote with the rules of its
   day) and names in `parity.log` each that differs from ours (#269: Cokoro's `07_monitor`, default 0.5 of an Int, 1 there and 0 here).
 - Inuinu's and Blackbird's references are of 2026-12-28 with FX's default mask, rendered in `corpus/local/unity-nosdk` (no SDK, so no PhysBones; the old ones
-  are in `unity-ref/before-mask`, #333): no red state in Inuinu, 5 of 17 in Blackbird (3 its wings, #107). Blackbird_Quest's is older than the mask (ADR 0262)
+  are in `unity-ref/before-mask`, #333): no red state in Inuinu, 5 of 17 in Blackbird (3 its wings: score those against `before-mask`, where its PhysBones ran: at most 0.083, none red, #107). Blackbird_Quest's is older than the mask (ADR 0262)
   and can't be made anew without the SDK's shader: its red moving states are no regression.
 - FLIP parity (ADR 0033): `civbb-client parity <reference> <test> --key <k>.pub [--images <dir>]` renders both avatars
   with the reference's rig (640x640, front/left/back/right framed from the bind-pose bounds) in every state
@@ -378,7 +378,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   lit with `UNITY_THRESHOLDS` (green mean <= 0.06 and p99 <= 0.25, red mean > 0.12 or p99 > 0.9; the report's
   `thresholds` say which). Rest means after #101, #105, #106, #108: 0.027 (Inuinu) to 0.107 (Yumeka, worst view
   0.1197); green Inuinu, Blackbird, HAOLAN_Quest, Blackbird_Quest, Megumi, the other 8 yellow, none red (table in
-  ADR 0084, the gate passed). Pose states (#109), Blackbird's wings (#107) and Cokoro's material toggles (#110) are
+  ADR 0084, the gate passed). Pose states (#109) and Cokoro's material toggles (#110) are
   red after rest. Bone-by-bone rest comparison: `Reference.Render -civbbBones <file>` (Unity, our handedness).
 
 ## Renderer and viewer
@@ -811,7 +811,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   Mirrored states and blend tree children map muscles as Unity records (`muscle::mirror`, exclusive or; ADR 0060). `civbb-dynamics`: PhysBone chains as the SDK
   steps them (ADR 0049, 0068: fixed 1/60 s steps counted in f32, between them the shown direction blended from the
   last step towards the frame's by `r / (1 - pull (1 - r))`, steps against the pose interpolated from the last step's,
-  colliders from the last frame's, ADR 0074; versions 1.0/1.1, simplified and advanced
+  colliders from the last frame's, ADR 0074; with `MultiChild::Ignore` a branching bone doesn't turn and its children are `Rig::fixed` to it, ADR 0267; versions 1.0/1.1, simplified and advanced
   integration, immobile, limits with their rotation composed `qz qy qx` as the SDK does (#108), segment colliders;
   the avatar's `global` hands and fingers on chains whose `touch` lets them, and as `visitors` other avatars', ADR 0256; an author's global colliders count like hands, ADR 0264) with grab/pose (ADR 0015's, unverified; outputs written to their entries before the next frame's animator update,
   as receivers are), and contacts with the

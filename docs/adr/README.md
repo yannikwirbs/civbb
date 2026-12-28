@@ -147,3 +147,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0264 adds to 0256: an author's own global colliders push chains that allow it, by a list of indices with a filter each.
 - 0265 adds to point 3 of 0146: who shows an avatar holds the eye height and reach of its pose to it; the node learns nothing about avatars.
 - 0266 adds to 0015 (point 5) and 0256: hands grab and pose PhysBones; the wire says only who holds which bone, and every client pulls it to the hand it shows.
+- 0267 supersedes part of point 6 of 0015: with `MultiChild::Ignore` a branching bone inside a chain doesn't turn; its children start chains of their own.

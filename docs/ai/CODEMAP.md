@@ -257,6 +257,7 @@ Internal deps: civbb-core, civbb-format
 - `src/visitors.rs`: Hands as capsules in the world: an avatar's global colliders placed for others, and the ones of others that visit
 - `src/world.rs`: Where the solver sees an avatar's nodes: a [`Pose`] each, and below mirrored or uneven scales the shape it lacks, so
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
+- `tests/branches.rs`: A bone in the middle of a chain with several children (ADR 0267): with `MultiChild::Ignore` it turns with its parent only, and
 - `tests/contact.rs`: Contact conformance, hand-derived from ADR 0017: receiver types, tags, self and others, permits, local-only,
 - `tests/solver.rs`: Chain solver behaviour in closed form or by property (ADR 0049; the SDK replay is `vrc_physbone.rs`): rest,
 - `tests/touch.rs`: Hands on chains (ADR 0256): the avatar's own global colliders and other avatars' visitors.
@@ -874,6 +875,7 @@ Internal deps: none
 - `docs/adr/0264-authors-global-colliders.md`: 0264: An author's own global colliders
 - `docs/adr/0265-receivers-hold-poses-to-the-avatar.md`: 0265: Receivers hold a pose to the avatar, the node does not
 - `docs/adr/0266-grabbing-physbones.md`: 0266: Hands grab PhysBones
+- `docs/adr/0267-branching-bones-do-not-turn.md`: 0267: A branching bone inside a chain does not turn
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

@@ -357,7 +357,7 @@ impl State {
                 (true, MultiChild::First) => 1,
                 _ => usize::MAX,
             };
-            let aim = || range.clone().filter(|&q| rig.parent[q] == k as u32).take(take);
+            let aim = || (range.clone().filter(|&q| rig.parent[q] == k as u32 && !rig.fixed[q])).take(take);
             let mut sum = [0.0; 4];
             let mut aimed = false;
             for q in aim() {
@@ -641,6 +641,14 @@ fn advance(rig: &Rig, c: usize, ctx: &Ctx, ps: &mut Particles, turn: &mut [Quat]
         let len = length(b);
         // The rest offset follows the parent bone's simulated rotation.
         let off = rotate(turn[p], b);
+        if rig.fixed[k] {
+            ps.pos[k] = add(parent, off);
+            ps.prev[k] = ps.pos[k];
+            ps.vel[k] = [0.0; 3];
+            ps.rest[k] = b;
+            turn[k] = turn[p];
+            continue;
+        }
         let dir = normalize(off);
         if len > GONE && dot(ps.rest[k], ps.rest[k]) < GONE * GONE {
             ps.pos[k] = add(parent, off);
@@ -758,7 +766,7 @@ fn advance(rig: &Rig, c: usize, ctx: &Ctx, ps: &mut Particles, turn: &mut [Quat]
         // The path from the first free ancestor down to the grabbed particle points straight at the hand.
         path.clear();
         let mut k = g as usize;
-        while !rig.pinned[k] {
+        while !rig.pinned[k] && !rig.fixed[k] {
             path.push(k);
             k = rig.parent[k] as usize;
         }
