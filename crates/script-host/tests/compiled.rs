@@ -1,6 +1,6 @@
-//! A module of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`.
+//! Modules of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`, and `data/guests.cs` on object 1.
 
-use civbb_script_host::{Frame, Host};
+use civbb_script_host::{Event, Frame, Host, Player};
 
 use crate::{actor, at, patient};
 
@@ -34,4 +34,47 @@ fn a_compiled_script_moves_its_object() {
     let local = spinner.scene().object(0).expect("it").local;
     // 1 m/s along x for 5,000 s, in steps that f32 holds exactly.
     assert_eq!(local.translation, [5001.0, 2.0, 3.0]);
+}
+
+#[test]
+fn a_compiled_script_knows_who_plays_and_owns() {
+    let host = Host::new(patient()).expect("a host");
+    let wasm = include_bytes!("data/guests.wasm");
+    let mut guests = actor(&host, wasm, vec![at(None, [0.0; 3])]);
+    let player = |number: u32, name: &str| Player {
+        number,
+        name: name.into(),
+        local: number == 2,
+        master: number == 1,
+        places: vec![(1, [0.0, 1.5, 0.0], [0.0, 0.0, 0.0, 1.0])],
+        ..Player::default()
+    };
+    let both = Frame {
+        players: vec![player(1, "Ann"), player(2, "Zo\u{eb}")],
+        ..Frame::default()
+    };
+    guests.start(both.clone());
+    guests.update(both.clone());
+    let lines = guests.take_log().lines;
+    assert_eq!(
+        lines,
+        [
+            "start 2 Zo\u{eb} False",
+            "joined Ann 1 False True",
+            "joined Zo\u{eb} 2 True False"
+        ]
+    );
+    guests.update(Frame {
+        events: vec![(Event::Interact, 0)],
+        ..both.clone()
+    });
+    assert_eq!(guests.take_log().lines, ["mine True 1.5"]);
+    assert_eq!(guests.take_owners(), [(0, 2)]);
+    assert_eq!(guests.take_speeds(), [(4, 3.0)]);
+    guests.update(Frame {
+        players: vec![player(2, "Zo\u{eb}")],
+        ..Frame::default()
+    });
+    assert_eq!(guests.take_log().lines, ["left 1 False owner 2"]);
+    assert_eq!(guests.stopped(), None);
 }

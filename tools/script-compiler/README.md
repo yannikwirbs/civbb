@@ -37,7 +37,8 @@ culture is the invariant one.
   from public documentation, only what is supported.
 - The imports with their signatures are in `crates/script-host/api.txt`, which the host writes.
 - `crates/script-host/tests/data/spinner.wasm` is `tests/scripts/Spinner.cs` compiled, for the host's own test. When the compiler's output changes, a
-  test here fails: run `dotnet test` once with `CIVBB_BLESS=1`.
+  test here fails: run `dotnet test` once with `CIVBB_BLESS=1`. `guests.wasm` beside it is `guests.cs` there on object 1, players and
+  owners in the real host; nothing compares it, so compile it anew when that interface changes.
 
 ## Tests
 

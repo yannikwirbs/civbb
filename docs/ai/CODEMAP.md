@@ -587,7 +587,7 @@ Internal deps: civbb-core, civbb-format
 - `src/scene.rs`: The objects a module's scripts move: a tree of local transforms, with world values computed as Unity does (ADR 0278).
 - `tests/all.rs`: The script host's tests (ADR 0208), with the helpers they share: modules written as WAT text.
 - `tests/cache.rs`: Compiled modules kept on disk.
-- `tests/compiled.rs`: A module of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`.
+- `tests/compiled.rs`: Modules of our own script compiler in the host: `tools/script-compiler/tests/scripts/Spinner.cs`, and `data/guests.cs` on object 1.
 - `tests/components.rs`: What a module does with components, assets, material values, texts and sounds (ADR 0291).
 - `tests/events.rs`: What a player does to an object reaches the module's `event`.
 - `tests/generate.rs`: Modules that call random imports with random arguments, made from bytes. The test `random` and the fuzz target
