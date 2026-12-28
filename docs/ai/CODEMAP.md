@@ -178,7 +178,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/start/upload.rs`: Putting a package file at the hub from the start screen (ADR 0273): dropped onto the window or named by its path, read and
 - `src/start/work.rs`: What the start screen asks the hub, on a thread of its own as every call blocks, one after the other.
 - `src/start.rs`: The start screen (ADR 0229): signing in at a hub, opening an instance or entering an invite link, and leaving again. [`Start`] is
-- `src/station.rs`: Stations (design doc §7, ADRs 0114, 0271): seats in the world that the player uses, sits in and leaves.
+- `src/station.rs`: Stations (design doc §7, ADRs 0114, 0271, 0307): seats in the world that the player uses, sits in and leaves,
 - `src/talking.rs`: Who is talking, shown in the world (design doc §13, ADR 0172): a disc with a voice's bars above the head of everyone whose
 - `src/touch.rs`: Touch on the player's hands (ADR 0136): a built-in receiver on each humanoid hand of the player's island, and a
 - `src/toys/alone.rs`: The toy box without a node (ADRs 0222, 0225): one player's things, by the rules that a node has for its own, as far as they matter alone.
@@ -240,6 +240,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/start/names.rs`: That the names of the others in an instance come from the hub (#322, ADR 0242).
 - `tests/start/rule.rs`: That the owner and a moderator of an instance do from its pages what the hub lets them (#318, ADR 0243).
 - `tests/start.rs`: The start screen with a real hub and node (#307, ADR 0229): from an invite code and a link into the instance by what a player
+- `tests/stations.rs`: Seats that go with what a world's scripts move, seats switched off, and two on one seat (ADR 0307).
 - `tests/touch.rs`: Touch on the player's hands (ADR 0136): the player's own hand senders pulse nothing; another avatar's sender on the
 - `tests/toys/dress.rs`: Dressing another (ADR 0244), by the menu: one asks, the other allows and withdraws, and only meanwhile does a hat go onto it.
 - `tests/toys/effects.rs`: Items that change the view (ADR 0255): only of who holds or wears them, not what another put on somebody, and every way out ends

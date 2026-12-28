@@ -40,7 +40,7 @@ use crate::settings::{Kept, give_system, notice_system};
 use crate::sounds::{AvatarSounds, sounds_system};
 use crate::spawn::{Start, return_system};
 use crate::start::screen::{Screen, screen_system};
-use crate::station::Station;
+use crate::station::{Station, clash_system, follow_system};
 use crate::touch::touch_system;
 use crate::toys::arm::arms_system;
 use crate::toys::effects::effects_system;
@@ -336,6 +336,8 @@ impl Runtime {
         self.schedule.add_systems(space.in_set(Step::Avatars));
         let place = place_system.after(vr_system).before(player_system);
         self.schedule.add_systems(place.in_set(Step::PosesIn));
+        let clash = clash_system.after(vr_system).before(player_system);
+        self.schedule.add_systems(clash.in_set(Step::PosesIn));
     }
 
     /// Names the other players (ADR 0242, after [`Self::add_network`]): the [`Names`] resource, which asks `ask` for those the
@@ -452,10 +454,12 @@ impl Runtime {
         self.world.insert_resource(Start::of(&world.avatar));
         let island = self.spawn_package(world, u64::MAX, false, Pose::IDENTITY);
         self.world.insert_resource(WorldRules::of(&world.avatar));
-        self.world.spawn_batch(Station::all(&world.avatar));
+        self.world.spawn_batch(Station::with_nodes(&world.avatar));
         if let Some(module) = &world.scripts {
             (self.world).insert_resource(Scripts::new(island, &world.avatar, module));
             self.schedule.add_systems(scripts_system.in_set(Step::Scripts));
+            // Seats go with what they move (ADR 0307).
+            self.schedule.add_systems(follow_system.in_set(Step::CommandApply));
             // What they move collides where it is (ADR 0285), for all that moves the player.
             let system = collision_system.before(return_system);
             self.schedule.add_systems(system.in_set(Step::PosesIn));

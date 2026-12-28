@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use civbb_format::Document;
 use civbb_format::hierarchy::NodeIndex;
+use civbb_format::math::Transform;
 use civbb_format::mesh::MeshIndex;
 
 use super::Island;
@@ -91,6 +92,17 @@ impl Scripted {
 }
 
 impl Island {
+    /// The node's transform and switch as the scripts last left them, or at rest, and its parent. Unlike
+    /// [`Island::world`], of this frame: before the island's step.
+    pub(crate) fn put(&self, node: NodeIndex) -> Option<(Transform, bool, Option<NodeIndex>)> {
+        let (locals, active) = match &self.changed {
+            Some((locals, active)) => (locals, active),
+            None => (&self.model.rest, &self.model.active),
+        };
+        let n = node as usize;
+        Some((*locals.get(n)?, *active.get(n)?, *self.model.parents.get(n)?))
+    }
+
     /// Shows what scripts changed from the next step on; changes of nodes the model does not have are ignored. True if
     /// a mesh is now wanted at two places.
     pub(crate) fn change(&mut self, changes: &[Change]) -> bool {

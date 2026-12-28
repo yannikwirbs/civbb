@@ -18,7 +18,7 @@ use crate::frame::Shows;
 use crate::gamepad::Turning;
 use crate::island::Island;
 use crate::net::remote::RemotePlayer;
-use crate::station::{self, REACH, Station};
+use crate::station::{self, Nodes, REACH, Station};
 
 /// Walking speed forward and back in m/s, the legacy world default (ADR 0106).
 pub const WALK: f32 = 2.0;
@@ -484,7 +484,7 @@ pub(crate) fn player_system(
     mut player: ResMut<Player>,
     mut camera: ResMut<Camera>,
     (world, rules): (Res<WorldMesh>, Res<WorldRules>),
-    stations: Query<&Station>,
+    stations: Query<(&Station, Option<&Nodes>)>,
     mut islands: Query<(&mut Island, &Shows, Option<&RemotePlayer>)>,
 ) {
     let viewpoint = (player.island.and_then(|e| islands.get(e).ok()))
@@ -505,11 +505,13 @@ pub(crate) fn player_system(
         && player.station.is_none()
         && let Some(s) = {
             // Nobody sits down on somebody (ADR 0271).
-            let free = stations.iter().filter(|s| {
+            // Nor in a seat that is switched off (ADR 0307).
+            let on = stations.iter().filter(|(_, nodes)| nodes.is_none_or(Nodes::is_on));
+            let free = on.map(|(s, _)| s).filter(|s| {
                 let mut others = islands.iter().filter(|(.., remote)| remote.is_some());
                 !others.any(|(island, ..)| island.in_station() && s.taken_by(island.origin.pos))
             });
-            station::nearest(free, player.pos, REACH * player.scale)
+            station::nearest(free, player.pos, REACH * player.scale.max(1.0))
         }
     {
         player.sit(s);
@@ -542,13 +544,20 @@ pub(crate) fn player_system(
     if let Some(e) = entry(&island) {
         island.set_param(e, FloorPose::value(player.floor_pose));
     }
+    place(&player, &mut island, Some(&mut camera), viewpoint);
+}
+
+/// Puts the player's `island` where the player is and, outside orbit mode, the camera at its `viewpoint`.
+pub(crate) fn place(player: &Player, island: &mut Island, camera: Option<&mut Camera>, viewpoint: Vec3) {
     island.origin.pos = player.pos;
     island.origin.rot = player.rotation();
     island.origin.scale = player.scale;
     island.hide_head = player.view == View::First;
     island.targets.look = player.pitch;
     let eye = island.origin.point(viewpoint);
-    if let Some((eye, target)) = player.camera(eye, viewpoint[1] * island.origin.scale) {
+    if let Some(camera) = camera
+        && let Some((eye, target)) = player.camera(eye, viewpoint[1] * island.origin.scale)
+    {
         (camera.eye, camera.target) = (eye, target);
     }
 }

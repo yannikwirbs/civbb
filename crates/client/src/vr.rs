@@ -348,6 +348,11 @@ pub(crate) fn stage_system(
     mut camera: ResMut<Camera>,
 ) {
     let shows = player.island.and_then(|e| shows.get(e).ok());
+    set_stage(&mut camera, &player, &vr, &trackers, shows);
+}
+
+/// Sets [`Camera::stage`] for `player`, whose island `shows` this.
+pub(crate) fn set_stage(camera: &mut Camera, player: &Player, vr: &Vr, trackers: &Trackers, shows: Option<&Shows>) {
     let ratio = shows.map_or(1.0, |s| trackers.ratio(&s.0.avatar));
-    camera.stage = Some(stage(&player, &vr.play, ratio));
+    camera.stage = Some(stage(player, &vr.play, ratio));
 }

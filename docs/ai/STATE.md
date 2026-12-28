@@ -676,10 +676,14 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`WorldRules::eye_heights`) hold the scale, also unchosen; `eye_height` keeps the choice. `station.rs`: `Station`
   component (seat = point on the surface, yaw, exit, `seated`), `Station::all` from the world's document, `nearest`;
   seated, the origin is `Station::origin` each frame: hips (`anim::defaults::sitting`) `PAD` above the seat. A seat
-  with a remote island `in_station` within 0.3 m on the ground is taken; E (`Input::interact`) sits within 1.5 m (scaled), jump or E leaves to the exit;
-  seated the body neither moves nor turns, the view pitches. Test world bench (`civbb_corpus::world::{SEAT, EXIT}`,
-  0.45 m, behind the player) is in that world's document. Not built: station animations, stations that hold the
-  player or move with nodes. Floor poses (ADR 0119): `Player::floor_pose`
+  with a remote island `in_station` within 0.3 m on the ground is taken; E (`Input::interact`) sits within 1.5 m
+  (grows with the scale, never less), jump or E leaves to the exit; seated the body neither moves nor turns, the view
+  pitches. Seats go with what scripts move (ADR 0307): a world's stations have `Nodes`; `follow_system`
+  (`CommandApply`, with scripts) puts seat and exit where the nodes are drawn and takes the sitter, camera and play
+  space along (turn about +Y only); a seat switched off is not sat in and lets its sitter go at the exit.
+  `clash_system`: of two who sit down in one seat within 2 s the higher player number gets up. Test world bench
+  (`civbb_corpus::world::{SEAT, EXIT}`, 0.45 m, behind the player) is in that world's document. Not built: others
+  shown on a moving seat (they trail it), scripts and stations, station animations. Floor poses (ADR 0119): `Player::floor_pose`
   (`FloorPose` Sitting/Lying), X or D-pad down cycles it (`Input::pose`), only when the island's document has
   `defaults::POSE`; posed the body neither walks, turns nor jumps, moving or jumping ends it; the player system
   writes `FloorPose::value` into that entry. Flight (ADR 0119): `Player::flying`, F or D-pad up toggles it
