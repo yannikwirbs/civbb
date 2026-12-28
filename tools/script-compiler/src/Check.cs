@@ -1,0 +1,242 @@
+// Finds every construct of the scripts that the compiler does not handle, before anything is emitted.
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace Civbb.ScriptCompiler;
+
+sealed class Check
+{
+    // Unity and Udon events that would silently not happen.
+    static readonly HashSet<string> Events = new(StringComparer.Ordinal)
+    {
+        "Awake", "OnEnable", "OnDisable", "OnDestroy", "LateUpdate", "FixedUpdate", "PostLateUpdate", "Interact", "OnPickup",
+        "OnDrop", "OnPickupUseDown", "OnPickupUseUp", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnCollisionEnter",
+        "OnCollisionStay", "OnCollisionExit", "OnDeserialization", "OnPreSerialization", "OnAnimatorMove", "OnAudioFilterRead",
+    };
+
+    readonly Compiler c;
+    readonly Errors errors;
+
+    public Check(Compiler c, Errors errors) { this.c = c; this.errors = errors; }
+
+    void No(SyntaxNode at, string what) => errors.Add(at.GetLocation(), "not supported: " + what);
+
+    public void Run()
+    {
+        foreach (var tree in c.Trees(Layer.Script))
+        {
+            var root = tree.GetRoot();
+            var model = c.Model(root);
+            foreach (var n in root.DescendantNodes())
+            {
+                Syntax(n, model);
+                // the roots of executable code: their operations hold everything under them
+                if (n is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax
+                    || n is EqualsValueClauseSyntax && n.Parent is VariableDeclaratorSyntax { Parent.Parent: FieldDeclarationSyntax })
+                {
+                    var op = model.GetOperation(n);
+                    if (op != null) Operations(op);
+                }
+            }
+        }
+    }
+
+    void Syntax(SyntaxNode n, SemanticModel model)
+    {
+        var what = n.Kind() switch
+        {
+            SyntaxKind.SwitchStatement or SyntaxKind.SwitchExpression => "switch",
+            SyntaxKind.ForEachStatement or SyntaxKind.ForEachVariableStatement => "foreach",
+            SyntaxKind.GotoStatement or SyntaxKind.GotoCaseStatement or SyntaxKind.GotoDefaultStatement => "goto",
+            SyntaxKind.LabeledStatement => "label",
+            SyntaxKind.TryStatement => "try",
+            SyntaxKind.ThrowStatement or SyntaxKind.ThrowExpression => "throw",
+            SyntaxKind.SimpleLambdaExpression or SyntaxKind.ParenthesizedLambdaExpression or SyntaxKind.AnonymousMethodExpression => "lambda",
+            SyntaxKind.LocalFunctionStatement => "local function",
+            SyntaxKind.InterpolatedStringExpression => "string interpolation",
+            SyntaxKind.ConditionalAccessExpression => "?.",
+            SyntaxKind.CoalesceExpression => "??",
+            SyntaxKind.CoalesceAssignmentExpression => "??=",
+            SyntaxKind.IsExpression or SyntaxKind.IsPatternExpression => "is",
+            SyntaxKind.AsExpression => "as",
+            SyntaxKind.NullableType => "nullable",
+            SyntaxKind.TupleExpression or SyntaxKind.TupleType => "tuple",
+            SyntaxKind.YieldReturnStatement or SyntaxKind.YieldBreakStatement => "yield",
+            SyntaxKind.AwaitExpression => "await",
+            SyntaxKind.LockStatement => "lock",
+            SyntaxKind.UsingStatement => "using statement",
+            SyntaxKind.CheckedStatement or SyntaxKind.CheckedExpression => "checked",
+            SyntaxKind.UnsafeStatement or SyntaxKind.FixedStatement or SyntaxKind.PointerType => "unsafe code",
+            SyntaxKind.StackAllocArrayCreationExpression => "stackalloc",
+            SyntaxKind.QueryExpression => "query expression",
+            SyntaxKind.RangeExpression or SyntaxKind.IndexExpression => "index or range",
+            SyntaxKind.AnonymousObjectCreationExpression => "anonymous object",
+            SyntaxKind.TypeOfExpression => "typeof",
+            SyntaxKind.InterfaceDeclaration => "interface",
+            SyntaxKind.RecordDeclaration => "record",
+            SyntaxKind.PropertyDeclaration => "property",
+            SyntaxKind.IndexerDeclaration => "indexer",
+            SyntaxKind.EventDeclaration or SyntaxKind.EventFieldDeclaration => "event",
+            SyntaxKind.DelegateDeclaration => "delegate",
+            SyntaxKind.DestructorDeclaration => "destructor",
+            SyntaxKind.BaseConstructorInitializer or SyntaxKind.ThisConstructorInitializer => "constructor chaining",
+            SyntaxKind.TypeParameterList => "generics",
+            _ => null
+        };
+        if (what != null) { No(n, what); return; }
+        switch (n)
+        {
+            case RefTypeSyntax r:
+                No(n, r.Parent is MethodDeclarationSyntax ? "ref return" : "ref local");
+                break;
+            case ArrayRankSpecifierSyntax { Rank: > 1 }: No(n, "multi-dimensional array"); break;
+            case ClassDeclarationSyntax k: Class(k, (INamedTypeSymbol)model.GetDeclaredSymbol(k)); break;
+            case FieldDeclarationSyntax d:
+                if (d.Modifiers.Any(SyntaxKind.StaticKeyword)) No(d, "static field");
+                TypeAt(d.Declaration.Type, model);
+                break;
+            case VariableDeclarationSyntax v when v.Parent is not BaseFieldDeclarationSyntax: TypeAt(v.Type, model); break;
+            case ParameterSyntax { Type: { } t }: TypeAt(t, model); break;
+            case MethodDeclarationSyntax m:
+                TypeAt(m.ReturnType, model);
+                if (m.Parent is ClassDeclarationSyntax && Events.Contains(m.Identifier.Text)) No(m, "event " + m.Identifier.Text);
+                break;
+            case ConstructorDeclarationSyntax k when k.Modifiers.Any(SyntaxKind.StaticKeyword): No(k, "static constructor"); break;
+        }
+    }
+
+    void Class(ClassDeclarationSyntax n, INamedTypeSymbol t)
+    {
+        if (t.BaseType?.ToDisplayString() == "UdonSharp.UdonSharpBehaviour" && t.Interfaces.Length == 0) return;
+        bool behaviour = false;
+        for (var b = t.BaseType; b != null; b = b.BaseType) behaviour |= b.Name == "UdonSharpBehaviour";
+        No(n, behaviour || t.Interfaces.Length > 0 ? "inheritance" : "class that is not a script");
+    }
+
+    void TypeAt(TypeSyntax at, SemanticModel model)
+    {
+        if (at is RefTypeSyntax r) at = r.Type;
+        var t = model.GetTypeInfo(at).Type;
+        if (t == null || t.TypeKind == TypeKind.Error || at is NullableTypeSyntax or TupleTypeSyntax) return;
+        var bad = Bad(t);
+        if (bad != null) No(at, bad);
+    }
+
+    // Why values of type t cannot be, or null.
+    string Bad(ITypeSymbol t)
+    {
+        if (t is IArrayTypeSymbol a) return Bad(a.ElementType);
+        switch (t.SpecialType)
+        {
+            case SpecialType.System_Double: return "double";
+            case SpecialType.System_Decimal: return "decimal";
+            case SpecialType.System_Void or SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Char
+                or SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
+                or SpecialType.System_Single: return null;
+        }
+        if (t.TypeKind == TypeKind.Enum || c.LayerOf(t) is Layer.Script or Layer.Pure or Layer.Extern) return null;
+        return "type " + t.ToDisplayString();
+    }
+
+    void Operations(IOperation root)
+    {
+        foreach (var op in root.DescendantsAndSelf())
+        {
+            var at = op.Syntax;
+            // a double or decimal inside another is one error
+            if (op.Type?.SpecialType is SpecialType.System_Double or SpecialType.System_Decimal
+                && op.Parent?.Type?.SpecialType != op.Type.SpecialType)
+                No(at, op.Type.SpecialType == SpecialType.System_Double ? "double" : "decimal");
+            switch (op)
+            {
+                case IConversionOperation v: Conversion(v); break;
+                case IBinaryOperation b:
+                    if (b.IsLifted) No(at, "nullable");
+                    else if (b.Type?.SpecialType == SpecialType.System_String) { Text(b.LeftOperand); Text(b.RightOperand); }
+                    break;
+                case ICompoundAssignmentOperation a when a.Type?.SpecialType == SpecialType.System_String: Text(a.Value); break;
+                case IInvocationOperation i: Invocation(i); break;
+                case IPropertyReferenceOperation p when c.LayerOf(p.Property) == null:
+                    var type = p.Property.ContainingType.SpecialType;
+                    if (!(type == SpecialType.System_Array && p.Property.Name == "Length"
+                        || type == SpecialType.System_String && (p.Property.Name == "Length" || p.Property.IsIndexer)))
+                        No(at, p.Property.ContainingType.ToDisplayString() + "." + p.Property.Name);
+                    break;
+                case IFieldReferenceOperation r when c.LayerOf(r.Field) == null && !r.Field.IsConst:
+                    if (!(r.Field.ContainingType.SpecialType == SpecialType.System_String && r.Field.Name == "Empty"))
+                        No(at, r.Field.ContainingType.ToDisplayString() + "." + r.Field.Name);
+                    break;
+                case IObjectCreationOperation n:
+                    if (n.Initializer != null) No(at, "object initializer");
+                    else if (c.IsScript(n.Type)) No(at, "new of a script class");
+                    else if (c.LayerOf(n.Type) == null) No(at, "new " + n.Type.ToDisplayString());
+                    break;
+                case IMethodReferenceOperation or IDelegateCreationOperation: No(at, "delegate"); break;
+            }
+        }
+    }
+
+    void Conversion(IConversionOperation v)
+    {
+        var from = v.Operand.Type;
+        var conv = v.GetConversion();
+        if (v.IsTryCast) return; // `as`, found by its syntax
+        if (conv.IsNullable) { No(v.Syntax, "nullable"); return; }
+        if (conv.IsUnboxing) { No(v.Syntax, "unboxing"); return; }
+        // what a concatenation boxes is looked at there
+        bool concat = v.Parent is IBinaryOperation { Type.SpecialType: SpecialType.System_String }
+            && v.Type.SpecialType == SpecialType.System_Object;
+        if (concat) return;
+        if (conv.IsBoxing) { No(v.Syntax, "boxing"); return; }
+        if (from == null || !c.IsScript(from) || c.IsScript(v.Type)) return;
+        // a script is an UnityEngine.Object only to be compared, and a Component to reach its members
+        bool compared = v.Parent is IBinaryOperation { OperatorMethod.ContainingType.Name: "Object" }
+            || v.Parent is IConversionOperation { Type.SpecialType: SpecialType.System_Boolean };
+        bool receiver = v.Parent is IInvocationOperation i && i.Instance == v || v.Parent is IPropertyReferenceOperation p && p.Instance == v;
+        if (!(compared && v.Type.Name == "Object" || receiver || v.OperatorMethod != null))
+            No(v.Syntax, "a script as " + v.Type.ToDisplayString());
+    }
+
+    void Text(IOperation op)
+    {
+        while (op is IConversionOperation v && v.OperatorMethod == null && v.Type.SpecialType == SpecialType.System_Object) op = v.Operand;
+        if (op.Type == null) return;
+        if (op.Type.TypeKind == TypeKind.Enum) { No(op.Syntax, "enum to text"); return; }
+        switch (op.Type.SpecialType)
+        {
+            case SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean or SpecialType.System_SByte
+                or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
+                or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64: break;
+            case SpecialType.System_Single or SpecialType.System_Double: No(op.Syntax, "float to text"); break;
+            default: No(op.Syntax, "boxing"); break;
+        }
+    }
+
+    void Invocation(IInvocationOperation i)
+    {
+        var s = i.TargetMethod;
+        for (int k = 0; k < i.Arguments.Length; k++)
+            if (i.Arguments[k].Parameter.Ordinal != k) { No(i.Syntax, "named arguments out of order"); break; }
+        if (s.Name == "GetComponent" && s.IsGenericMethod && c.LayerOf(s) == Layer.Extern)
+        {
+            if (!c.IsScript(s.TypeArguments[0])) No(i.Syntax, "GetComponent of an engine type");
+            return;
+        }
+        if (c.LayerOf(s) != null) return;
+        if (i.Arguments.Any(a => a.Parameter.RefKind is RefKind.Ref or RefKind.Out)) { No(i.Syntax, "ref or out to the host"); return; }
+        var type = s.ContainingType.SpecialType;
+        if (s.Name == "ToString" && s.Parameters.Length == 0 && i.Instance?.Type is { } t)
+        {
+            if (t.SpecialType is SpecialType.System_Single or SpecialType.System_Double) No(i.Syntax, "float to text");
+            else if (t.TypeKind == TypeKind.Enum) No(i.Syntax, "enum to text");
+            else if (t.SpecialType is SpecialType.None or SpecialType.System_Object) No(i.Syntax, "ToString of " + t.ToDisplayString());
+            return;
+        }
+        if (type == SpecialType.System_String && s.Name == "Format") { No(i.Syntax, "string.Format"); return; }
+        if (s.ContainingType.ToDisplayString() == "System.Math") return; // double, found above
+        No(i.Syntax, s.ContainingType.ToDisplayString() + "." + s.Name);
+    }
+}

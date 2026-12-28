@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "tools/*"]
-# Not crates: Unity projects (ADR 0013), the files of the node's image (ADR 0277).
-exclude = ["tools/docker", "tools/unity-truth", "tools/unity-exporter", "tools/__pycache__"]
+# Not crates: Unity projects (ADR 0013), the files of the node's image (ADR 0277), a .NET program (ADR 0279).
+exclude = ["tools/docker", "tools/script-compiler", "tools/unity-truth", "tools/unity-exporter", "tools/__pycache__"]
 
 [workspace.package]
 version = "0.0.0"

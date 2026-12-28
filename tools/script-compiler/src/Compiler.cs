@@ -1,0 +1,267 @@
+// The whole compilation: binds the scripts against the library, numbers functions and writes the module.
+using System.Text.Json;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Civbb.ScriptCompiler;
+
+sealed class CompileError : Exception
+{
+    public CompileError(string message) : base(message) { }
+}
+
+// Wasm is null when there are errors. Exports: the pure library's functions, when they were asked for.
+public sealed record Output(byte[] Wasm, IReadOnlyList<string> Errors, IReadOnlyList<string> Pure);
+
+enum Layer { Script, Pure, Runtime, Extern }
+
+sealed class Method
+{
+    public IMethodSymbol Symbol;
+    public Func Func;
+    public bool ThisByRef; // a struct method that writes its own fields
+    public readonly List<IParameterSymbol> CopyOut = new();
+}
+
+public sealed partial class Compiler
+{
+    static readonly string[] Symbols = { "COMPILER_UDONSHARP", "UDONSHARP", "VRC_SDK_VRCSDK3", "UNITY_2019_4_OR_NEWER",
+        "UNITY_2022_3_OR_NEWER", "UNITY_STANDALONE_WIN" };
+
+    CSharpCompilation comp;
+    readonly Dictionary<SyntaxTree, Layer> layers = new();
+    readonly Dictionary<IMethodSymbol, Method> methods = new(SymbolEqualityComparer.Default);
+    readonly Dictionary<IFieldSymbol, int> offsets = new(SymbolEqualityComparer.Default);
+    readonly Queue<Method> todo = new();
+    readonly List<Func> funcs = new();
+    readonly Dictionary<string, Func> imports = new(StringComparer.Ordinal);
+    readonly List<(string name, Func f)> exports = new();
+    internal readonly Types Types = new();
+    internal Memory Memory;
+    internal List<Instance> World;
+    internal string WorldPath;
+
+    // The library's pure part as source, for whoever wants to compile the same with .NET.
+    public static IEnumerable<(string Path, string Text)> Library()
+    {
+        var a = typeof(Compiler).Assembly;
+        foreach (var name in a.GetManifestResourceNames().OrderBy(x => x, StringComparer.Ordinal))
+        {
+            if (!name.StartsWith("library/", StringComparison.Ordinal)) continue;
+            using var r = new StreamReader(a.GetManifestResourceStream(name));
+            yield return (name, r.ReadToEnd());
+        }
+    }
+
+    public static Output Compile(IEnumerable<(string Path, string Text)> scripts, string worldPath, string worldJson, bool exportPure = false)
+    {
+        var c = new Compiler();
+        c.Load(scripts);
+        var errors = new Errors();
+        foreach (var d in c.comp.GetDiagnostics())
+            if (d.Severity == DiagnosticSeverity.Error) errors.Add(d.Location, d.Id + ": " + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        new Check(c, errors).Run();
+        if (errors.Count > 0) return new Output(null, errors.Sorted(), Array.Empty<string>());
+        try
+        {
+            var pure = c.Emit(worldPath, worldJson, exportPure, errors);
+            if (errors.Count > 0) return new Output(null, errors.Sorted(), Array.Empty<string>());
+            foreach (var f in c.funcs.Where(f => !f.Imported)) Optimize.Run(f);
+            return new Output(Wasm.Write(c.funcs, c.exports, c.Memory.Finish()), Array.Empty<string>(), pure);
+        }
+        catch (CompileError e) { return new Output(null, new[] { e.Message }, Array.Empty<string>()); }
+    }
+
+    void Load(IEnumerable<(string Path, string Text)> scripts)
+    {
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp9, preprocessorSymbols: Symbols);
+        var trees = new List<SyntaxTree>();
+        void Add(string path, string text, Layer layer)
+        {
+            var t = CSharpSyntaxTree.ParseText(SourceText.From(text, System.Text.Encoding.UTF8), parse, path);
+            trees.Add(t);
+            layers[t] = layer;
+        }
+        // by path, so that the order the files were given in changes nothing
+        foreach (var (path, text) in scripts.OrderBy(s => s.Path.Replace('\\', '/'), StringComparer.Ordinal)) Add(path, text, Layer.Script);
+        foreach (var (path, text) in Library())
+            Add(path, text, path.StartsWith("library/pure/") ? Layer.Pure : path.StartsWith("library/runtime/") ? Layer.Runtime : Layer.Extern);
+        // .NET's own assemblies, for binding only: what a script may use of them is what the compiler knows.
+        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator)
+            .Where(p => Path.GetFileName(p).StartsWith("System.") || Path.GetFileName(p) is "mscorlib.dll" or "netstandard.dll")
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .Select(p => MetadataReference.CreateFromFile(p));
+        comp = CSharpCompilation.Create("world", trees, refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    internal Layer? LayerOf(ISymbol s) =>
+        s.DeclaringSyntaxReferences.Length > 0 ? layers[s.DeclaringSyntaxReferences[0].SyntaxTree] : null;
+
+    internal bool IsScript(ITypeSymbol t) => t is { TypeKind: TypeKind.Class } && LayerOf(t) == Layer.Script;
+
+    // Whether this is a function of the module: one of a script or of the library, with a body.
+    internal bool IsCompiled(IMethodSymbol m) => m != null && LayerOf(m.ContainingType) != null && LayerOf(m) != null
+        && m.MethodKind != MethodKind.BuiltinOperator && !(m.MethodKind == MethodKind.Constructor && m.IsImplicitlyDeclared);
+
+    internal IEnumerable<SyntaxTree> Trees(Layer layer) => comp.SyntaxTrees.Where(t => layers[t] == layer);
+    internal SemanticModel Model(SyntaxNode n) => comp.GetSemanticModel(n.SyntaxTree);
+    internal ITypeSymbol Special(SpecialType t) => comp.GetSpecialType(t);
+
+    internal IEnumerable<INamedTypeSymbol> Declared(Layer layer) => Trees(layer)
+        .SelectMany(t => t.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>()
+            .Select(n => (INamedTypeSymbol)comp.GetSemanticModel(t).GetDeclaredSymbol(n)))
+        .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+
+    internal static bool IsMessage(IMethodSymbol m, string name) =>
+        m.Name == name && m.MethodKind == MethodKind.Ordinary && !m.IsStatic && m.ReturnsVoid && m.Parameters.Length == 0;
+
+    internal Func NewFunc(string name, byte[] p, byte[] r)
+    {
+        var f = new Func { Name = name, Params = p, Results = r };
+        funcs.Add(f);
+        return f;
+    }
+
+    internal Method Use(IMethodSymbol m)
+    {
+        m = m.OriginalDefinition;
+        if (methods.TryGetValue(m, out var x)) return x;
+        x = new Method { Symbol = m };
+        var p = new List<byte>();
+        var r = new List<byte>();
+        bool ctor = m.MethodKind == MethodKind.Constructor;
+        if (!m.IsStatic && !ctor) p.AddRange(Types.Vals(m.ContainingType));
+        foreach (var a in m.Parameters)
+        {
+            p.AddRange(Types.Vals(a.Type));
+            if (a.RefKind is RefKind.Ref or RefKind.Out) x.CopyOut.Add(a);
+        }
+        r.AddRange(Types.Vals(ctor ? m.ContainingType : m.ReturnType));
+        if (!m.IsStatic && !ctor && Types.IsStruct(m.ContainingType) && Body.WritesThis(this, m))
+        {
+            x.ThisByRef = true;
+            r.AddRange(Types.Vals(m.ContainingType));
+        }
+        foreach (var a in x.CopyOut) r.AddRange(Types.Vals(a.Type));
+        x.Func = NewFunc(m.ToDisplayString(), p.ToArray(), r.ToArray());
+        methods[m] = x;
+        todo.Enqueue(x);
+        return x;
+    }
+
+    // A function of the runtime layer.
+    internal Func Runtime(string type, string name) => Use(comp.GetTypeByMetadataName("Civbb.Runtime." + type)
+        .GetMembers(name).OfType<IMethodSymbol>().Single()).Func;
+
+    // A method of UnityEngine.Host: text goes as address and length, everything else as its leaves.
+    internal Func Import(IMethodSymbol m)
+    {
+        var name = (string)m.GetAttributes().Single(a => a.AttributeClass.Name == "ImportAttribute").ConstructorArguments[0].Value;
+        if (imports.TryGetValue(name, out var f)) return f;
+        var p = new List<byte>();
+        foreach (var a in m.Parameters)
+            p.AddRange(a.Type.SpecialType == SpecialType.System_String ? new[] { V.I32, V.I32 } : Types.Vals(a.Type));
+        f = NewFunc(name, p.ToArray(), Types.Vals(m.ReturnType));
+        f.Imported = true;
+        return imports[name] = f;
+    }
+
+    internal Func HostImport(string name) => Import(comp.GetTypeByMetadataName("UnityEngine.Host").GetMembers(name).OfType<IMethodSymbol>().Single());
+
+    internal int FieldOffset(IFieldSymbol f) => offsets[f.OriginalDefinition];
+
+    // A script object: entry, the GameObject's number, then the fields.
+    internal (int type, int size) Object(INamedTypeSymbol t)
+    {
+        int size = 8;
+        var refs = new List<int>();
+        foreach (var f in Types.Fields(t))
+        {
+            offsets[f] = size;
+            refs.AddRange(Types.Refs(f.Type).Select(o => size + o));
+            size += Types.Size(f.Type);
+        }
+        size = (size + 3) & ~3;
+        return (Memory.TypeEntry(0, size, refs), size);
+    }
+
+    internal int ArrayType(ITypeSymbol element) => Memory.TypeEntry(Types.Size(element), 0, Types.Refs(element).ToList());
+
+    void Guard(Errors errors, Action a)
+    {
+        try { a(); }
+        catch (CompileError e) { errors.Add(e.Message); }
+    }
+
+    List<string> Emit(string worldPath, string worldJson, bool exportPure, Errors errors)
+    {
+        var scripts = Declared(Layer.Script).Where(t => t.TypeKind == TypeKind.Class).ToList();
+        WorldPath = worldPath;
+        World = ScriptCompiler.World.Read(worldPath, worldJson, scripts);
+        Memory = new Memory(World.Count);
+        var layouts = scripts.ToDictionary(t => t, t => Object(t), (IEqualityComparer<INamedTypeSymbol>)SymbolEqualityComparer.Default);
+
+        // every function of every script, used or not, so that all of them are checked
+        foreach (var t in scripts)
+            foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => !m.IsImplicitlyDeclared && m.MethodKind == MethodKind.Ordinary))
+                Use(m);
+
+        var start = NewFunc("start", Array.Empty<byte>(), Array.Empty<byte>());
+        var update = NewFunc("update", Array.Empty<byte>(), Array.Empty<byte>());
+        exports.Add(("start", start));
+        exports.Add(("update", update));
+        Guard(errors, () => new Body(this, new Method { Func = start }).Start(layouts));
+        Guard(errors, () => new Body(this, new Method { Func = update }).Update());
+
+        var pure = new List<string>();
+        if (exportPure)
+            foreach (var t in Declared(Layer.Pure))
+                foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => IsCompiled(m) && !m.IsImplicitlyDeclared))
+                {
+                    var name = ExportName(m);
+                    exports.Add((name, Use(m).Func));
+                    pure.Add(name);
+                }
+
+        while (todo.Count > 0)
+        {
+            var m = todo.Dequeue();
+            Guard(errors, () => new Body(this, m).Emit());
+        }
+        return pure;
+    }
+
+    // Namespace.Type.Method(Namespace.Type,...) as reflection names them.
+    static string ExportName(IMethodSymbol m)
+    {
+        static string Name(ITypeSymbol t) => t.ContainingNamespace.ToDisplayString() + "." + t.MetadataName;
+        return Name(m.ContainingType) + "." + m.MetadataName + "("
+            + string.Join(",", m.Parameters.Select(p => Name(p.Type) + (p.RefKind == RefKind.None ? "" : "&"))) + ")";
+    }
+}
+
+// Every error once, as `file(line,col): error: what`.
+sealed class Errors
+{
+    readonly Dictionary<string, (string file, int line, int col)> all = new(StringComparer.Ordinal);
+    public int Count => all.Count;
+
+    public static string At(Location at, string what)
+    {
+        var s = at.GetLineSpan();
+        return $"{s.Path}({s.StartLinePosition.Line + 1},{s.StartLinePosition.Character + 1}): error: {what}";
+    }
+
+    public void Add(Location at, string what)
+    {
+        var s = at.GetLineSpan();
+        all[At(at, what)] = (s.Path ?? "", s.StartLinePosition.Line, s.StartLinePosition.Character);
+    }
+
+    public void Add(string formatted) => all[formatted] = ("", 0, 0);
+
+    public List<string> Sorted() => all.OrderBy(e => e.Value.file, StringComparer.Ordinal).ThenBy(e => e.Value.line)
+        .ThenBy(e => e.Value.col).ThenBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key).ToList();
+}

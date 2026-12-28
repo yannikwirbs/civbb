@@ -1,0 +1,231 @@
+// Invocations, properties and constructors: our own functions, instructions and imports.
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace Civbb.ScriptCompiler;
+
+sealed partial class Body
+{
+    // The arguments of an operator are on the stack.
+    void CallStatic(IOperation at, IMethodSymbol s)
+    {
+        if (!c.IsCompiled(s)) throw Fail(at, "operator " + s.ToDisplayString());
+        var x = c.Use(s);
+        if (x.CopyOut.Count > 0) throw Fail(at, "ref operator");
+        f.Call(x.Func);
+    }
+
+    static void InOrder(IInvocationOperation i)
+    {
+        for (int k = 0; k < i.Arguments.Length; k++)
+            if (i.Arguments[k].Parameter.Ordinal != k) throw Fail(i, "named arguments out of order");
+    }
+
+    void Invoke(IInvocationOperation i)
+    {
+        var s = i.TargetMethod;
+        var owner = s.ContainingType;
+        var name = owner.ToDisplayString();
+        InOrder(i);
+        if (name == "Civbb.Runtime.Intrinsics") { Intrinsic(i); return; }
+        if (name == "UnityEngine.Host") { HostCall(i); return; }
+        if (name is "UnityEngine.Component" or "UnityEngine.GameObject" && s.Name == "GetComponent") { GetComponent(i); return; }
+        if (c.IsCompiled(s)) { Own(i); return; }
+        if (name == "System.Math") { MathCall(i); return; }
+        if (s.Name == "ToString" && s.Parameters.Length == 0 && i.Instance != null)
+        {
+            var t = i.Instance.Type;
+            if (t.SpecialType == SpecialType.System_String) { f.Get(Address(i.Instance)); return; }
+            Expr(i.Instance);
+            ToText(i, t);
+            return;
+        }
+        throw Fail(i, name + "." + s.Name);
+    }
+
+    void Intrinsic(IInvocationOperation i)
+    {
+        foreach (var a in i.Arguments) Expr(a.Value);
+        switch (i.TargetMethod.Name)
+        {
+            case "Load": f.Load32(); break;
+            case "Load16": f.Load(0x2F, 0); break;
+            case "Store": f.Store32(); break;
+            case "Store16": f.Load(0x3B, 0); break;
+            case "Copy": f.Op(0xFC, 10); break;
+            case "Fill": f.Op(0xFC, 11); break;
+            case "MemorySize": f.Op(0x3F); break;
+            case "Grow": f.Op(0x40); break;
+            case "Trap": f.Op(0x00); break;
+            case "Address" or "String": break; // a string is its address
+            default: throw Fail(i, "intrinsic");
+        }
+    }
+
+    void HostCall(IInvocationOperation i)
+    {
+        foreach (var a in i.Arguments)
+        {
+            Expr(a.Value);
+            if (a.Parameter.Type.SpecialType != SpecialType.System_String) continue;
+            // address of the units and their number; of null both come from the zeros at address 0
+            int t = f.Local(V.I32);
+            f.Tee(t); f.I32(8); f.Op(0x6A); f.Get(t); f.Load32(4);
+        }
+        f.Call(c.Import(i.TargetMethod));
+    }
+
+    void MathCall(IInvocationOperation i)
+    {
+        var s = i.TargetMethod;
+        var p = s.Parameters.Length > 0 ? s.Parameters[0].Type.SpecialType : SpecialType.None;
+        byte op = (s.Name, p) switch
+        {
+            ("Abs", SpecialType.System_Single) => 0x8B,
+            ("Abs", SpecialType.System_Double) => 0x99,
+            ("Ceiling", SpecialType.System_Double) => 0x9B,
+            ("Floor", SpecialType.System_Double) => 0x9C,
+            ("Truncate", SpecialType.System_Double) => 0x9D,
+            ("Round", SpecialType.System_Double) when s.Parameters.Length == 1 => 0x9E,
+            ("Sqrt", SpecialType.System_Double) => 0x9F,
+            _ => 0
+        };
+        var import = s.Name switch
+        {
+            "Sin" or "Cos" or "Tan" or "Asin" or "Acos" or "Atan" or "Atan2" or "Exp" or "Log10" or "Pow" => s.Name,
+            "Log" when s.Parameters.Length == 1 => "Log_",
+            _ => null
+        };
+        if (op == 0 && import == null) throw Fail(i, "Math." + s.Name);
+        foreach (var a in i.Arguments) Expr(a.Value);
+        if (op != 0) f.Op(op);
+        else f.Call(c.HostImport(import));
+    }
+
+    // The script of type T on the same object, or null: a search of the instances, which are all known.
+    void GetComponent(IInvocationOperation i)
+    {
+        var t = i.TargetMethod.TypeArguments[0];
+        if (!c.IsScript(t)) throw Fail(i, "GetComponent of an engine type");
+        int of = Handle(i.Instance);
+        int found = f.Local(V.I32);
+        f.I32(0); f.Set(found);
+        for (int k = world.Count - 1; k >= 0; k--)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(world[k].Class, t) || world[k].Object == 0) continue;
+            f.Get(of); f.I32(world[k].Object); f.Op(0x46);
+            Open(0x04);
+            Instance(k); f.Set(found);
+            End();
+        }
+        f.Get(found);
+    }
+
+    // The object's number, checked, in a local: a script stands for its GameObject.
+    int Handle(IOperation instance)
+    {
+        var bare = Bare(instance);
+        if (!c.IsScript(bare.Type)) return Address(bare);
+        int a = Address(bare), h = f.Local(V.I32);
+        f.Get(a); f.Load32(4); f.Set(h);
+        return h;
+    }
+
+    // A call of a function we compile: script methods and the library.
+    void Own(IInvocationOperation i)
+    {
+        var x = c.Use(i.TargetMethod);
+        var owner = i.TargetMethod.ContainingType;
+        Place receiver = null;
+        if (i.Instance != null)
+        {
+            if (!Types.IsStruct(owner)) f.Get(Address(i.Instance));
+            else if (x.ThisByRef && i.Instance is not IFieldReferenceOperation { Field.IsReadOnly: true }
+                && (receiver = TryPlace(i.Instance)) != null) receiver.Load();
+            else Expr(i.Instance);
+        }
+        var back = new List<(IParameterSymbol p, Place place)>();
+        foreach (var a in i.Arguments)
+        {
+            if (a.Parameter.RefKind is RefKind.Ref or RefKind.Out)
+            {
+                if (a.Value is IDiscardOperation) back.Add((a.Parameter, null));
+                else if (a.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation l })
+                    back.Add((a.Parameter, new LocalPlace(this, l.Type, vars[l.Local] = Temps(c.Types.Vals(l.Type)))));
+                else
+                {
+                    var place = PlaceOf(a.Value);
+                    back.Add((a.Parameter, place));
+                    if (a.Parameter.RefKind == RefKind.Out) Zeros(a.Parameter.Type); else place.Load();
+                    continue;
+                }
+                Zeros(a.Parameter.Type);
+            }
+            else Expr(a.Value);
+        }
+        f.Call(x.Func);
+        // results: the value, then `this`, then the ref and out parameters
+        var stored = new List<(Place, int[])>();
+        for (int k = back.Count - 1; k >= 0; k--) stored.Add((back[k].place, Stash(back[k].p.Type)));
+        if (x.ThisByRef) stored.Add((receiver, Stash(owner)));
+        foreach (var (place, temps) in stored)
+        {
+            if (place == null) continue;
+            place.BeginStore();
+            Gets(temps);
+            place.EndStore();
+        }
+    }
+
+    void PropertyLoad(IPropertyReferenceOperation p)
+    {
+        var prop = p.Property;
+        var type = prop.ContainingType;
+        if (type.SpecialType == SpecialType.System_Array && prop.Name == "Length")
+        {
+            f.Get(Address(p.Instance)); f.Load32(4);
+            return;
+        }
+        if (type.SpecialType == SpecialType.System_String)
+        {
+            int s = Address(p.Instance);
+            if (prop.Name == "Length") { f.Get(s); f.Load32(4); return; }
+            if (!prop.IsIndexer) throw Fail(p, "string." + prop.Name);
+            int keep = f.Local(V.I32);
+            f.Get(s); f.Set(keep);
+            int i = Index(p, p.Arguments[0].Value, keep);
+            f.Get(i); f.I32(2); f.Op(0x6C); f.Get(keep); f.Op(0x6A); f.Load(0x2F, 8);
+            return;
+        }
+        // A GameObject, its Transform and its components are one number.
+        if (p.Instance != null && type.ContainingNamespace.Name == "UnityEngine" && type.Name is "Component" or "GameObject"
+            && prop.Name is "gameObject" or "transform")
+        {
+            f.Get(Handle(p.Instance));
+            return;
+        }
+        if (!c.IsCompiled(prop.GetMethod)) throw Fail(p, type.ToDisplayString() + "." + prop.Name);
+        var x = c.Use(prop.GetMethod);
+        if (x.ThisByRef) throw Fail(p, "property that writes this");
+        if (p.Instance != null) { if (Types.IsStruct(type)) Expr(p.Instance); else f.Get(Address(p.Instance)); }
+        foreach (var a in p.Arguments) Expr(a.Value);
+        f.Call(x.Func);
+    }
+
+    void Create(IObjectCreationOperation n)
+    {
+        var s = n.Constructor;
+        if (n.Initializer != null) throw Fail(n, "object initializer");
+        if (c.IsScript(n.Type)) throw Fail(n, "new of a script class");
+        if (Types.IsStruct(n.Type) && s.IsImplicitlyDeclared) { Zeros(n.Type); return; }
+        if (!c.IsCompiled(s)) throw Fail(n, "new " + n.Type.ToDisplayString());
+        for (int k = 0; k < n.Arguments.Length; k++)
+        {
+            var a = n.Arguments[k];
+            if (a.Parameter.Ordinal != k) throw Fail(n, "named arguments out of order");
+            if (a.Parameter.RefKind is RefKind.Ref or RefKind.Out) throw Fail(n, "ref constructor argument");
+            Expr(a.Value);
+        }
+        f.Call(c.Use(s).Func);
+    }
+}

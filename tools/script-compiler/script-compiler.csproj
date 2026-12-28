@@ -1,0 +1,22 @@
+<!-- The compiler of UdonSharp world scripts to Wasm (ADR 0279). -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- net6.0 is out of support, but it is the runtime every Unity the creators use brings (ADR 0279). -->
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>script-compiler</AssemblyName>
+    <RootNamespace>Civbb.ScriptCompiler</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="library/**;tests/**" />
+    <EmbeddedResource Include="library/**/*.cs" LogicalName="library/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename).cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="[4.14.0]" />
+  </ItemGroup>
+</Project>

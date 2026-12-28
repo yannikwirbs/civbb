@@ -27,3 +27,8 @@ __pycache__/
 *.token
 *.pem
 /node.der
+# Build output of the script compiler (.NET).
+/tools/script-compiler/bin/
+/tools/script-compiler/obj/
+/tools/script-compiler/tests/bin/
+/tools/script-compiler/tests/obj/
