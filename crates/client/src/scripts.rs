@@ -24,6 +24,7 @@ use crate::package::{Handle, Module, Package};
 use crate::player::{Input, Player, Speeds};
 use crate::vr::{Haptics, HeadsetPoses};
 
+mod outbox;
 mod players;
 mod scene;
 mod sound;
