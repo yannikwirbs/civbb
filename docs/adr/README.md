@@ -148,3 +148,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0265 adds to point 3 of 0146: who shows an avatar holds the eye height and reach of its pose to it; the node learns nothing about avatars.
 - 0266 adds to 0015 (point 5) and 0256: hands grab and pose PhysBones; the wire says only who holds which bone, and every client pulls it to the hand it shows.
 - 0267 supersedes part of point 6 of 0015: with `MultiChild::Ignore` a branching bone inside a chain doesn't turn; its children start chains of their own.
+- 0268 changes a point of 0266: at a desktop somebody else's bone that is looked at comes before a thing that is only near.

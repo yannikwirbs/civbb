@@ -875,7 +875,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   hands hold (VR grip edges; desktop `take` that no thing used, the bone looked at; Shift or the trigger poses) and asks the node; the own hold
   shows before the answer. `hold_system` (`CrossAvatar`) pulls every held bone to the holder's palm: the lower `(player, hand)` wins a chain,
   `Safety` refuses with `ShakeOff`, `Permits` rules too. `Grabs::asked` is what a frame asked. Tests: `client/tests/grabs.rs`,
-  `dynamics/tests/grab.rs`; the first ends with two clients over a real node. Desktop: in orbit view no bone is looked at.
+  `dynamics/tests/grab.rs`; the first ends with two clients over a real node. Desktop: in orbit view no bone is looked at;
+  another's bone that is looked at comes before a thing that is only near, one's own after it (`Grabs::looked_at`, ADR 0268).
 - Room to move (#248): growing (`=`, Bigger, another avatar) only where `WorldMesh::grown` finds room: pushed off walls, refused under
   a ceiling (in a seat: at its exit), else eye height and scale stay; the menu sets `Input::resize`. A seat ends the floor pose
   and flight and neither starts in one (`player_system`); whoever gets up stands. Below the world (ADR 0182):

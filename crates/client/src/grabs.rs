@@ -90,6 +90,99 @@ impl Grabs {
     pub fn asked(&self) -> &[Request] {
         &self.asked
     }
+
+    /// Whether the desktop's player looks at somebody else's bone that the own hand `h` could grab. One's own hair hangs before the
+    /// eyes wherever one looks, so it doesn't count.
+    pub(crate) fn looked_at(&self, h: usize, among: &Among) -> bool {
+        let found = among.sight().zip(among.me()).and_then(|(look, me)| {
+            let (_, hold, _) = among.nearest(h, me, &self.own, look)?;
+            Some(hold.on != me)
+        });
+        found == Some(true)
+    }
+}
+
+/// From where to where a hand looks for a bone, how near to that it has to be, and whether others' bones come before one's own.
+type Look = (Vec3, Vec3, f32, bool);
+
+/// The islands of players, without the things.
+pub(crate) type Islands<'w, 's> = Query<'w, 's, (Entity, &'static Island, &'static Shows), Without<Toy>>;
+
+/// All that has bones to grab, as this client's player sees it.
+pub(crate) struct Among<'a, 'w, 's> {
+    pub(crate) net: Option<&'a Network>,
+    pub(crate) safety: Option<&'a Safety>,
+    pub(crate) player: &'a Player,
+    pub(crate) islands: &'a Islands<'w, 's>,
+}
+
+impl<'a> Among<'a, '_, '_> {
+    fn me(&self) -> Option<PlayerId> {
+        me(self.net)
+    }
+
+    /// How the desktop's player looks for bones; not in orbit view, which is not its own.
+    fn sight(&self) -> Option<Look> {
+        let player = self.player;
+        let (_, island, shows) = self.islands.get(player.island?).ok()?;
+        if player.view == View::Orbit {
+            return None;
+        }
+        let eyes = shows.0.avatar.avatar().map_or(TALL, |a| a.viewpoint[1]) * player.scale;
+        let from = add(player.pos, [0.0, eyes, 0.0]);
+        let to = add(from, scale(sight(player), AWAY * size_of(island, shows)));
+        Some((from, to, BESIDE, true))
+    }
+
+    /// The bone the own hand `h` would grab, whose it is and what that one wears, and how near it is.
+    fn nearest(
+        &self,
+        h: usize,
+        me: PlayerId,
+        own: &[Own; 2],
+        (from, to, most, others): Look,
+    ) -> Option<(f32, Hold, &'a Handle)> {
+        let mut best: Option<(f32, Hold, &Handle)> = None;
+        for (entity, target, shows) in self.islands {
+            let on = if Some(entity) == self.player.island {
+                me
+            } else {
+                let unseen = |p| self.safety.is_some_and(|s| s.unseen(p));
+                match player_of(target.id) {
+                    Some(p) if p != me && !unseen(p) => p,
+                    _ => continue,
+                }
+            };
+            for c in 0..target.chain_count() {
+                let Ok(chain) = u16::try_from(c) else { break };
+                let same = |x: &Hold| (x.on, x.chain) == (on, chain);
+                let other = own[1 - h].hold.as_ref().is_some_and(|(x, _)| same(x));
+                let mine = (me, HANDS[h]);
+                let theirs = self
+                    .net
+                    .is_some_and(|n| n.grabs.held.iter().any(|(&k, x)| k != mine && same(x)));
+                if other || theirs || (on == me && target.hangs_from(h, c)) {
+                    continue;
+                }
+                let Some(near) = target.bone_near(c, from, to).filter(|n| n.gap <= most) else {
+                    continue;
+                };
+                let Ok(bone) = u16::try_from(near.particle) else {
+                    continue;
+                };
+                // The nearest; of equally near ones the same whatever order the islands come in.
+                let first = best.as_ref().is_none_or(|(gap, x, _)| {
+                    let last = |on| others && on == me;
+                    let order = last(on).cmp(&last(x.on)).then(near.gap.total_cmp(gap));
+                    order.then((on, chain).cmp(&(x.on, x.chain))).is_lt()
+                });
+                if first {
+                    best = Some((near.gap, Hold { on, chain, bone }, &shows.0));
+                }
+            }
+        }
+        best
+    }
 }
 
 /// This client's player: without a node the only one there is; `None` until a node has said.
@@ -120,7 +213,7 @@ pub(crate) fn grab_system(
     mut grabs: ResMut<Grabs>,
     (net, safety): (Option<Res<Network>>, Option<Res<Safety>>),
     mut haptics: Option<ResMut<Haptics>>,
-    islands: Query<(Entity, &Island, &Shows), Without<Toy>>,
+    islands: Islands,
 ) {
     let taken = std::mem::take(&mut input.take);
     let Grabs { own, asked, .. } = &mut *grabs;
@@ -192,50 +285,17 @@ pub(crate) fn grab_system(
             continue;
         }
 
-        // From where to where to look for a bone, and how near to that it has to be.
-        let (from, to, most) = match input.grips {
-            Some(_) => (palm, palm, TOUCH * size),
-            None if player.view == View::Orbit => continue,
-            None => {
-                let eyes = shows.0.avatar.avatar().map_or(TALL, |a| a.viewpoint[1]) * player.scale;
-                let from = add(player.pos, [0.0, eyes, 0.0]);
-                (from, add(from, scale(sight(&player), AWAY * size)), BESIDE)
-            }
+        let among = Among {
+            net,
+            safety: safety.as_deref(),
+            player: &player,
+            islands: &islands,
         };
-        let mut best: Option<(f32, Hold, &Handle)> = None;
-        for (entity, target, shows) in &islands {
-            let on = if Some(entity) == player.island {
-                me
-            } else {
-                let unseen = |p| safety.as_ref().is_some_and(|s| s.unseen(p));
-                match player_of(target.id) {
-                    Some(p) if p != me && !unseen(p) => p,
-                    _ => continue,
-                }
-            };
-            for c in 0..target.chain_count() {
-                let Ok(chain) = u16::try_from(c) else { break };
-                let same = |x: &Hold| (x.on, x.chain) == (on, chain);
-                let other = own[1 - h].hold.as_ref().is_some_and(|(x, _)| same(x));
-                let theirs = net.is_some_and(|n| n.grabs.held.iter().any(|(&k, x)| k != (me, hand) && same(x)));
-                if other || theirs || (on == me && target.hangs_from(h, c)) {
-                    continue;
-                }
-                let Some(near) = target.bone_near(c, from, to).filter(|n| n.gap <= most) else {
-                    continue;
-                };
-                let Ok(bone) = u16::try_from(near.particle) else {
-                    continue;
-                };
-                // The nearest; of equally near ones the same whatever order the islands come in.
-                let first = best
-                    .as_ref()
-                    .is_none_or(|(gap, x, _)| near.gap.total_cmp(gap).then((on, chain).cmp(&(x.on, x.chain))).is_lt());
-                if first {
-                    best = Some((near.gap, Hold { on, chain, bone }, &shows.0));
-                }
-            }
-        }
+        let look = match input.grips {
+            Some(_) => Some((palm, palm, TOUCH * size, false)),
+            None => among.sight(),
+        };
+        let best = look.and_then(|look| among.nearest(h, me, own, look));
         if let Some((_, hold, package)) = best {
             (own[h].hold, own[h].since, own[h].confirmed) = (Some((hold, Arc::clone(package))), 0.0, false);
             asked.push(Request::Grab { hand, hold });

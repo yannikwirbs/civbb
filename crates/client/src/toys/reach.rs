@@ -9,15 +9,14 @@ use civbb_protocol::PlayerId;
 use civbb_protocol::thing::{Hand, Part, Place, Request, Spot, Thing, ThingId};
 
 use super::shape::{self, Shape, TALL};
-use super::{Shown, Toy, Toys, table, wear};
+use super::{Shown, Toys, table, wear};
 use crate::controller::WorldMesh;
 use crate::extract::Camera;
-use crate::frame::Shows;
-use crate::grabs::Grabs;
-use crate::island::Island;
+use crate::grabs::{Among, Grabs, Islands};
 use crate::net::Network;
 use crate::net::things::Things;
 use crate::player::{EYE_MAX, Input, Player, View};
+use crate::safety::Safety;
 use crate::vr::{Haptics, HeadsetPoses, from_play_space};
 
 /// How far a hand reaches in metres, from a controller or the eyes, for who is up to [`TALL`]; taller ones further by as much. The
@@ -27,6 +26,8 @@ const REACH: f32 = 3.0;
 const BESIDE: f32 = 2.0;
 /// How far behind the body's middle something may then be: what a hand let go of is at its side.
 const BEHIND: f32 = 0.4;
+/// What only being near adds to a thing's [`Look::cost`].
+const ONLY_NEAR: f32 = 10.0;
 /// Things this near to a palm are taken before those pointed at.
 const TOUCHED: f32 = 0.12;
 /// How far off the middle of a thing one may point, in radians.
@@ -83,8 +84,8 @@ pub(crate) fn reach_system(
     mut toys: ResMut<Toys>,
     (net, headset): (Option<Res<Network>>, Option<Res<HeadsetPoses>>),
     mut haptics: Option<ResMut<Haptics>>,
-    grabs: Option<Res<Grabs>>,
-    islands: Query<(&Island, &Shows), Without<Toy>>,
+    (grabs, safety): (Option<Res<Grabs>>, Option<Res<Safety>>),
+    islands: Islands,
 ) {
     // A press that no thing had a use for is left for the bones (`crate::grabs`).
     let taken = input.take;
@@ -101,7 +102,7 @@ pub(crate) fn reach_system(
     let wishes = std::mem::take(wishes);
     let net = net.as_deref();
     let own = player.island.and_then(|e| islands.get(e).ok());
-    let (Some(things), Some((island, shows))) = (table(alone.as_ref(), net), own) else {
+    let (Some(things), Some((_, island, shows))) = (table(alone.as_ref(), net), own) else {
         return;
     };
     let Some(me) = things.you else {
@@ -156,7 +157,18 @@ pub(crate) fn reach_system(
                 },
                 None => body.looks(),
             };
-            g.target = target(things, shown, me, &look, REACH * body.size.max(1.0));
+            let found = target(things, shown, me, &look, REACH * body.size.max(1.0));
+            // Hair that is looked at comes before a thing that is only near (ADR 0268).
+            let hair = || {
+                let among = Among {
+                    net,
+                    safety: safety.as_deref(),
+                    player: &player,
+                    islands: &islands,
+                };
+                headset.is_none() && grabs.as_ref().is_some_and(|g| g.looked_at(h, &among))
+            };
+            g.target = found.filter(|(cost, _)| *cost < ONLY_NEAR || !hair()).map(|(_, id)| id);
         }
         if takes
             && let Some(t) = g.target.take()
@@ -299,11 +311,11 @@ impl Look {
         let (body, around, front) = self.beside?;
         let to = sub(middle, body);
         let near = length(to) - radius <= around && front.is_none_or(|f| dot(f, to) > -BEHIND);
-        near.then(|| 10.0 + length(to))
+        near.then(|| ONLY_NEAR + length(to))
     }
 }
 
-/// What a hand of `me` that looks so would take: what lies, or what another holds and nobody waits for yet. From one hand to the
+/// What a hand of `me` that looks so would take, after its [`Look::cost`]: what lies, or what another holds and nobody waits for yet. From one hand to the
 /// other, and off one's own head, only by touch. What one wears elsewhere, a hand at rest would touch all the time: that is for the
 /// menu.
 fn target(
@@ -312,7 +324,7 @@ fn target(
     me: PlayerId,
     look: &Look,
     reach: f32,
-) -> Option<ThingId> {
+) -> Option<(f32, ThingId)> {
     let costs = shown.iter().filter_map(|(id, s)| {
         let (at, (_, shape)) = (s.at?, s.island.as_ref()?);
         let cost = look.cost(at.point(shape.middle), at.scale * shape.radius, reach)?;
@@ -324,7 +336,7 @@ fn target(
         };
         may.then_some((cost, *id))
     });
-    costs.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id)
+    costs.min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
 /// The player as things meet it.

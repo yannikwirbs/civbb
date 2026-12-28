@@ -476,6 +476,56 @@ fn a_hand_that_would_take_a_thing_takes_it_and_no_bone() {
     assert_eq!(held(&runtime), None);
 }
 
+#[test]
+fn hair_looked_at_comes_before_a_thing_that_is_only_near() {
+    let boxed = |runtime: &mut Runtime| {
+        runtime.world.insert_resource(Toys::offering(vec![Item {
+            package: [1; 32],
+            name: "Box".into(),
+        }]));
+        runtime.world.resource_mut::<Toys>().make(0);
+        steps(runtime, 0.3);
+    };
+    let ringed = |runtime: &Runtime| runtime.world.resource::<Toys>().targets()[1].is_some();
+    let (mut there, _) = ahead(0.0);
+    boxed(&mut there);
+    assert!(!ringed(&there), "no ring around what the key doesn't take");
+    // Looking up, past the hair, the thing at the feet is what the key takes.
+    there.world.resource_mut::<Player>().pitch = 1.2;
+    steps(&mut there, 0.1);
+    assert!(ringed(&there));
+    there.world.resource_mut::<Player>().pitch = 0.0;
+    take(&mut there);
+    assert!(held(&there).is_some_and(|h| h.on == OTHER), "{:?}", held(&there));
+
+    // One's own hair before the eyes takes the key from neither the thing nor another's hair.
+    let bangs = |others: bool| {
+        let mut a = tall(hanging(Vec::new()));
+        a.hierarchy.nodes[1].rest.translation = [0.0, TALL + 0.1, 0.05];
+        let mut runtime = runtime(&shown(a));
+        if others {
+            another(
+                &mut runtime,
+                &shown(hanging(Vec::new())),
+                THEIRS,
+                [0.0, TALL - 0.65, 1.0],
+            );
+        }
+        runtime
+    };
+    let mut alone = bangs(false);
+    take(&mut alone);
+    assert!(held(&alone).is_some_and(|h| h.on == PlayerId(0)), "{:?}", held(&alone));
+    let mut alone = bangs(false);
+    boxed(&mut alone);
+    assert!(ringed(&alone));
+    take(&mut alone);
+    assert_eq!(held(&alone), None);
+    let mut both = bangs(true);
+    take(&mut both);
+    assert!(held(&both).is_some_and(|h| h.on == OTHER), "{:?}", held(&both));
+}
+
 /// Off the right palm, where the tip of the chain hangs that [`meets`]' players wear.
 const OFF: Vec3 = [0.05, 0.0, 0.0];
 
