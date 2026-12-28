@@ -188,3 +188,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0306 builds on 0222, 0266, 0293 and 0303: how a player's hands take, hold, use and let go of a world's pickups, at the desk and in VR; if two take one, the node's last word counts.
 - 0307 builds on 0271 and 0293: seats and exits go with the nodes that scripts move, a seat switched off lets its sitter go, and of two on one seat the lower player number stays.
 - 0308 supersedes 0302 for `ToLower` and comparing without case (built-in rules for Latin, Greek, Cyrillic and Armenian; `ToUpper` stays refused); `FixedUpdate` runs once a frame, `OnDestroy` compiles but is never called.
+- 0309 builds on 0147, 0146, 0285 and 0298: where a player's client has named a script module, the node lets players rise 5 m/s without flight, and a faster rise takes a teleport; without scripts nothing changes.

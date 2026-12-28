@@ -55,3 +55,6 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - The node passes scripts' calls on at once and their states with its next 50 ms tick: a test of two clients must not assume which comes first (#346).
 - A server that doesn't return a sender's own state must return it once if it told the sender another's in between, or the two stay apart (#346).
 - Owner 0, which scripts see as the master, is not the node's owner: what to send or refuse is decided by `Shared::owner` (#346).
+- What the client's scripts own by their own view and what `Shared::owners` lists can differ since #361 (the client skips an `Own` the node's table implies). Anything that resets owners must not rely on `Shared::owners` alone.
+- A request that the server answers to its sender too needs no timer to survive a lost line: keep it until any answer about that object, and compare the new table with what was named before (`Shared::unheard`, #358).
+- Dropping a state "because the bytes are equal to what was sent" is wrong when the script may have moved on: load it, and only keep the memory of what was sent (#360).
