@@ -1,0 +1,4 @@
+{"scripts": [
+  {"class": "Nulls", "object": 1, "fields": {"links": [{"script": 1}, null, {"script": 2}], "words": ["a", null, ""], "thing": {"object": 4}}},
+  {"class": "Link", "object": 2, "fields": {"n": 5, "words": ["w", null], "next": {"script": 2}}},
+  {"class": "Link", "object": 3, "fields": {"n": 7, "words": ["z", "y"]}}]}

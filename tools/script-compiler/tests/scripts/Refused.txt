@@ -58,9 +58,8 @@ public class A : UdonSharpBehaviour
     void Expressions(int[] a, string s, float x)
     {
         s = $"{`this}"; //! boxing
-        s = `s?.ToString(); //! ?.
-        s = `s ?? "x"; //! ??
-        `s ??= "x"; //! ??=
+        f = `b?.n ?? 0; //! nullable
+        var c2 = `b ?? (Component)null; //! a script as UnityEngine.Component
         bool c = b is `B { n: 1 }; //! pattern
         f = f switch { `{ } => 1 }; //! pattern
         c = `t is Transform; //! is of an engine type

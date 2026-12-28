@@ -17,6 +17,10 @@ sealed partial class Body
             case ILocalReferenceOperation l: Gets(vars[l.Local]); break;
             case IParameterReferenceOperation p: Gets(vars[p.Parameter]); break;
             case IInstanceReferenceOperation: Gets(self); break;
+            case IConditionalAccessInstanceOperation: f.Get(receivers.Peek()); break;
+            case IConditionalAccessOperation q: Conditional(q, true); break;
+            case ICoalesceOperation o: Coalesce(o); break;
+            case ICoalesceAssignmentOperation a: CoalesceAssign(a, true); break;
             case IFieldReferenceOperation r: FieldLoad(r); break;
             case IArrayElementReferenceOperation e: Element(e).Load(); break;
             case IPropertyReferenceOperation p: PropertyLoad(p); break;

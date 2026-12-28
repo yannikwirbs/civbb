@@ -193,6 +193,8 @@ sealed partial class Body
             case ISimpleAssignmentOperation a: Assign(a, false); break;
             case ICompoundAssignmentOperation a: Compound(a, false); break;
             case IIncrementOrDecrementOperation a: Increment(a, false); break;
+            case IConditionalAccessOperation q: Conditional(q, false); break;
+            case ICoalesceAssignmentOperation a: CoalesceAssign(a, false); break;
             default:
                 Expr(op);
                 if (op.Type != null) Drop(c.Types.Of(op.Type).Length);

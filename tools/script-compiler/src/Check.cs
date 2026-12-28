@@ -55,9 +55,6 @@ sealed class Check
             SyntaxKind.ThrowStatement or SyntaxKind.ThrowExpression => "throw",
             SyntaxKind.SimpleLambdaExpression or SyntaxKind.ParenthesizedLambdaExpression or SyntaxKind.AnonymousMethodExpression => "lambda",
             SyntaxKind.LocalFunctionStatement => "local function",
-            SyntaxKind.ConditionalAccessExpression => "?.",
-            SyntaxKind.CoalesceExpression => "??",
-            SyntaxKind.CoalesceAssignmentExpression => "??=",
             SyntaxKind.NullableType => "nullable",
             SyntaxKind.TupleExpression or SyntaxKind.TupleType => "tuple",
             SyntaxKind.YieldReturnStatement or SyntaxKind.YieldBreakStatement => "yield",
@@ -174,6 +171,17 @@ sealed class Check
                     if (!(c.IsScript(t.ValueOperand.Type) && c.IsScript(t.TypeOperand))) No(at, "is of an engine type");
                     break;
                 case IPatternOperation p: Pattern(p); break;
+                // of a value type it would be a Nullable, unless nothing takes it
+                case IConditionalAccessOperation q when q.Parent is not (IConditionalAccessOperation or IExpressionStatementOperation)
+                    && q.Type is { IsValueType: true, SpecialType: not SpecialType.System_Void }:
+                    No(at, "nullable");
+                    break;
+                case ICoalesceOperation o:
+                    if (o.Value.Type is not { IsReferenceType: true }) No(at, "nullable");
+                    // a script's address is not the number an engine type has
+                    else if (c.IsScript(o.Value.Type) && !c.IsScript(o.Type)) No(at, "a script as " + o.Type.ToDisplayString());
+                    break;
+                case ICoalesceAssignmentOperation a when a.Target.Type is not { IsReferenceType: true }: No(at, "nullable"); break;
                 case IBinaryOperation b:
                     if (b.IsLifted) No(at, "nullable");
                     else if (Mixed(b)) No(at, $"comparing {Body.Bare(b.LeftOperand).Type.Name} with {Body.Bare(b.RightOperand).Type.Name}");
