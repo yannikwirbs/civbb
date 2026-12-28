@@ -83,3 +83,6 @@ Read by the coordinator of a sprint.
 - Reading for four issues took the coordinator to 255 k tokens with three workers started: the fourth got its brief as a file for the next session (session 94).
 - One worker's extension keys, spelled out in a contract that both briefs contain, let a Unity half and a Rust half run at once; the first run of the whole chain passed (#351, session 95).
 - After three briefs and the reading for a fourth the coordinator was at 250 k tokens before the first report came: design ahead for one issue, not for two (session 95).
+- A brief that builds on an ADR names the odd cases of that ADR: mine for #351 said "a mesh is drawn at its own object while that shows it" and forgot that ADR 0294 hangs a mesh only scripts name from a
+  spare node, so no script could ever have shown one. Found in the review of the diff, not by the worker's tests, which had the same gap (session 96).
+- Four briefs, their reading and two merges are what one coordinator holds: whole files of the client (`island.rs`, `sources.rs`, `gpu.rs`'s sync) cost 60 k tokens where a range would have done (session 96).

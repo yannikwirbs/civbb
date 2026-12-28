@@ -159,3 +159,4 @@ run that takes minutes.
   in the background, and compare with `git diff` afterwards (#324).
 - A C# `switch` expression with int and double arms gives double for all of them: cast one arm to `object` when boxing Wasm values (#340).
 - The script compiler's .NET tests run on .NET 6, which prints floats unlike Unity's Mono: compare the text of floats only with the tables, or use values whose text is the same on both (#340).
+- Script compiler: `==` on a library class without an operator reaches it as a comparison of two `object`s, with a conversion on each side: look under the conversions for the type (#340).
