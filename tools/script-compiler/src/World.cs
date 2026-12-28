@@ -37,7 +37,8 @@ static class World
         return list;
     }
 
-    static bool Untyped(ITypeSymbol t) => t is IArrayTypeSymbol a ? Untyped(a.ElementType) : t.SpecialType == SpecialType.System_Object;
+    static bool Untyped(ITypeSymbol t) => t is IArrayTypeSymbol a ? Untyped(a.ElementType)
+        : t.SpecialType == SpecialType.System_Object || Types.IsPlayer(t); // nor a player
 
     // What Unity serializes and shows in the inspector.
     public static bool Serialized(IFieldSymbol f) =>

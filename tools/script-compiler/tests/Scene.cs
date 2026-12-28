@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Civbb.ScriptCompiler.Tests;
 
-public sealed class Scene
+public sealed partial class Scene
 {
     sealed class Node { public Vector3 P; public Quaternion R = Quaternion.Identity; public Vector3 S = Vector3.One; public int Parent; public bool Active = true; }
 
@@ -111,7 +111,7 @@ public sealed class Scene
     // One import of api.txt; text arrives as a string.
     public object[] Call(string name, object[] a)
     {
-        if (name == "log" || new[] { "set_", "play", "stop", "render_" }.Any(name.StartsWith)) Trace.Add(name + " " + string.Join(" ", a.Select(Show)));
+        if (name is "log" or "play" || new[] { "set_", "play_", "stop", "render_", "pulse" }.Any(name.StartsWith)) Trace.Add(name + " " + string.Join(" ", a.Select(Show)));
         if (name.StartsWith("math_"))
         {
             double x = (double)a[0], y = a.Length > 1 ? (double)a[1] : 0;
@@ -132,7 +132,7 @@ public sealed class Scene
             case "button": return One((((string)a[0]).Length + frame) % 8);
             case "axis": return One(((string)a[0]).Length * 0.1f - frame * 0.01f);
         }
-        if ((Other(name, a) ?? Component(name, a)) is { } known) return known;
+        if ((Other(name, a) ?? Player(name, a) ?? Component(name, a)) is { } known) return known;
         int h = (int)a[0];
         var n = nodes[h];
         Vector3 v() => new((float)a[1], (float)a[2], (float)a[3]);

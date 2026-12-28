@@ -104,13 +104,22 @@ sealed partial class Body
     static bool IsEngineObject(IMethodSymbol m) =>
         m?.ContainingType is { Name: "Object", ContainingNamespace.Name: "UnityEngine" };
 
-    // The reference under the implicit conversions to a base class; not one that boxes an engine object.
+    // The reference under the implicit conversions to a base class; not one that boxes a handle.
     public static IOperation Bare(IOperation op)
     {
         while (op is IConversionOperation { Type.IsReferenceType: true, Operand.Type.IsReferenceType: true } v
             && (v.OperatorMethod == null) && v.Conversion.IsImplicit
-            && !(v.Type.SpecialType == SpecialType.System_Object && Types.IsEngine(v.Operand.Type))) op = v.Operand;
+            && !(v.Type.SpecialType == SpecialType.System_Object && Types.IsHandle(v.Operand.Type))) op = v.Operand;
         return op;
+    }
+
+    // Whether both sides of `==` are players or null, which C# writes as a comparison of objects.
+    public static bool Players(IBinaryOperation b)
+    {
+        static bool Null(IOperation o) => o.ConstantValue is { HasValue: true, Value: null };
+        static bool Player(IOperation o) => Formats.Unboxed(o).Type is { } t && Types.IsPlayer(t);
+        var (l, r) = (b.LeftOperand, b.RightOperand);
+        return (Player(l) || Null(l)) && (Player(r) || Null(r)) && (Player(l) || Player(r));
     }
 
     // A reference as a number to compare: an object's own, or a script's address.
@@ -165,9 +174,9 @@ sealed partial class Body
     }
 
     // Whether a value of type t is put in a box to be an object: what is not an address.
-    static bool Boxed(ITypeSymbol t) => t.IsValueType || Types.IsEngine(t);
+    static bool Boxed(ITypeSymbol t) => t.IsValueType || Types.IsHandle(t);
 
-    // The value of type t on the stack becomes the address of its box; an engine's null stays 0.
+    // The value of type t on the stack becomes the address of its box; a handle's null stays 0.
     void Box(ITypeSymbol t)
     {
         var (type, size) = c.Box(t);
@@ -183,7 +192,7 @@ sealed partial class Body
             Gets(value);
             place.EndStore();
         }
-        if (Types.IsEngine(t)) { Gets(value); Open(0x04); Fill(); End(); }
+        if (Types.IsHandle(t)) { Gets(value); Open(0x04); Fill(); End(); }
         else Fill();
         f.Get(box);
     }
@@ -201,7 +210,7 @@ sealed partial class Body
         else
         {
             f.Get(o);
-            if (Types.IsEngine(t)) f.Load32(4); // of null: memory is 0 there
+            if (Types.IsHandle(t)) f.Load32(4); // of null: memory is 0 there
         }
     }
 
@@ -281,6 +290,7 @@ sealed partial class Body
                 if (not) f.Op(0x45);
                 return;
             }
+            if (Players(b)) { l = Formats.Unboxed(l); r = Formats.Unboxed(r); }
             Reference(l); Reference(r);
             f.Op((byte)(not ? 0x47 : 0x46));
             return;

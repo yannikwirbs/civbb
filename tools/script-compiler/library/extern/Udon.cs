@@ -8,6 +8,8 @@ namespace UdonSharp
         public virtual void OnDrop() { }
         public virtual void OnPickupUseDown() { }
         public virtual void OnPickupUseUp() { }
+        public virtual void OnPlayerJoined(VRC.SDKBase.VRCPlayerApi player) { }
+        public virtual void OnPlayerLeft(VRC.SDKBase.VRCPlayerApi player) { }
         // Calls the public method of that name without parameters, at once; nothing when there is none.
         public void SendCustomEvent(string eventName) => UnityEngine.Host.Send(this, eventName);
     }
@@ -20,6 +22,5 @@ namespace UdonSharp
     }
 }
 
-namespace VRC.SDKBase { static class Nothing { } }
 namespace VRC.SDK3.Components { static class Nothing { } }
 namespace VRC.Udon { static class Nothing { } }

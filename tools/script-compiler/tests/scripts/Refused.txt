@@ -34,6 +34,13 @@ public class A : UdonSharpBehaviour
     void Generic`<T>() { } //! generics
     `ref int Ref() { return ref f; } //! ref return
     int Two(int a, int b) { return a - b; }
+    void Who(VRC.SDKBase.VRCPlayerApi p, string s)
+    {
+        s = "a" + `p; //! text of a player
+        s += `p; //! text of a player
+        s = $"{`p}"; //! text of a player
+        s = `p.ToString(); //! ToString of VRC.SDKBase.VRCPlayerApi
+    }
     C other;
     void Take(ref Duo d) { }
     void Take(out int d) { d = 0; }

@@ -1,9 +1,10 @@
 #!/bin/sh
 # What the script compiler lacks for each project in corpus/local/udonsharp: its errors by cause, most frequent first.
 #   tools/script-lacks.sh [project] [causes]     all projects, 15 causes each; the projects run side by side
+# UDONSHARP names another directory of the projects, as a worktree has none of its own.
 # An unknown type hides the members used of it, so a cause that is gone can show new ones.
 cd "$(dirname "$0")/.." || exit 1
-corpus=corpus/local/udonsharp
+corpus=${UDONSHARP:-corpus/local/udonsharp}
 out=scratch/script-lacks
 dll=tools/script-compiler/bin/Debug/net6.0/script-compiler.dll
 dotnet build tools/script-compiler -v q >/dev/null || { echo "the compiler does not build"; exit 1; }

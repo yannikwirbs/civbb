@@ -1,6 +1,7 @@
 // UnityEngine.Host for scripts that .NET runs: the same members as library/extern/Host.cs, answered by the tests' scene.
 using System;
 using System.Collections.Generic;
+using VRC.SDKBase;
 using Scene = Civbb.ScriptCompiler.Tests.Scene;
 
 namespace Civbb.Library
@@ -129,5 +130,31 @@ namespace UnityEngine
         public static void PlayOneShot(Object h, Object clip, float volume) => Call("play_one_shot", h.handle, Id(clip), volume);
         public static void PlayAt(Object clip, Vector3 p, float volume) => Call("play_at", Id(clip), p.x, p.y, p.z, volume);
         public static void RenderProbe(Object h) => Call("render_probe", h.handle);
+
+        static readonly Dictionary<int, VRCPlayerApi> players = new Dictionary<int, VRCPlayerApi>();
+
+        // One instance per number: scripts compare players by reference.
+        public static VRCPlayerApi Player(int number)
+        {
+            if (number == 0) return null;
+            if (!players.TryGetValue(number, out var p))
+            {
+                players[number] = p = (VRCPlayerApi)Activator.CreateInstance(typeof(VRCPlayerApi), true);
+                p.number = number;
+            }
+            return p;
+        }
+
+        public static int Number(VRCPlayerApi p) => p.number;
+        public static string GetPlayerName(VRCPlayerApi p) => scene.PlayerName(p.number);
+        public static int PlayerCount() => I("player_count");
+        public static VRCPlayerApi PlayerAt(int n) => Player(I("player_at", n));
+        public static float PlayerNumber(VRCPlayerApi p, int what) => F("player_number", p.number, what);
+        public static void SetPlayerNumber(VRCPlayerApi p, int what, float v) => Call("set_player_number", p.number, what, v);
+        public static Vector3 PlayerPoint(VRCPlayerApi p, int place) => V("player_point", p.number, place);
+        public static Quaternion PlayerTurn(VRCPlayerApi p, int place) => Q("player_turn", p.number, place);
+        public static void Pulse(int hand, float seconds, float amplitude, float frequency) => Call("pulse", hand, seconds, amplitude, frequency);
+        public static VRCPlayerApi Owner(Object h) => Player(I("owner", Id(h)));
+        public static void SetOwner(Object h, VRCPlayerApi p) => Call("set_owner", Id(h), p == null ? 0 : p.number);
     }
 }

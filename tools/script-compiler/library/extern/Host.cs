@@ -1,5 +1,6 @@
 // The imports of a module: what the host of a world provides (crates/script-host/api.txt).
 using Civbb.Library;
+using VRC.SDKBase;
 
 namespace Civbb.Library
 {
@@ -24,6 +25,8 @@ namespace UnityEngine
         public static extern T Find<T>(Object o);
         public static extern void Send(UdonSharp.UdonSharpBehaviour to, string name);
         public static extern string GetText(Object h, int property);
+        public static extern string GetPlayerName(VRCPlayerApi p);
+        public static extern int Number(VRCPlayerApi p);
         [Import("time_delta")] public static extern float TimeDelta();
         [Import("time_since_load")] public static extern float TimeSinceLoad();
         [Import("random")] public static extern int Random();
@@ -89,5 +92,16 @@ namespace UnityEngine
         [Import("play_one_shot")] public static extern void PlayOneShot(Object h, Object clip, float volume);
         [Import("play_at")] public static extern void PlayAt(Object clip, Vector3 position, float volume);
         [Import("render_probe")] public static extern void RenderProbe(Object h);
+        [Import("player_count")] public static extern int PlayerCount();
+        [Import("player_at")] public static extern VRCPlayerApi PlayerAt(int n);
+        [Import("player_number")] public static extern float PlayerNumber(VRCPlayerApi p, int what);
+        [Import("set_player_number")] public static extern void SetPlayerNumber(VRCPlayerApi p, int what, float v);
+        [Import("player_name_length")] public static extern int PlayerNameLength(int p);
+        [Import("player_name")] public static extern void ReadPlayerName(int p, int address);
+        [Import("player_point")] public static extern Vector3 PlayerPoint(VRCPlayerApi p, int place);
+        [Import("player_turn")] public static extern Quaternion PlayerTurn(VRCPlayerApi p, int place);
+        [Import("pulse")] public static extern void Pulse(int hand, float seconds, float amplitude, float frequency);
+        [Import("owner")] public static extern VRCPlayerApi Owner(Object h);
+        [Import("set_owner")] public static extern void SetOwner(Object h, VRCPlayerApi p);
     }
 }

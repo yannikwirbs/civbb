@@ -234,8 +234,10 @@ sealed class Check
     {
         if (b.LeftOperand.Type?.SpecialType != SpecialType.System_Object && b.RightOperand.Type?.SpecialType != SpecialType.System_Object)
             return null;
+        // .NET compares two players as objects, the module their numbers
+        if (Body.Players(b)) return null;
         return new[] { b.LeftOperand, b.RightOperand }.Where(o => !o.ConstantValue.HasValue).Select(o => Formats.Unboxed(o).Type)
-            .FirstOrDefault(t => t != null && Types.IsEngine(t));
+            .FirstOrDefault(t => t != null && Types.IsHandle(t));
     }
 
     // Why `is` and `as` cannot tell whether a value of type `from` is a `to`, or null. Between scripts they can, and on an
@@ -243,7 +245,7 @@ sealed class Check
     string Untestable(ITypeSymbol from, ITypeSymbol to)
     {
         if (c.IsScript(from) && c.IsScript(to)) return null;
-        if (from.SpecialType != SpecialType.System_Object || Types.IsEngine(to)) return "an engine type";
+        if (from.SpecialType != SpecialType.System_Object || Types.IsHandle(to)) return "an engine type";
         if (to is IArrayTypeSymbol { ElementType: { IsReferenceType: true, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) } })
             return to.ToDisplayString();
         return Bad(to) == null ? null : to.ToDisplayString();
@@ -415,6 +417,7 @@ sealed class Check
                 ? format == null ? null : Format(format)
             : st == SpecialType.System_Double ? null // said above
             : st == SpecialType.System_Object ? format == null ? null : Format(format)
+            : Types.IsPlayer(t) ? "text of a player"
             : "boxing";
         if (what != null) No(at, what);
         static string Format(string f) => "format \"" + f + "\"";

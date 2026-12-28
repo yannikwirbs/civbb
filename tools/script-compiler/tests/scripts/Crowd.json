@@ -1,0 +1,7 @@
+{"scripts": [
+    {"class": "Crowd", "object": 1, "fields": {"watched": {"object": 4}, "asleep": {"object": 5}, "owned": {"object": 6}}},
+    {"class": "Watcher", "object": 4},
+    {"class": "Watcher", "object": 5},
+    {"class": "Derived", "object": 2},
+    {"class": "Base", "object": 0}
+]}

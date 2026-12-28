@@ -18,11 +18,20 @@ public class ScriptTests
             File.Exists(json) ? File.ReadAllText(json) : $"{{\"scripts\":[{{\"class\":\"{name}\",\"object\":1}}]}}");
     }
 
-    // Every event happens to every object, a different one first each frame.
-    static void Play(Action<int, int> happen, Action update)
+    // Who joins (0) or leaves (1) in each frame; player 1 is there from the start.
+    static readonly (int Event, int Player)[][] Changes =
+        { new[] { (0, 1) }, new[] { (0, 2) }, new[] { (0, 3) }, new[] { (1, 2), (0, 4) }, new[] { (1, 1) } };
+
+    // The players change, then every event happens to every object, a different one first each frame.
+    static void Play(Scene scene, Action<int, int> player, Action<int, int> happen, Action update)
     {
         for (int i = 0; i < Frames; i++)
         {
+            foreach (var (what, who) in Changes[i])
+            {
+                if (what == 0) scene.Join(who); else scene.Leave(who);
+                player(what, who);
+            }
             for (int k = 0; k < ManagedRun.Events.Length * 6; k++) happen((k + i) % ManagedRun.Events.Length, 1 + k % 6);
             update();
         }
@@ -56,7 +65,7 @@ public class ScriptTests
         var (files, world) = Read(name);
         var managed = new ManagedRun(files, world);
         managed.Start();
-        Play(managed.Event, managed.Update);
+        Play(managed.Scene, managed.PlayerEvent, managed.Event, managed.Update);
         var want = managed.Scene.Dump();
 
         using var module = new ModuleRun(Build(name));
@@ -64,7 +73,7 @@ public class ScriptTests
         try
         {
             module.Start();
-            Play(module.Event, module.Update);
+            Play(module.Scene, module.PlayerEvent, module.Event, module.Update);
         }
         catch (Wasmtime.WasmtimeException e) { end = e.Message; }
         var got = module.Scene.Dump();

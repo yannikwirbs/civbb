@@ -74,6 +74,12 @@ sealed partial class Body
             f.Call(c.Runtime("Strings", "FromHost"));
             return;
         }
+        if (i.TargetMethod.Name is "GetPlayerName" or "Number")
+        {
+            foreach (var a in i.Arguments) Expr(a.Value);
+            if (i.TargetMethod.Name == "GetPlayerName") f.Call(c.Runtime("Strings", "PlayerName"));
+            return; // a player's number is its reference
+        }
         if (i.TargetMethod.Name == "Send")
         {
             foreach (var a in i.Arguments) Expr(a.Value);

@@ -49,10 +49,10 @@ sealed class ModuleRun : IDisposable
                     var text = new string(MemoryMarshal.Cast<byte, char>(caller.GetMemory("memory").GetSpan((int)args[at], (int)args[at + 1] * 2)));
                     args = args.Take(at).Append(text).Concat(args.Skip(at + 2)).ToArray();
                 }
-                if (name == "get_text")
+                if (name is "get_text" or "player_name")
                 {
-                    var text = Scene.Text((int)args[0], (int)args[1]);
-                    text.AsSpan().CopyTo(MemoryMarshal.Cast<byte, char>(caller.GetMemory("memory").GetSpan((int)args[2], text.Length * 2)));
+                    var text = name == "get_text" ? Scene.Text((int)args[0], (int)args[1]) : Scene.PlayerName((int)args[0]);
+                    text.AsSpan().CopyTo(MemoryMarshal.Cast<byte, char>(caller.GetMemory("memory").GetSpan((int)args[^1], text.Length * 2)));
                     return;
                 }
                 var got = Scene.Call(name, args);
@@ -76,6 +76,8 @@ sealed class ModuleRun : IDisposable
     public void Update() { Scene.NextFrame(); Invoke("update"); }
     // a module without scripts for any event has no such export
     public void Event(int number, int target) { if (Instance.GetFunction("event") != null) Invoke("event", number, target); }
+
+    public void PlayerEvent(int number, int player) { if (Instance.GetFunction("player_event") != null) Invoke("player_event", number, player); }
 
     public void Dispose() { store.Dispose(); module.Dispose(); }
 }

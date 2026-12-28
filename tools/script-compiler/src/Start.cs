@@ -1,5 +1,5 @@
 // The exports: start makes the instances, gives them their values and calls Start; update calls Update; event calls what
-// the player did to an object; wants says which events an object has a method for. The calls are only on active objects,
+// the player did to an object; player_event says who joined or left; wants says which events an object has a method for. The calls are only on active objects,
 // and Start once, before the first Update or event.
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
@@ -143,6 +143,37 @@ sealed partial class Body
                     Call(i, m);
                 });
                 End();
+            }
+            End();
+        }
+        f.Call(c.Runtime("Heap", "Collect"));
+    }
+
+    // The events of players, by their number (ADR 0295).
+    public static readonly string[] PlayerEvents = { "OnPlayerJoined", "OnPlayerLeft" };
+
+    public static IMethodSymbol PlayerMessage(Instance i, string name) => Compiler.Chain(i.Class).SelectMany(t => t.GetMembers(name))
+        .OfType<IMethodSymbol>().FirstOrDefault(m => Compiler.IsMessage(m, name, "VRC.SDKBase.VRCPlayerApi"));
+
+    // Parameters: the event's number and the player's. Every script that has a method for it gets it.
+    public void PlayerEvent()
+    {
+        for (int e = 0; e < PlayerEvents.Length; e++)
+        {
+            var name = PlayerEvents[e];
+            if (!world.Any(i => PlayerMessage(i, name) != null)) continue;
+            f.Get(0); f.I32(e); f.Op(0x46);
+            Open(0x04);
+            for (int i = 0; i < world.Count; i++)
+            {
+                if (PlayerMessage(world[i], name) is not { } m) continue;
+                WhenActive(i, () =>
+                {
+                    if (Message(i, "Start") is { } start) { NotStarted(i); Begin(i, start); End(); }
+                    Instance(i);
+                    f.Get(1);
+                    f.Call(c.Use(m).Func);
+                });
             }
             End();
         }

@@ -28,6 +28,12 @@ sealed class Types
         return false;
     }
 
+    public static bool IsPlayer(ITypeSymbol t) =>
+        t is { Name: "VRCPlayerApi", ContainingNamespace.Name: "SDKBase" };
+
+    // A bare number of the host's, not an address: an engine object or a player (ADR 0295).
+    public static bool IsHandle(ITypeSymbol t) => IsEngine(t) || IsPlayer(t);
+
     // An engine object that is no part of the scene: its number is the asset's (ADR 0291).
     public static bool IsAsset(ITypeSymbol t)
     {
@@ -64,7 +70,7 @@ sealed class Types
             case SpecialType.System_Double: return new Leaf[] { new(V.F64, 8, true) };
             case SpecialType.System_Decimal: throw new InvalidOperationException("decimal");
         }
-        if (!IsStruct(t)) return new Leaf[] { new(V.I32, 4, false, !IsEngine(t)) };
+        if (!IsStruct(t)) return new Leaf[] { new(V.I32, 4, false, !IsHandle(t)) };
         if (!cache.TryGetValue(t, out var l)) cache[t] = l = Fields(t).SelectMany(f => Of(f.Type)).ToArray();
         return l;
     }

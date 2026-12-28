@@ -14,10 +14,12 @@ sealed class ManagedRun
     // by the numbers of Event in crates/script-host/src/actor.rs
     public static readonly string[] Events = { "Interact", "OnPickup", "OnDrop", "OnPickupUseDown", "OnPickupUseUp" };
 
+    static readonly string[] PlayerEvents = { "OnPlayerJoined", "OnPlayerLeft" };
+
     public readonly Assembly Assembly;
     public readonly Scene Scene = new();
     readonly List<object> scripts = new();
-    readonly MethodInfo get;
+    readonly MethodInfo get, player;
     readonly List<int> objects = new();
     readonly HashSet<int> started = new();
 
@@ -41,6 +43,7 @@ sealed class ManagedRun
         var host = Assembly.GetType("UnityEngine.Host", true);
         host.GetField("scene").SetValue(null, Scene);
         get = host.GetMethod("Get");
+        player = host.GetMethod("Player");
         var all = (System.Collections.IList)host.GetField("scripts").GetValue(null);
         var world = JsonDocument.Parse(worldJson).RootElement.GetProperty("scripts").EnumerateArray().ToList();
         foreach (var s in world)
@@ -60,7 +63,7 @@ sealed class ManagedRun
                     field.SetValue(scripts[i], Value(field.FieldType, f.Value));
                 }
             foreach (var f in Chain(scripts[i]).SelectMany(t => t.GetFields(All | BindingFlags.DeclaredOnly)))
-                if (f.FieldType.IsArray && f.GetValue(scripts[i]) == null && (f.IsPublic || f.CustomAttributes.Any(a => a.AttributeType.Name == "SerializeFieldAttribute")))
+                if (f.FieldType.IsArray && f.FieldType.GetElementType().Name != "VRCPlayerApi" && f.GetValue(scripts[i]) == null && (f.IsPublic || f.CustomAttributes.Any(a => a.AttributeType.Name == "SerializeFieldAttribute")))
                     f.SetValue(scripts[i], Array.CreateInstance(f.FieldType.GetElementType(), 0));
         }
     }
@@ -119,6 +122,19 @@ sealed class ManagedRun
             if (objects[i] != target || Message(scripts[i], Events[number]) is not { } m || !Active(i)) continue;
             Begin(i);
             m.Invoke(scripts[i], null);
+        }
+    }
+
+    public void PlayerEvent(int number, int who)
+    {
+        var api = Assembly.GetType("VRC.SDKBase.VRCPlayerApi", true);
+        for (int i = 0; i < scripts.Count; i++)
+        {
+            var m = Chain(scripts[i]).Select(t => t.GetMethod(PlayerEvents[number], All | BindingFlags.DeclaredOnly, new[] { api }))
+                .FirstOrDefault(m => m != null && m.ReturnType == typeof(void));
+            if (m == null || !Active(i)) continue;
+            Begin(i);
+            m.Invoke(scripts[i], new[] { player.Invoke(null, new object[] { who }) });
         }
     }
 

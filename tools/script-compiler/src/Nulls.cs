@@ -30,7 +30,7 @@ sealed partial class Body
         f.Tee(t);
         Open(0x04, V.I32);
         f.Get(t);
-        if (o.Type.SpecialType == SpecialType.System_Object && Types.IsEngine(o.Value.Type)) Box(o.Value.Type);
+        if (o.Type.SpecialType == SpecialType.System_Object && Types.IsHandle(o.Value.Type)) Box(o.Value.Type);
         Else();
         Expr(o.WhenNull);
         End();

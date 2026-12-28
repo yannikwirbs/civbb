@@ -41,6 +41,13 @@ namespace Civbb.Runtime
             return String(p);
         }
 
+        public static string PlayerName(int player)
+        {
+            int p = New(UnityEngine.Host.PlayerNameLength(player));
+            UnityEngine.Host.ReadPlayerName(player, p + 8);
+            return String(p);
+        }
+
         public static string FromChar(char c)
         {
             int p = New(1);

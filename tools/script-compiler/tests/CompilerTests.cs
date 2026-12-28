@@ -109,6 +109,16 @@ public class CompilerTests
         }
     }
 
+    // The compiler of C# says it: a member of VRChat that isn't built is not declared.
+    [Fact]
+    public void a_member_of_a_player_that_is_not_built_is_an_error_with_a_place()
+    {
+        var got = Compile(Class("void Start() {\nVRC.SDKBase.VRCPlayerApi p = null;\np.TeleportTo(Vector3.zero, Quaternion.identity);\np.SetPlayerTag(\"a\", \"b\"); }")).Errors;
+        Assert.Equal(2, got.Count);
+        Assert.Matches(@"^A\.cs\(\d+,3\): error: CS1061: .*TeleportTo", got[0]);
+        Assert.Matches(@"^A\.cs\(\d+,3\): error: CS1061: .*SetPlayerTag", got[1]);
+    }
+
     // In Refused.txt ` marks where an error is expected, and the comment at the end of the line says which, in order.
     [Fact]
     public void what_is_not_supported_is_an_error_with_a_place()

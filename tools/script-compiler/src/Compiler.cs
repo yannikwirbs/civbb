@@ -133,8 +133,10 @@ public sealed partial class Compiler
 
     internal static bool IsTransform(ITypeSymbol t) => t.ToDisplayString() == "UnityEngine.Transform";
 
-    internal static bool IsMessage(IMethodSymbol m, string name) =>
-        m.Name == name && m.MethodKind == MethodKind.Ordinary && !m.IsStatic && m.ReturnsVoid && m.Parameters.Length == 0;
+    // `parameter`: the full name of the one parameter's type, or null for none.
+    internal static bool IsMessage(IMethodSymbol m, string name, string parameter = null) =>
+        m.Name == name && m.MethodKind == MethodKind.Ordinary && !m.IsStatic && m.ReturnsVoid
+        && (parameter == null ? m.Parameters.Length == 0 : m.Parameters.Length == 1 && m.Parameters[0].Type.ToDisplayString() == parameter);
 
     internal Func NewFunc(string name, byte[] p, byte[] r)
     {
@@ -298,6 +300,12 @@ public sealed partial class Compiler
             var wants = NewFunc("wants", new[] { V.I32 }, new[] { V.I32 });
             exports.Add(("wants", wants));
             Guard(errors, () => new Body(this, new Method { Func = wants }).Wants());
+        }
+        if (World.Any(i => Body.PlayerEvents.Any(e => Body.PlayerMessage(i, e) != null)))
+        {
+            var played = NewFunc("player_event", new[] { V.I32, V.I32 }, Array.Empty<byte>());
+            exports.Add(("player_event", played));
+            Guard(errors, () => new Body(this, new Method { Func = played }).PlayerEvent());
         }
 
         var pure = new List<string>();
