@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::blob::BlobId;
 use crate::hierarchy::NodeIndex;
 
 /// The parts only a world has.
@@ -14,6 +15,17 @@ pub struct World {
     /// The seats that visitors use (ADR 0271).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stations: Vec<Station>,
+    /// What moves the world's nodes as it is shown (ADRs 0278, 0281).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scripts: Option<Scripts>,
+}
+
+/// A world's compiled scripts. Untrusted like the rest of the package: a client runs them only in its sandbox.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scripts {
+    /// The blob holding the Wasm module.
+    pub module: BlobId,
 }
 
 /// A seat. Its nodes count as they are at rest.
@@ -84,6 +96,7 @@ mod tests {
                     seated: false,
                 },
             ],
+            scripts: None,
         });
         world
     }
@@ -114,6 +127,39 @@ mod tests {
         assert!(read.world().is_some_and(|w| w.rules.flight));
         assert!(sample_avatar().world().is_none());
         validate(&read, &Caps::of(ContentKind::World), |_| true).unwrap();
+    }
+
+    #[test]
+    fn a_worlds_module_round_trips_and_is_left_out_when_absent() {
+        let without = serde_json::to_value(sample()).unwrap();
+        assert!(
+            without["role"].get("scripts").is_none(),
+            "an old world's bytes must not change"
+        );
+        let mut world = sample();
+        let Role::World(role) = &mut world.role else {
+            panic!("a world");
+        };
+        let module = BlobId::of(b"module");
+        role.scripts = Some(Scripts { module });
+        let mut package = Package {
+            header: Header {
+                format_version: FORMAT_VERSION,
+                compiler: "test".into(),
+                kind: ContentKind::World,
+                platform: Platform::Desktop,
+                root: BlobId([0; 32]),
+                cost: None,
+            },
+            blobs: Default::default(),
+        };
+        package.blobs.insert(module, b"module".to_vec());
+        let package = package.with_document(&world);
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let limits = ReadLimits::of(ContentKind::World);
+        let back = Package::decode_verified(&package.encode_signed(&key), &key.verifying_key(), &limits).unwrap();
+        assert_eq!(back.document(&limits).unwrap(), world);
+        assert_eq!(back.blob(module), Some(&b"module"[..]));
     }
 
     #[test]

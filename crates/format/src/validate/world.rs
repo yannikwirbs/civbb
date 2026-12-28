@@ -1,11 +1,12 @@
-//! Validation of the world role: its stations and rules (ADR 0271).
+//! Validation of the world role: its stations, rules and scripts (ADRs 0271, 0281).
 
+use crate::blob::BlobId;
 use crate::world::World;
 
 use super::V;
 
 impl V {
-    pub(super) fn world(&mut self, world: &World, nodes: usize) {
+    pub(super) fn world(&mut self, world: &World, nodes: usize, has_blob: &impl Fn(BlobId) -> bool) {
         self.cap(world.stations.len(), self.caps.stations, "world.stations");
         for (i, s) in world.stations.iter().enumerate() {
             let p = |node| move || format!("world.stations[{i}].{node}");
@@ -17,6 +18,10 @@ impl V {
             let ok = [h.min, h.max].iter().all(|v| v.is_finite() && *v > 0.0) && h.min <= h.max;
             self.ensure(ok, p, "not 0 < min <= max");
         }
+        if let Some(s) = world.scripts {
+            let problem = format!("blob {} missing", s.module);
+            self.ensure(has_blob(s.module), || "world.scripts.module".into(), problem);
+        }
     }
 }
 
@@ -25,7 +30,7 @@ mod tests {
     use crate::hierarchy::NodeIndex;
     use crate::package::ContentKind;
     use crate::testutil::sample_avatar;
-    use crate::world::{EyeHeights, Station};
+    use crate::world::{EyeHeights, Scripts, Station};
     use crate::{Caps, Document, Role, validate};
 
     use super::*;
@@ -54,6 +59,21 @@ mod tests {
             Ok(()) => String::new(),
             Err(errors) => errors.iter().map(|e| format!("{e}\n")).collect(),
         }
+    }
+
+    #[test]
+    fn a_module_that_is_not_in_the_package_is_refused() {
+        let mut document = sample(Vec::new(), None);
+        let Role::World(world) = &mut document.role else {
+            panic!("a world");
+        };
+        let module = BlobId::of(b"module");
+        world.scripts = Some(Scripts { module });
+        assert_eq!(errors(&document), "");
+        let Err(found) = validate(&document, &Caps::of(ContentKind::World), |id| id != module) else {
+            panic!("a missing module");
+        };
+        assert!(found[0].to_string().starts_with("world.scripts.module"), "{found:?}");
     }
 
     #[test]

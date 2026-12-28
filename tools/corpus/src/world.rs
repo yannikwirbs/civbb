@@ -181,6 +181,7 @@ pub fn world() -> Document {
                 exit: 2,
                 seated: true,
             }],
+            scripts: None,
         }),
         ..Document::default()
     }

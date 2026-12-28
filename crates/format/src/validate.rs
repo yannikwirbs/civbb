@@ -286,7 +286,7 @@ impl V {
         match &a.role {
             Role::Avatar(r) => self.avatar(r, a),
             Role::Item(i) => self.item(i, a.textures.len()),
-            Role::World(w) => self.world(w, nodes),
+            Role::World(w) => self.world(w, nodes, has_blob),
         }
     }
 
