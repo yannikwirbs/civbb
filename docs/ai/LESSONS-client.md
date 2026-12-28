@@ -62,3 +62,4 @@ Read before working in `civbb-client` or `civbb-xr`.
   system's `Local` struct (#94).
 - A client test that reaches for something needs `Player.view = View::First` (the default is `Orbit`) and an avatar with a `viewpoint`: `Document::default()` has 0,
   so its size is 0 and its hands reach nothing (#261).
+- `Island::matrix` panics before the island's first step, its world placements are empty: step once before asking where a node is (#341).

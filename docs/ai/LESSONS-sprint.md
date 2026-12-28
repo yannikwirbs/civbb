@@ -69,3 +69,8 @@ Read by the coordinator of a sprint.
   brief as facts: the image worked at its first run on GitHub (#194, session 89).
 - A branch that waited while others merged: rebase it in its worktree (`git rebase main`; the code map conflicts in nearly every commit: `git checkout --ours`, `cargo xtask codemap`, add, continue)
   and look that `git status` is clean before `merge.sh` (session 89).
+- Many searches over the same files go side by side in one call (`grep ... > out/N &`, then `wait`): forty in a row took minutes (session 90).
+- What Unity's Mono computes needs no Editor: `Editor/Data/MonoBleedingEdge/bin/mono.exe` runs a program that its own `lib/mono/4.5/mcs.exe` compiled, with `MONO_PATH` on
+  `lib/mono/unityjit-win32`; 600,000 cases in seconds (`scratch/340/table.cs`, session 90).
+- Reading a compiler of 2,000 lines and the client's frame for two briefs filled the coordinator to 255 k tokens: the next briefs in the same code were written then, before the context was gone, as
+  files for the next session (session 90).

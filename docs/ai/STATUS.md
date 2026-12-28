@@ -20,24 +20,26 @@ touches the node. Open until the owner has it running from the egg and a friend 
 
 **#109** (pose states), for a session of its own, not for workers: rendering each state from rest comes first (its last comment); Yumeka is red from
 `VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth).
-**Next #340 part 2** (the rest of the language, one worker; its last comment has the plan), and beside it **#341** (a world's scripts in the client; needs a decision on the package's format
-first). #339 is closed: `crates/script-host` (ADR 0278) runs what `tools/script-compiler` (ADR 0279) makes, a test does so with `Spinner.cs`. Then #340 part 3: the ten real projects.
-Read ADRs 0276, 0278 and 0279 first. The gate doesn't test the compiler: `dotnet test tools/script-compiler/tests` (10 s). The spike's code is in `scratch/213/` of the main checkout, the sources in
+**Next #340 part 2b** (text), then **2c** (`foreach`, `switch`, `?.`, statics, `object`): one worker each, one after the other, they change the same files. Both briefs are written:
+`scratch/340/brief-b.md` and `brief-c.md` in the main checkout (fill in the worktree), the tables of Unity's float text lie beside them. Part 2a is on `main` (ADR 0280). Then #340 part 3: the ten
+real projects. Beside it, in the client: #342 (keys and buttons for scripts), #345 (collision that follows them), #344 (a note in the headset); #346 (scripts in step between players) and #343 (an
+exporter for worlds) need a design and a split first. #341 is closed: a world's package names its module, the client runs it on a thread of its own (ADR 0281), the test world has a turntable.
+Read ADRs 0276 and 0278 to 0281 first. The gate doesn't test the compiler: `dotnet test tools/script-compiler/tests` (10 s). The spike's code is in `scratch/213/` of the main checkout, the sources in
 `corpus/local/udonsharp/`. Nothing else is prepared; #127 (events) needs the script host first, #228 (VRAM budget) needs a number that asks for it. #242 waits for an avatar that needs it. #270, #260 and #238
 are closed (ADRs 0261 to 0263): FX has VRChat's default mask, Unity has a menu entry that exports and compiles, and curves drive audio sources. A project without the SDK, with
 all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch/217/export.sh` and `diff.py` export and compare (absolute paths).
 `pipeline/tests/unity_dialect.rs` is at 954 of 1,000 lines: split it before the next test.
 #300 is closed with all three parts (ADRs 0253, 0255, 0257). The effects' pass is still to be measured at headset resolution (no flag of the viewer switches it on).
 #205 (loading) is closed: 13 avatars show in 0.7 s from a warm cache (ADR 0252).
-#204 (safety) is closed with all its parts. `client/src/view.rs` is at 992 of 1,000 lines, `node/src/things.rs`
+#204 (safety) is closed with all its parts. `client/src/view.rs` is at 930 of 1,000 lines, `node/src/things.rs`
 at 974, `node/src/instance.rs` at 946: split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading has its page now (#338, ADR 0273). Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
-98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s); session 78: 67, 74 and 178 s (beside release builds); session 79: 158 s (beside a worker) and 176 s (beside parity); session 80: 200 s (beside a worker) and 58 s; session 81: 92 and 141 s (beside a worker, after a format change); session 84: 177, 222 and 159 s (beside workers, parity or release builds). #61 (pipeline cache) has no number that asks for it.
+98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s); session 78: 67, 74 and 178 s (beside release builds); session 79: 158 s (beside a worker) and 176 s (beside parity); session 80: 200 s (beside a worker) and 58 s; session 81: 92 and 141 s (beside a worker, after a format change); session 84: 177, 222 and 159 s (beside workers, parity or release builds); session 90: 53 s (beside a worker). #61 (pipeline cache) has no number that asks for it.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
 
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
-(all their work is on `main` as of session 89, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 90, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -75,6 +77,6 @@ notes under a box become issues. The owner wants to do them in one go on 2026-12
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-28 (87): twenty-ninth sprint: a test that missed a short state on a slow runner had CI red (fixed, reproduced first); #110 closed by the coordinator (blended materials write depth where their source says so, ADR 0274: Cokoro's last two toggles from 0.123 to 0.113, no view of 13 avatars noticeably worse); #338 filed and closed by a worker (upload and remove avatars on the start screen, ADR 0273); #213 part 1 by a worker (796 externs counted over ten projects). No failed try. Next: #202 by the owner, #213 part 2, #109.
 - 2026-12-28 (88): thirtieth sprint, three issues closed: #213 (UdonSharp spike: a billiards world's scripts run as Wasm, bit-equal to .NET, from an emitter of our own, ADR 0276) by three workers, #290 (on Linux the hub's upload checker keeps only the system calls it needs, tried in WSL; systemd unit, ADR 0275) and #234 (the first page names the licences' folder) by the coordinator. #195: the client says which gamepads it sees, the owner's pad has to be tried. #339 and #340 filed, the start of Phase 2. One handoff for context, no failed try there. No parity run: nothing drawn changed. Next: #202 by the owner, #109, #339.
 - 2026-12-28 (89): thirty-first sprint: #339 closed (scripts run in wasmtime within limits, host calls 2 to 41 ns, fuzzed, ADR 0278) by a worker, #340 part 1 (the compiler as a tool in the repository, strings and arrays freed by a copying collector, 41 tests against .NET, ADR 0279) by two workers, one handoff for context; #194 built (Docker image, Pelican egg, clean stop, ADR 0277), open for the owner. The coordinator joined host and compiler in a test. #341 filed. No failed try, no parity run: nothing drawn changed. Next: #340 part 2, #341; #202 and #194 by the owner.
+- 2026-12-28 (90): thirty-second sprint, two workers: #340 part 2a (properties, inheritance with virtual calls, casts, FieldChangeCallback, `Start` and `Update` only on active objects, ADR 0280), #341 closed (a world's scripts run in the client on a thread of their own, one frame behind; the test world has a turntable, ADR 0281). The coordinator split part 2 in three and measured how Unity's Mono prints floats (7 digits, halves away from zero: 600,032 floats without a difference). #342 to #346 filed. No failed try, no parity run: no avatar is drawn otherwise. Next: #340 part 2b and 2c from the written briefs; #202 and #194 by the owner.

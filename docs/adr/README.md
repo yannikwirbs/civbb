@@ -161,3 +161,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0278 builds on 0276 and deviates from design doc §11: the script host has a flat list of imports, no WIT, for migrated worlds; handles are numbers that nobody frees; a limit stops a module for good.
 - 0279 builds on 0276: the script compiler is a .NET 6 program with a library of our own and a copying collector that runs between calls.
 - 0280 amends 0279: scripts have properties, inheritance with virtual calls chosen by class number, casts and FieldChangeCallback; `Start` and `Update` run only on active objects.
+- 0281 builds on 0278: a world's package names its Wasm module, without sources; the client runs it on a thread per world, one frame behind, in Unity's mirrored axes.

@@ -42,6 +42,7 @@ Keys: Tab menu, V view, M mirror, X floor poses, E sit, F fly, `=` and `-` size,
 Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corpus/local/unity-ref/key.pub --world`.
 
 - [ ] **PS5 pad (#195):** switch the pad on, click into the window, press every button, move both sticks. Copy what the terminal says about "gamepad"; nothing at all is an answer too.
+- [ ] **A turning thing in the world (#341):** in the test world look up to the front right: a yellow bar above head height turns steadily, clockwise seen from above. Note any judder.
 - [ ] With a pad that works: menu, Locomotion, "Snap turning", restart: still on (#155).
 - [ ] **Emotes (#151):** with Cokoro, Inuinu, KohzieBoi or Tessakuchan, standing: wave, clap, point, cheer, dance, sad kick, backflip, die and getting up. Seated also drum, laugh, disbelief,
   disapprove, shake fist. Should "disapprove" stretch out the index finger?
