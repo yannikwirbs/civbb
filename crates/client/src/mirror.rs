@@ -128,7 +128,7 @@ mod tests {
                 tex: None,
             });
             if i + 1 == count {
-                m.alpha = AlphaMode::Blend;
+                m.alpha = AlphaMode::Blend { writes_depth: false };
                 t.base_color[3] = 0.5;
             }
         }

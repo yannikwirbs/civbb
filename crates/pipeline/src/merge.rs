@@ -71,7 +71,7 @@ pub fn merge(a: &mut Document) -> Merged {
             let blended = m
                 .submeshes
                 .iter()
-                .any(|s| matches!(a.materials[s.material as usize].alpha, AlphaMode::Blend));
+                .any(|s| matches!(a.materials[s.material as usize].alpha, AlphaMode::Blend { .. }));
             if per_node[node] > 1 || renderer[mi] || blended || m.hidden {
                 return None;
             }

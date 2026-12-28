@@ -2,7 +2,7 @@
 //! one material buffer and the bindless textures (design doc §6 "GPU-driven path", ADR 0023).
 
 use ash::vk;
-use civbb_format::material::Material;
+use civbb_format::material::{AlphaMode, Material};
 use civbb_format::mesh::{Mesh, Submesh};
 
 use crate::material::{MATERIAL_WORDS, PipelineKey, pack};
@@ -100,6 +100,8 @@ pub struct MaterialId {
     pub key: PipelineKey,
     /// Unity render queue, ordering blended draws.
     pub queue: i32,
+    /// Its draws write depth: all but some of the blended (ADR 0274).
+    pub depth: bool,
     /// The pipeline of its outline draw, if it has an outline (ADR 0034).
     pub outline: Option<PipelineKey>,
 }
@@ -335,6 +337,7 @@ impl Scene {
             index,
             key: PipelineKey::of(material),
             queue: material.queue(),
+            depth: !matches!(material.alpha, AlphaMode::Blend { writes_depth: false }),
             outline: PipelineKey::outline(material),
         })
     }

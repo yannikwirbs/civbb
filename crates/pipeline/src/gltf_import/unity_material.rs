@@ -412,6 +412,8 @@ impl Importer<'_> {
     fn unity_material(&mut self, x: &XToonMaterial) -> Material {
         let p = Props(x);
         let family = family(x);
+        // What the shader sets where the material has saved nothing.
+        let writes_depth = p.f("_ZWrite", if matches!(family, Family::LilToon(_)) { 1.0 } else { 0.0 }) != 0.0;
         let srgb = ColorSpace::Srgb;
         let main = self.unity_slot(x, "_MainTex", srgb);
         // Transparency from the render queue when the material sets one, else from the family.
@@ -685,7 +687,7 @@ impl Importer<'_> {
             Alpha::Cutout => AlphaMode::Mask {
                 cutoff: p.f("_Cutoff", 0.5).clamp(0.0, 1.0),
             },
-            Alpha::Transparent => AlphaMode::Blend,
+            Alpha::Transparent => AlphaMode::Blend { writes_depth },
         };
         Material {
             name: String::new(),

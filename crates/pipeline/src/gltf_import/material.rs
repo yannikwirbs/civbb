@@ -180,7 +180,7 @@ impl Importer<'_> {
             gltf::material::AlphaMode::Mask => AlphaMode::Mask {
                 cutoff: m.alpha_cutoff().unwrap_or(0.5),
             },
-            gltf::material::AlphaMode::Blend => AlphaMode::Blend,
+            gltf::material::AlphaMode::Blend => AlphaMode::Blend { writes_depth: false },
         };
         let base_tex = pbr
             .base_color_texture()

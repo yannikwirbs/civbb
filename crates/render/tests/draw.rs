@@ -61,7 +61,10 @@ fn draws_quads_with_each_shader_depth_textures_and_blending() {
         }),
         opaque,
     );
-    let half_white = add(unlit([1.0, 1.0, 1.0, 0.5], None), AlphaMode::Blend);
+    let half_white = add(
+        unlit([1.0, 1.0, 1.0, 0.5], None),
+        AlphaMode::Blend { writes_depth: false },
+    );
     let materials = [green_unlit, red, toon_shaded, pbr, half_white];
     let all = [-3.0, 3.0];
     let meshes = [
@@ -96,6 +99,39 @@ fn draws_quads_with_each_shader_depth_textures_and_blending() {
     );
     // SAFETY: `render` waited for the GPU to finish with the scene.
     unsafe { scene.destroy(&ctx) };
+    assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
+}
+
+#[test]
+fn a_blended_material_that_writes_depth_hides_its_layers_behind() {
+    let Some(ctx) = context() else { return };
+    let capacity = Capacity {
+        vertices: 8,
+        indices: 12,
+        deltas: 0,
+        skinned: 8,
+        materials: 1,
+    };
+    // Two layers in one mesh, the nearer one first.
+    let mut mesh = quad([-3.0, 3.0], [-3.0, 3.0], 0.5, 0);
+    let behind = quad([-3.0, 3.0], [-3.0, 3.0], 0.0, 0);
+    mesh.positions.extend(behind.positions);
+    mesh.normals.extend(behind.normals);
+    mesh.tangents.extend(behind.tangents);
+    mesh.uv0.extend(behind.uv0);
+    mesh.indices.extend(behind.indices.iter().map(|i| i + 4));
+    mesh.submeshes[0].index_count = 12;
+    let view = View::look_at([0.0, 0.0, 2.0], [0.0; 3], std::f32::consts::FRAC_PI_2, 1.0, 0.1);
+    let [both, near] = [false, true].map(|writes_depth| {
+        let mut scene = Scene::new(&ctx, capacity).unwrap();
+        let half = material(unlit([1.0, 1.0, 1.0, 0.5], None), AlphaMode::Blend { writes_depth });
+        let id = scene.add_material(&ctx, &half, &[]).unwrap();
+        let pixels = render(&ctx, &mut scene, std::slice::from_ref(&mesh), &[id], &[], &view);
+        // SAFETY: `render` waited for the GPU to finish with the scene.
+        unsafe { scene.destroy(&ctx) };
+        pixel(&pixels, 32, 32)[0]
+    });
+    assert!(both > near + 20, "both layers {both}, the near one alone {near}");
     assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
 }
 

@@ -95,7 +95,10 @@ fn liltoon_by_guid_maps_its_variant_and_enabled_features() {
             "_OutlineTex": tex([1.0, 1.0, 0.0, 0.0])},
     }));
     assert_eq!(m.name, "m");
-    assert_eq!((m.alpha, m.queue(), m.double_sided), (AlphaMode::Blend, 3000, true));
+    assert_eq!(
+        (m.alpha, m.queue(), m.double_sided),
+        (AlphaMode::Blend { writes_depth: true }, 3000, true)
+    );
     let t = toon(&m);
     let half = 0.21404114; // sRGB 0.5 in linear
     assert!(
@@ -220,7 +223,7 @@ fn liltoon_by_markers_takes_transparency_from_the_queue_and_leaves_the_outline_o
         json!({"shader": "Hidden/InternalErrorShader", "shader_guid": "9294844b15dca184d914a632279b24e1",
         "floats": {"_TransparentMode": 2}}),
     );
-    assert_eq!(m.alpha, AlphaMode::Blend);
+    assert_eq!(m.alpha, AlphaMode::Blend { writes_depth: true });
 }
 
 #[test]
@@ -229,10 +232,10 @@ fn a_shader_name_wins_over_leftover_markers() {
     let m = material(json!({
         "shader": "Hidden/.poiyomi/• Poiyomi Toon •/Body-Body", "render_queue": 3000,
         "floats": {"_lilToonVersion": 45, "_ShaderOptimizerEnabled": 1, "_EnableEmission": 1, "_EmissionStrength": 2,
-            "_MatcapEnable": 0, "_Cull": 2},
+            "_MatcapEnable": 0, "_Cull": 2, "_ZWrite": 1},
         "colors": {"_EmissionColor": [1, 1, 1, 1]},
     }));
-    assert_eq!(m.alpha, AlphaMode::Blend);
+    assert_eq!(m.alpha, AlphaMode::Blend { writes_depth: true });
     let t = toon(&m);
     assert_eq!(
         (
@@ -446,7 +449,7 @@ fn standard_vrchat_mobile_unlit_and_unknown_shaders() {
     assert!(toon(&m).emission.and_then(|e| e.tex).is_some());
 
     let m = material(json!({"shader": "VRChat/Mobile/Particles/Additive"}));
-    assert!(matches!(m.model, MaterialModel::Unlit(_)) && m.alpha == AlphaMode::Blend);
+    assert!(matches!(m.model, MaterialModel::Unlit(_)) && m.alpha == AlphaMode::Blend { writes_depth: false });
 
     let imported = import_material(json!({"shader": "Toony/Unknown", "floats": {"_Cull": 0}}));
     let m = &imported.avatar.materials[0];

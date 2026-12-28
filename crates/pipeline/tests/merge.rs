@@ -120,7 +120,10 @@ fn avatar() -> Document {
             mesh("Hidden", 9, false, None, 0),
             visor,
         ],
-        materials: vec![material(AlphaMode::Opaque), material(AlphaMode::Blend)],
+        materials: vec![
+            material(AlphaMode::Opaque),
+            material(AlphaMode::Blend { writes_depth: false }),
+        ],
         role: Role::Avatar(Avatar {
             face: Some(Face {
                 blink: vec![ShapeBind {

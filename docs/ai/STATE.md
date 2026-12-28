@@ -418,7 +418,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   (shared rest-vertex, attribute, delta, index and skinned buffers, one material buffer, 4096-slot (the last for the UI) bindless
   textures), `skin` (compute skinning, sparse blendshapes via fixed-point atomics), `Forward` (twelve pipelines:
   PBR, Toon, Unlit x blend x culling; draws batched into runs, one indirect multi-draw per run, vertices pulled by
-  address). Shaders are Slang in `crates/render/shaders/` (`skin`, `mesh`), compiled by `cargo xtask shaders`
+  address; a blended run writes depth if its material says so, ADR 0274). Shaders are Slang in `crates/render/shaders/` (`skin`, `mesh`), compiled by `cargo xtask shaders`
   (Vulkan SDK 1.4.363.0 at `C:/VulkanSDK/1.4.363.0`) to committed SPIR-V; `ci` fails on a stale one.
 - MSAA and multiview (#60, ADR 0120): `forward::Output { color, samples, views }` fixes both per `Forward`; with
   samples > 1 the forward pass draws into transient multisampled colour and depth and resolves into the target

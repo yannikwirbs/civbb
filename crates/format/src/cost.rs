@@ -36,7 +36,7 @@ impl CostProfile {
         let pipelines: HashSet<_> = (d.materials.iter())
             .map(|m| {
                 let model = std::mem::discriminant::<MaterialModel>(&m.model);
-                (model, m.alpha == AlphaMode::Blend, m.double_sided)
+                (model, matches!(m.alpha, AlphaMode::Blend { .. }), m.double_sided)
             })
             .collect();
         let levels = d.meshes.iter().map(|m| m.lods.len()).max().unwrap_or(0) + 1;

@@ -3,7 +3,7 @@
 
 use base64::Engine;
 use civbb_format::Document;
-use civbb_format::material::{ColorSpace, MaterialModel, Pbr, Toon};
+use civbb_format::material::{AlphaMode, ColorSpace, MaterialModel, Pbr, Toon};
 use civbb_pipeline::gltf_import::{Imported, Limits, import};
 use serde_json::{Value, json};
 
@@ -336,4 +336,22 @@ fn mtoon1_matcap_factor_tints_the_matcap() {
     let tinted = json!({"matcapTexture": {"index": 0}, "matcapFactor": [0.2, 0.0, 0.7]});
     assert_eq!(matcap(tinted), (1.0, [0.2, 0.0, 0.7]));
     assert_eq!(matcap(json!({"matcapTexture": {"index": 0}})), (1.0, [1.0; 3]));
+}
+
+/// Both versions have a transparent mode that writes depth.
+#[test]
+fn mtoon_transparent_with_z_write_writes_depth() {
+    let alpha = |imported: Imported| imported.avatar.materials[0].alpha;
+    let v0 = |mode: i32| alpha(mtoon0_with(json!({"_BlendMode": mode}), json!({}), json!({}), b""));
+    assert_eq!(v0(2), AlphaMode::Blend { writes_depth: false });
+    assert_eq!(v0(3), AlphaMode::Blend { writes_depth: true });
+    let v1 = |mode: &str, mtoon: Value| {
+        let material = json!({"alphaMode": mode, "extensions": {"VRMC_materials_mtoon": mtoon}});
+        let vrm = json!({"VRMC_vrm": {"specVersion": "1.0", "humanoid": {"humanBones": {}}}});
+        alpha(load(material, vrm))
+    };
+    let on = json!({"transparentWithZWrite": true});
+    assert_eq!(v1("BLEND", json!({})), AlphaMode::Blend { writes_depth: false });
+    assert_eq!(v1("BLEND", on.clone()), AlphaMode::Blend { writes_depth: true });
+    assert_eq!(v1("OPAQUE", on), AlphaMode::Opaque);
 }

@@ -140,3 +140,4 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
   workflow on a branch of its own (`on: push: branches`) finds out without a red `main`.
 - Parity over all exports takes a minute when split: build the release binaries once, then four `tools/parity.sh <same out> '<regex>'` at once; the scores are the same (#110).
 - A colour that is right at full light says nothing about a dimmed avatar: look at a state with the light limit low before calling a toon feature done (#110).
+- Glass that is too bright from one side: count its layers before looking at its colours. `_ZWrite` 1 (lilToon, Poiyomi) hides the ones behind (#110).

@@ -888,6 +888,7 @@ Internal deps: none
 - `docs/adr/0270-worlds-carry-their-rules.md`: 0270: Worlds carry their rules in their document
 - `docs/adr/0271-worlds-carry-stations-and-eye-heights.md`: 0271: Worlds carry stations and eye-height limits
 - `docs/adr/0272-accents-under-the-light-and-emission-switches.md`: 0272: The clamped light colours rims, matcaps and outlines, and clips switch an emission on
+- `docs/adr/0274-blended-materials-may-write-depth.md`: 0274: Blended materials write depth where their source says so
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

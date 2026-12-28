@@ -248,11 +248,13 @@ impl MeshData {
     }
 }
 
-/// Consecutive draws sharing a pipeline: one indirect multi-draw.
+/// Consecutive draws sharing a pipeline and whether they write depth: one indirect multi-draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Run {
     /// The pipeline.
     pub key: PipelineKey,
+    /// They write depth.
+    pub depth: bool,
     /// First draw.
     pub first: u32,
     /// Number of draws.
@@ -305,9 +307,10 @@ pub fn batch(draws: &mut [Draw], out: &mut Batches) {
             .extend([d.material.index, d.skinned, d.attrs, d.faded.to_bits()]);
         out.commands.extend([d.index_count, 1, d.first_index, 0, i]);
         match out.runs.last_mut() {
-            Some(run) if run.key == d.material.key => run.count += 1,
+            Some(run) if (run.key, run.depth) == (d.material.key, d.material.depth) => run.count += 1,
             _ => out.runs.push(Run {
                 key: d.material.key,
+                depth: d.material.depth,
                 first: i,
                 count: 1,
             }),
@@ -647,6 +650,7 @@ impl Forward {
                         d.cmd_bind_index_buffer(cmd, scene.indices().handle, 0, vk::IndexType::UINT32);
                         for run in &part.runs {
                             d.cmd_bind_pipeline(cmd, graphics, self.pipelines[run.key.index()]);
+                            d.cmd_set_depth_write_enable(cmd, run.depth);
                             let offset = u64::from(part.first_draw + run.first) * u64::from(stride);
                             d.cmd_draw_indexed_indirect(cmd, self.commands.handle, offset, run.count, stride);
                         }
@@ -737,15 +741,9 @@ unsafe fn create_pipelines(
                 .line_width(1.0)
         })
         .collect();
-    let depths: Vec<_> = keys
-        .iter()
-        .map(|k| {
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(!k.blend)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL)
-        })
-        .collect();
+    let depth = vk::PipelineDepthStencilStateCreateInfo::default()
+        .depth_test_enable(true)
+        .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL);
     let attachments: Vec<[vk::PipelineColorBlendAttachmentState; 1]> = keys
         .iter()
         .map(|k| {
@@ -770,7 +768,11 @@ unsafe fn create_pipelines(
         .viewport_count(1)
         .scissor_count(1);
     let multisample = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(output.samples);
-    let dynamic_states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
+    let dynamic_states = [
+        vk::DynamicState::VIEWPORT,
+        vk::DynamicState::SCISSOR,
+        vk::DynamicState::DEPTH_WRITE_ENABLE,
+    ];
     let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
     let formats = [output.color];
     let mut renderings: Vec<_> = keys
@@ -793,7 +795,7 @@ unsafe fn create_pipelines(
                 .viewport_state(&viewport)
                 .rasterization_state(&rasters[i])
                 .multisample_state(&multisample)
-                .depth_stencil_state(&depths[i])
+                .depth_stencil_state(&depth)
                 .color_blend_state(&blends[i])
                 .dynamic_state(&dynamic)
                 .layout(layout)

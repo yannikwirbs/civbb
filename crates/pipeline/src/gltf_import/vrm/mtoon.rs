@@ -120,6 +120,12 @@ impl Importer<'_> {
                     tex: None,
                 }),
             }),
+            alpha: match base.alpha {
+                AlphaMode::Blend { .. } => AlphaMode::Blend {
+                    writes_depth: x["transparentWithZWrite"] == true,
+                },
+                other => other,
+            },
             order: base.order + offset,
             ..base
         }
@@ -188,7 +194,9 @@ impl Importer<'_> {
             1 => AlphaMode::Mask {
                 cutoff: num(&f["_Cutoff"], 0.5),
             },
-            2 | 3 => AlphaMode::Blend,
+            mode @ (2 | 3) => AlphaMode::Blend {
+                writes_depth: mode == 3,
+            },
             _ => AlphaMode::Opaque,
         };
         let color = |key: &str, default: [f32; 4]| srgb(arr(&v[key], default));

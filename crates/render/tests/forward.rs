@@ -27,7 +27,7 @@ fn every_key_has_its_own_index() {
     for (i, k) in keys.iter().enumerate() {
         assert_eq!(k.index(), i);
     }
-    let m = unlit(AlphaMode::Blend, true);
+    let m = unlit(AlphaMode::Blend { writes_depth: false }, true);
     assert_eq!(
         PipelineKey::of(&m),
         PipelineKey {
@@ -146,7 +146,7 @@ fn material_records() {
 
 #[test]
 fn outlined_toon_materials_add_an_outline_draw() {
-    let mut m = unlit(AlphaMode::Blend, true);
+    let mut m = unlit(AlphaMode::Blend { writes_depth: false }, true);
     m.model = MaterialModel::Toon(Toon {
         base_color: [1.0; 4],
         base_color_tex: None,
@@ -220,6 +220,7 @@ fn draw(first_index: u32, material: &Material, index: u32, distance: f32) -> Dra
             index,
             key: PipelineKey::of(material),
             queue: material.queue(),
+            depth: !matches!(material.alpha, AlphaMode::Blend { writes_depth: false }),
             outline: PipelineKey::outline(material),
         },
         distance,
@@ -228,11 +229,22 @@ fn draw(first_index: u32, material: &Material, index: u32, distance: f32) -> Dra
 }
 
 #[test]
+fn a_run_ends_where_depth_writing_changes() {
+    let [glass, haze] = [true, false].map(|writes_depth| unlit(AlphaMode::Blend { writes_depth }, false));
+    let mut draws = vec![draw(0, &glass, 0, 3.0), draw(3, &glass, 0, 2.0), draw(6, &haze, 1, 1.0)];
+    let mut out = Batches::default();
+    batch(&mut draws, &mut out);
+    let runs: Vec<(bool, u32, u32)> = out.runs.iter().map(|r| (r.depth, r.first, r.count)).collect();
+    assert_eq!(runs, [(true, 0, 2), (false, 2, 1)]);
+    assert_eq!(out.runs[0].key, out.runs[1].key, "one pipeline");
+}
+
+#[test]
 fn opaque_runs_by_pipeline_then_blended_back_to_front() {
     let opaque = unlit(AlphaMode::Opaque, false);
     let two_sided = unlit(AlphaMode::Opaque, true);
-    let blend = unlit(AlphaMode::Blend, false);
-    let mut late_blend = unlit(AlphaMode::Blend, true);
+    let blend = unlit(AlphaMode::Blend { writes_depth: false }, false);
+    let mut late_blend = unlit(AlphaMode::Blend { writes_depth: false }, true);
     late_blend.order = 100;
     let mut draws = vec![
         draw(0, &blend, 2, 1.0),

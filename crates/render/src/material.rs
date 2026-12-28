@@ -21,8 +21,8 @@ pub enum Shader {
     Outline,
 }
 
-/// What separates one pipeline from another: the shader, alpha blending (blended draws don't write depth) and
-/// back-face culling. Alpha cutoff is a branch in the shader, not a pipeline.
+/// What separates one pipeline from another: the shader, alpha blending and back-face culling. Alpha cutoff is
+/// a branch in the shader and depth writing is set for each run, so neither is a pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PipelineKey {
     /// The fragment shader.
@@ -45,7 +45,7 @@ impl PipelineKey {
                 MaterialModel::Toon(_) => Shader::Toon,
                 MaterialModel::Unlit(_) => Shader::Unlit,
             },
-            blend: m.alpha == AlphaMode::Blend,
+            blend: matches!(m.alpha, AlphaMode::Blend { .. }),
             double_sided: m.double_sided,
         }
     }
@@ -55,7 +55,7 @@ impl PipelineKey {
         match &m.model {
             MaterialModel::Toon(t) if t.outline.is_some_and(|o| o.width > 0.0) => Some(PipelineKey {
                 shader: Shader::Outline,
-                blend: m.alpha == AlphaMode::Blend,
+                blend: matches!(m.alpha, AlphaMode::Blend { .. }),
                 double_sided: false,
             }),
             _ => None,

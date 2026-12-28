@@ -105,7 +105,15 @@ pub enum AlphaMode {
         cutoff: f32,
     },
     /// Alpha blended, sorted back to front.
-    Blend,
+    Blend {
+        /// Whether it also writes depth, so that of its own layers only those before what is drawn already show (ADR 0274).
+        #[serde(default, skip_serializing_if = "no")]
+        writes_depth: bool,
+    },
+}
+
+fn no(flag: &bool) -> bool {
+    !flag
 }
 
 impl AlphaMode {
@@ -114,7 +122,7 @@ impl AlphaMode {
         match self {
             AlphaMode::Opaque => 2000,
             AlphaMode::Mask { .. } => 2450,
-            AlphaMode::Blend => 3000,
+            AlphaMode::Blend { .. } => 3000,
         }
     }
 }
@@ -459,4 +467,21 @@ pub enum ImageFormat {
 pub enum ColorSpace {
     Srgb,
     Linear,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AlphaMode;
+
+    /// Packages from before ADR 0274 keep their bytes and their version.
+    #[test]
+    fn a_blend_that_writes_no_depth_is_written_as_before() {
+        let text = |writes_depth| serde_json::to_string(&AlphaMode::Blend { writes_depth }).unwrap();
+        assert_eq!(text(false), r#"{"type":"blend"}"#);
+        assert_eq!(text(true), r#"{"type":"blend","writes_depth":true}"#);
+        for writes_depth in [false, true] {
+            let read: AlphaMode = serde_json::from_str(&text(writes_depth)).unwrap();
+            assert_eq!(read, AlphaMode::Blend { writes_depth });
+        }
+    }
 }
