@@ -30,6 +30,7 @@ mod safety;
 mod scripts;
 mod settings;
 mod shared;
+mod shared_scripts;
 mod shown;
 mod spawn;
 mod stall;

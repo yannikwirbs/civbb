@@ -10,7 +10,9 @@ use bevy_ecs::system::SystemParam;
 use civbb_core::schedule::Dt;
 use civbb_format::Document;
 use civbb_format::math::Transform;
-use civbb_script_host::{Actor, Deed, Deeds, Event, Frame, Host, Limits, Log, Object, Scene, Stop, Target, Value};
+use civbb_script_host::{
+    Actor, Deed, Deeds, Event, Frame, Host, Limits, Log, Object, Scene, Stop, Synced, Target, Value,
+};
 
 use crate::controls::Controls;
 use crate::extract::Camera;
@@ -27,10 +29,14 @@ use crate::vr::{Haptics, HeadsetPoses};
 mod outbox;
 mod players;
 mod scene;
+mod send;
 mod sound;
+mod wire;
 
 use players::{Roster, Stance};
 use scene::{Listed, Sorted, Start};
+use send::{Outgoing, Sending, Turn};
+use wire::Wire;
 
 /// Log lines of one world that are printed.
 const LOG_LINES: usize = 100;
@@ -41,8 +47,11 @@ const PRESSES: usize = 16;
 
 /// What the thread says: first that it is ready or why not, then one answer per [`Frame`].
 enum Message {
-    /// The nodes that can be pressed.
-    Ready(Vec<u32>),
+    /// The nodes that can be pressed, and the scripts there are.
+    Ready {
+        pressable: Vec<u32>,
+        scripts: Vec<Synced>,
+    },
     Failed(String),
     Answer {
         /// Changed nodes: index, local transform in Unity's axes, own active flag.
@@ -55,6 +64,7 @@ enum Message {
         speeds: Vec<(u32, f32)>,
         log: Log,
         stop: Option<Stop>,
+        out: Outgoing,
     },
 }
 
@@ -74,7 +84,7 @@ pub struct Scripts {
     /// The world's island.
     island: Entity,
     /// `None` once they are stopped.
-    frames: Option<Sender<Frame>>,
+    frames: Option<Sender<Turn>>,
     answers: Mutex<Receiver<Message>>,
     ready: bool,
     /// An answer is outstanding: of the loading, then of a frame.
@@ -82,7 +92,10 @@ pub struct Scripts {
     /// Seconds not given to the scripts yet.
     pending: f32,
     since_load: f32,
-    logged: usize,
+    /// The log lines printed, and whether more were left out.
+    lines: Vec<String>,
+    full: bool,
+    wire: Wire,
     /// Why they do not run, and the short words for it.
     trouble: Option<(&'static str, String)>,
     /// Per node of the world whether the scripts have ever changed it.
@@ -117,14 +130,14 @@ fn printable(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
-/// The thread: loads, then one `update` for each frame until the other end is dropped.
+/// The thread: loads, then one `update` for each turn until the other end is dropped.
 fn run(
     wasm: Vec<u8>,
     cache: Option<PathBuf>,
     limits: Limits,
     objects: Vec<Object>,
     start: Option<Start>,
-    frames: Receiver<Frame>,
+    turns: Receiver<Turn>,
     answers: Sender<Message>,
 ) {
     let seed = SystemTime::now()
@@ -158,15 +171,17 @@ fn run(
         let _ = answers.send(Message::Failed(stop.to_string()));
         return;
     }
-    if answers.send(Message::Ready(pressable)).is_err() {
+    let scripts = actor.scripts();
+    let mut sending = Sending::new(&scripts);
+    if answers.send(Message::Ready { pressable, scripts }).is_err() {
         return;
     }
     let mut started = false;
-    for frame in frames {
+    for turn in turns {
         if !std::mem::replace(&mut started, true) {
-            actor.start(frame.clone());
+            actor.start(turn.frame.clone());
         }
-        actor.update(frame);
+        let out = sending.run(&mut actor, turn);
         let changed = actor.scene_mut().take_changed();
         let changed = (changed.into_iter())
             .filter_map(|i| actor.scene().object(i).map(|o| (i, o.local, o.active)))
@@ -180,6 +195,7 @@ fn run(
             speeds: actor.take_speeds(),
             log: actor.take_log(),
             stop: actor.stopped().cloned(),
+            out,
         };
         if answers.send(answer).is_err() {
             return;
@@ -220,7 +236,9 @@ impl Scripts {
             waiting: true,
             pending: 0.0,
             since_load: 0.0,
-            logged: 0,
+            lines: Vec::new(),
+            full: false,
+            wire: Wire::new(blake3::hash(&module.bytes).into()),
             trouble: None,
             seen: vec![false; world.hierarchy.nodes.len()],
             fresh,
@@ -247,8 +265,13 @@ impl Scripts {
         self.pressable.get(node as usize).is_some_and(|&p| p)
     }
 
+    /// What the scripts have logged, as far as it was printed.
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
     /// The player has pressed `node`; the scripts hear of it with their next frame.
-    pub(crate) fn press(&mut self, node: u32) {
+    pub fn press(&mut self, node: u32) {
         if self.presses.len() < PRESSES {
             self.presses.push(node);
         }
@@ -321,34 +344,44 @@ impl Scripts {
             self.trouble = Some((note, why));
         }
         self.frames = None;
+        self.wire.stop();
         self.pressable.fill(false);
     }
 
     fn print(&mut self, log: Log) {
         let more = log.lines.len() as u64 + log.dropped;
-        if more == 0 || self.logged > LOG_LINES {
+        if more == 0 || self.full {
             return;
         }
-        let shown = log.lines.len().min(LOG_LINES - self.logged);
+        let shown = log.lines.len().min(LOG_LINES - self.lines.len());
         for line in &log.lines[..shown] {
-            eprintln!("world: {}", printable(line));
+            let line = printable(line);
+            eprintln!("world: {line}");
+            self.lines.push(line);
         }
-        self.logged += shown;
         if shown as u64 != more {
             eprintln!("world: more lines follow unseen");
-            self.logged = LOG_LINES + 1;
+            self.full = true;
         }
     }
 
-    /// Takes the answer, if there is one, into `island`, the local `player` and their controllers.
-    fn take(&mut self, island: Option<Mut<'_, Island>>, player: Option<&mut Player>, haptics: Option<&mut Haptics>) {
+    /// Takes the answer, if there is one, into `island`, the local `player`, their controllers and what waits for
+    /// `net`.
+    fn take(
+        &mut self,
+        island: Option<Mut<'_, Island>>,
+        player: Option<&mut Player>,
+        haptics: Option<&mut Haptics>,
+        net: Option<&mut Network>,
+    ) {
         let message = match self.answers.get_mut() {
             Ok(answers) => answers.try_recv(),
             Err(_) => Err(TryRecvError::Disconnected),
         };
         match message {
-            Ok(Message::Ready(pressable)) => {
+            Ok(Message::Ready { pressable, scripts }) => {
                 (self.ready, self.waiting) = (true, false);
+                self.wire.ready(&scripts);
                 for node in pressable {
                     if let Some(p) = self.pressable.get_mut(node as usize) {
                         *p = true;
@@ -366,8 +399,12 @@ impl Scripts {
                 speeds,
                 log,
                 stop,
+                out,
             }) => {
                 self.waiting = false;
+                if let Some(net) = net {
+                    self.wire.leave(out, net);
+                }
                 let shown = self.sort(&changes);
                 if let Some(player) = player {
                     for (number, value) in speeds {
@@ -427,12 +464,13 @@ impl Scripts {
     }
 
     /// Gives the scripts the time since the last frame they got, unless they are still busy with that one, with
-    /// `players`; while nobody knows who is there, no frame and no time passes.
+    /// `players` and what `net` brought; while nobody knows who is there, no frame and no time passes.
     fn give(
         &mut self,
         delta: f32,
         controls: Option<&mut Controls>,
-        players: impl FnOnce(&mut Roster) -> Option<Vec<civbb_script_host::Player>>,
+        net: Option<&mut Network>,
+        players: impl FnOnce(&mut Roster, Option<&Network>, bool) -> Option<Vec<civbb_script_host::Player>>,
     ) {
         if !self.ready {
             return;
@@ -443,11 +481,11 @@ impl Scripts {
         }
         let Some(frames) = &self.frames else { return };
         let delta = std::mem::take(&mut self.pending);
-        let Some(players) = players(&mut self.roster) else {
+        let Some(players) = players(&mut self.roster, net.as_deref(), self.wire.shares()) else {
             return;
         };
         self.since_load += delta;
-        let frame = Frame {
+        let mut frame = Frame {
             delta,
             since_load: self.since_load,
             input: controls.map(Controls::take).unwrap_or_default(),
@@ -455,8 +493,9 @@ impl Scripts {
             players,
             ..Frame::default()
         };
+        let (shared, fresh) = net.map_or((false, false), |net| self.wire.arrive(net, &mut frame));
         // A thread that is gone shows as a closed channel of answers.
-        self.waiting = frames.send(frame).is_ok();
+        self.waiting = frames.send(Turn { frame, shared, fresh }).is_ok();
     }
 }
 
@@ -465,7 +504,7 @@ impl Scripts {
 pub(crate) struct Around<'w> {
     player: Option<ResMut<'w, Player>>,
     haptics: Option<ResMut<'w, Haptics>>,
-    net: Option<Res<'w, Network>>,
+    net: Option<ResMut<'w, Network>>,
     names: Option<Res<'w, Names>>,
     camera: Option<Res<'w, Camera>>,
     menu: Option<Res<'w, ExpressionMenu>>,
@@ -501,16 +540,25 @@ pub(crate) fn scripts_system(
             controls.withhold();
         }
     }
+    if let Some(net) = around.net.as_deref() {
+        scripts.wire.look(net);
+    }
     let island = islands.get_mut(scripts.island).ok().map(|(_, island, ..)| island);
-    scripts.take(island, around.player.as_deref_mut(), around.haptics.as_deref_mut());
+    scripts.take(
+        island,
+        around.player.as_deref_mut(),
+        around.haptics.as_deref_mut(),
+        around.net.as_deref_mut(),
+    );
     // Scripts that are stopped hold the player to nothing.
     if scripts.frames.is_none()
         && let Some(player) = around.player.as_deref_mut()
     {
         player.speeds = Speeds::default();
     }
-    scripts.give(dt.0, controls.as_deref_mut(), |roster| {
-        let list = roster.list(around.net.as_deref(), around.names.as_deref(), Instant::now())?;
+    let net = around.net.as_deref_mut();
+    scripts.give(dt.0, controls.as_deref_mut(), net, |roster, net, shares| {
+        let list = roster.list(net, around.names.as_deref(), shares, Instant::now())?;
         let local = around
             .player
             .as_deref()
@@ -534,4 +582,9 @@ pub(crate) fn scripts_system(
         });
         Some(seen.collect())
     });
+    if scripts.frames.is_some()
+        && let Some(net) = around.net.as_deref()
+    {
+        scripts.wire.send(net);
+    }
 }

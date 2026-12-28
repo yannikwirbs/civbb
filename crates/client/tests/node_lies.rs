@@ -14,13 +14,13 @@ use civbb_protocol::thing::{Adjust, Item, Part, Place, Spot, Thing, ThingId};
 use civbb_protocol::{ClientControl, Identity, InstanceId, PlayerId, ServerControl, frame};
 
 /// What the lying node says: its clock at each ping, and what follows a join.
-struct Lies {
-    clock: fn(usize) -> u64,
-    then: Vec<ServerControl>,
+pub(crate) struct Lies {
+    pub(crate) clock: fn(usize) -> u64,
+    pub(crate) then: Vec<ServerControl>,
 }
 
 /// A client's link to a node on `rt` telling `lies`.
-fn link(rt: &tokio::runtime::Runtime, lies: Lies) -> Link {
+pub(crate) fn link(rt: &tokio::runtime::Runtime, lies: Lies) -> Link {
     let _guard = rt.enter();
     let (certificate, config) = civbb_node::dev::server_config(None).expect("a certificate");
     let endpoint = quinn::Endpoint::server(config, "127.0.0.1:0".parse().expect("address")).expect("a socket");

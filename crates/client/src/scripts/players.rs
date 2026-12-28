@@ -15,12 +15,15 @@ use crate::extract::Camera;
 use crate::frame::Shows;
 use crate::island::Island;
 use crate::net::names::Names;
+use crate::net::shared::Answer;
 use crate::net::{Network, Status};
 use crate::player::Player;
 use crate::vr::{HeadsetPoses, from_play_space};
 
 /// How long a name is waited for before the scripts hear of its player without it.
 const WAIT: Duration = Duration::from_secs(3);
+/// How long the node's answer to the scripts' module is waited for before they run alone.
+const PATIENCE: Duration = Duration::from_secs(5);
 /// Half a turn about +Y: from -Z ahead, as cameras and hands have it, to +Z ahead.
 const BACK: Quat = [0.0, 1.0, 0.0, 0.0];
 
@@ -29,6 +32,8 @@ const BACK: Quat = [0.0, 1.0, 0.0, 0.0];
 pub(super) struct Roster {
     /// The local player's number, once it has joined and knows who is there.
     own: Option<u32>,
+    /// Since when the node's answer is waited for.
+    waited: Option<Instant>,
     /// Since when everybody who was there at the join is known.
     since: Option<Instant>,
     /// A first list has been given.
@@ -44,9 +49,11 @@ fn number(player: PlayerId) -> u32 {
     u32::from(player.0) + 1
 }
 
-/// Who owns what nobody took, of everybody `there`: the lowest number, until the node names one.
-fn master(there: impl Iterator<Item = u32>) -> u32 {
-    there.min().unwrap_or(0)
+/// Who owns what nobody took, of everybody `there`: whom the node names, else the lowest number.
+fn master(answer: Option<Answer>, there: impl Iterator<Item = u32> + Clone) -> u32 {
+    let named = answer.filter(|a| a.shared).map(|a| number(a.master));
+    let named = named.filter(|&n| there.clone().any(|t| t == n));
+    named.or_else(|| there.min()).unwrap_or(0)
 }
 
 fn unnamed(number: u32) -> String {
@@ -55,19 +62,35 @@ fn unnamed(number: u32) -> String {
 
 impl Roster {
     /// Who is there at `now`, without their places. `None` while that isn't known yet, so no frame is due: before the
-    /// join is complete, and after it until every name is known or [`WAIT`] has passed.
-    pub(super) fn list(&mut self, net: Option<&Network>, names: Option<&Names>, now: Instant) -> Option<Vec<Listed>> {
+    /// join is complete, and after it until every name is known or [`WAIT`] has passed. With `waits`, the first list
+    /// also waits for the node's answer, and for [`PATIENCE`] at most for that and for the join itself.
+    pub(super) fn list(
+        &mut self,
+        net: Option<&Network>,
+        names: Option<&Names>,
+        waits: bool,
+        now: Instant,
+    ) -> Option<Vec<Listed>> {
+        let mut patience_over = || now.duration_since(*self.waited.get_or_insert(now)) >= PATIENCE;
         let own = match net.map(|net| (net, &net.status)) {
             None => 1,
             Some((net, &Status::Joined(you))) => {
                 if !self.told && !net.complete() {
                     return None;
                 }
+                if !self.told && waits && net.shared.answer().is_none() && !patience_over() {
+                    return None;
+                }
                 *self.own.insert(number(you))
             }
             // Over before it began: alone.
             Some((_, Status::Ended(_))) => self.own.unwrap_or(1),
-            Some(_) => self.own?,
+            // Not reached yet: alone, after a while.
+            Some(_) => match self.own {
+                Some(own) => own,
+                None if waits && patience_over() => *self.own.insert(1),
+                None => return None,
+            },
         };
         let others = || (net.iter().flat_map(|net| &net.players)).filter(|&(&p, _)| number(p) != own);
         let settled = |who| names.is_none_or(|n| n.settled(who));
@@ -77,7 +100,8 @@ impl Roster {
                 return None;
             }
         }
-        let master = master(others().map(|(&p, _)| number(p)).chain([own]));
+        let answer = net.and_then(|net| net.shared.answer());
+        let master = master(answer, others().map(|(&p, _)| number(p)).chain([own]));
         let name = names.and_then(|n| n.me.clone()).unwrap_or_else(|| unnamed(own));
         let local = Seen {
             number: own,
@@ -265,6 +289,22 @@ mod tests {
     use civbb_core::math::rotate;
 
     use super::*;
+
+    #[test]
+    fn the_master_is_whom_the_node_names_if_it_is_there() {
+        let answer = |shared, id| {
+            Some(Answer {
+                shared,
+                master: PlayerId(id),
+            })
+        };
+        let there = || [3, 2, 5].into_iter();
+        assert_eq!(master(answer(true, 4), there()), 5);
+        assert_eq!(master(answer(true, u16::MAX), there()), 2);
+        assert_eq!(master(answer(true, 8), there()), 2);
+        assert_eq!(master(answer(false, 4), there()), 2);
+        assert_eq!(master(None, there()), 2);
+    }
 
     #[test]
     fn every_bone_has_a_number_of_its_own() {

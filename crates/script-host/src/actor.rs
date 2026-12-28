@@ -59,7 +59,8 @@ pub struct Frame {
     pub events: Vec<(Event, u32)>,
     /// Everybody who is there, all of them in every frame: an empty list means nobody is.
     pub players: Vec<Player>,
-    /// Owners the host changed since the last frame: object index and player's number.
+    /// Owners the host changed since the last frame: object index and player's number; 0 makes the object the
+    /// master's again.
     pub owners: Vec<(u32, u32)>,
     /// Synced fields that arrived: script number and the bytes its `save` gave elsewhere. Longer than 8,192 bytes
     /// are left out.
@@ -368,6 +369,11 @@ impl Actor {
     /// Why the module was stopped, if it was. What it changed before stays.
     pub fn stopped(&self) -> Option<&Stop> {
         self.stopped.as_ref()
+    }
+
+    /// The number of the object's owner: who took it, else the master; 0 for nobody.
+    pub fn owner(&self, object: u32) -> u32 {
+        self.store.data().players.owner(object)
     }
 
     /// The owners the scripts changed since the last call, each object once: object index and player's number.

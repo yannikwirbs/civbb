@@ -104,8 +104,12 @@ impl Players {
         self.gone.extend(leaving.map(|p| (p.number, p.name)));
         self.owners.retain(|_, owner| there(*owner));
         for (object, owner) in owners {
-            if (object as usize) < objects && there(owner) {
-                self.owners.insert(object, owner);
+            if (object as usize) < objects && (owner == 0 || there(owner)) {
+                if owner == 0 {
+                    self.owners.remove(&object);
+                } else {
+                    self.owners.insert(object, owner);
+                }
                 // The host's word wins over what a script did before.
                 self.is_changed.remove(&object);
             }

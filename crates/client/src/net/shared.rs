@@ -68,6 +68,11 @@ impl Shared {
         self.changed.remove(&object);
     }
 
+    /// Whether the node has answered on a new connection and [`Shared::take`] has not said so yet.
+    pub fn fresh(&self) -> bool {
+        self.fresh
+    }
+
     /// What is new. Nothing while the node hasn't answered, so that nobody takes half of its table for all.
     pub fn take(&mut self) -> News {
         if self.answer.is_none() {

@@ -245,6 +245,24 @@ fn an_object_belongs_to_the_master_until_taken() {
 }
 
 #[test]
+fn an_owner_of_zero_is_nobodys() {
+    let body = format!(
+        "i32.const 1 {} f32.const 0 f32.const 0 call $put",
+        number("i32.const 1 call $owner")
+    );
+    let mut actor = updating(&["owner"], 1, &body);
+    let mut update = |owners: &[(u32, u32)]| {
+        let mut frame = frame(&[1, 2]);
+        frame.owners = owners.to_vec();
+        actor.update(frame);
+        (actor.owner(0), seen(&actor, 0)[0] as u32)
+    };
+    assert_eq!(update(&[(0, 2)]), (2, 2));
+    // The master's again.
+    assert_eq!(update(&[(0, 0)]), (1, 1));
+}
+
+#[test]
 fn the_hosts_owner_wins_over_one_not_yet_taken() {
     let body = "call $time_delta f32.const 1 f32.eq if i32.const 1 i32.const 2 call $set_owner end";
     let mut actor = updating(&["time_delta", "set_owner"], 1, body);
