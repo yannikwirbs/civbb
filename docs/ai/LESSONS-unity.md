@@ -168,3 +168,5 @@ Read before working on the Unity Editor, the exporter (`tools/unity-exporter`) o
 - In batch mode objects made by a script don't mark a scene dirty: save the scene first, then check that `isDirty` stays false (#343).
 - `NewScene(EmptyScene)` still has `RenderSettings.skybox` set, which the world export counts as left out (#343).
 - What a .NET program started from Unity prints is read as UTF-8 only if that program sets `Console.OutputEncoding` (#343).
+- `tools/unity-truth` is in Gamma colour space, where `graphicsFormat` of a colour texture is not sRGB: ask `Texture.isDataSRGB`. `AssetDatabase.CreateAsset` renames a mesh
+  to its file's name (#351).
