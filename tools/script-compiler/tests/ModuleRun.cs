@@ -49,6 +49,16 @@ sealed class ModuleRun : IDisposable
                     var text = new string(MemoryMarshal.Cast<byte, char>(caller.GetMemory("memory").GetSpan((int)args[at], (int)args[at + 1] * 2)));
                     args = args.Take(at).Append(text).Concat(args.Skip(at + 2)).ToArray();
                 }
+                if (name == "state")
+                {
+                    Scene.Saved = caller.GetMemory("memory").GetSpan((int)args[0], (int)args[1]).ToArray();
+                    return;
+                }
+                if (name == "read_state")
+                {
+                    Scene.Incoming.CopyTo(caller.GetMemory("memory").GetSpan((int)args[0], Scene.Incoming.Length));
+                    return;
+                }
                 if (name is "get_text" or "player_name")
                 {
                     var text = name == "get_text" ? Scene.Text((int)args[0], (int)args[1]) : Scene.PlayerName((int)args[0]);
@@ -63,7 +73,7 @@ sealed class ModuleRun : IDisposable
     }
 
     // Where among an import's parameters a string's address and length are, or -1.
-    static int Text(string name) => name switch { "log" or "button" or "axis" or "name_id" => 0, "set_text" => 2, _ => -1 };
+    static int Text(string name) => name switch { "log" or "button" or "axis" or "name_id" => 0, "set_text" or "send" => 2, _ => -1 };
 
     static object Unbox(ValueBox v, ValueKind k) => k switch
     {

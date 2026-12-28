@@ -49,7 +49,7 @@ public sealed partial class Scene
                 return V(Known(X(), (int)a[1]) ? new Vector3(X(), 0.25f * (int)a[1], frame) : Vector3.Zero);
             case "player_turn":
                 return Q(Known(X(), (int)a[1]) ? Quaternion.CreateFromYawPitchRoll(0.3f * X(), 0.1f * (int)a[1], 0f) : Quaternion.Identity);
-            case "pulse": return None;
+            case "pulse": case "send": case "request_state": return None;
             case "owner": return One(owners.TryGetValue(X(), out var o) && players.ContainsKey(o) ? o : Master());
             case "set_owner": if (players.ContainsKey((int)a[1])) owners[X()] = (int)a[1]; return None;
         }

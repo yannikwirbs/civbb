@@ -17,6 +17,9 @@ public class C : UdonSharpBehaviour
     [FieldChangeCallback("P")] public Duo duo;
     public Duo P { set { duo = value; } get { return duo; } }
 }
+[UdonBehaviourSyncMode(BehaviourSyncMode.NoVariableSync)] public class Quiet : UdonSharpBehaviour { [`UdonSynced] int n; } //! synced field in a class with NoVariableSync
+[UdonBehaviourSyncMode(BehaviourSyncMode.None)] public class Off : UdonSharpBehaviour { }
+public class Below : Off { [`UdonSynced] int n; } //! synced field in a class with None
 public class A : UdonSharpBehaviour
 {
     int Once { get; `init; } //! init accessor
@@ -26,8 +29,11 @@ public class A : UdonSharpBehaviour
     `Exception wrong; //! type System.Exception
     `double exact; //! double
     `decimal money; //! decimal
-    [`UdonSynced] int shared; //! synced field
-    [`UdonSynced(UdonSyncMode.Linear)] int smooth; //! synced field
+    [`UdonSynced] static int shared; //! synced static field
+    [`UdonSynced] Transform followed; //! synced field of type UnityEngine.Transform
+    [`UdonSynced] A leader; //! synced field of type A
+    [`UdonSynced(UdonSyncMode.Linear)] A[] leaders; //! synced field of type A[]
+    [`UdonSynced] int[][] deep; //! synced field of type int[][]
     int f; B b; Transform t; A[] many;
     `A() { } //! constructor of a script
     `void LateUpdate() { } //! event LateUpdate

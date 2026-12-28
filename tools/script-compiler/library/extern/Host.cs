@@ -24,6 +24,8 @@ namespace UnityEngine
         public static extern T Same<T>(Object o);
         public static extern T Find<T>(Object o);
         public static extern void Send(UdonSharp.UdonSharpBehaviour to, string name);
+        public static extern void RequestSerialization(UdonSharp.UdonSharpBehaviour from);
+        public static extern void SendNetwork(UdonSharp.UdonSharpBehaviour from, VRC.Udon.Common.Interfaces.NetworkEventTarget target, string name);
         public static extern string GetText(Object h, int property);
         public static extern string GetPlayerName(VRCPlayerApi p);
         public static extern int Number(VRCPlayerApi p);
@@ -103,5 +105,9 @@ namespace UnityEngine
         [Import("pulse")] public static extern void Pulse(int hand, float seconds, float amplitude, float frequency);
         [Import("owner")] public static extern VRCPlayerApi Owner(Object h);
         [Import("set_owner")] public static extern void SetOwner(Object h, VRCPlayerApi p);
+        [Import("state")] public static extern void State(int address, int length);
+        [Import("read_state")] public static extern void ReadState(int address);
+        [Import("request_state")] public static extern void RequestState(int script);
+        [Import("send")] public static extern void Network(int script, int target, string name);
     }
 }

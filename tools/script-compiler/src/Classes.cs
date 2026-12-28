@@ -112,11 +112,17 @@ public sealed partial class Compiler
     }
 
     // What SendCustomEvent calls: the public method without parameters of that name of the script's class, if there is one.
-    Func customEvent;
-    internal Func CustomEvent()
+    Func customEvent, networkEvent;
+    internal Func CustomEvent() => customEvent ??= Named("custom event", _ => true);
+
+    // What an event from the network calls: of those, not the names that begin with `_`, unless marked for it.
+    internal Func NetworkEvent() => networkEvent ??= Named("network event", methods => !methods.Key.StartsWith('_')
+        || methods.Any(m => m.GetAttributes().Any(a => a.AttributeClass.Name == "NetworkCallableAttribute")));
+
+    // (script object, name): calls the method of that name, if `may` lets it.
+    Func Named(string what, Func<IGrouping<string, IMethodSymbol>, bool> may)
     {
-        if (customEvent != null) return customEvent;
-        var f = customEvent = NewFunc("custom event", new[] { V.I32, V.I32 }, Array.Empty<byte>());
+        var f = NewFunc(what, new[] { V.I32, V.I32 }, Array.Empty<byte>());
         void If()
         {
             var branch = f.Op(0x04);
@@ -130,7 +136,7 @@ public sealed partial class Compiler
             var named = Chain(k).SelectMany(t => t.GetMembers().OfType<IMethodSymbol>())
                 .Where(m => m.MethodKind == MethodKind.Ordinary && !m.IsStatic && m.Parameters.Length == 0
                     && m.DeclaredAccessibility == Accessibility.Public).GroupBy(m => m.Name, StringComparer.Ordinal);
-            foreach (var name in named)
+            foreach (var name in named.Where(may))
             {
                 f.Get(1); f.I32(Memory.String(name.Key)); f.Call(Runtime("Strings", "Equal"));
                 If();

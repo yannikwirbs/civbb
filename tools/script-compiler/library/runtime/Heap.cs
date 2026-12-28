@@ -35,6 +35,9 @@ namespace Civbb.Runtime
             return p;
         }
 
+        // Bytes that nothing holds: gone at the next collection.
+        public static int Scratch(int size) => Raw((size + 3) & ~3);
+
         // Only between calls: then no address is on the stack or in a local, and the roots are all there is. update is
         // never called from inside itself (the host does not re-enter a module), so this holds.
         public static void Collect()

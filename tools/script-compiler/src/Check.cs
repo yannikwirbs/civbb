@@ -12,7 +12,7 @@ sealed class Check
     static readonly HashSet<string> Events = new(StringComparer.Ordinal)
     {
         "Awake", "OnEnable", "OnDisable", "OnDestroy", "LateUpdate", "FixedUpdate", "PostLateUpdate", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnCollisionEnter",
-        "OnCollisionStay", "OnCollisionExit", "OnDeserialization", "OnPreSerialization", "OnAnimatorMove", "OnAudioFilterRead",
+        "OnCollisionStay", "OnCollisionExit", "OnAnimatorMove", "OnAudioFilterRead",
     };
 
     readonly Compiler c;
@@ -88,8 +88,7 @@ sealed class Check
             case ClassDeclarationSyntax k: Class(k, (INamedTypeSymbol)model.GetDeclaredSymbol(k)); break;
             case FieldDeclarationSyntax d:
                 TypeAt(d.Declaration.Type, model);
-                foreach (var a in d.AttributeLists.SelectMany(l => l.Attributes))
-                    if (model.GetTypeInfo(a).Type?.Name == "UdonSyncedAttribute") No(a, "synced field");
+                Synced(d, model);
                 foreach (var v in d.Declaration.Variables)
                     if (model.GetDeclaredSymbol(v) is IFieldSymbol field && Compiler.Callback(field) is { } callback
                         && Compiler.CallbackProperty(field, callback) == null)
@@ -117,6 +116,29 @@ sealed class Check
             case StructDeclarationSyntax s when !Types.Fields((INamedTypeSymbol)model.GetDeclaredSymbol(s)).Any(): No(s, "struct without fields"); break;
         }
     }
+
+    // What may be synced (ADR 0297), at the attribute.
+    void Synced(FieldDeclarationSyntax d, SemanticModel model)
+    {
+        var at = d.AttributeLists.SelectMany(l => l.Attributes).FirstOrDefault(a => model.GetTypeInfo(a).Type?.Name == "UdonSyncedAttribute");
+        if (at == null) return;
+        foreach (var v in d.Declaration.Variables)
+        {
+            if (model.GetDeclaredSymbol(v) is not IFieldSymbol field || !Compiler.IsSynced(field) || Bad(field.Type) != null) continue;
+            var mode = Compiler.Mode(field.ContainingType);
+            var why = field.IsStatic || field.IsConst ? "synced static field"
+                : !c.IsScript(field.ContainingType) ? "synced field of a struct"
+                : mode is Compiler.ModeNone or Compiler.ModeNoVariableSync
+                    ? "synced field in a class with " + (mode == Compiler.ModeNone ? "None" : "NoVariableSync")
+                : CanSync(field.Type is IArrayTypeSymbol a ? a.ElementType : field.Type) ? null
+                : "synced field of type " + field.Type.ToDisplayString();
+            if (why != null) { No(at, why); return; }
+        }
+    }
+
+    static bool CanSync(ITypeSymbol t) => t.TypeKind == TypeKind.Enum
+        || t.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_String
+        || t is { TypeKind: TypeKind.Struct, Name: "Vector2" or "Vector3" or "Vector4" or "Quaternion" or "Color" or "Color32", ContainingNamespace.Name: "UnityEngine" };
 
     void Class(ClassDeclarationSyntax n, INamedTypeSymbol t)
     {

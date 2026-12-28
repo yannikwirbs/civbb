@@ -53,6 +53,11 @@ namespace UnityEngine
                 }
         }
 
+        // Saving and loading happen in the module alone.
+        public static void RequestSerialization(UdonSharp.UdonSharpBehaviour from) => Call("request_state", scripts.IndexOf(from));
+        public static void SendNetwork(UdonSharp.UdonSharpBehaviour from, VRC.Udon.Common.Interfaces.NetworkEventTarget target, string name) =>
+            Call("send", scripts.IndexOf(from), (int)target, name ?? "");
+
         static object[] Call(string name, params object[] a) => scene.Call(name, a);
         static float F(string name, params object[] a) => (float)Call(name, a)[0];
         static int I(string name, params object[] a) => (int)Call(name, a)[0];

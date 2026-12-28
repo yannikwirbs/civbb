@@ -80,6 +80,13 @@ sealed partial class Body
             if (i.TargetMethod.Name == "GetPlayerName") f.Call(c.Runtime("Strings", "PlayerName"));
             return; // a player's number is its reference
         }
+        if (i.TargetMethod.Name is "RequestSerialization" or "SendNetwork")
+        {
+            foreach (var a in i.Arguments) Expr(a.Value);
+            f.Call(c.Runtime("Sync", i.TargetMethod.Name == "SendNetwork" ? "Send" : "Request"));
+            c.Networked = true;
+            return;
+        }
         if (i.TargetMethod.Name == "Send")
         {
             foreach (var a in i.Arguments) Expr(a.Value);

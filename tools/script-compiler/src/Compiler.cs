@@ -328,6 +328,13 @@ public sealed partial class Compiler
             }
         }
         Drain();
+        // only now is it known whether a script sends; what these call is compiled after them
+        if (Networked || World.Any(i => Mode(i.Class) == ModeManual || SyncOf(i.Class) != 0
+            || Body.PlayerMessage(i, "OnOwnershipTransferred") != null))
+        {
+            Syncing(errors);
+            Drain();
+        }
         if (objectText != null)
         {
             // a struct's own ToString may make kinds of objects that were not there before

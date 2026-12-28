@@ -137,11 +137,7 @@ sealed partial class Body
                 if (world[i].Object == 0 || Message(i, name) is not { } m) continue;
                 f.Get(1); f.I32(world[i].Object); f.Op(0x46);
                 Open(0x04);
-                WhenActive(i, () =>
-                {
-                    if (Message(i, "Start") is { } start) { NotStarted(i); Begin(i, start); End(); }
-                    Call(i, m);
-                });
+                Tell(i, () => Call(i, m));
                 End();
             }
             End();
@@ -167,17 +163,26 @@ sealed partial class Body
             for (int i = 0; i < world.Count; i++)
             {
                 if (PlayerMessage(world[i], name) is not { } m) continue;
-                WhenActive(i, () =>
-                {
-                    if (Message(i, "Start") is { } start) { NotStarted(i); Begin(i, start); End(); }
-                    Instance(i);
-                    f.Get(1);
-                    f.Call(c.Use(m).Func);
-                });
+                Tell(i, () => CallWithPlayer(i, m));
             }
             End();
         }
         f.Call(c.Runtime("Heap", "Collect"));
+    }
+
+    // On an active object, after Start if that has not run yet.
+    void Tell(int i, Action call) => WhenActive(i, () =>
+    {
+        if (Message(i, "Start") is { } start) { NotStarted(i); Begin(i, start); End(); }
+        call();
+    });
+
+    // The player is the second parameter.
+    void CallWithPlayer(int i, IMethodSymbol m)
+    {
+        Instance(i);
+        f.Get(1);
+        f.Call(c.Use(m).Func);
     }
 
     // Parameter: the object's number. Gives bit e for event e if a script on it, active or not, has a method for it.

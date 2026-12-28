@@ -54,7 +54,7 @@ namespace UdonSharp
     // How a script's synced fields travel; without such fields it says nothing.
     public sealed class UdonBehaviourSyncModeAttribute : Attribute { public UdonBehaviourSyncModeAttribute(BehaviourSyncMode mode) { } }
     public enum UdonSyncMode { NotSynced, None, Linear, Smooth }
-    // Declared so that the error says what is missing: a field with it is refused (src/Check.cs).
+    // A field every player's client has the owner's value of (ADR 0297).
     public sealed class UdonSyncedAttribute : Attribute
     {
         public UdonSyncedAttribute() { }

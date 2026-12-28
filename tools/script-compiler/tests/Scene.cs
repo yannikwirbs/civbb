@@ -23,6 +23,7 @@ public sealed partial class Scene
     readonly Dictionary<string, int> names = new(StringComparer.Ordinal);
     public readonly List<string> Trace = new();
     public readonly List<string> Logs = new();
+    public byte[] Saved, Incoming; // what state handed over, what read_state gives
     int frame;
     uint random = 0x9E3779B9;
 
@@ -111,7 +112,7 @@ public sealed partial class Scene
     // One import of api.txt; text arrives as a string.
     public object[] Call(string name, object[] a)
     {
-        if (name is "log" or "play" || new[] { "set_", "play_", "stop", "render_", "pulse" }.Any(name.StartsWith)) Trace.Add(name + " " + string.Join(" ", a.Select(Show)));
+        if (name is "log" or "play" || new[] { "set_", "play_", "stop", "render_", "pulse", "send", "request_state" }.Any(name.StartsWith)) Trace.Add(name + " " + string.Join(" ", a.Select(Show)));
         if (name.StartsWith("math_"))
         {
             double x = (double)a[0], y = a.Length > 1 ? (double)a[1] : 0;
