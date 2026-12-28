@@ -5,6 +5,7 @@ use std::fmt;
 use crate::VERSION;
 use crate::grab::{self, Hold};
 use crate::pose::Update;
+use crate::script::{self, Owner, Script, State};
 use crate::seat::{Identity, SeatKey};
 use crate::thing::{self, Hand, Item, Request, Thing, ThingId};
 use crate::token::Token;
@@ -202,6 +203,17 @@ pub enum ClientControl {
         /// What.
         request: grab::Request,
     },
+    /// The client's world runs this script module, by the BLAKE3 hash of its bytes (ADR 0298), after the join. The answer is
+    /// [`ServerControl::World`].
+    World {
+        /// The hash.
+        module: [u8; 32],
+    },
+    /// What a world's scripts want of the others' (ADR 0298), once the client shares the world.
+    Script {
+        /// What.
+        request: script::Request,
+    },
 }
 
 impl Message for ClientControl {
@@ -239,6 +251,14 @@ impl Message for ClientControl {
                 out.push(8);
                 request.write(out);
             }
+            ClientControl::World { module } => {
+                out.push(9);
+                out.extend_from_slice(module);
+            }
+            ClientControl::Script { request } => {
+                out.push(10);
+                request.write(out);
+            }
         }
     }
 
@@ -268,6 +288,12 @@ impl Message for ClientControl {
             },
             8 => ClientControl::Grab {
                 request: grab::Request::read(r)?,
+            },
+            9 => ClientControl::World {
+                module: r.array("module")?,
+            },
+            10 => ClientControl::Script {
+                request: script::Request::read(r)?,
             },
             tag => {
                 return Err(Error::UnknownTag {
@@ -385,6 +411,31 @@ pub enum ServerControl {
         /// The chain stays in the shape it has, where its avatar allows that.
         pose: bool,
     },
+    /// Whether the client shares the world of its scripts with others here, and who is master: the answer to
+    /// [`ClientControl::World`], after all owners and before the states, and again when the master changes (ADR 0298).
+    World {
+        /// False: those here run other scripts, and the client's run alone.
+        shared: bool,
+        /// Who owns what nobody took, or [`script::SOMEBODY`]; means nothing if not `shared`.
+        master: PlayerId,
+    },
+    /// Whose these objects are now, whoever changed it.
+    Owners {
+        /// At most [`script::MAX_OWNERS`].
+        owners: Vec<Owner>,
+    },
+    /// The newest states of these scripts.
+    States {
+        /// At most [`script::MAX_STATES`] and [`script::MAX_STATES_BYTES`].
+        states: Vec<State>,
+    },
+    /// Somebody called a script's method.
+    Called {
+        /// Whose.
+        of: Script,
+        /// The method, at most [`script::MAX_NAME`] bytes.
+        name: String,
+    },
 }
 
 impl Message for ServerControl {
@@ -468,6 +519,24 @@ impl Message for ServerControl {
                 hand.write(out);
                 out.push(u8::from(*pose));
             }
+            ServerControl::World { shared, master } => {
+                out.push(15);
+                out.push(u8::from(*shared));
+                put_u16(out, master.0);
+            }
+            ServerControl::Owners { owners } => {
+                out.push(16);
+                script::write_owners(out, owners);
+            }
+            ServerControl::States { states } => {
+                out.push(17);
+                script::write_states(out, states);
+            }
+            ServerControl::Called { of, name } => {
+                out.push(18);
+                of.write(out);
+                put_blob(out, name.as_bytes(), script::MAX_NAME, "call");
+            }
         }
     }
 
@@ -540,6 +609,20 @@ impl Message for ServerControl {
                 by: PlayerId(r.u16("player")?),
                 hand: Hand::read(r)?,
                 pose: thing::flag(r, "pose")?,
+            },
+            15 => ServerControl::World {
+                shared: thing::flag(r, "shared")?,
+                master: PlayerId(r.u16("player")?),
+            },
+            16 => ServerControl::Owners {
+                owners: script::read_owners(r)?,
+            },
+            17 => ServerControl::States {
+                states: script::read_states(r)?,
+            },
+            18 => ServerControl::Called {
+                of: Script::read(r)?,
+                name: r.str(script::MAX_NAME, "call")?.to_owned(),
             },
             tag => {
                 return Err(Error::UnknownTag {

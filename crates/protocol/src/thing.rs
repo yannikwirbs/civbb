@@ -229,7 +229,7 @@ pub(crate) fn flag(r: &mut Reader<'_>, what: &'static str) -> Result<bool, Error
 }
 
 /// Appends a list of at most `max`. Panics over it: the sender built a message no receiver accepts.
-fn write_list<T>(out: &mut Vec<u8>, list: &[T], max: usize, what: &str, write: impl Fn(&T, &mut Vec<u8>)) {
+pub(crate) fn write_list<T>(out: &mut Vec<u8>, list: &[T], max: usize, what: &str, write: impl Fn(&T, &mut Vec<u8>)) {
     assert!(list.len() <= max, "{what}: {} over the limit {max}", list.len());
     put_varint(out, list.len() as u32);
     for one in list {
@@ -238,7 +238,7 @@ fn write_list<T>(out: &mut Vec<u8>, list: &[T], max: usize, what: &str, write: i
 }
 
 /// Reads a list of at most `max`.
-fn read_list<T>(
+pub(crate) fn read_list<T>(
     r: &mut Reader<'_>,
     max: usize,
     what: &'static str,

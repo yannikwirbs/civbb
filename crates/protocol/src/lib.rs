@@ -8,6 +8,7 @@ pub mod grab;
 pub mod hex;
 pub mod message;
 pub mod pose;
+pub mod script;
 pub mod seat;
 pub mod thing;
 pub mod token;
@@ -24,7 +25,7 @@ pub use wire::Error;
 pub const ALPN: &[u8] = b"civbb";
 /// The protocol version this build speaks. It rises with every change of the wire (ADR 0181): `tests/golden.rs` fails
 /// until it does.
-pub const VERSION: u16 = 9;
+pub const VERSION: u16 = 10;
 /// The oldest version a node of this build accepts. The codec reads only the newest one, so nobody else can take part; the
 /// previous one follows when there are releases to bridge (design doc §19, ADR 0181).
 pub const OLDEST: u16 = VERSION;

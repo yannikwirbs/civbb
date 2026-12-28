@@ -5,7 +5,7 @@ Docker or with [Pelican](https://pelican.dev), and a public IPv4 address. The fi
 
 **Port:** one UDP port, 7777 unless you choose another. Open it for UDP in the server's firewall and in your hoster's.
 
-**Version:** the image tag `wire-9` must fit the zip your friends have. Don't use `latest`: after a restart it may be newer
+**Version:** the image tag `wire-10` must fit the zip your friends have. Don't use `latest`: after a restart it may be newer
 than their zip, and then nobody gets in.
 
 ## With Pelican
@@ -43,6 +43,6 @@ no things.
 
 ## Updating
 
-As long as the number in `wire-9` stays, restart with a fresh image: `docker compose pull && docker compose up -d`; in
+As long as the number in `wire-10` stays, restart with a fresh image: `docker compose pull && docker compose up -d`; in
 Pelican a restart is enough. When a new version of CIVBB has another number, send everybody the new zip and change the tag:
 in `compose.yml`, or in Pelican by importing the new egg.

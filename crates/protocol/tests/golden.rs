@@ -5,6 +5,9 @@ use civbb_protocol::frame::{self, MAX_FRAME};
 use civbb_protocol::grab::{self, Hold};
 use civbb_protocol::message::{MAX_ACKS, MAX_BUILD, MAX_VOICE};
 use civbb_protocol::pose::{self, Eyes, Goal, MAX_PARAMS, Platform, Point, Pose, Update};
+use civbb_protocol::script::{
+    self, MAX_NAME, MAX_OWNERS, MAX_STATE, MAX_STATES, MAX_STATES_BYTES, Owner, SOMEBODY, Script, State, To,
+};
 use civbb_protocol::thing::{
     Adjust, Grip, Hand, Item, MAX_ITEM_NAME, MAX_ITEMS, MAX_THINGS, Part, Place, Request, Spot, Thing, ThingId,
 };
@@ -150,7 +153,48 @@ fn client_controls() -> Vec<(ClientControl, &'static str)> {
             }),
             "08 03 0403 01",
         ),
+        (
+            ClientControl::World { module: [0x5a; 32] },
+            "09 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        ),
+        (scripts(script::Request::State(state())), "0a 01 ac02 05 03 010203"),
+        (
+            scripts(script::Request::Own(Owner {
+                object: 300,
+                player: PlayerId(0x0102),
+            })),
+            "0a 02 ac02 0201",
+        ),
+        (
+            scripts(script::Request::Call {
+                of: SCRIPT,
+                to: To::Others,
+                name: "Go".into(),
+            }),
+            "0a 03 ac02 05 01 02 476f",
+        ),
+        (
+            scripts(script::Request::Call {
+                of: SCRIPT,
+                to: To::Owner,
+                name: "Go".into(),
+            }),
+            "0a 03 ac02 05 02 02 476f",
+        ),
     ]
+}
+
+fn scripts(request: script::Request) -> ClientControl {
+    ClientControl::Script { request }
+}
+
+const SCRIPT: Script = Script { object: 300, script: 5 };
+
+fn state() -> State {
+    State {
+        of: SCRIPT,
+        bytes: vec![1, 2, 3],
+    }
 }
 
 fn grabs(request: grab::Request) -> ClientControl {
@@ -344,6 +388,33 @@ fn server_controls() -> Vec<(ServerControl, &'static str)> {
             },
             "0e 0201 00 01",
         ),
+        (
+            ServerControl::World {
+                shared: true,
+                master: PlayerId(0x0102),
+            },
+            "0f 01 0201",
+        ),
+        (
+            ServerControl::Owners {
+                owners: vec![Owner {
+                    object: 300,
+                    player: SOMEBODY,
+                }],
+            },
+            "10 01 ac02 ffff",
+        ),
+        (
+            ServerControl::States { states: vec![state()] },
+            "11 01 ac02 05 03 010203",
+        ),
+        (
+            ServerControl::Called {
+                of: SCRIPT,
+                name: "Go".into(),
+            },
+            "12 ac02 05 02 476f",
+        ),
     ]
 }
 
@@ -515,6 +586,7 @@ const WIRE: &[(u16, u64)] = &[
     (7, 0xb047_331c_d297_4dc3),
     (8, 0x9e5b_dfab_672c_f79e),
     (9, 0xecca_3252_f09b_338f),
+    (10, 0x5a78_dc35_76e3_a4e9),
 ];
 
 /// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
@@ -550,6 +622,11 @@ fn wire() -> u64 {
         MAX_ITEMS,
         MAX_ITEM_NAME,
         MAX_THINGS,
+        MAX_STATE,
+        MAX_NAME,
+        MAX_OWNERS,
+        MAX_STATES,
+        MAX_STATES_BYTES,
     ];
     let turned = pose::rotation::encode([0.5, -0.5, 0.5, 0.5]);
     let all = [
@@ -561,6 +638,7 @@ fn wire() -> u64 {
         tags::<ClientControl>(&[]),
         tags::<ClientControl>(&[7]),
         tags::<ClientControl>(&[8]),
+        tags::<ClientControl>(&[10]),
         tags::<ServerControl>(&[]),
         tags::<ServerControl>(&[5]),
         tags::<ClientDatagram>(&[]),
@@ -643,6 +721,23 @@ fn bounds_are_refused_before_reading() {
         matches!(name, Err(Error::TooLong { what: "item name", .. })),
         "{name:?}"
     );
+    // Owners and states one over their limits; states each within theirs and too long together.
+    for (tag, len) in [("10 8110", 2049), ("11 8102", 257)] {
+        let list = ServerControl::decode(&hex(tag));
+        assert!(
+            matches!(list, Err(Error::TooLong { len: l, .. }) if l == len),
+            "{list:?}"
+        );
+    }
+    let long = |n: usize| [&[1, 1][..], &[(n & 0x7f) as u8 | 0x80, (n >> 7) as u8], &vec![7; n]].concat();
+    let states = |list: &[usize]| {
+        let list: Vec<u8> = list.iter().flat_map(|&n| long(n)).collect();
+        ServerControl::decode(&[&hex("11 02")[..], &list].concat())
+    };
+    assert!(states(&[MAX_STATE, MAX_STATES_BYTES - MAX_STATE - 24]).is_ok());
+    for list in [[MAX_STATE + 1, 200], [MAX_STATE, MAX_STATES_BYTES - MAX_STATE - 23]] {
+        assert!(matches!(states(&list), Err(Error::TooLong { .. })), "{list:?}");
+    }
     // Voice: 161 bytes are too many, none too few.
     let voice = |frame: Vec<u8>| ClientDatagram::decode(&[&hex("03 0000 00000000")[..], &frame].concat());
     assert_eq!(
@@ -787,7 +882,7 @@ fn frames_wait_for_their_bytes_and_refuse_long_lengths() {
 
 /// The fullest lists there are fit a frame, so that a node needs no more than one for each.
 #[test]
-fn the_fullest_toy_box_fits_frames() {
+fn the_fullest_lists_fit_frames() {
     let item = Item {
         package: [7; 32],
         name: "x".repeat(MAX_ITEM_NAME),
@@ -800,6 +895,26 @@ fn the_fullest_toy_box_fits_frames() {
         },
         ServerControl::ThingsGone {
             things: vec![THING; MAX_THINGS],
+        },
+        ServerControl::Owners {
+            owners: vec![
+                Owner {
+                    object: u32::MAX,
+                    player: SOMEBODY
+                };
+                MAX_OWNERS
+            ],
+        },
+        ServerControl::States {
+            states: [MAX_STATE, MAX_STATES_BYTES - MAX_STATE - 24]
+                .map(|n| State {
+                    of: Script {
+                        object: u32::MAX,
+                        script: u32::MAX,
+                    },
+                    bytes: vec![7; n],
+                })
+                .to_vec(),
         },
     ];
     for m in all {

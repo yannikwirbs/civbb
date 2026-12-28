@@ -527,6 +527,7 @@ Internal deps: none
 - `src/lib.rs`: Network messages between clients and nodes (design doc §12, ADR 0137): bounded canonical encoding, framing, versions.
 - `src/message.rs`: The messages of the protocol, one enum per direction and channel, and their canonical encoding.
 - `src/pose.rs`: The avatar pose on the wire (ADR 0139): quantised IK targets, platform values and synced parameter bytes, sent
+- `src/script.rs`: A world's scripts on the wire (ADR 0298): who owns an object, what a script keeps in step and what it calls.
 - `src/seat.rs`: Seats (ADR 0213): the secret by which a client gets its player back after a lost connection, and who that player is to the
 - `src/thing.rs`: The toy box on the wire (ADRs 0217, 0225): the items a node offers, the things people made of them, and what a client asks for.
 - `src/token.rs`: Join tokens (ADR 0204): what a hub signs so that a node lets one account into one instance once, checked by the node alone.
@@ -958,6 +959,7 @@ Internal deps: none
 - `docs/adr/0295-players-owners-and-synced-fields-in-world-scripts.md`: 0295: Players, owners and synced fields in world scripts
 - `docs/adr/0296-what-scripts-change-is-shown.md`: 0296: How the client shows what scripts change on renderers and colliders
 - `docs/adr/0297-synced-fields-as-bytes-and-who-hears-of-an-owner.md`: 0297: Synced fields as bytes, and who hears of a new owner
+- `docs/adr/0298-a-worlds-scripts-between-players.md`: 0298: A world's scripts between players
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

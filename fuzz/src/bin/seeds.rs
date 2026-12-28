@@ -91,8 +91,12 @@ fn main() {
     let worn = Thing { spot: Spot::Worn { by: PlayerId(1), part, adjust }, ..lying };
     let asks = |request| ClientControl::Thing { request }.encode();
     use civbb_protocol::grab::{self, Hold};
+    use civbb_protocol::script;
     let hold = Hold { on: PlayerId(1), chain: 2, bone: 3 };
     let grabs = |request| ClientControl::Grab { request }.encode();
+    let scripts = |request| ClientControl::Script { request }.encode();
+    let state = script::State { of: script::Script { object: 300, script: 5 }, bytes: vec![1, 2, 3] };
+    let owner = script::Owner { object: 300, player: PlayerId(2) };
     let messages = [
         ClientDatagram::Pose { time: 1_000_000, update: Update::new(9, &pose, None).into() }.encode(),
         ClientDatagram::Pose { time: 1_033_333, update: Update::new(9, &pose, Some((8, &Pose::default()))).into() }.encode(),
@@ -127,6 +131,14 @@ fn main() {
         ServerControl::Dressing { who: PlayerId(2), asks: true, lets: false, may: true }.encode(),
         ServerControl::Grabbed { by: PlayerId(2), hand: Hand::Right, hold }.encode(),
         ServerControl::LetGo { by: PlayerId(2), hand: Hand::Right, pose: true }.encode(),
+        ClientControl::World { module: [0x5a; 32] }.encode(),
+        scripts(script::Request::State(state.clone())),
+        scripts(script::Request::Own(owner)),
+        scripts(script::Request::Call { of: state.of, to: script::To::Owner, name: "Go".into() }),
+        ServerControl::World { shared: true, master: PlayerId(2) }.encode(),
+        ServerControl::Owners { owners: vec![owner; 2] }.encode(),
+        ServerControl::States { states: vec![state.clone(); 2] }.encode(),
+        ServerControl::Called { of: state.of, name: "Go".into() }.encode(),
     ];
     for (i, m) in messages.iter().enumerate() {
         write("protocol_decode", &format!("message-{i}.bin"), m);

@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 9
+# CIVBB network protocol, version 10
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -34,6 +34,8 @@ Every encoding is canonical: a message has exactly one byte form.
 | 6 | `Enter` | `token`: 152 bytes, see Join tokens, `key`: 16 bytes, see Seats |
 | 7 | `Thing` | `request: Request`, see Things |
 | 8 | `Grab` | `request: GrabRequest`, see Grabbing |
+| 9 | `World` | `module`: 32 bytes, see Scripts |
+| 10 | `Script` | `request: ScriptRequest`, see Scripts |
 
 `ServerControl` (node to client, control stream):
 
@@ -53,6 +55,10 @@ Every encoding is canonical: a message has exactly one byte form.
 | 12 | `Dressing` | `who: u16`, `asks: flag`, `lets: flag`, `may: flag`, see Dressing another |
 | 13 | `Grabbed` | `by: u16`, `hand: flag`, `hold`, see Grabbing |
 | 14 | `LetGo` | `by: u16`, `hand: flag`, `pose: flag`, see Grabbing |
+| 15 | `World` | `shared: flag`, `master: u16`, see Scripts |
+| 16 | `Owners` | `owners`: varint count (at most 2,048) of `owner`, see Scripts |
+| 17 | `States` | `states`: varint count (at most 256) of `state`, whose bytes, each with 12 more, are at most 16,000 together, see Scripts |
+| 18 | `Called` | `of: script`, `name: str(256)`, see Scripts |
 
 `avatar`: 32 bytes, the BLAKE3 hash of the avatar package's manifest (its CBOR bytes as signed; ADR 0141). `has`
 bits above bit 1 fail the message.
@@ -247,6 +253,30 @@ A hand may hold a bone of an avatar's hair, tail or skirt (ADR 0266). `hold`: `o
   bone that somebody may not hear of, that one is told `LetGo` for what it held.
 - The join snapshot has a `Grabbed` for every hold, after the players. Shapes left by `pose` are not in it.
 - A `Grab` past 10 at once and 4 a second is dropped without an answer; `LetGo` and `ShakeOff` count too, in a budget of their own of the same size.
+
+## Scripts
+
+Players whose worlds run the same script module share its objects' owners, its scripts' states and their calls (ADR 0298). The node keeps
+the table and doesn't know the module.
+
+- `script`: `object: varint` (the index of the world's node that the script is on), `script: varint` (its number in the module, ADR 0297). `owner`:
+  `object: varint`, `player: u16`. `state`: `of: script`, `bytes(8192)`, which only the module understands.
+- `ScriptRequest`: tag 1 `State { state }`, tag 2 `Own { owner }`, tag 3 `Call { of: script, to: u8 (1 others, 2 owner), name: str(256) }`.
+- `World` of a client names its module by the BLAKE3 hash of its bytes: after every `Joined`, once the module is loaded. The first in the instance decides
+  which one is shared until nobody who shares it is left; then nothing of the table stays. The node answers with `Owners`, as many as it takes, then
+  `World`, then `States`. Without `shared` the client gets nothing more, and what it asks for is dropped, as is what a client asks for that sent no `World`.
+- The master is who shared the world first of those still there, and owns what is in no `Owners`. `World` is sent again when it changes. When a player leaves,
+  its objects are the master's; that is not told.
+- `Own` gives an object, whoever has it, to a player who shares the world. All who share it are told, who asked too. If the player doesn't share it, or
+  the table is full (4,096 objects), nothing changes and who asked is told the owner.
+- `State` counts from the owner of its object, if the table has room (4,096 states, 1 MiB together): the others are told. Anybody else is told the owner, and the
+  state if there is one. A receiver ignores a state or call of a script that its module doesn't have on that object.
+- Owners, a new master and states are told at most every 50 ms, how they are by then, owners first; states at most 8 KiB each time (one longer than what is
+  left waits, but one always goes) and only while less than half of the client's queue is full.
+- `Call` is passed on at once: to `others`, or to the owner by the node's table, who may be the caller. It isn't kept.
+- A player that the receiver is apart from (see Session) is 65,535 in `World` and `Owners`. States and calls of such a player are passed on.
+- A client may send 32 KiB of states a second (each counted with 12 bytes more) and 128 KiB at once, 50 `Own` and `Call` together a second and 100 at once,
+  1 `World` a second and 5 at once. What is past that is dropped without an answer.
 
 ## Session
 
