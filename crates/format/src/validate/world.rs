@@ -2,6 +2,7 @@
 
 use crate::Document;
 use crate::blob::BlobId;
+use crate::material::MaterialField;
 use crate::world::{Asset, Meaning, Scripts, StartValue, World};
 
 use super::V;
@@ -92,10 +93,29 @@ impl V {
             let key = Some((n.material, n.name.as_str()));
             self.ensure(last < key, p, "names not ascending");
             last = key;
+            // The field says where a value goes, and what is stored there is bounded by it.
+            let fits = match n.means {
+                Meaning::Color { field, shade, .. } => {
+                    field.is_color() && (shade.is_none() || field == MaterialField::BaseColor)
+                }
+                Meaning::Number(field) => field.components() == 1,
+                Meaning::BaseTexture { .. } | Meaning::EmissionTexture => true,
+            };
+            self.ensure(fits, p, "field does not fit");
             if let Meaning::Color { tint, shade, .. } = n.means {
                 let finite = tint.iter().chain(shade.iter().flatten()).all(|x| x.is_finite());
                 self.ensure(finite, p, "not finite");
             }
+            let typed = matches!(
+                (n.means, &n.start),
+                (Meaning::Color { .. }, Some(StartValue::Color(_)))
+                    | (Meaning::Number(_), Some(StartValue::Number(_)))
+                    | (
+                        Meaning::BaseTexture { .. } | Meaning::EmissionTexture,
+                        Some(StartValue::Asset(_)) | None
+                    )
+            );
+            self.ensure(typed, p, "start does not fit");
             match &n.start {
                 Some(StartValue::Asset(a)) => {
                     let texture = s.assets.get(*a as usize);
@@ -115,7 +135,6 @@ impl V {
 #[cfg(test)]
 mod tests {
     use crate::hierarchy::NodeIndex;
-    use crate::material::MaterialField;
     use crate::package::ContentKind;
     use crate::testutil::sample_avatar;
     use crate::world::{Asset, EyeHeights, MaterialName, Meaning, ScriptObject, Scripts, StartValue, Station};
@@ -354,6 +373,27 @@ mod tests {
             shade: None,
         };
         refused(vec![name(0, "_Color", tinted, None)], "not finite");
+        let colored = |field, shade| Meaning::Color {
+            field,
+            srgb: true,
+            tint: [1.0; 3],
+            by_alpha: false,
+            shade,
+        };
+        let white = || Some(StartValue::Color([1.0; 4]));
+        let metal = colored(MaterialField::Metallic, None);
+        refused(vec![name(0, "_Color", metal, white())], "field does not fit");
+        let shaded = colored(MaterialField::Emission, Some([1.0; 3]));
+        refused(vec![name(0, "_Color", shaded, white())], "field does not fit");
+        let tiling = Meaning::Number(MaterialField::BaseColorTransform);
+        let one = Some(StartValue::Number(1.0));
+        refused(vec![name(0, "_Cutoff", tiling, one)], "field does not fit");
+        let text = Some(StartValue::Text("a".into()));
+        refused(vec![name(0, "_Color", color, text)], "start does not fit");
+        let cutoff = Meaning::Number(MaterialField::Cutoff);
+        refused(vec![name(0, "_Cutoff", cutoff, white())], "start does not fit");
+        let number = Some(StartValue::Number(1.0));
+        refused(vec![name(0, "_MainTex", texture, number)], "start does not fit");
         let start = Some(StartValue::Asset(0));
         refused(
             vec![name(0, "_MainTex", texture, start)],

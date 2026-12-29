@@ -101,7 +101,7 @@ pub struct MaterialName {
 
 /// What a value set on a material changes.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Meaning {
     /// A colour, Unity's RGBA.
     Color {
