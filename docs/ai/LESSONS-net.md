@@ -59,3 +59,4 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - A request that the server answers to its sender too needs no timer to survive a lost line: keep it until any answer about that object, and compare the new table with what was named before (`Shared::unheard`, #358).
 - Dropping a state "because the bytes are equal to what was sent" is wrong when the script may have moved on: load it, and only keep the memory of what was sent (#360).
 - `Link::numbering` doesn't change when a reopened instance gives a client its old number again: whatever must match the node's new table is reset at `News::fresh`, not at renumbering (#365).
+- `Wire::shares()` is true for every script on an object, synced or not (`Actor::scripts`, `mode: None`): despite its name it doesn't say that anything is synced (#363).

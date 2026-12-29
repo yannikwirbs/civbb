@@ -18,8 +18,6 @@ pub(super) struct Wire {
     /// Each script's object.
     objects: BTreeMap<u32, u32>,
     named: bool,
-    /// The module is loaded and runs.
-    started: bool,
     outbox: Outbox,
     /// The local player's id at the last join, and the [`Link::numbering`](crate::net::Link::numbering) of then.
     you: Option<PlayerId>,
@@ -45,7 +43,6 @@ impl Wire {
             module,
             objects: BTreeMap::new(),
             named: false,
-            started: false,
             outbox: Outbox::default(),
             you: None,
             numbering: 0,
@@ -59,7 +56,6 @@ impl Wire {
     /// The module is loaded and has these scripts.
     pub(super) fn ready(&mut self, scripts: &[Synced]) {
         self.objects = scripts.iter().map(|s| (s.script, s.object)).collect();
-        self.started = true;
     }
 
     /// Whether there is anything to share.
@@ -69,8 +65,8 @@ impl Wire {
 
     /// Looks at the connection once a frame: names the module, and forgets what waits under an earlier id.
     pub(super) fn look(&mut self, net: &mut Network) {
-        // Also with nothing to share: the node lets floors that scripts move carry players up (ADR 0309).
-        if self.started && !std::mem::replace(&mut self.named, true) {
+        // A script on any object counts, synced or not: so the node knows of a world whose only script moves a lift (ADR 0309).
+        if self.shares() && !std::mem::replace(&mut self.named, true) {
             net.share(self.module);
         }
         if let Status::Joined(you) = net.status {
@@ -81,8 +77,6 @@ impl Wire {
                 self.outbox.clear();
                 self.stale = true;
                 net.shared.renumbered();
-                // What the node was never asked for is the master's again, as what was given away alone is.
-                self.alone.append(&mut self.unsent);
             }
         }
     }
@@ -116,6 +110,9 @@ impl Wire {
         let players = &frame.players;
         let there = |player: PlayerId| players.iter().any(|p| p.number == number(player));
         if news.fresh {
+            // What the node was never asked for is the master's again, as what was given away alone is: the table is new,
+            // also where the numbers are the old ones.
+            self.alone.append(&mut self.unsent);
             for object in std::mem::take(&mut self.alone) {
                 if !news.owners.iter().any(|&(named, _)| named == object) {
                     frame.owners.push((object, 0));
@@ -247,16 +244,6 @@ mod tests {
     }
 
     #[test]
-    fn a_module_that_shares_nothing_is_named_too() {
-        let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
-        wire.look(&mut net);
-        assert!(!wire.named, "not started yet");
-        wire.ready(&[]);
-        wire.look(&mut net);
-        assert!(wire.named && !wire.shares());
-    }
-
-    #[test]
     fn what_was_given_away_alone_is_the_masters_again_with_the_answer() {
         let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
         wire.look(&mut net);
@@ -304,6 +291,23 @@ mod tests {
         wire.look(&mut net);
         net.shared.join();
         net.shared.world(answer(1));
+        assert_eq!(wire.arrive(&mut net, Frame::default()).frame.owners, [(3, 0)]);
+    }
+
+    #[test]
+    fn an_owner_that_was_not_sent_is_the_masters_again_in_a_new_table_under_the_old_number() {
+        let (mut wire, mut net) = (Wire::new([0; 32]), network(0));
+        wire.look(&mut net);
+        let answer = |master| Answer {
+            shared: true,
+            master: PlayerId(master),
+        };
+        net.shared.world(answer(0));
+        wire.leave(given(3, true), &mut net);
+        // The instance was reopened: a new table, and the same number.
+        net.shared.join();
+        net.shared.world(answer(1));
+        wire.look(&mut net);
         assert_eq!(wire.arrive(&mut net, Frame::default()).frame.owners, [(3, 0)]);
     }
 
