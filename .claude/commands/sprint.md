@@ -9,8 +9,8 @@ You coordinate and stay small (ADR 0304): open no source files and no diffs, and
 workers change it. What you need to know of an issue is in the planner's report.
 
 1. **Start** as CLAUDE.md says (STATUS.md, LESSONS.md, `tools/ci.sh`), and read `docs/ai/LESSONS-sprint.md`. `main` must be clean, green and pushed: worktrees
-   start from it. Look for finished work first: `git log --oneline main..sprint/<name>` for each worktree. Check free disk space
-   (`df -h /d /g`); each worktree needs its own `target`.
+   start from it. Look for finished work first: `git log --oneline main..sprint/<name>` for each worktree. Then always, before any worker starts,
+   `python tools/clean.py`: it deletes old build output that a sprint cut off by the usage limit left (`G:` is the owner's games drive).
 2. **Pick** issues from STATUS.md's Next, then the milestone, then the next milestones, by title. Not for workers: `needs-user`, load tests, parity and
    benchmarks. Two run at once only if neither needs the other and they work mainly in different crates. Small fixes go to a worker too, several in one brief.
 3. **Plan, then start.** For each issue an Agent call, `subagent_type: sprint-planner`: the issue, its ADR number (next free), a brief that exists already, what runs beside it.
@@ -33,6 +33,6 @@ workers change it. What you need to know of an issue is in the planner's report.
    (`cmd //c rmdir <its target>`), then `git worktree remove`, its branch and its folder beside `main`'s real `target`.
 8. **End** when the owner says so, nothing suitable is left, or the context hook reports. Let running workers finish and
    merge them, run the measurements that waited, then CLAUDE.md's end-of-session steps. Tell the owner what was closed,
-   what is unfinished and what to try by hand. Last of all, after the push, send a
+   what is unfinished and what to try by hand. After the push, when no build runs any more, `python tools/clean.py` again, and tell the owner what it freed. Last of all send a
    `PushNotification` (load it with ToolSearch): issues closed, what is unfinished, what the owner has to do. Send one earlier only
    if the whole sprint is stuck on the owner. It reaches the phone only while Remote Control is connected (`/remote-control`).

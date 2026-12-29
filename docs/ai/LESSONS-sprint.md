@@ -2,8 +2,9 @@
 
 Read by the coordinator of a sprint.
 
-- Cargo never removes old build output: `target/debug` reached 148 GB in two months. When the disk gets tight, check that
-  no build runs and delete `target/debug` only (`scratch` and loose files in `target` are earlier sessions' notes).
+- Cargo never removes old build output: the six build folders reached 885 GB in six days, on the owner's games drive. `python tools/clean.py`
+  at the start and the end of every sprint, and in between when the disk gets tight and no build runs. It keeps dependencies, `scratch` and loose files in
+  `target` (earlier sessions' notes).
 - Slow builds with an idle CPU: look at each disk, not `PhysicalDisk(_Total)`, which averages it away
   (`Get-Counter '\PhysicalDisk(*)\% Idle Time'`). The repository's drive is a SATA SSD that parallel builds saturate at
   about 100 MB/s (2026-12-23: the same gate took 73 s alone, 330 and 578 s beside other builds).
