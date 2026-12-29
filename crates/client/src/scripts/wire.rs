@@ -65,7 +65,7 @@ impl Wire {
 
     /// Looks at the connection once a frame: names the module, and forgets what waits under an earlier id.
     pub(super) fn look(&mut self, net: &mut Network) {
-        // A script on any object counts, synced or not: so the node knows of a world whose only script moves a lift (ADR 0309).
+        // A compiled module lists its scripts only if something in it is networked, so a lone lift is not named yet (#363).
         if self.shares() && !std::mem::replace(&mut self.named, true) {
             net.share(self.module);
         }
