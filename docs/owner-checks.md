@@ -181,6 +181,8 @@ Older exports lack what these need. The guide is `tools/unity-exporter/README.md
 - [ ] **A world out of Unity (#343, #348):** open a saved world scene, *Tools > CIVBB > Export world*, Export, then `target/release/civbb-client view out/checks/Cokoro.civpkg --key out/checks/both.pub --world-file <the .civpkg>`. `both.pub` holds both keys: `cat corpus/local/unity-ref/key.pub "$LOCALAPPDATA/CIVBB/signing.key.pub" > out/checks/both.pub`. You start at the scene's spawn, look its way and come back there after a jump off the edge; walls block, seats seat you. What the window lists as left out is what you miss.
 - [ ] **Its scripts (#343):** once `dotnet publish tools/script-compiler -c Release -o target/release/script-compiler`. Then a scene with UdonSharp scripts: *Export world*, Check. Scripts that do not compile are listed under what is left out, with a link to each line in the console: does a click open the right place? The first world that compiles: Export, open it as above. Real projects mostly do not compile yet (synced fields and network events are missing).
 - [ ] **What scripts change (#351):** a small scene of your own with an UdonSharp script whose `Interact` switches a Mesh Renderer or a Box Collider, gives an object another material or mesh, and calls `PlayOneShot`. Export, open as above, press E: is each seen or heard as in Unity? What cannot be shown is said once in the terminal.
+- [ ] **Two on one bench (#337):** two viewers in the test world press E on the bench at the same moment: after two seconds at most, one sits and the other stands beside it.
+- [ ] **The raised arm (#364):** at the desk hold something from the toy box, third person, walk and turn quickly: hand and thing stay with the body.
 
 ## 6. To do, not to check
 
