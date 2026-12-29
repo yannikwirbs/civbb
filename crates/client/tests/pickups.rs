@@ -90,7 +90,7 @@ fn scripted(document: &mut Document, pickups: &[u32], values: Vec<(u32, StartVal
 }
 
 /// A board 0.2 m wide, ahead of the player at the height of the eyes.
-fn lone() -> Document {
+pub(crate) fn lone() -> Document {
     let mut document = document(&[([0.0, 1.4, 1.5], 0)], &[]);
     board(&mut document, 2, [-0.1, -0.6], [0.1, 0.6]);
     scripted(&mut document, &[2], Vec::new());

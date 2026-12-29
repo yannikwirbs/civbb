@@ -1,5 +1,6 @@
 //! A world's scripts between two clients of a node (ADR 0298).
 
+use std::collections::VecDeque;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -8,15 +9,20 @@ use std::time::{Duration, Instant};
 
 use civbb_client::frame::Runtime;
 use civbb_client::net::{Connect, Link, Network, Status};
+use civbb_client::player::{Input, Player};
 use civbb_client::scripts::Scripts;
+use civbb_core::math::Pose;
 use civbb_node::Node;
-use civbb_protocol::InstanceId;
+use civbb_protocol::{InstanceId, PlayerId};
 use civbb_script_host::Limits;
 
 use crate::node_lies::{Lies, link};
+use crate::pickups::lone;
+use crate::press::{module, put, runtime, settle};
 use crate::reconnect::line;
 use crate::remote::node as server;
 use crate::scripts::{DT, node, scripts, world_of};
+use crate::toys::lean;
 
 /// One manual script on object 0, which counts a score at each press (`compiled.rs` of the script host).
 const WASM: &[u8] = include_bytes!("../../script-host/tests/data/shared.wasm");
@@ -235,4 +241,259 @@ fn without_an_answer_the_scripts_start_alone_after_a_while() {
     press(&mut b);
     together(&mut [&mut a, &mut b], |all| all.iter().all(|r| score(r) == Some("2")));
     assert!(start.elapsed() >= Duration::from_secs(5), "{:?}", start.elapsed());
+}
+
+/// The pickup of [`lone`], node 2 and the scripts' handle 3.
+const THING: u32 = 2;
+
+/// Logs each event of the pickup as its number and the owner's, and each new owner as `o` and the number; `on_event`
+/// is what else an event does.
+fn owning(on_event: &str) -> Vec<u8> {
+    module(
+        &["owner", "set_owner", "log"],
+        &format!(
+            r#"(func (export "scripts") (result i32) (i32.const 1))
+            (func (export "object_of") (param i32) (result i32) (i32.const 3))
+            (func (export "wants") (param i32) (result i32) (i32.const 0))
+            (func $say (param i32 i32)
+              i32.const 0 local.get 0 i32.store16
+              i32.const 2 local.get 1 i32.const 48 i32.add i32.store16
+              i32.const 0 i32.const 2 call $log)
+            (func (export "event") (param $e i32) (param $o i32)
+              (call $say (i32.add (local.get $e) (i32.const 48)) (call $owner (local.get $o)))
+              {on_event})
+            (func (export "owned") (param i32) (param $p i32) (call $say (i32.const 111) (local.get $p)))
+            (func (export "update"))"#
+        ),
+    )
+}
+
+/// A player with hands before the pickup of [`lone`], on `link`.
+fn handed(wasm: &[u8], link: Link) -> Runtime {
+    let limits = Limits {
+        start_time: Duration::from_secs(60),
+        update_time: Duration::from_secs(60),
+        ..Limits::default()
+    };
+    let mut runtime = runtime(lone(), wasm.to_vec(), limits);
+    runtime.add_toys(None);
+    runtime.extract_to_snapshot();
+    let avatar = runtime.spawn_package(&lean(), 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(avatar);
+    settle(&mut runtime);
+    runtime.add_network(link);
+    runtime
+}
+
+/// A player for each of `addrs` in `node`'s instance, joined in their order: the first is the master.
+fn holders(wasm: &[u8], node: &Node, addrs: &[SocketAddr]) -> Vec<Runtime> {
+    let mut all: Vec<Runtime> = Vec::new();
+    for &addr in addrs {
+        all.push(handed(wasm, to(node, addr)));
+        let others = all.len() - 1;
+        together(&mut all.iter_mut().collect::<Vec<_>>(), |all| {
+            (all.iter()).all(|r| net(r).shared.answer().is_some() && net(r).players.len() == others)
+        });
+    }
+    // The node has each come in at a place of its own, which may come late; then all go back before the pickup.
+    seconds(&mut all);
+    for runtime in &mut all {
+        put(runtime, [0.0; 3], 0.0);
+    }
+    seconds(&mut all);
+    all
+}
+
+/// Two seconds of the players' time, in steps small enough that the second a hand waits for the node is long enough
+/// on a busy PC.
+fn seconds(all: &mut [Runtime]) {
+    for _ in 0..200 {
+        for runtime in all.iter_mut() {
+            runtime.step(0.01);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The right hand's key.
+fn take(runtime: &mut Runtime) {
+    runtime.world.resource_mut::<Input>().take[1] = true;
+}
+
+fn holding(runtime: &Runtime) -> bool {
+    scripts(runtime).holds(1) == Some(THING)
+}
+
+fn me(runtime: &Runtime) -> PlayerId {
+    match net(runtime).status {
+        Status::Joined(you) => you,
+        _ => panic!("not joined"),
+    }
+}
+
+/// The owner of the pickup by the node, as each of `all` has it.
+fn owners(all: &[Runtime]) -> Vec<PlayerId> {
+    all.iter()
+        .map(|r| net(r).shared.owner(THING).expect("an owner"))
+        .collect()
+}
+
+fn pair(on_event: &str) -> (Node, tokio::runtime::Runtime, Vec<Runtime>) {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = server(&rt);
+    let all = holders(&owning(on_event), &node, &[node.addr; 2]);
+    (node, rt, all)
+}
+
+#[test]
+fn taking_a_thing_makes_the_player_its_owner_everywhere() {
+    let (_node, _rt, mut all) = pair("");
+    take(&mut all[1]);
+    seconds(&mut all);
+    let b = me(&all[1]);
+    assert_eq!(owners(&all), [b, b]);
+    assert!(holding(&all[1]));
+    assert!(said(&all[1], &format!("1{}", b.0 + 1)), "{:?}", lines(&all[1]));
+    assert!(said(&all[0], &format!("o{}", b.0 + 1)), "{:?}", lines(&all[0]));
+}
+
+#[test]
+fn who_takes_it_from_another_gets_it() {
+    let (_node, _rt, mut all) = pair("");
+    take(&mut all[1]);
+    seconds(&mut all);
+    assert!(holding(&all[1]));
+    take(&mut all[0]);
+    seconds(&mut all);
+    let a = me(&all[0]);
+    assert!(holding(&all[0]) && !holding(&all[1]));
+    assert_eq!(owners(&all), [a, a]);
+    assert!(
+        lines(&all[1]).iter().any(|l| l.starts_with('2')),
+        "{:?}",
+        lines(&all[1])
+    );
+}
+
+#[test]
+fn two_who_take_at_once_end_with_one_holder() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = server(&rt);
+    // Neither of the two is the master, so that both tell the node.
+    let mut all = holders(&owning(""), &node, &[node.addr; 3]);
+    take(&mut all[1]);
+    take(&mut all[2]);
+    seconds(&mut all);
+    let held = [holding(&all[1]), holding(&all[2])];
+    assert_ne!(held[0], held[1], "{:?} {:?}", lines(&all[1]), lines(&all[2]));
+    let owner = me(&all[1 + usize::from(held[1])]);
+    assert_eq!(owners(&all), [owner; 3]);
+}
+
+/// Like [`line`], but what the node says reaches the client `by` later.
+fn late_line(node: SocketAddr, by: Duration) -> SocketAddr {
+    let line = UdpSocket::bind("127.0.0.1:0").expect("socket");
+    let addr = line.local_addr().expect("address");
+    let up = UdpSocket::bind("127.0.0.1:0").expect("socket");
+    line.set_nonblocking(true).expect("non-blocking");
+    up.set_nonblocking(true).expect("non-blocking");
+    std::thread::spawn(move || {
+        let (mut buf, mut client) = ([0; 2048], None);
+        let mut down = VecDeque::new();
+        loop {
+            while let Ok((n, from)) = line.recv_from(&mut buf) {
+                client = Some(from);
+                let _ = up.send_to(&buf[..n], node);
+            }
+            while let Ok((n, _)) = up.recv_from(&mut buf) {
+                down.push_back((Instant::now() + by, buf[..n].to_vec()));
+            }
+            while let Some((_, packet)) = down.front().filter(|(due, _)| *due <= Instant::now()) {
+                if let Some(client) = client {
+                    let _ = line.send_to(packet, client);
+                }
+                down.pop_front();
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    addr
+}
+
+#[test]
+fn what_the_node_said_before_it_had_our_word_does_not_end_a_hold() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = server(&rt);
+    let late = late_line(node.addr, Duration::from_millis(200));
+    let mut all = holders(&owning(""), &node, &[node.addr, node.addr, late]);
+    // The third takes it too, before it has heard that the second did.
+    let start = Instant::now();
+    take(&mut all[1]);
+    let mut second = false;
+    // Small steps: the news of the second's take comes well within the third's first second.
+    while start.elapsed() < Duration::from_millis(600) {
+        if !second && start.elapsed() >= Duration::from_millis(100) {
+            take(&mut all[2]);
+            second = true;
+        }
+        for runtime in &mut all {
+            runtime.step(0.001);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    seconds(&mut all);
+    assert!(!holding(&all[1]) && holding(&all[2]), "{:?}", lines(&all[2]));
+    assert_eq!(owners(&all), [me(&all[2]); 3]);
+}
+
+#[test]
+fn giving_it_away_lets_go() {
+    // The one who takes it gives it to player 1.
+    let give = "(if (i32.eq (local.get $e) (i32.const 1)) (then (call $set_owner (local.get $o) (i32.const 1))))";
+    let (_node, _rt, mut all) = pair(give);
+    take(&mut all[1]);
+    seconds(&mut all);
+    let a = me(&all[0]);
+    assert_eq!(a.0, 0);
+    assert!(!holding(&all[1]));
+    assert_eq!(owners(&all), [a, a]);
+    assert!(
+        lines(&all[1]).iter().any(|l| l.starts_with('2')),
+        "{:?}",
+        lines(&all[1])
+    );
+}
+
+#[test]
+fn a_lost_line_keeps_what_is_held() {
+    for while_lost in [false, true] {
+        let rt = tokio::runtime::Runtime::new().expect("tokio");
+        let node = server(&rt);
+        let cut = Arc::new(AtomicBool::new(false));
+        let addrs = [node.addr, line(node.addr, cut.clone())];
+        let mut all = holders(&owning(""), &node, &addrs);
+        if !while_lost {
+            take(&mut all[1]);
+            seconds(&mut all);
+        }
+        cut.store(true, Relaxed);
+        together(&mut all.iter_mut().collect::<Vec<_>>(), |all| {
+            matches!(net(all[1]).status, Status::Lost(_))
+        });
+        if while_lost {
+            take(&mut all[1]);
+        }
+        seconds(&mut all);
+        assert!(holding(&all[1]), "while lost: {while_lost}");
+        cut.store(false, Relaxed);
+        together(&mut all.iter_mut().collect::<Vec<_>>(), |all| {
+            matches!(net(all[1]).status, Status::Joined(_)) && net(all[1]).shared.answer().is_some()
+        });
+        seconds(&mut all);
+        seconds(&mut all);
+        let (b, held) = (me(&all[1]), holding(&all[1]));
+        let both = owners(&all);
+        assert_eq!(both[0], both[1], "while lost: {while_lost}");
+        assert_eq!(both[0] == b, held, "while lost: {while_lost}, {:?}", lines(&all[1]));
+    }
 }

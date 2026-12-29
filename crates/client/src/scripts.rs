@@ -84,6 +84,9 @@ pub fn test_world(cache: Option<PathBuf>) -> Handle {
     Package::scripted(civbb_corpus::scripted(), Vec::new(), module)
 }
 
+/// Seconds after a take in which the node may still tell of the owner from before it.
+const HEARD: f32 = 1.0;
+
 /// The scripts of the world shown. Dropping it ends their thread, which nothing waits for.
 #[derive(Resource)]
 pub struct Scripts {
@@ -98,6 +101,8 @@ pub struct Scripts {
     /// Seconds not given to the scripts yet.
     pending: f32,
     since_load: f32,
+    /// The local player's number in the last frame given.
+    number: Option<u32>,
     /// The log lines printed, and whether more were left out.
     lines: Vec<String>,
     full: bool,
@@ -249,6 +254,7 @@ impl Scripts {
             ready: false,
             waiting: true,
             pending: 0.0,
+            number: None,
             since_load: 0.0,
             lines: Vec::new(),
             full: false,
@@ -424,6 +430,12 @@ impl Scripts {
                 out,
             }) => {
                 self.waiting = false;
+                // What the scripts have given away is let go of.
+                let number = self.number;
+                self.let_go_of(|node, _| {
+                    let given = out.owners.iter().rfind(|owner| owner.0 == node);
+                    given.is_some_and(|owner| Some(owner.1) != number)
+                });
                 if let Some(net) = net {
                     self.wire.leave(out, net);
                 }
@@ -505,16 +517,26 @@ impl Scripts {
             return;
         }
         self.pending += delta;
+        self.holding.tick(delta);
         if self.waiting {
             return;
         }
-        let Some(frames) = &self.frames else { return };
+        if self.frames.is_none() {
+            return;
+        }
         let delta = std::mem::take(&mut self.pending);
         let Some(players) = players(&mut self.roster, net.as_deref(), self.wire.shares()) else {
             return;
         };
         self.since_load += delta;
         let number = players.iter().find(|p| p.local).map(|p| p.number);
+        self.number = number;
+        // What is another's by the node's word is let go of; for a second that may be its word from before ours.
+        if let Some(net) = net.as_deref() {
+            let mut lost: Vec<u32> = self.held().into_iter().flatten().map(|held| held.node).collect();
+            lost.retain(|&node| self.wire.another_has(node, net));
+            self.let_go_of(|node, since| since >= HEARD && lost.contains(&node));
+        }
         let mut frame = Frame {
             delta,
             since_load: self.since_load,
@@ -523,14 +545,24 @@ impl Scripts {
             players,
             ..Frame::default()
         };
-        // Over the node, who owns what is its word (#349).
-        self.holding.give(&mut frame, number, net.is_none());
-        let turn = match net {
-            Some(net) => self.wire.arrive(net, frame),
+        self.holding.give(&mut frame, number);
+        let taken = std::mem::take(&mut self.holding.taken);
+        let took: Vec<(u32, u32)> = number.map_or_else(Vec::new, |n| taken.into_iter().map(|o| (o, n)).collect());
+        let mut turn = match net {
+            Some(net) => {
+                let turn = self.wire.arrive(net, frame);
+                for &(object, _) in &took {
+                    self.wire.took(object, turn.shared, net);
+                }
+                turn
+            }
             None => Turn::alone(frame),
         };
+        // After the node's word: what a hand took now is newer.
+        turn.frame.owners.extend(&took);
+        turn.took = took;
         // A thread that is gone shows as a closed channel of answers.
-        self.waiting = frames.send(turn).is_ok();
+        self.waiting = self.frames.as_ref().is_some_and(|frames| frames.send(turn).is_ok());
     }
 }
 

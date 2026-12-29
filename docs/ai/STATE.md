@@ -1019,7 +1019,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Interface `civbb:world@0`: flat imports with numbers only, listed in `crates/script-host/api.txt` (written from the table in
   `api.rs`; `CIVBB_BLESS=1` rewrites). A handle is object index + 1, checked on every use; strings are UTF-16 in the module's
   memory. Exports: `memory`, `start`, `update`, `player_event`, `event` (ADR 0290: `Frame::events`, before the update, within its limits; the client
-  raises `Interact`, the pickup ones not yet, #349), `wants` (object handle to a bit per `Event`; `Actor::wants`).
+  raises `Interact` and the four pickup ones), `wants` (object handle to a bit per `Event`; `Actor::wants`).
 - Components (ADR 0291, `components.rs`): `Scene::with_components(kind masks, asset list)`; property table `Property`, material
   values by name, blend shapes, texts, `Deed`s. An asset's handle is `1 << 30` + index + 1. The host's side uses
   `Components::set`/`get`; scripts' writes come out of `take_changes` (state, once each) and `take_deeds`.
@@ -1052,8 +1052,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable. Not there:
   input events. Pickups are held (ADRs 0303, 0306; `pickups.rs` what each hand means, takes, uses and carries,
   `scripts/holding.rs` what is held and what the scripts hear, `Island::carry` in `island/scripted.rs` the placing): at or
-  below a pickup only rays meet it (`controller::Meets`). Over the node, owners are not told yet, and others see nothing
-  move (#349). Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
+  below a pickup only rays meet it (`controller::Meets`); a skinned pickup can't be taken, by ray or touch (`Ringed` leaves
+  skinned meshes out, other than ADR 0306 says). Over the node, taking owns (`Wire::took`); a hand lets go when a script gives
+  the object away, or when 1 s after the take the node says it is another's. Others see nothing move by the hands alone. Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
   name, VR and places; speeds (`player/speeds.rs`) and controller pulses they set count. Over the network (ADR 0298):
   `scripts/send.rs` (thread: what to save and send, kept bytes), `scripts/wire.rs` (main: what goes into a frame, `scripts/outbox.rs`).
   The master is the node's; without its answer within 5 s the scripts run alone. `Scripts::lines`/`press` for tests

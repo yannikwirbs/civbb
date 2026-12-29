@@ -25,6 +25,10 @@ pub(crate) struct Held {
     /// How it is turned to the wrist.
     pub rot: Quat,
     using: bool,
+    /// Its `Pickup` has been in a frame.
+    told: bool,
+    /// Seconds since it was taken.
+    since: f32,
 }
 
 /// The hands, and what has not reached the scripts yet.
@@ -35,7 +39,7 @@ pub(super) struct Holding {
     /// Where hands have put objects since the last frame given, one entry a node, in our axes.
     moved: Vec<(u32, Transform)>,
     /// What was taken since then.
-    taken: Vec<u32>,
+    pub(super) taken: Vec<u32>,
 }
 
 impl Holding {
@@ -85,19 +89,24 @@ impl Holding {
         self.hands = [None; 2];
     }
 
-    /// Puts into `frame` what hands did since the last, and what they hold, for the player with `number`. With
-    /// `owns`, what was taken is that player's.
-    pub(super) fn give(&mut self, frame: &mut Frame, number: Option<u32>, owns: bool) {
+    /// `delta` seconds have passed for what is held.
+    pub(super) fn tick(&mut self, delta: f32) {
+        for held in self.hands.iter_mut().flatten() {
+            held.since += delta;
+        }
+    }
+
+    /// Puts into `frame` what hands did since the last, and what they hold, for the player with `number`.
+    pub(super) fn give(&mut self, frame: &mut Frame, number: Option<u32>) {
         frame.moved = self.moved.drain(..).map(|(node, t)| (node, mirrored(t))).collect();
         if let Some(number) = number {
             frame.held = (self.hands.iter().zip(1..))
                 .filter_map(|(held, hand)| Some((held.as_ref()?.node, number, hand)))
                 .collect();
-            if owns {
-                frame.owners.extend(self.taken.iter().map(|&node| (node, number)));
+            for held in self.hands.iter_mut().flatten() {
+                held.told = true;
             }
         }
-        self.taken.clear();
     }
 }
 
@@ -155,6 +164,8 @@ impl Scripts {
             pos,
             rot,
             using: false,
+            told: false,
+            since: 0.0,
         });
         self.events.push((Event::Pickup, node));
         if !self.holding.taken.contains(&node) {
@@ -193,11 +204,21 @@ impl Scripts {
         }
     }
 
+    /// Lets go with each hand whose hold the scripts have heard of and of which `lost` says it is over. Not before:
+    /// what is said of the object may be meant for the hold before.
+    pub(super) fn let_go_of(&mut self, lost: impl Fn(u32, f32) -> bool) {
+        for h in 0..2 {
+            if self.holding.hands[h].is_some_and(|held| held.told && lost(held.node, held.since)) {
+                self.let_go(h);
+            }
+        }
+    }
+
     /// A script's `Drop` of `node`. With `placed` the script has put it somewhere since, so where the hand had it is
     /// forgotten.
     pub(super) fn drop_object(&mut self, node: u32, placed: bool) {
         for h in 0..2 {
-            if self.holds(h) == Some(node) {
+            if self.holding.hands[h].is_some_and(|held| held.node == node && held.told) {
                 self.let_go(h);
                 if placed {
                     self.holding.moved.retain(|m| m.0 != node);

@@ -20,6 +20,8 @@ pub(super) struct Turn {
     pub(super) fresh: bool,
     /// Scripts with a state in `frame` whose object the node says is the player's.
     pub(super) ours: BTreeSet<u32>,
+    /// The owners in `frame` that hands made by taking.
+    pub(super) took: Vec<(u32, u32)>,
 }
 
 impl Turn {
@@ -30,6 +32,7 @@ impl Turn {
             shared: false,
             fresh: false,
             ours: BTreeSet::new(),
+            took: Vec::new(),
         }
     }
 }
@@ -92,6 +95,7 @@ impl Sending {
             shared,
             fresh,
             ours,
+            took,
         } = turn;
         let (own, delta) = (local(&frame), frame.delta);
         let mut out = Outgoing {
@@ -100,6 +104,7 @@ impl Sending {
         };
         self.keep_ours(&mut frame, &ours, &mut out);
         actor.update(frame);
+        self.taken(&took);
         self.gather(actor, own, delta, shared, fresh, &mut out);
         out
     }
@@ -255,6 +260,7 @@ mod tests {
             shared: true,
             fresh,
             ours: BTreeSet::new(),
+            took: Vec::new(),
         }
     }
 

@@ -32,6 +32,11 @@ pub(super) struct Wire {
     unknown: BTreeSet<u32>,
 }
 
+/// Whether the node shares the scripts with others, or did when the line was lost.
+fn shared(net: &Network) -> bool {
+    !matches!(net.status, Status::Ended(_)) && net.shared.answer().is_some_and(|a| a.shared)
+}
+
 /// The number scripts know `player` by.
 fn number(player: PlayerId) -> u32 {
     u32::from(player.0) + 1
@@ -85,7 +90,7 @@ impl Wire {
     pub(super) fn arrive(&mut self, net: &mut Network, mut frame: Frame) -> Turn {
         let mut ours = BTreeSet::new();
         self.stale = false;
-        let shared = !matches!(net.status, Status::Ended(_)) && net.shared.answer().is_some_and(|a| a.shared);
+        let shared = shared(net);
         if shared && net.shared.fresh() {
             // What the node never answered may have been lost with the line.
             for own in net.shared.unheard() {
@@ -105,6 +110,7 @@ impl Wire {
                 shared,
                 fresh: false,
                 ours,
+                took: Vec::new(),
             };
         }
         let players = &frame.players;
@@ -156,6 +162,7 @@ impl Wire {
             shared,
             fresh: news.fresh,
             ours,
+            took: Vec::new(),
         }
     }
 
@@ -165,24 +172,8 @@ impl Wire {
             return;
         }
         for (object, owner) in out.owners {
-            self.unknown.remove(&object);
-            if !out.shared {
-                self.alone.insert(object);
-                continue;
-            }
-            self.alone.remove(&object);
             let player = owner.checked_sub(1).and_then(|id| u16::try_from(id).ok()).map(PlayerId);
-            // What the node has so already is not asked for again.
-            if let Some(player) = player
-                && net.shared.owner(object) != Some(player)
-                && (self.you == Some(player) || net.players.contains_key(&player))
-            {
-                self.unsent.remove(&object);
-                self.outbox.own(object, player);
-                net.shared.own(object, player);
-            } else {
-                self.unsent.insert(object);
-            }
+            self.gave(object, player, out.shared, net);
         }
         for (of, bytes) in out.states {
             self.outbox.state(of, bytes);
@@ -192,6 +183,39 @@ impl Wire {
         }
         if out.dropped > 0 {
             self.outbox.dropped("network events");
+        }
+    }
+
+    /// A hand has taken `object` in the frame that goes out now: it is the local player's.
+    pub(super) fn took(&mut self, object: u32, shared: bool, net: &mut Network) {
+        self.gave(object, self.you, shared, net);
+    }
+
+    /// Whether the node says that `object` is another's.
+    pub(super) fn another_has(&self, object: u32, net: &Network) -> bool {
+        // A table that has just come does not have what is about to be said again.
+        let owner = net.shared.owner(object);
+        shared(net) && !net.shared.fresh() && owner.is_some_and(|owner| Some(owner) != self.you)
+    }
+
+    /// `object` is `player`'s by what happened here, in a frame made while the scripts were `shared` or not.
+    fn gave(&mut self, object: u32, player: Option<PlayerId>, shared: bool, net: &mut Network) {
+        self.unknown.remove(&object);
+        if !shared {
+            self.alone.insert(object);
+            return;
+        }
+        self.alone.remove(&object);
+        // What the node has so already is not asked for again.
+        if let Some(player) = player
+            && net.shared.owner(object) != Some(player)
+            && (self.you == Some(player) || net.players.contains_key(&player))
+        {
+            self.unsent.remove(&object);
+            self.outbox.own(object, player);
+            net.shared.own(object, player);
+        } else {
+            self.unsent.insert(object);
         }
     }
 
