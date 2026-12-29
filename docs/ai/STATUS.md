@@ -47,7 +47,7 @@ at 974, `client/src/island.rs` at 944: split them before adding there. Two tests
 
 `python tools/clean.py` (start and end of a sprint) freed 765 GB on `G:` on 2026-12-29: in the worktrees only dependencies are built now, so the first gate in each compiles our crates (328 s in `main`).
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
-cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c`, `agent-ae9c33efb857f5762`, `agent-aaeebd69debd2ba2e`
+cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c` (the two `agent-*` ones are removed, their notes are in `scratch/from-agent-*`)
 (all their work is on `main` as of session 98, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
