@@ -314,6 +314,46 @@ fn an_asset_is_kept_as_it_is() {
 }
 
 #[test]
+fn material_names_survive_the_compiler() {
+    let quads = ["Second", "Third", "Named"];
+    let source = world_with(&quads, &["Spare"]);
+    let mut glb = Glb::open(&to_source_glb(&source));
+    // The named material's texture comes last, so atlasing and pruning renumber it.
+    for (name, shade) in quads.into_iter().zip([10, 20, 30]) {
+        let texture = glb.texture(name, shade);
+        let x = json!({"shader": "Unlit/Texture", "textures": {"_MainTex": {"index": texture, "scale_offset": [1, 1, 0, 0]}}});
+        glb.json["materials"][material(&source, name) as usize]["extensions"]["X_toon_material"] = x;
+    }
+    glb.push("extensionsUsed", json!("X_toon_material"));
+    let asset = |name| json!({"material": material(&source, name)});
+    glb.extension("X_scripts", json!({"assets": [asset("Spare"), asset("Named")]}));
+    let (world, warnings) = built(&folder("world-material-names", glb), WITH);
+    let Role::World(w) = &world.role else {
+        panic!("a world");
+    };
+    let s = w.scripts.as_ref().expect("scripts");
+    let found: Vec<(u32, &str)> = s.names.iter().map(|n| (n.material, n.name.as_str())).collect();
+    // The spare one has no `X_toon_material`, so no names.
+    assert_eq!(found, [(1, "_Color"), (1, "_MainTex")], "{warnings}");
+    let Asset::Material(named) = s.assets[1] else {
+        panic!("{:?}", s.assets);
+    };
+    assert_eq!(world.materials[named as usize].name, "Named");
+    let Some(StartValue::Asset(start)) = s.names[1].start else {
+        panic!("{:?}", s.names[1]);
+    };
+    assert_eq!(start, 2, "added at the end");
+    let Asset::Texture(t) = s.assets[start as usize] else {
+        panic!("{:?}", s.assets);
+    };
+    assert_eq!(world.textures[t as usize].name, "Named");
+    assert!(
+        world.textures.iter().any(|t| t.name.starts_with("atlas")),
+        "the others were atlased"
+    );
+}
+
+#[test]
 fn shapes_of_a_scripted_mesh_stay() {
     let mut source = world_with(&["Face"], &[]);
     let quad = node(&source, "Face quad");

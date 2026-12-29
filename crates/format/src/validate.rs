@@ -70,6 +70,8 @@ pub struct Caps {
     pub stations: usize,
     /// Of a world: the assets its scripts may name.
     pub script_assets: usize,
+    /// Of a world: the property names of its scripts' materials.
+    pub script_names: usize,
     /// Start values of one script object.
     pub script_values: usize,
     pub constraints: usize,
@@ -126,6 +128,7 @@ impl Default for Caps {
             contacts: 1024,
             stations: 256,
             script_assets: 4096,
+            script_names: 16 * 4096,
             script_values: 16,
             constraints: 4096,
             constraint_sources: 16_384,

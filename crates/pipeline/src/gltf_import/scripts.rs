@@ -6,7 +6,7 @@ use civbb_format::world::{Asset, ScriptObject, StartValue};
 use image::ExtendedColorType;
 use serde::Deserialize;
 
-use super::{Importer, material};
+use super::{Importer, Scripted, material};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,7 +39,7 @@ struct XObject {
 
 impl Importer<'_> {
     /// `clips` is the number of `X_audio`'s clips.
-    pub(super) fn scripts(&mut self, x: XScripts, clips: usize) -> Result<(Vec<Asset>, Vec<ScriptObject>), String> {
+    pub(super) fn scripts(&mut self, x: XScripts, clips: usize) -> Result<Scripted, String> {
         // Before any asset makes a texture of its own.
         let cap = self.caps.script_assets;
         if x.assets.len() > cap {
@@ -59,7 +59,8 @@ impl Importer<'_> {
                 })
             })
             .collect::<Result<_, String>>()?;
-        Ok((assets, objects))
+        let names = self.material_names(&mut assets);
+        Ok((assets, objects, names))
     }
 
     fn script_asset(&mut self, a: &XAsset, clips: usize) -> Result<Asset, String> {

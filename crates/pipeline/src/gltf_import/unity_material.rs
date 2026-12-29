@@ -25,8 +25,10 @@ pub(super) use family::{Family, curve_field, family};
 
 mod family;
 mod liltoon;
+mod names;
 
 pub(super) use liltoon::Shadow;
+pub(super) use names::Named;
 
 /// One material's `X_toon_material`.
 #[derive(Clone, Debug, Deserialize)]
@@ -239,6 +241,8 @@ impl Importer<'_> {
             self.emitted[i] = self.emits.take();
             self.shaded.resize(self.materials.len(), None);
             self.shaded[i] = self.shades.take();
+            self.names.resize(self.materials.len(), Vec::new());
+            self.names[i] = names::named(&x, &self.materials[i], self.shaded[i], self.emitted[i]);
             let name = self.materials[i].name.clone();
             match family(&x) {
                 Family::MToon => {

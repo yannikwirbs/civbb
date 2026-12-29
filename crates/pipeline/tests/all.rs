@@ -13,6 +13,7 @@ mod item;
 mod lod;
 mod machines;
 mod main_tiling;
+mod material_names;
 mod material_records;
 mod merge;
 mod moving;

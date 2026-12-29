@@ -86,6 +86,7 @@ fn scripted(document: &mut Document, pickups: &[u32], values: Vec<(u32, StartVal
         module: BlobId([0; 32]),
         assets: Vec::new(),
         objects: objects.collect(),
+        names: Vec::new(),
     });
 }
 

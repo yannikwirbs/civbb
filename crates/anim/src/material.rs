@@ -1,7 +1,8 @@
 //! Animated material fields (ADRs 0025, 0099): a [`MaterialField`] of a material read and written in the units the
 //! material stores it, and the sRGB transfer for colour curves that declare `srgb`.
 
-use civbb_format::material::{AlphaMode, Material, MaterialField, MaterialModel};
+use civbb_format::material::{AlphaMode, Material, MaterialField, MaterialModel, TextureSlot};
+use civbb_format::world::Meaning;
 
 /// The field's components as stored (unused ones 0), or `None` when the material has no such field (a toon
 /// material lacks the fields of its absent features, ADR 0090).
@@ -27,6 +28,112 @@ pub fn set(m: &mut Material, field: MaterialField, component: u8, value: f32) ->
         t.shade_tex = t.base_color_tex;
     }
     true
+}
+
+/// A value a script gives a material under one of Unity's property names (ADR 0311).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Given {
+    /// Unity's RGBA.
+    Color([f32; 4]),
+    /// Unity's number.
+    Number(f32),
+    /// A texture of the document, or none.
+    Texture(Option<u32>),
+}
+
+/// The largest colour component given: the largest a half float holds.
+const BRIGHTEST: f32 = 65_504.0;
+
+/// Sets what a name of [`Meaning`] means to `value`. Returns false, with `m` as it was, when the value's type does not fit
+/// or the material lacks the place. The value is untrusted: what is stored is finite.
+pub fn give(m: &mut Material, means: &Meaning, value: Given) -> bool {
+    let finite = |v: f32| {
+        if v.is_nan() {
+            0.0
+        } else {
+            v.clamp(-BRIGHTEST, BRIGHTEST)
+        }
+    };
+    match (*means, value) {
+        (
+            Meaning::Color {
+                field,
+                srgb,
+                tint,
+                by_alpha,
+                shade,
+            },
+            Given::Color(c),
+        ) => {
+            let weight = if by_alpha { c[3] } else { 1.0 };
+            let rgb: [f32; 3] = std::array::from_fn(|i| {
+                let v = if srgb { to_linear(c[i]) } else { c[i] };
+                finite(finite(v) * tint[i] * weight)
+            });
+            let Some(v) = place(m, field) else { return false };
+            for (at, new) in v.iter_mut().zip(rgb.into_iter().chain([finite(c[3])])) {
+                *at = new;
+            }
+            if let Some(factor) = shade
+                && let MaterialModel::Toon(t) = &mut m.model
+            {
+                t.shade_color = std::array::from_fn(|i| finite(factor[i] * rgb[i]));
+            }
+            true
+        }
+        (Meaning::Number(field), Given::Number(n)) => {
+            let n = finite(n);
+            let n = match field {
+                MaterialField::Roughness => (1.0 - n).clamp(0.0, 1.0),
+                MaterialField::Cutoff | MaterialField::Metallic => n.clamp(0.0, 1.0),
+                _ => n,
+            };
+            let Some(v) = place(m, field) else { return false };
+            if let [at] = v {
+                *at = n;
+                return true;
+            }
+            false
+        }
+        (Meaning::BaseTexture { shade }, Given::Texture(texture)) => {
+            let slot = match &mut m.model {
+                MaterialModel::Pbr(p) => &mut p.base_color_tex,
+                MaterialModel::Toon(t) => &mut t.base_color_tex,
+                MaterialModel::Unlit(u) => &mut u.color_tex,
+            };
+            put(slot, texture);
+            if shade && let MaterialModel::Toon(t) = &mut m.model {
+                t.shade_tex = t.base_color_tex;
+            }
+            true
+        }
+        (Meaning::EmissionTexture, Given::Texture(texture)) => {
+            let slot = match &mut m.model {
+                MaterialModel::Pbr(p) => &mut p.emissive_tex,
+                MaterialModel::Toon(t) => match &mut t.emission {
+                    Some(e) => &mut e.tex,
+                    None => return false,
+                },
+                MaterialModel::Unlit(_) => return false,
+            };
+            put(slot, texture);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Puts `texture` into the slot, which keeps its UV set, tiling and scroll; a new one has UV set 0, untiled.
+fn put(slot: &mut Option<TextureSlot>, texture: Option<u32>) {
+    *slot = texture.map(|texture| TextureSlot {
+        texture,
+        ..slot.unwrap_or(TextureSlot {
+            texture,
+            uv_set: 0,
+            scale_offset: [1.0, 1.0, 0.0, 0.0],
+            scroll: [0.0; 2],
+        })
+    });
 }
 
 /// Where a field lives in a material.

@@ -476,6 +476,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/gltf_import/unity_clip.rs`: Unity dialect 1's clips and avatar masks lowered to typed targets (ADR 0089), with the mask VRChat gives FX (ADR 0262):
 - `src/gltf_import/unity_material/family.rs`: Which family of shaders a Unity material belongs to, by shader GUID, name or marker properties, with lilToon's variants,
 - `src/gltf_import/unity_material/liltoon.rs`: lilToon materials as the Toon model: the features its shaders have on, and one emission texture made of its map and mask.
+- `src/gltf_import/unity_material/names.rs`: The property names of Unity's shaders that a world's scripts may set a material by, with what each means for the
 - `src/gltf_import/unity_material.rs`: Unity materials from the source package's `X_toon_material` (ADR 0043): the shader family fingerprinted by shader
 - `src/gltf_import/unity_shapes.rs`: Unity dialect 1's JSON shapes rewritten into the native ones (ADRs 0086, 0102): dialect 1 is the format types'
 - `src/gltf_import/unity_state.rs`: Unity dialect 1's animator and expression parameters lowered to state entries (ADR 0088, 0095), and its state
@@ -509,6 +510,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `tests/lod.rs`: LOD chain (ADR 0031): levels fall in triangles within their error caps, keep submesh borders and UV seams, keep
 - `tests/machines.rs`: Transitions and sub-state machines as Unity plays them (#278, ADR 0211): the cases of `tests/unity/transitions.txt` and
 - `tests/main_tiling.rs`: An animated main tiling (`_MainTex_ST`, ADR 0224) from the import to the avatar's materials: it moves the shaded side with the
+- `tests/material_names.rs`: The property names a world's scripts may set a material by (ADR 0311): which each shader family lists, and that
 - `tests/material_records.rs`: The material records the renderer uploads (`civbb_render::material::pack`), pinned so a restructuring of the
 - `tests/merge.rs`: Mesh merging (ADR 0027): meshes always visible together merge and same-material submeshes join, everything
 - `tests/moving.rs`: Materials that move (ADR 0260): scroll, emission gradient and blink from lilToon's and Poiyomi's saved properties.

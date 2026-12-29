@@ -133,11 +133,12 @@ pub fn world(
             }
             let module = BlobId::of(&bytes);
             imported.blobs.insert(module, bytes);
-            let (assets, objects) = imported.scripted.take().unwrap_or_default();
+            let (assets, objects, names) = imported.scripted.take().unwrap_or_default();
             Some(Scripts {
                 module,
                 assets,
                 objects,
+                names,
             })
         }
     };

@@ -1,14 +1,17 @@
 //! Material curves (ADRs 0025, 0099): native fields read and written as stored, the sRGB transfer, per-renderer slots
 //! defaulting from the renderer's first material, unbound reports.
 
-use civbb_anim::material::{self, to_linear, to_srgb};
+use civbb_anim::material::{self, Given, give, to_linear, to_srgb};
 use civbb_anim::{Target, bind};
 use civbb_format::Document;
 use civbb_format::animator::{Clip, Curve, Key, MeshProperty, Target as CurveTarget};
 use civbb_format::hierarchy::{Hierarchy, Node};
-use civbb_format::material::{AlphaMode, Material, MaterialField as F, MaterialModel, Pbr, TextureSlot, Unlit};
+use civbb_format::material::{
+    AlphaMode, Emission, Material, MaterialField as F, MaterialModel, Pbr, TextureSlot, Toon, Unlit,
+};
 use civbb_format::math::Transform;
 use civbb_format::mesh::{Mesh, Submesh};
+use civbb_format::world::Meaning;
 
 fn unlit() -> Material {
     Material {
@@ -204,5 +207,131 @@ fn a_shaded_side_on_the_base_texture_is_tiled_with_it() {
     assert_eq!(sides(&mut m, slot(0, 0, st)), slot(0, 0, [0.0, 1.0, 2.0, 3.0]));
     for other in [slot(1, 0, st), slot(0, 1, st), None] {
         assert_eq!(sides(&mut m, other), other);
+    }
+}
+
+#[test]
+fn a_named_value_changes_the_material() {
+    let base = |srgb, tint, by_alpha| Meaning::Color {
+        field: F::BaseColor,
+        srgb,
+        tint,
+        by_alpha,
+        shade: Some([0.5, 0.25, 1.0]),
+    };
+    let color = Given::Color([0.5, 0.25, 2.0, 0.5]);
+    let rgb = [to_linear(0.5), to_linear(0.25), to_linear(2.0)];
+
+    let mut m = toon();
+    assert!(give(&mut m, &base(true, [1.0; 3], false), color));
+    let t = toon_of(&m);
+    assert_eq!(
+        t.base_color,
+        [rgb[0], rgb[1], rgb[2], 0.5],
+        "decoded, the alpha as given"
+    );
+    assert_eq!(t.shade_color, [0.5 * rgb[0], 0.25 * rgb[1], rgb[2]]);
+
+    let emission = |srgb, by_alpha| Meaning::Color {
+        field: F::Emission,
+        srgb,
+        tint: [2.0, 1.0, 4.0],
+        by_alpha,
+        shade: None,
+    };
+    assert!(give(&mut m, &emission(false, true), color));
+    assert_eq!(
+        toon_of(&m).emission.unwrap().color,
+        [0.5, 0.125, 4.0],
+        "tint and alpha, not decoded"
+    );
+    assert!(give(&mut m, &emission(false, false), color));
+    assert_eq!(toon_of(&m).emission.unwrap().color, [1.0, 0.25, 8.0]);
+    // A script's numbers are untrusted: what is stored is finite.
+    let hostile = Given::Color([f32::INFINITY, f32::NAN, 1e30, f32::NAN]);
+    assert!(give(&mut m, &base(true, [1.0; 3], false), hostile));
+    assert_eq!(toon_of(&m).base_color, [65_504.0, 0.0, 65_504.0, 0.0]);
+
+    let mut p = pbr();
+    let number = |field, n, m: &mut Material| give(m, &Meaning::Number(field), Given::Number(n));
+    assert!(number(F::Roughness, 0.75, &mut p) && number(F::Metallic, 3.0, &mut p) && number(F::Cutoff, -1.0, &mut p));
+    assert_eq!(material::get(&p, F::Roughness).unwrap()[0], 0.25);
+    assert_eq!(material::get(&p, F::Metallic).unwrap()[0], 1.0);
+    assert_eq!(p.alpha, AlphaMode::Mask { cutoff: 0.0 });
+    let mut opaque = unlit();
+    assert!(!number(F::Cutoff, 0.25, &mut opaque));
+    assert!(!number(F::Metallic, 0.25, &mut opaque));
+    assert!(!give(&mut opaque, &Meaning::EmissionTexture, Given::Texture(Some(1))));
+    assert!(
+        !give(&mut opaque, &Meaning::Number(F::Cutoff), color),
+        "a type that does not fit"
+    );
+    assert_eq!(opaque, unlit());
+
+    // The slot the material has keeps its tiling; one set after none is untiled.
+    let texture = Meaning::BaseTexture { shade: false };
+    assert!(give(&mut p, &texture, Given::Texture(Some(3))));
+    let slot = |m: &Material| match &m.model {
+        MaterialModel::Pbr(p) => p.base_color_tex,
+        MaterialModel::Toon(t) => t.base_color_tex,
+        MaterialModel::Unlit(u) => u.color_tex,
+    };
+    let tiled = slot(&p).unwrap();
+    assert_eq!((tiled.texture, tiled.scale_offset), (3, [2.0, 0.5, 0.25, 0.125]));
+    assert!(give(&mut p, &texture, Given::Texture(None)) && slot(&p).is_none());
+    assert!(give(&mut p, &texture, Given::Texture(Some(4))));
+    let new = slot(&p).unwrap();
+    assert_eq!(
+        (new.texture, new.uv_set, new.scale_offset),
+        (4, 0, [1.0, 1.0, 0.0, 0.0])
+    );
+
+    let mut t = toon();
+    assert!(give(&mut t, &texture, Given::Texture(Some(2))));
+    assert!(toon_of(&t).shade_tex.is_none(), "the shade follows only if told to");
+    let both = Meaning::BaseTexture { shade: true };
+    assert!(give(&mut t, &both, Given::Texture(Some(5))));
+    assert_eq!(toon_of(&t).shade_tex, slot(&t));
+    assert_eq!(toon_of(&t).shade_tex.unwrap().texture, 5);
+    assert!(give(&mut t, &Meaning::EmissionTexture, Given::Texture(Some(6))));
+    assert_eq!(toon_of(&t).emission.unwrap().tex.unwrap().texture, 6);
+}
+
+fn toon_of(m: &Material) -> &Toon {
+    match &m.model {
+        MaterialModel::Toon(t) => t,
+        other => panic!("not toon: {other:?}"),
+    }
+}
+
+/// A toon material with emission and nothing else set.
+fn toon() -> Material {
+    let toon = Toon {
+        base_color: [1.0; 4],
+        base_color_tex: None,
+        shade_color: [1.0; 3],
+        shade_tex: None,
+        shade_shift: 0.0,
+        shade_toony: 0.9,
+        light_clamp: None,
+        normal: None,
+        emission: Some(Emission {
+            color: [0.0; 3],
+            tex: None,
+            strength: 1.0,
+            main_strength: 0.0,
+            gradient: None,
+            blink: None,
+        }),
+        matcaps: Vec::new(),
+        rim: None,
+        rim_shade: None,
+        shade: None,
+        color_adjust: None,
+        outline: None,
+    };
+    Material {
+        model: MaterialModel::Toon(toon),
+        ..unlit()
     }
 }

@@ -14,7 +14,7 @@ use civbb_format::hierarchy::{Hierarchy, Node, NodeIndex};
 use civbb_format::material::{Material, MaterialField, Texture};
 use civbb_format::math::{Quat, Transform, Vec3, is_unit};
 use civbb_format::mesh::Mesh;
-use civbb_format::world::{Asset, ScriptObject};
+use civbb_format::world::{Asset, MaterialName, ScriptObject};
 use civbb_format::{Avatar, BlobId, Caps, Document, Role};
 use gltf::Document as Gltf;
 use gltf::json::validation::Checked;
@@ -65,8 +65,11 @@ pub struct Imported {
     /// What became of the file's node numbers and names.
     pub numbering: Numbering,
     /// What `X_scripts` says scripts may name (ADR 0294), for a world.
-    pub scripted: Option<(Vec<Asset>, Vec<ScriptObject>)>,
+    pub scripted: Option<Scripted>,
 }
+
+/// What a world's scripts may name, as [`civbb_format::world::Scripts`] lists it: assets, objects, material names.
+pub type Scripted = (Vec<Asset>, Vec<ScriptObject>, Vec<MaterialName>);
 
 /// What a world's settings and module name nodes by (ADR 0284), against what the file has.
 #[derive(Clone, Debug, Default)]
@@ -127,6 +130,7 @@ pub fn import(
         switches: false,
         shaded: Vec::new(),
         shades: None,
+        names: Vec::new(),
         default_material: None,
         textures: Vec::new(),
         texture_map: HashMap::new(),
@@ -411,6 +415,8 @@ pub(crate) struct Importer<'a> {
     shaded: Vec<Option<Vec3>>,
     /// That of the material being imported.
     shades: Option<Vec3>,
+    /// Each material's Unity property names that scripts may set it by (ADR 0311); missing or empty for the others.
+    names: Vec<Vec<unity_material::Named>>,
     default_material: Option<u32>,
     textures: Vec<Texture>,
     texture_map: HashMap<(usize, bool), Option<u32>>,

@@ -14,15 +14,14 @@ use civbb_format::face::{EyeDriver, Face, ShapeBind};
 use civbb_format::hierarchy::{BoneNode, HumanBone, Humanoid, MuscleFrame, NodeIndex};
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::state::StateTable;
-use civbb_format::world::{Asset, ScriptObject};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::Importer;
 use super::unity_clip::{self, XClip};
 use super::unity_material::Shadow;
 use super::unity_shapes;
 use super::unity_state::{self, XAnimatorParameters, XExpressions};
+use super::{Importer, Scripted};
 
 /// The avatar parts the `X_*` extensions add to a plain glTF import.
 #[derive(Default)]
@@ -38,7 +37,7 @@ pub(super) struct Source {
     pub expressions: Option<Expressions>,
     pub face: Option<Face>,
     pub state: StateTable,
-    pub scripted: Option<(Vec<Asset>, Vec<ScriptObject>)>,
+    pub scripted: Option<Scripted>,
 }
 
 /// Dialect 1's muscle frame: the format's `MuscleFrame` of v32, its bone by Unity `HumanBodyBones` name.

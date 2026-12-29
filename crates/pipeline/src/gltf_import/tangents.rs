@@ -6,9 +6,9 @@ use bevy_mikktspace::{Geometry, TangentSpace, generate_tangents};
 use civbb_format::animator::{Clip, Curve, MeshProperty, Target};
 use civbb_format::material::{Material, MaterialModel, TextureSlot};
 use civbb_format::mesh::{Mesh, MeshIndex, ShapeDelta};
-use civbb_format::world::{Asset, ScriptObject};
+use civbb_format::world::Asset;
 
-use super::Importer;
+use super::{Importer, Scripted};
 use crate::merge::NO_TANGENT;
 
 /// Most triangles around a vertex that count. MikkTSpace recurses through them and compares each with every other.
@@ -40,7 +40,7 @@ impl Importer<'_> {
     pub(super) fn tangents<'c>(
         &mut self,
         clips: impl Iterator<Item = &'c Clip>,
-        scripted: Option<&(Vec<Asset>, Vec<ScriptObject>)>,
+        scripted: Option<&Scripted>,
     ) -> Result<(), String> {
         // Per mesh and submesh, the first normal map among the materials swapped in.
         let mut swapped: HashMap<(MeshIndex, u8), TextureSlot> = HashMap::new();
@@ -49,7 +49,7 @@ impl Importer<'_> {
                 swapped.entry((mesh, submesh)).or_insert(map);
             }
         }
-        if let Some((assets, objects)) = scripted {
+        if let Some((assets, objects, _)) = scripted {
             let map = assets.iter().find_map(|a| match *a {
                 Asset::Material(i) => normal_map(self.materials.get(i as usize)?),
                 _ => None,

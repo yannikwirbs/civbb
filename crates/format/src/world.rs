@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::animator::ClipIndex;
 use crate::blob::BlobId;
 use crate::hierarchy::NodeIndex;
+use crate::material::MaterialField;
 use crate::math::Vec3;
 use crate::mesh::MeshIndex;
 
@@ -39,6 +40,9 @@ pub struct Scripts {
     /// The objects that have components, ascending by node.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ScriptObject>,
+    /// The property names of Unity's shaders that scripts may set materials by (ADR 0311), ascending by material and name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<MaterialName>,
 }
 
 impl Scripts {
@@ -48,6 +52,7 @@ impl Scripts {
             module,
             assets: Vec::new(),
             objects: Vec::new(),
+            names: Vec::new(),
         }
     }
 }
@@ -79,6 +84,49 @@ pub struct ScriptObject {
     pub values: Vec<(u32, StartValue)>,
 }
 
+/// What one of Unity's property names means for a material that scripts may name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialName {
+    /// An index into [`Scripts::assets`], of a material.
+    pub material: u32,
+    /// The property's name, `_Color` for one.
+    pub name: String,
+    /// What a value set under the name changes.
+    pub means: Meaning,
+    /// What a script reads before it sets one: a number, a colour or a texture asset; `None` where there is no texture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<StartValue>,
+}
+
+/// What a value set on a material changes.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Meaning {
+    /// A colour, Unity's RGBA.
+    Color {
+        /// The colour that takes it.
+        field: MaterialField,
+        /// Unity gives the shader the value decoded from sRGB; else as it is (`[HDR]`).
+        srgb: bool,
+        /// Factors the import multiplied in.
+        tint: Vec3,
+        /// The colour is also multiplied by the value's alpha.
+        by_alpha: bool,
+        /// The shade colour is this times the new base colour.
+        shade: Option<Vec3>,
+    },
+    /// A number, Unity's value; roughness is 1 minus it.
+    Number(MaterialField),
+    /// The main texture.
+    BaseTexture {
+        /// The shaded side takes the texture too.
+        shade: bool,
+    },
+    /// The emission texture.
+    EmissionTexture,
+}
+
 /// A property's start value.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,6 +135,8 @@ pub enum StartValue {
     Number(f32),
     /// A vector or a colour.
     Vector(Vec3),
+    /// A material's colour, RGBA as Unity saves it.
+    Color([f32; 4]),
     /// An index into [`Scripts::assets`].
     Asset(u32),
     /// A text component's text and the like.
@@ -267,6 +317,63 @@ mod tests {
         assert_eq!(scripts["assets"][1], json!({"mesh": 1}));
         assert_eq!(scripts["objects"][0], json!({"node": 0, "kinds": 5}));
         assert_eq!(scripts["objects"][1]["values"][3], json!([18, {"text": "Hi"}]));
+        assert_eq!(through_a_package(&world), world);
+    }
+
+    #[test]
+    fn material_names_round_trip_and_are_left_out_when_empty() {
+        let mut world = sample();
+        let Role::World(role) = &mut world.role else {
+            panic!("a world");
+        };
+        let module = BlobId::of(b"module");
+        let mut scripts = Scripts::new(module);
+        scripts.assets = vec![Asset::Material(0), Asset::Texture(2)];
+        role.scripts = Some(scripts);
+        let without = serde_json::to_value(&world).unwrap();
+        assert!(
+            without["role"]["scripts"].get("names").is_none(),
+            "an old world's bytes must not change"
+        );
+
+        let Role::World(role) = &mut world.role else {
+            panic!("a world");
+        };
+        let name = |name: &str, means, start| MaterialName {
+            material: 0,
+            name: name.into(),
+            means,
+            start,
+        };
+        let color = Meaning::Color {
+            field: MaterialField::BaseColor,
+            srgb: true,
+            tint: [1.0; 3],
+            by_alpha: false,
+            shade: Some([0.5; 3]),
+        };
+        role.scripts.as_mut().unwrap().names = vec![
+            name("_Color", color, Some(StartValue::Color([0.5, 0.25, 1.0, 0.5]))),
+            name(
+                "_Cutoff",
+                Meaning::Number(MaterialField::Cutoff),
+                Some(StartValue::Number(0.5)),
+            ),
+            name("_EmissionMap", Meaning::EmissionTexture, None),
+            name(
+                "_MainTex",
+                Meaning::BaseTexture { shade: true },
+                Some(StartValue::Asset(1)),
+            ),
+        ];
+        let written = serde_json::to_value(&world).unwrap();
+        let names = &written["role"]["scripts"]["names"];
+        assert_eq!(names[0]["start"], json!({"color": [0.5, 0.25, 1.0, 0.5]}));
+        assert_eq!(names[1]["means"], json!({"number": "cutoff"}));
+        assert_eq!(
+            names[2],
+            json!({"material": 0, "name": "_EmissionMap", "means": "emission_texture"})
+        );
         assert_eq!(through_a_package(&world), world);
     }
 

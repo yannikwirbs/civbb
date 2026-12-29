@@ -2,12 +2,14 @@
 
 use crate::Document;
 use crate::blob::BlobId;
-use crate::world::{Asset, Scripts, StartValue, World};
+use crate::world::{Asset, Meaning, Scripts, StartValue, World};
 
 use super::V;
 
 /// UTF-16 units of a script object's text.
 const TEXT: usize = 16_384;
+/// Bytes of a material's property name.
+const NAME: usize = 128;
 
 impl V {
     pub(super) fn world(&mut self, world: &World, document: &Document, has_blob: &impl Fn(BlobId) -> bool) {
@@ -59,11 +61,52 @@ impl V {
             for (j, (_, value)) in o.values.iter().enumerate().take(self.caps.script_values) {
                 let p = || format!("world.scripts.objects[{i}].values[{j}]");
                 match value {
-                    StartValue::Number(n) => self.ensure(n.is_finite(), p, "not finite"),
-                    StartValue::Vector(v) => self.ensure(v.iter().all(|x| x.is_finite()), p, "not finite"),
                     StartValue::Asset(a) => self.index(*a as usize, assets, p, "asset"),
-                    StartValue::Text(t) => self.ensure(t.encode_utf16().count() <= TEXT, p, "text too long"),
+                    _ => self.start_value(value, p),
                 }
+            }
+        }
+        self.material_names(s);
+    }
+
+    /// Whether a start value that names no asset is one.
+    fn start_value(&mut self, value: &StartValue, p: impl Fn() -> String) {
+        let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
+        match value {
+            StartValue::Number(n) => self.ensure(n.is_finite(), p, "not finite"),
+            StartValue::Vector(v) => self.ensure(finite(v), p, "not finite"),
+            StartValue::Color(c) => self.ensure(finite(c), p, "not finite"),
+            StartValue::Text(t) => self.ensure(t.encode_utf16().count() <= TEXT, p, "text too long"),
+            StartValue::Asset(_) => {}
+        }
+    }
+
+    fn material_names(&mut self, s: &Scripts) {
+        self.cap(s.names.len(), self.caps.script_names, "world.scripts.names");
+        let mut last = None;
+        for (i, n) in s.names.iter().enumerate().take(self.caps.script_names) {
+            let p = || format!("world.scripts.names[{i}]");
+            let material = s.assets.get(n.material as usize);
+            self.ensure(matches!(material, Some(Asset::Material(_))), p, "not a material asset");
+            self.ensure(!n.name.is_empty() && n.name.len() <= NAME, p, "name empty or too long");
+            let key = Some((n.material, n.name.as_str()));
+            self.ensure(last < key, p, "names not ascending");
+            last = key;
+            if let Meaning::Color { tint, shade, .. } = n.means {
+                let finite = tint.iter().chain(shade.iter().flatten()).all(|x| x.is_finite());
+                self.ensure(finite, p, "not finite");
+            }
+            match &n.start {
+                Some(StartValue::Asset(a)) => {
+                    let texture = s.assets.get(*a as usize);
+                    self.ensure(
+                        matches!(texture, Some(Asset::Texture(_))),
+                        p,
+                        "start is not a texture asset",
+                    );
+                }
+                Some(value) => self.start_value(value, p),
+                None => {}
             }
         }
     }
@@ -72,9 +115,10 @@ impl V {
 #[cfg(test)]
 mod tests {
     use crate::hierarchy::NodeIndex;
+    use crate::material::MaterialField;
     use crate::package::ContentKind;
     use crate::testutil::sample_avatar;
-    use crate::world::{Asset, EyeHeights, ScriptObject, Scripts, StartValue, Station};
+    use crate::world::{Asset, EyeHeights, MaterialName, Meaning, ScriptObject, Scripts, StartValue, Station};
     use crate::{Caps, Document, Role, validate};
 
     use super::*;
@@ -254,5 +298,72 @@ mod tests {
             let found = errors(&sample(stations, heights));
             assert!(found.starts_with(path), "{path}: {found:?}");
         }
+    }
+
+    #[test]
+    fn material_names_are_checked() {
+        let color = Meaning::Color {
+            field: MaterialField::BaseColor,
+            srgb: true,
+            tint: [1.0; 3],
+            by_alpha: false,
+            shade: None,
+        };
+        let name = |material, name: &str, means, start| MaterialName {
+            material,
+            name: name.into(),
+            means,
+            start,
+        };
+        let good = || name(0, "_Color", color, Some(StartValue::Color([1.0; 4])));
+        let check = |assets: Vec<Asset>, names: Vec<MaterialName>| {
+            let mut document = sample(Vec::new(), None);
+            let Role::World(world) = &mut document.role else {
+                panic!("a world");
+            };
+            let module = BlobId::of(b"module");
+            world.scripts = Some(Scripts {
+                assets,
+                names,
+                ..Scripts::new(module)
+            });
+            errors(&document)
+        };
+        let assets = || vec![Asset::Material(0), Asset::Mesh(0)];
+        let texture = Meaning::BaseTexture { shade: false };
+        assert_eq!(check(assets(), vec![good(), name(0, "_MainTex", texture, None)]), "");
+        let refused = |names: Vec<MaterialName>, what: &str| {
+            let found = check(assets(), names);
+            let at = format!("world.scripts.names[{}]: {what}", 0);
+            assert!(found.contains(&at), "{what}: {found}");
+        };
+        refused(vec![name(2, "_Color", color, None)], "not a material asset");
+        refused(vec![name(1, "_Color", color, None)], "not a material asset");
+        refused(vec![name(0, "", color, None)], "name empty or too long");
+        refused(
+            vec![name(0, &"a".repeat(NAME + 1), color, None)],
+            "name empty or too long",
+        );
+        let nan = Some(StartValue::Color([0.0, f32::NAN, 0.0, 1.0]));
+        refused(vec![name(0, "_Color", color, nan)], "not finite");
+        let tinted = Meaning::Color {
+            field: MaterialField::BaseColor,
+            srgb: true,
+            tint: [f32::INFINITY; 3],
+            by_alpha: false,
+            shade: None,
+        };
+        refused(vec![name(0, "_Color", tinted, None)], "not finite");
+        let start = Some(StartValue::Asset(0));
+        refused(
+            vec![name(0, "_MainTex", texture, start)],
+            "start is not a texture asset",
+        );
+        let found = check(assets(), vec![good(), good()]);
+        assert!(found.contains("world.scripts.names[1]: names not ascending"), "{found}");
+        let cap = Caps::of(ContentKind::World).script_names;
+        let many = (0..=cap).map(|i| name(0, &format!("_{i:06}"), texture, None)).collect();
+        let found = check(assets(), many);
+        assert!(found.contains("world.scripts.names: "), "{found}");
     }
 }

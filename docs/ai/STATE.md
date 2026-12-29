@@ -177,6 +177,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Compiler (`civbb-pipeline`)
 
+- Material names (ADR 0311): `gltf_import/unity_material/names.rs` lists each material's Unity names (table `script_names` in
+  `family.rs`); those of the materials in `X_scripts` go to the world's `Scripts::names`; start textures are appended to its assets.
+
 - Runtime packages (ADR 0087, #113): `Package::decode_verified` refuses a `Header::format_version` other than
   `FORMAT_VERSION` (`PackageError::FormatVersion`); after a bump, rebuild packages in corpus/local with `civbb build`.
 
@@ -235,7 +238,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   ADRs 0270, 0271: `Rules::{flight, eye_height}`, off and unset by default; `Station { seat, exit, seated }` by node;
   unknown fields refused; checked in `validate/world.rs`, 256 stations; `scripts: Option<Scripts { module: BlobId }>`, the
   compiled scripts, ADR 0281, left out when absent, with `assets` and `objects`, what they may name, ADR 0294, 4096 and 16
-  values each); `Package::with_document`
+  values each; `names`, ADR 0311, at most 16 x 4096); `Package::with_document`
   sets the content kind from the role, `Package::document` decodes and refuses another role than the manifest's kind. Avatar-role checks in `validate/avatar.rs`.
   `HumanBone` is VRM 1.0's set (thumb metacarpal, proximal, distal), serialised camelCase (`leftThumbMetacarpal`);
   Unity names map by `civbb_anim::muscle::unity_bone(_name)` (Unity's thumb proximal is the metacarpal): X_avatar
@@ -1064,7 +1067,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   A client whose scripts have stopped stays a member: as master its continuous objects freeze until somebody takes them.
   The node gives a member its own state back once if it had told it another in between.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
-  Its `scripts.assets`/`objects` (ADR 0294) come from the GLB's `X_scripts` (`gltf_import/scripts.rs`); compiler stages keep
+  Its `scripts.assets`/`objects` (ADR 0294) come from the GLB's `X_scripts` (`gltf_import/scripts.rs`), and `scripts.names` (ADR 0311: what Unity's property names mean for those materials, applied by
+  `civbb_anim::material::give`; the client reads no names yet); compiler stages keep
   the listed materials, textures and skinned meshes' blend shapes as they are (`tests/world_scripts.rs`).
   Meshes a script can see get tangents if a material it can name has a normal map (`gltf_import/tangents.rs`).
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.

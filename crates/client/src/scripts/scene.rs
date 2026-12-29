@@ -106,6 +106,7 @@ impl Listed {
                 let value = match value {
                     StartValue::Number(n) => Value::Number(*n),
                     StartValue::Vector(v) => Value::Vector(*v),
+                    StartValue::Color(c) => Value::Color(*c),
                     StartValue::Asset(a) => Value::Asset(Some(*a)),
                     StartValue::Text(t) => Value::Text(t.clone()),
                 };

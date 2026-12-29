@@ -169,6 +169,29 @@ const CURVE_NAMES: &[(&str, MaterialField, Reads)] = {
     ]
 };
 
+/// The property names scripts may set a material of `family` by (ADR 0311), ascending: only those its shaders read, so a
+/// shader we don't know has the few every shader has by these names. Where the material lacks the place, the caller drops it.
+pub(super) fn script_names(family: Family) -> impl Iterator<Item = &'static str> {
+    use Family as Fa;
+    #[rustfmt::skip]
+    const NAMES: &[(&str, Reads)] = &[
+        ("_BaseColor", |f| matches!(f, Fa::Uts2 { .. })),
+        ("_Color", |f| !matches!(f, Fa::Uts2 { .. } | Fa::MobileToon | Fa::MobileMatcap | Fa::Tsf)),
+        ("_Cutoff", |_| true),
+        ("_EmissionColor", |f| matches!(f, Fa::Standard { glows: true } | Fa::LilToon(_) | Fa::Poiyomi | Fa::MToon | Fa::MobileToonStandard)),
+        // Not lilToon's: its map is baked with its mask.
+        ("_EmissionMap", |f| matches!(f, Fa::Standard { glows: true } | Fa::Poiyomi | Fa::MToon | Fa::MobileToonStandard)),
+        ("_Emissive_Color", |f| matches!(f, Fa::Uts2 { .. })),
+        ("_Glossiness", |f| matches!(f, Fa::Standard { .. })),
+        ("_MainTex", |f| !matches!(f, Fa::Tsf)),
+        ("_Metallic", |f| matches!(f, Fa::Standard { .. })),
+    ];
+    NAMES
+        .iter()
+        .filter(move |(_, reads)| reads(family))
+        .map(|(name, _)| *name)
+}
+
 /// The native field a Unity material property (without its component suffix) animates on a material of `family`;
 /// `None` for a material not from Unity. Smoothness names drive roughness (the importer converts the keys).
 pub(in crate::gltf_import) fn curve_field(family: Option<Family>, name: &str) -> Option<MaterialField> {
