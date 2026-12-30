@@ -52,13 +52,16 @@ Use these helpers, not raw command lines: each prints one line on success and on
 - Parity against Unity: `tools/parity.sh [--against <old dir>] <out dir> [name regex]` (all exports ~25 min: background it). Numbers are printed unrounded.
 - GitHub: `tools/issue.sh show|queue|new`, `tools/ci.sh [commit]` (failed jobs' error lines only).
 - Edit with the Edit tool, not Python heredocs (escape bugs, LESSONS.md).
+- Scratch files go into `scratch/<issue number>/`, never loose into `scratch/`. They are deleted after three days without a change, unless a tracked
+  file names `scratch/<name>`: a script worth keeping goes to `tools/`, a finding into the issue or the docs.
 
 ## End of every session (always, even when stopping early)
 
 1. `cargo xtask codemap`, then `cargo fmt --all && cargo xtask ci`.
 2. `docs/ai/STATUS.md`: Now, **Next** (the issue to take and what the next session must know that the issue doesn't say), blockers and needs-user, the newest three sessions. One line in `docs/ai/SESSIONS.md`. The `docs/ai/STATE.md` sections of areas you changed.
 3. New gotchas: `docs/ai/LESSONS.md` if general, else the matching `LESSONS-<topic>.md`.
-4. Commit and push; don't wait for CI. The owner starts the next session with `/continue`.
+4. `python tools/clean.py --scratch` (deletes what is old in `scratch/`).
+5. Commit and push; don't wait for CI. The owner starts the next session with `/continue`.
 
 ## Hard rules (from the design doc; it wins on conflict, except where an accepted ADR supersedes it)
 
