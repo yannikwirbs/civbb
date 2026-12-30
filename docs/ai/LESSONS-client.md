@@ -74,3 +74,7 @@ Read before working in `civbb-client` or `civbb-xr`.
 - Two features that each move the player or a node can feed each other: a chair in the own hand carries the sitter, who carries the hand, and both fly off. For everything that carries, ask what happens
   if it carries itself (#337, #349).
 - `remote::online` in the client's tests wants a package with a content id: `remote::lean()`, not one made with `Package::new` (#337).
+- A DualSense never reaches gilrs on the owner's PC: Windows.Gaming.Input lists no controller, by cable or Bluetooth, though Windows' own test page shows it by cable. Its raw HID reports are there: `0x01` over USB,
+  `0x31` over Bluetooth, which that page doesn't read either (#195).
+- To see a viewer window without the owner: `PrintWindow` with flag 2 from a PowerShell script takes the Vulkan picture of that window only, also when others cover it. Look at a new overlay that way before handing it over.
+- A pose judged from frames half a second apart hides what lies between: a stand-up of 0.25 s showed only at 10 frames a second (#374).

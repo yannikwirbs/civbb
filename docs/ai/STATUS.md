@@ -8,7 +8,12 @@ recheck (#174) only.
 
 ## Next
 
-**Next: #366, a real bug in the node** (two connections can get the same id; a player then joins 11 s late): `scratch/366/brief.md`, small. Then, each with a brief that is checked against the code:
+**First ask the owner whether they go on with the checks by hand** (`docs/owner-checks.md`, part 1, from "Mirror (#206)" on): one item at a time, the session starts the window in the background with
+`--show-keys > scratch/checks/<item>.log 2>&1` and reads the keys there; videos come into `scratch/videos/` (or the main folder), `ffmpeg` cuts them into sheets of frames (10 a second for a change of pose), and
+they are deleted once evaluated. The viewer starts in orbit view: say V. Taro and Blackbird have floor poses, Cokoro and Inuinu their own Action layer. A release build of client, node, hub and pipeline is there; `cargo xtask pack`
+(part 2's zip) is not done. What came out of the checks so far, for a sprint: #195 (read the pad's HID reports directly; its comment has the measurements), #367 (emotes ignored for 8 s), #368, #369, #370 with #374 (floor poses), #371 with #373 (one view yaw and eye per posture), #372.
+
+**Otherwise #366, a real bug in the node** (two connections can get the same id; a player then joins 11 s late): `scratch/366/brief.md`, small. Then, each with a brief that is checked against the code:
 the rest of #349 (`scratch/349/brief-hold-share.md` from §2 on: a remote control in the test world, the exporter's lines, left-over tests); the rest of #363 (a world whose only script is an unsynced lift isn't named to the node: its last
 comment, `scratch/363/unshared-module.patch`, ADR 0312 is free); #351 part 3b, the client's half of material values (ADR 0311, `scratch/351/brief-materials-b.md`). After those: #337 part 2 (`scratch/337/outline.md`; part 1 is built, ADR 0307) and #362
 (`VRCObjectSync`: without it others see a held thing move only if a script syncs it; needs its design). #366, #351 3b and the rest of #349 can run at once.
@@ -39,7 +44,7 @@ all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch
 `pipeline/tests/unity_dialect.rs` is at 954 of 1,000 lines: split it before the next test.
 #300 is closed with all three parts (ADRs 0253, 0255, 0257). The effects' pass is still to be measured at headset resolution (no flag of the viewer switches it on).
 #205 (loading) is closed: 13 avatars show in 0.7 s from a warm cache (ADR 0252).
-#204 (safety) is closed with all its parts. `client/src/view.rs` is at 940 of 1,000 lines, `node/src/things.rs`
+#204 (safety) is closed with all its parts. `client/src/view.rs` is at 956 of 1,000 lines, `node/src/things.rs`
 at 974, `client/src/island.rs` at 944: split them before adding there. Two tests fail now and then beside builds: #354 (a real race in the hub, small) and #355. #276 waits for somebody new to get from a link to a friend without a command line; uploading has its page now (#338, ADR 0273). Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
 98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s); session 78: 67, 74 and 178 s (beside release builds); session 79: 158 s (beside a worker) and 176 s (beside parity); session 80: 200 s (beside a worker) and 58 s; session 81: 92 and 141 s (beside a worker, after a format change); session 84: 177, 222 and 159 s (beside workers, parity or release builds); session 90: 53 s (beside a worker); session 91: 119 and 207 s (beside three workers), 57 s (beside one); session 96: 148 and 219 s (beside two or three workers), 77 s; session 97: 184 s (beside two workers) and 147 s (beside one); session 98: 187 s (beside three) and 145 s (beside the compiler's tests). #61 (pipeline cache) has no number that asks for it.
 
@@ -47,7 +52,7 @@ at 974, `client/src/island.rs` at 944: split them before adding there. Two tests
 
 `python tools/clean.py` (start and end of a sprint) freed 765 GB on `G:` on 2026-12-29: in the worktrees only dependencies are built now, so the first gate in each compiles our crates (328 s in `main`).
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
-cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c` (the two `agent-*` ones are removed, their notes are in `scratch/from-agent-*`)
+cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c` (the two `agent-*` ones are removed)
 (all their work is on `main` as of session 98, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
@@ -72,12 +77,11 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 - After any change to materials, dynamics or the renderer: `tools/parity.sh --against <last run> <out dir>` (~1 min with
   a warm texture cache). The ADR 0084 table must not regress; Yumeka's rest worst view is 0.1178, 0.0022 under red.
   Last full run: `corpus/local/unity-ref/scores/s87-110-depth`. Blackbird's wings (states 14 to 16) are scored against `unity-ref/before-mask`, where its PhysBones ran (#107).
-- `X` cycles floor poses (ADR 0119) and the menu has a locomotion page (ADR 0121): tested, never looked at in a window.
 
 ## Blockers and needs-user
 
 **What the owner checks by hand is in `docs/owner-checks.md`,** with commands and a box each. New checks go there, not here; what is ticked goes out, and
-notes under a box become issues. The owner wants to do them in one go on 2026-12-29: ask for the notes.
+notes under a box become issues. Begun on 2026-12-30, up to the mirror.
 
 - #202 (first meeting), #174 with #196, #197, #199 (headset) and #195 (PS5 pad) wait for those checks.
 - #97 is blocked until the owner has a project with Modular Avatar or VRCFury (ask from 2026-12-29); ADR 0155 rules out our own SDK project. #207 waits for worn avatars.
@@ -86,6 +90,6 @@ notes under a box become issues. The owner wants to do them in one go on 2026-12
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-28 (99): fortieth sprint, three workers at once: #346 closed (a world's scripts share their state between players; its review found two defects that left clients apart for good, fixed before the merge), #354 (a token is given only after the node has carried out the removals before it), #355, and two parts of #340 (`OnEnable` and co. with execution order, ADR 0301; string functions and `Array.Copy`, ADR 0302). ADR 0303 (holding) and its first brief. The coordinator's window was full (36 k to 254 k tokens) before the first report, mostly with code read for briefs: ADR 0304 gives reading and reviews to planners; four reviews by them went well. Load test unchanged (0.30 to 0.34 cores against 0.33 to 0.35, no scripts in it). A gate failed once with Windows error 10055 in a hub test beside workers, not again. Filed: #356 to #361. No handoff, no parity run. Next: #349.
 - 2026-12-29 (100): forty-first sprint, the first by ADR 0304 (planners read, brief and review), three workers at once, ended by the usage limit. Closed: #353, #356, #359 (compiler: array casts, `FixedUpdate`, string comparison without case, ADR 0308), #357 (a call brings its script's owner and state, ADR 0310), #358, #360, #361, #365 (owners and states of shared scripts), #364 (the raised arm no longer lags). Built in part: #349 (hands take, hold, use and drop a world's pickups, over the node too, ADR 0306; the test world and the exporter are missing), #337 part 1 (seats go with moved nodes, ADR 0307), #363 (lifts, ADR 0309), #351 part 3a (names of material values, ADR 0311). Reviews found a defect in five of nine branches before the merge, among them a search that could stop a world's scripts for good and an array the collector would have followed into nothing. One handoff (#349, context full), no failed try, no parity run: nothing that avatars draw changed. A flaky gate led to #366: the node gives two connections the same id now and then. Next: #366.
 - 2026-12-29 (101): no issue; the owner's games drive was full of old build output. `tools/clean.py` deletes it at the start and end of every sprint (885 GB down to 120, dependencies kept).
+- 2026-12-30 (102): the owner's checks, one after the other, with videos. Passed: the turning bar (#341), the button at the desk (#349), seats (#248), flying (#161), the world's edge (#248), the menu's Locomotion page. Failed and filed: the PS5 pad gives nothing (#195, cause found), #367 to #369 (emotes), #370 and #374 (floor poses), #371 to #373 (camera and looking round). Built: `view --show-keys` (what is pressed and when, in the corner and in the log) and `tools/clean.py --scratch` with the rule for `scratch/` in CLAUDE.md (397 old entries, 721 MB deleted with the owner's yes). Next: the checks from the mirror on, else #366.

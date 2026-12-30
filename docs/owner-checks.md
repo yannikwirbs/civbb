@@ -39,19 +39,14 @@ Keys: Tab menu, V view, M mirror, X floor poses, E sit, F fly, `=` and `-` size,
 
 ## 1. Alone at the desk
 
-Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corpus/local/unity-ref/key.pub --world`.
+Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corpus/local/unity-ref/key.pub --world --show-keys` (the corner lists what is pressed and when, for videos; they go into `scratch/videos/`).
 
 - [ ] **PS5 pad (#195):** switch the pad on, click into the window, press every button, move both sticks. Copy what the terminal says about "gamepad"; nothing at all is an answer too.
-- [ ] **A turning thing in the world (#341):** in the test world look up to the front right: a yellow bar above head height turns steadily, clockwise seen from above. Note any judder.
-- [ ] **A button in the world (#349):** under the yellow bar, ahead to the right, stands a red post about 1 m high. Look at it from within 3 m: a white ring, but not from
-  farther or through a wall. E stops the bar, E again starts it; at the bench E still sits. In the headset: point a hand at the post, pull the trigger: a short pulse and the bar
-  stops; holding the trigger does nothing more. Is the ring's size right?
+  - 2026-12-30: nothing reacts, by cable or over Bluetooth; cause and what to do are in #195. Try again once that is built.
 - [ ] With a pad that works: menu, Locomotion, "Snap turning", restart: still on (#155).
-- [ ] **Emotes (#151):** with Cokoro, Inuinu, KohzieBoi or Tessakuchan, standing: wave, clap, point, cheer, dance, sad kick, backflip, die and getting up. Seated also drum, laugh, disbelief,
-  disapprove, shake fist. Should "disapprove" stretch out the index finger?
-- [ ] **Floor poses and the menu's Locomotion page:** X goes through the poses, the page's buttons do what they say.
-- [ ] **Seats (#156, #248):** turn to the bench, E, then `=` and `-`: the hips stay on it. X, then E: a normal seat. Fly, sit down, get up: you stand.
-- [ ] **Flying (#161)** with F, and the world's edge (#248): run off it, after 2 s you stand near the middle.
+- [ ] **Emotes (#151),** once #367 (the next emote is ignored for 8 s) and #369 (clapping hands) are fixed, with Cokoro: several in a row, clap, die and getting up; seated also drum, laugh,
+  disbelief, disapprove, shake fist. Should "disapprove" stretch out the index finger? (Wave, point, cheer, dance, sad kick and backflip are fine, 2026-12-30.)
+- [ ] **Floor poses,** once #370 is fixed, with Blackbird: X, sitting and lying touch the floor, neither above it nor sunk in. (The keys and the menu's buttons work, 2026-12-30.)
 - [ ] **Mirror (#206):** V, then M: your avatar with its head, 3 m ahead. Walk through it, M again.
 - [ ] **Reset avatar (#319)** on the Locomotion page undoes toggles.
 - [ ] **Gestures (#278):** change them quickly and watch the hands. Toggles that fade show both parts during the fade (#272).
@@ -124,6 +119,8 @@ Start your headset's software and SteamVR first. `target/release/civbb-client vi
 - [ ] **Mirror (#206):** menu, Locomotion, Mirror: right depth, single and steady? Your head is there, but hidden when you look down? Face sharp from 1 to 2 m?
 - [ ] Lying on your back and bending far down in front of the mirror, the avatar doesn't spin (#247). Hands close to the face stay visible (#248). Seated, then My height keeps the view.
 - [ ] **Bench (#156):** is the view at the right height when seated?
+- [ ] **A button in the world (#349):** in the test world point a hand at the red post under the yellow bar, ahead to the right, and pull the trigger: a short pulse and the bar stops;
+  holding the trigger does nothing more. (At the desk it works, 2026-12-30.)
 - [ ] **Start screen (#307):** `target/release/civbb-client --xr` with setup B: the panel, the trigger, "Paste", and the pages for friends, avatars and moderators. Do "Yes, block NAME" and the rows of buttons fit?
 
 With a second player (setup A or the zip, `--xr` for you):
