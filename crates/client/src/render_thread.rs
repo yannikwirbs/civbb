@@ -257,6 +257,7 @@ mod tests {
             seated: false,
             one_handed: None,
             msaa: 1,
+            keys: false,
             connect: None,
             sounds: None,
             talk: crate::voice::Talk::Off,

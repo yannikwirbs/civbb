@@ -35,7 +35,7 @@ const USAGE: &str = "usage:
   civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
                     [--warmup W] [--lod L] [--world [--mirror on|off|near] | --world-file <world.civpkg>]
                     [--trackers 3|6|10] [--walk R,F,S]
-                    [--tone] [--avatar-sounds 0..1]
+                    [--tone] [--avatar-sounds 0..1] [--show-keys]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
                     [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>)
@@ -76,6 +76,7 @@ look into it from behind the avatars, over their heads; near has it on, with the
 --trackers drives the player's avatar with scripted 3-, 6- or 10-point trackers, body trackers
 calibrated on the first frame (ADRs 0113, 0144). --walk walks for S seconds, right by R and forward by F (-1 to 1, as
 the keys do), then hands back to the keys. --tone plays a two-second test tone (ADR 0158).
+--show-keys lists in the window's corner and on stderr which keys, mouse and pad buttons were pressed, when and for how long.
 --avatar-sounds is the volume of the avatars' sounds (default 1, 0 turns them off; ADR 0169). A gamepad moves (left stick, click to run), turns and looks (right stick; --turn
 smooth, the default, or snap in 30-degree steps), jumps (A), crouches (B), lies prone (Y), uses the bench (X),
 cycles floor poses (D-pad down), flies (D-pad up) and
@@ -280,6 +281,7 @@ fn run_start(args: &[String]) -> ExitCode {
             seated: set.seated.unwrap_or(false),
             one_handed: set.one_handed.flatten(),
             msaa: view::MSAA,
+            keys: false,
             connect: None,
             // Unless the player set it otherwise, the microphone is sent while T is held.
             talk: set.talk.unwrap_or(Talk::Push),
@@ -320,7 +322,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let (mut trackers, mut walk) = (None, None);
     let mut flags = Flags::default();
     let mut msaa = view::MSAA;
-    let (mut xr, mut tone) = (false, false);
+    let (mut xr, mut tone, mut keys) = (false, false, false);
     let mut offscreen = None;
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
     let (mut hub, mut server, mut account, mut limit) = (None, None, None, None);
@@ -386,6 +388,10 @@ fn run_view(args: &[String]) -> ExitCode {
             }
             "--tone" => {
                 tone = true;
+                Some(())
+            }
+            "--show-keys" => {
+                keys = true;
                 Some(())
             }
             "--offscreen" => (it.next().and_then(|v| v.split_once('x')))
@@ -565,6 +571,7 @@ fn run_view(args: &[String]) -> ExitCode {
         seated: set.seated.unwrap_or(false),
         one_handed: set.one_handed.flatten(),
         msaa,
+        keys: keys && !xr,
         connect,
         talk: set.talk.unwrap_or_default(),
         // Offscreen frames are not paced, and nobody listens.
@@ -831,6 +838,7 @@ fn measure(package: &Path, key: &Path, avatars: u32, frames: u32, warmup: u32) -
         seated: false,
         one_handed: None,
         msaa: view::MSAA,
+        keys: false,
         connect: None,
         talk: Talk::Off,
         sounds: None,

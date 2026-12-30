@@ -33,6 +33,7 @@ use crate::gamepad::{self, Pad, Turning};
 use crate::gpu::Gpu;
 use crate::hearing::{Devices, Hearing};
 use crate::island::Island;
+use crate::keys::Keys;
 use crate::menu::ExpressionMenu;
 use crate::mirror::Mirror;
 use crate::net::remote::{Library, Loader};
@@ -88,6 +89,8 @@ pub struct Config {
     pub one_handed: Option<usize>,
     /// Samples per pixel of the forward pass, as far as the device supports them (ADR 0120).
     pub msaa: u32,
+    /// Shows what is pressed and when ([`crate::keys`]).
+    pub keys: bool,
     /// The node to join as the player (ADR 0140); its state is in the title.
     pub connect: Option<Connect>,
     /// When the player's microphone is sent there (ADR 0161).
@@ -297,6 +300,9 @@ impl Viewer {
         runtime.add_eyes();
         runtime.add_menu();
         runtime.world.resource_mut::<ExpressionMenu>().load_fonts();
+        if cfg.keys {
+            runtime.add_keys();
+        }
         if let Some(mirror) = cfg.mirror {
             runtime.world.insert_resource(mirror);
         }
@@ -602,6 +608,7 @@ impl Viewer {
         self.pad.turning = self.runtime.world.resource::<Player>().turning;
         // Out of the world while the pads are read, which writes the input too.
         let mut controls = std::mem::take(&mut *self.runtime.world.resource_mut::<Controls>());
+        let mut keys = self.runtime.world.remove_resource::<Keys>();
         let mut input = self.runtime.world.resource_mut::<Input>();
         (input.forward, input.right, input.run) = (forward, right, run);
         input.talk = self.held.contains(&KeyCode::KeyT);
@@ -610,6 +617,9 @@ impl Viewer {
             use gilrs::{Axis, Button, EventType as E};
             gamepad::tell(pads, &event);
             controls.pad(&event.event);
+            if let Some(keys) = &mut keys {
+                keys.pad(&event.event);
+            }
             match event.event {
                 E::ButtonPressed(Button::Start, _) => menu = true,
                 // The open menu takes the pad's buttons: South acts, East goes back, the rest do nothing (#158).
@@ -626,6 +636,9 @@ impl Viewer {
         }
         self.pad.apply(&mut input, dt, !open);
         *self.runtime.world.resource_mut::<Controls>() = controls;
+        if let Some(keys) = keys {
+            self.runtime.world.insert_resource(keys);
+        }
         if cycle {
             self.cycle_view();
         }
@@ -793,6 +806,9 @@ impl ApplicationHandler for Viewer {
             return;
         }
         self.runtime.world.resource_mut::<Controls>().window(&event);
+        if let Some(mut keys) = self.runtime.world.get_resource_mut::<Keys>() {
+            keys.window(&event);
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {

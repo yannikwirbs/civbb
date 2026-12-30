@@ -402,6 +402,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 
 ## Renderer and viewer
 
+- `view --show-keys` (`client/src/keys.rs`): the last ten presses of keys, mouse and pad with a clock in the top left corner, and each on stderr; for videos of checks by hand. Off otherwise, and in a headset.
 - A tangent of `[0, 0, 0, 1]` means none: the normal map is left out there, and where the tangent lies along the normal (ADR 0186).
   Test helpers of `render/tests/draw.rs`: `tests/common/mod.rs`.
 - Node scale (#253, ADR 0189): drawing uses `Island::matrix`/`place` (`math::world_matrices`, filled only while `evenly_scaled` is

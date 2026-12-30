@@ -22,6 +22,7 @@ use crate::face::{FaceTracking, face_system};
 use crate::grabs::{Grabs, grab_system, hold_system};
 use crate::hearing::Hearing;
 use crate::island::Island;
+use crate::keys::{Keys, keys_system};
 use crate::look::look_system;
 use crate::menu::{ExpressionMenu, Overlay, menu_system};
 use crate::microphone::microphone_system;
@@ -264,6 +265,13 @@ impl Runtime {
         self.world.init_resource::<Overlay>();
         self.schedule
             .add_systems(menu_system.before(player_system).in_set(Step::PosesIn));
+    }
+
+    /// Shows what is pressed (after [`Self::add_menu`]).
+    pub fn add_keys(&mut self) {
+        self.world.init_resource::<Keys>();
+        let keys = keys_system.before(extract_system);
+        self.schedule.add_systems(keys.in_set(Step::Extract));
     }
 
     /// Puts the start screen in front of the player (ADR 0229, after [`Self::add_menu`]).

@@ -20,6 +20,7 @@ pub mod grabs;
 pub mod hands;
 pub mod hearing;
 pub mod island;
+pub mod keys;
 pub mod look;
 pub mod menu;
 pub mod microphone;

@@ -949,6 +949,7 @@ mod tests {
                 seated: false,
                 one_handed: None,
                 msaa: crate::view::MSAA,
+                keys: false,
                 connect: None,
                 sounds: None,
                 talk: crate::voice::Talk::Off,
