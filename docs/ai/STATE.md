@@ -538,6 +538,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `menu` on left A (Index), right menu (simple); shared on Vive (left menu button) and Touch (left Y, ADR 0143, as SteamVR takes Touch's left menu button): a short press is `menu`, a 1 s hold calibrates (`Hold`, `shared` action, ADR 0135); bindings for simple, Touch, Vive, Index) and locates the VIEW space and action spaces in its own stage/local
   space. `xr::frame_loop` sets them after each wait (`Viewer::headset`); `view --xr` adds them as the player's
   source (`Viewer::add_headset`, `Runtime::add_headset`) and refuses `--trackers`.
+- The window beside the headset (ADR 0320): `xr/desktop.rs` (`Desktop`, Windows only, on its own thread; closing it asks the session to exit) and
+  `civbb_render::Monitor`, which `Headset::present` lets copy the left eye there without ever waiting.
 - Recorded sessions (ADR 0319, #174): `view --xr --record <dir>` (`recording.rs`, `Recorder` in `xr::frame_loop`) writes each frame's `Poses` as a line
   of JSON; a scenario's `headset = "<file>"` plays it again (`Replay::at`, `Stage::wear` and `headset`). `--quests <toml>` (`quests.rs`, `Runtime::add_quests`)
   hangs things to do beside the player, `Overlay::quests`; the owner's are in `crates/client/quests/headset.toml`, started by `scratch/174/quests.cmd`.

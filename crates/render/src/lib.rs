@@ -15,6 +15,7 @@ pub mod graph;
 pub mod material;
 mod memory;
 mod mirror;
+mod monitor;
 pub mod overlay;
 mod pool;
 mod renderer;
@@ -31,6 +32,7 @@ pub use forward::{Batches, DEPTH, Draw, Forward, Marks, Output, Sent, View, batc
 pub use graph::{Access, BufferId, Graph, ImageDesc, ImageId, Load, Pass, Transients, Use};
 pub use memory::{Buffer, Image, MemoryLocation};
 pub use mirror::{Mirror, Reflection, Surface};
+pub use monitor::Monitor;
 pub use overlay::Overlay;
 pub use renderer::{External, FRAMES_IN_FLIGHT, FrameStatus, HEADLESS_FORMAT, Renderer};
 pub use scene::{Capacity, MaterialId, MeshData, Scene};

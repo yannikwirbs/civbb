@@ -101,7 +101,7 @@ Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corp
 
 ## 3. In the headset
 
-Start your headset's software and SteamVR first. `target/release/civbb-client view out/checks/Taro.civpkg --key corpus/local/unity-ref/key.pub --xr --world` (Taro has fingers).
+Start your headset's software and SteamVR first. Easiest: `scratch\174\quests.cmd`, which hangs the list below on a board to your left and records the session (ADR 0319). By hand: `target/release/civbb-client view out/checks/Taro.civpkg --key corpus/local/unity-ref/key.pub --xr --world` (Taro has fingers).
 
 - [ ] **Hands without calibration (#197):** right after the start, standing, they sit on the controllers. If not: how far off, and in which direction?
 - [ ] Put the controllers down: with hand tracking the hands stay about where they were.

@@ -8,6 +8,12 @@ recheck (#174) only.
 
 ## Next
 
+**#174 first, with the owner:** they follow the quests in the headset (`scratch/174/quests.cmd`, list in `crates/client/quests/headset.toml`), which writes a
+recording into `scratch/174/recordings/` (ADR 0319). Then: a scenario with `headset = "<that file>"`, `rate = 120`, Taro, `world = "test"` and cameras from front and
+side; lines with `done` say when each quest ended. To find: why the body is misaligned and the elbows move weirdly, why the tracked right hand doesn't grab (guess: ALVR
+tells a controller beside the joints and `vr::closed` believes its grip), and to build: pressing with tracked hands (`press.rs` and `pickups.rs` only read `fingers.trigger`,
+which they don't have). Not seen in a headset yet: the quests' board, and the desktop window (ADR 0320), whose cost there is not measured. #389: a note never drawn.
+
 **#381 goes on** (scripted runs of the client, the owner's wish). Built: `civbb-client play <scenario>` with fixed clock, steps, pictures and state log (ADR 0312), expectations and `cargo xtask play` (ADR 0316),
 shots of the same moment from several cameras with an object mask (ADR 0314), a scenario's named cameras (ADR 0317). Scenarios so far: `eyes`, `crouch`. Next, each with a brief checked against the code:
 1. `scratch/381/brief-2b.md`: small repairs from the review of part 2, `expect.rs` split (922 lines), the built-in animations for generated avatars (without them `crouch` shows no crouch).
@@ -95,6 +101,6 @@ notes under a box become issues. Begun on 2026-12-30; part 1 waits for #381.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-31 (104): the owner had the session do the desk checks itself, with scripted mouse and keyboard and a recording. Passed: the orbit view's height and the menu moved aside, Cokoro's brightness dial (#110), Ostgaroa's glow (#94, against its gradient texture). Eyes (#178): no result. The owner stopped it as too clumsy and asked for a proper way: #381, for the next sprint. Committed: the orbit view's changes of session 103.
 - 2026-12-31 (105, sprint): closed #349, #351, #352 (the flaky toy test looked a frame too early), #363, #366, #367 (an exit time of exactly 1 recurs in Unity, ADR 0318: the next emote starts after 0.9 s instead of 8.3 s), #368, #380 and #384. #381: parts 1, 2, 3a and the cameras of 3b, ADRs 0312, 0314, 0316, 0317; its driven runs found a real limit in the script host (20 ms of wall time, #386), first seen as a red GitHub CI on Linux. Filed: #382, #383, #385 (NVIDIA's driver crashes while a device is destroyed), #386. Parity over all avatars after #367: no state worse. Unfinished: #381's differences, sheets, videos and the other scenarios; briefs are in `scratch/381/`.
 - 2026-12-31 (106): the owner asked for the checks again; done with scenarios on the real avatars, windows without mouse or keyboard, and Windows' level meter. Passed and taken out of `docs/owner-checks.md`: standing emotes but Clap (#151, #367), avatar sounds (#226), minimise (#247), loading (#205: 3.9 s cold, 1 to 2 s warm for seven avatars), VRM avatars (#251, #253). Four viewers joined a local node, one stayed in while minimised. Filed: #387 (avatars with an Action layer of their own stand in a seat). The friends' zip of d41d544 is in `target/pack/`. Not done: what needs the headset, the pad, a microphone, a friend, Unity or clicks in several windows.
+- 2026-12-31 (107): with the owner, headset checks (#174): controllers and grabbing fine; body, elbows and tracked hands not. Built for finding out why: recorded headset sessions that scenarios play again, a board of quests in the headset (ADR 0319), and a window on the desktop beside the headset (ADR 0320). The OpenXR loader was missing beside `target/release`: copied from the zip. Filed: #389.

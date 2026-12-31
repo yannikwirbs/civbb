@@ -221,6 +221,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
 - `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131, 0144): the controllers' sticks move and turn
+- `src/xr/desktop.rs`: The window on the desktop while the viewer is in the headset (ADR 0320): shows what the left eye sees, and closing it ends
 - `src/xr/runtime.rs`: The Vulkan instance and device as an OpenXR runtime creates them (ADR 0122).
 - `src/xr.rs`: The headset (ADRs 0122 to 0124): the OpenXR runtime creates the Vulkan instance and device through
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
@@ -607,6 +608,7 @@ Internal deps: civbb-core, civbb-format
 - `src/material.rs`: Materials as the uber-shaders read them: one fixed-size record per material in the material buffer, and the
 - `src/memory.rs`: GPU buffers (each with its device address) and images allocated with `gpu-allocator`, plus one-shot submits and
 - `src/mirror.rs`: A planar mirror (design doc §6, ADR 0174): what the views see in it, the image that is drawn into and the surface
+- `src/monitor.rs`: A window beside a headset (ADR 0320): shows what was drawn for one eye, whenever the window has room for a frame, and never
 - `src/overlay.rs`: The overlay pass: UI triangles in pixels drawn over the frame after the forward pass, placed by a matrix per view
 - `src/pool.rs`: Shared buffers handed out in ranges of elements: first fit, freed ranges merge with their free neighbours, and a
 - `src/renderer.rs`: Renders frames to a window: two frames in flight, acquire, record a frame's graph, submit and present,
@@ -1037,6 +1039,7 @@ Internal deps: none
 - `docs/adr/0317-cameras-differences-and-films.md`: 0317: Cameras of a scenario, differences of two moments, contact sheets, videos and curves
 - `docs/adr/0318-an-exit-time-of-one-recurs.md`: 0318: An exit time of exactly 1 recurs, and states that pass through a still pose are short
 - `docs/adr/0319-recorded-headset-sessions-and-quests.md`: 0319: Recorded headset sessions, played again as scenarios, and quests in the headset
+- `docs/adr/0320-a-window-beside-the-headset.md`: 0320: A window on the desktop beside the headset
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

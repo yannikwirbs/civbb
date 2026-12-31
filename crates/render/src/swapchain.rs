@@ -33,6 +33,14 @@ fn size(caps: &vk::SurfaceCapabilitiesKHR, wanted: vk::Extent2D) -> Option<vk::E
     (size.width > 0 && size.height > 0).then_some(size)
 }
 
+/// The size a swapchain for the context's window would have now, as [`size`].
+pub(crate) fn area(ctx: &Context, wanted: vk::Extent2D) -> Result<Option<vk::Extent2D>> {
+    let (surface_fn, surface) = ctx.surface().expect("the context has a surface");
+    // SAFETY: plain query on handles from the context.
+    let caps = unsafe { surface_fn.get_physical_device_surface_capabilities(ctx.physical(), surface)? };
+    Ok(size(&caps, wanted))
+}
+
 pub(crate) struct Swapchain {
     pub(crate) loader: khr::swapchain::Device,
     pub(crate) handle: vk::SwapchainKHR,

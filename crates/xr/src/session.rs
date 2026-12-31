@@ -119,7 +119,10 @@ impl Session {
         let chain = session
             .create_swapchain(&xr::SwapchainCreateInfo {
                 create_flags: xr::SwapchainCreateFlags::EMPTY,
-                usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT | xr::SwapchainUsageFlags::TRANSFER_DST,
+                // Copied from into the window on the desktop (ADR 0320).
+                usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT
+                    | xr::SwapchainUsageFlags::TRANSFER_DST
+                    | xr::SwapchainUsageFlags::TRANSFER_SRC,
                 format,
                 sample_count: 1,
                 width: size[0],

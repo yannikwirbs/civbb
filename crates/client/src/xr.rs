@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use civbb_core::math::{Pose, mul};
 use civbb_render::ash::vk::Handle as _;
-use civbb_render::{Context, DEPTH, Error, External, Renderer, Use, View, vk};
+use civbb_render::{Context, DEPTH, Error, External, Monitor, Renderer, Use, View, vk};
 use civbb_xr::{DEPTH_FORMAT, Frames, Session, Status, Xr, xr};
 
 use crate::extract::{Camera, Snapshot};
@@ -19,6 +19,8 @@ use crate::render_thread::{Pace, Present};
 use crate::view::{Config, Summary, Viewer};
 use crate::vr::Vr;
 
+#[cfg(windows)]
+mod desktop;
 mod runtime;
 
 pub use runtime::ByRuntime;
@@ -117,6 +119,10 @@ struct Headset<S = Frames> {
     depths: Vec<External>,
     blocked_ms: f32,
     latency_ms: Option<(f32, f32)>,
+    /// Shows the left eye on the desktop, if there is a window (ADR 0320).
+    monitor: Option<Monitor>,
+    /// Showing failed: no more of it.
+    broken: bool,
 }
 
 fn target(e: civbb_xr::Error) -> Error {
@@ -151,15 +157,20 @@ impl<S: Swapchain> Present for Headset<S> {
                 let camera = &snapshot.camera;
                 let eyes = eye_views(&camera.stage.unwrap_or_else(|| stage(camera)), located);
                 let depth = d.map(|d| self.depths[d as usize]);
-                draw_views(
-                    renderer,
-                    gpu,
-                    snapshot,
-                    scratch,
-                    &eyes,
-                    Some(self.targets[i as usize]),
-                    depth,
-                )
+                let into = self.targets[i as usize];
+                let drawn = draw_views(renderer, gpu, snapshot, scratch, &eyes, Some(into), depth);
+                if let (Ok(Some(_)), Some(monitor), Some(size), false) =
+                    (&drawn, &mut self.monitor, renderer.extent(), self.broken)
+                {
+                    // SAFETY: the renderer's context, whose queue this thread alone uses; the image was just drawn to, can be
+                    // copied from and is not released yet.
+                    if let Err(e) = unsafe { monitor.show(renderer.context(), into, size) } {
+                        // The headset goes on without it; what it made goes with the rest.
+                        eprintln!("civbb-client: the window on the desktop: {e}");
+                        self.broken = true;
+                    }
+                }
+                drawn
             }
             _ => Ok(None),
         };
@@ -182,6 +193,10 @@ impl<S: Swapchain> Present for Headset<S> {
     }
 
     unsafe fn destroy(&mut self, renderer: &Renderer) {
+        if let Some(mut monitor) = self.monitor.take() {
+            // SAFETY: the GPU is idle per the contract; the context is the one it showed with.
+            unsafe { monitor.destroy(renderer.context()) };
+        }
         for External { view, .. } in self.targets.drain(..).chain(self.depths.drain(..)) {
             // SAFETY: the GPU is idle per the contract; each view is destroyed once.
             unsafe { renderer.context().device().destroy_image_view(view, None) };
@@ -208,6 +223,17 @@ pub(crate) fn show(
     quests: Option<Quests>,
     make: impl FnOnce() -> Viewer,
 ) -> Result<(Summary, Pacing), String> {
+    // Before the headset, which may take a while: something opens at once. Dropped last, after the device that draws to it.
+    #[cfg(windows)]
+    let desktop = (desktop::Desktop::open())
+        .inspect_err(|e| eprintln!("civbb-client: no window on the desktop: {e}"))
+        .ok();
+    #[cfg(windows)]
+    let (window, closed) = (desktop.as_ref().map(desktop::Desktop::window), || {
+        desktop.as_ref().is_some_and(desktop::Desktop::closed)
+    });
+    #[cfg(not(windows))]
+    let (window, closed) = (None, || false);
     let xr = Xr::new().map_err(|e| e.to_string())?;
     println!(
         "OpenXR: {}, {} x {} per eye",
@@ -221,8 +247,8 @@ pub(crate) fn show(
             xr.vulkan.0
         ));
     }
-    // SAFETY: no window; the runtime creates from the infos it is given.
-    let ctx = unsafe { Context::create(cfg!(debug_assertions), None, &mut ByRuntime::new(&xr)) }
+    // SAFETY: the window outlives the context; the runtime creates from the infos it is given.
+    let ctx = unsafe { Context::create(cfg!(debug_assertions), window, &mut ByRuntime::new(&xr)) }
         .map_err(|e| e.to_string())?;
     let formats = [vk::Format::R8G8B8A8_SRGB, vk::Format::B8G8R8A8_SRGB].map(|f| f.as_raw() as u32);
     // Owns the device from here, declared first so that whatever fails below drops the session before it.
@@ -250,6 +276,8 @@ pub(crate) fn show(
         depths: Vec::new(),
         blocked_ms: 0.0,
         latency_ms: None,
+        monitor: window.is_some().then(Monitor::default),
+        broken: false,
         frames,
     };
     let colors = (headset.frames.images.iter()).map(|&i| (i, format, vk::ImageAspectFlags::COLOR));
@@ -297,7 +325,7 @@ pub(crate) fn show(
     }
     let mut pacing = Pacing::default();
     viewer.start_on(renderer, 2, Box::new(headset));
-    let mut result = frame_loop(&mut session, &mut viewer, &mut pacing, recorder.as_mut());
+    let mut result = frame_loop(&mut session, &mut viewer, &mut pacing, recorder.as_mut(), closed);
     // No frame may be in flight when the session goes; then the render thread ends, dropping the swapchain before
     // the device.
     let settled = viewer.settle();
@@ -312,12 +340,13 @@ pub(crate) fn show(
 
 /// Polls the session and hands each frame the runtime waits for to the viewer with the head and hands at its
 /// predicted display time, then sends the controller vibrations the frame asked for, until the session exits; asks
-/// it to once the viewer's frames are done.
+/// it to once the viewer's frames are done or the window on the desktop is `closed`.
 fn frame_loop(
     session: &mut Session,
     viewer: &mut Viewer,
     pacing: &mut Pacing,
     mut recorder: Option<&mut Recorder>,
+    closed: impl Fn() -> bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut asked = false;
     let mut last: Option<i64> = None;
@@ -332,6 +361,8 @@ fn frame_loop(
                 session.end()?;
                 continue;
             }
+            // Nothing is shown that would have to be stopped first.
+            Status::Idle if closed() => return Ok(()),
             Status::Idle => {
                 viewer.pause();
                 std::thread::sleep(Duration::from_millis(10));
@@ -339,7 +370,7 @@ fn frame_loop(
             }
             Status::Running => {}
         }
-        if viewer.done() && !asked {
+        if (viewer.done() || closed()) && !asked {
             session.request_exit()?;
             asked = true;
         }
@@ -777,6 +808,8 @@ mod tests {
         let Some(mut s) = Stereo::new(1) else { return };
         let (ipd, shift, height) = (0.064, 0.1, s.height);
         let mut headset = Headset {
+            monitor: None,
+            broken: false,
             frames: Fake {
                 eyes: eyes(0.0, height, ipd),
                 submitted: None,
@@ -882,6 +915,8 @@ mod tests {
             let mut views = eyes(0.0, 1.6, 0.064);
             views.iter_mut().for_each(|v| v.pose.orientation = back);
             let headset = Headset {
+                monitor: None,
+                broken: false,
                 frames: Fake {
                     eyes: views,
                     submitted: None,
