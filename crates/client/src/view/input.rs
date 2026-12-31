@@ -173,3 +173,50 @@ impl Viewer {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use winit::dpi::PhysicalPosition;
+    use winit::event::{DeviceId, TouchPhase};
+
+    use super::*;
+
+    #[test]
+    fn the_window_tells_what_happened() {
+        let device_id = DeviceId::dummy();
+        let button = |state, button| WindowEvent::MouseInput {
+            device_id,
+            state,
+            button,
+        };
+        let wheel = |delta| WindowEvent::MouseWheel {
+            device_id,
+            delta,
+            phase: TouchPhase::Moved,
+        };
+        let cursor = WindowEvent::CursorMoved {
+            device_id,
+            position: PhysicalPosition::new(3.0, 4.5),
+        };
+        for (event, told) in [
+            (
+                button(ElementState::Pressed, MouseButton::Left),
+                Some(Happened::Button(MouseButton::Left, true)),
+            ),
+            (
+                button(ElementState::Released, MouseButton::Right),
+                Some(Happened::Button(MouseButton::Right, false)),
+            ),
+            (cursor, Some(Happened::Cursor([3.0, 4.5]))),
+            (wheel(MouseScrollDelta::LineDelta(0.0, 2.0)), Some(Happened::Wheel(2.0))),
+            (
+                wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 100.0))),
+                Some(Happened::Wheel(2.0)),
+            ),
+            (WindowEvent::Focused(false), Some(Happened::Focused(false))),
+            (WindowEvent::CloseRequested, None),
+        ] {
+            assert_eq!(Happened::of(&event), told, "{event:?}");
+        }
+    }
+}

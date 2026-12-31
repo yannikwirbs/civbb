@@ -10,8 +10,11 @@ use civbb_client::package::{self, Handle, Package};
 use civbb_client::player::{Input, Player, View};
 use civbb_client::scripts::test_world;
 use civbb_client::view::{Config, Happened, Stage, drive};
+use civbb_script_host::Limits;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
+
+use crate::scripts::{module, scripts, world_of};
 
 const FIXED: Fixed = Fixed {
     step: 1.0 / 30.0,
@@ -134,8 +137,34 @@ fn turntable(slow: bool) -> Option<Vec<[f32; 16]>> {
     ran.then_some(at)
 }
 
+/// Lines logged after every frame up to 20 by a script that logs one in each and takes longer than the viewer does.
+fn slow_script() -> Option<Vec<usize>> {
+    let body = r#"(data (i32.const 0) "h\00i\00")
+        (func (export "update") (local $n i32)
+          (local.set $n (i32.const 20000000))
+          (loop $on (br_if $on (local.tee $n (i32.sub (local.get $n) (i32.const 1)))))
+          (call $log (i32.const 0) (i32.const 2)))"#;
+    let limits = Limits {
+        update_fuel: 1 << 30,
+        update_time: Duration::from_secs(10),
+        ..Limits::default()
+    };
+    let world = world_of(Vec::new(), module(&["log"], body), limits);
+    let mut lines = Vec::new();
+    let ran = driven(config(1, Some(world)), |stage| {
+        lines.push(scripts(stage.runtime()).lines().len());
+        stage.frame() < 20
+    });
+    ran.then_some(lines)
+}
+
 #[test]
 fn scripts_keep_step_with_a_driven_run() {
+    // Waited for in every frame; a quick script is in time without.
+    let Some(lines) = slow_script() else { return };
+    let started = lines.iter().position(|&n| n > 0).expect("the script ran");
+    assert!(started <= 3, "{lines:?}");
+    assert!(lines[started..].windows(2).all(|w| w[1] == w[0] + 1), "{lines:?}");
     let Some(first) = turntable(false) else { return };
     let second = turntable(true).expect("a device");
     assert_ne!(first[0], first[59], "the turntable stood");

@@ -608,8 +608,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   the JSON lines (a value when it is beyond its tolerance, events always), `watch` fills the log from a `Runtime` after each
   frame (`island/seen.rs` gives the eyes and animator), `query` answers about a log.
   `civbb-client play <scenario.toml> [--out <dir>] [--show]` plays one (`run`; `steps` sets each frame's input, `pictures`
-  saves `<frame>-<name>.png`) into `target/play/<name>`; `play query <run folder> [filters]` asks its log. Not run yet:
-  `--show`, and no scenario file is in the repo.
+  saves `<frame>-<name>.png`) into `target/play/<name>`; `play query <run folder> [filters]` asks its log.
+  Scenarios are in `crates/client/scenarios/` (`eyes.toml`). A run ends when the steps are done and every time in `pictures` has
+  its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;
+  closing the window fails the run with "closed". An earlier run's log and `<digits>-<name>.png` in the folder are deleted first.
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 

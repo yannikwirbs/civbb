@@ -49,6 +49,7 @@ Use these helpers, not raw command lines: each prints one line on success and on
 - Full gate before every commit: `cargo fmt --all && cargo xtask ci`. `.githooks/pre-push` runs it on push,
   except for exactly the tree it last passed on (ADR 0206; once per clone: `git config core.hooksPath .githooks`).
 - Unity: `tools/unity-batch.sh <project> <Class.Method> [args]` (the method must exit itself; `Muscles.Record` still needs `unity run`).
+- Scenarios: `civbb-client play <scenario.toml>` plays one offscreen and writes `log.jsonl` and pictures to `target/play/<name>`; `play query <folder>` asks the log (ADR 0312).
 - Parity against Unity: `tools/parity.sh [--against <old dir>] <out dir> [name regex]` (all exports ~25 min: background it). Numbers are printed unrounded.
 - GitHub: `tools/issue.sh show|queue|new`, `tools/ci.sh [commit]` (failed jobs' error lines only).
 - Edit with the Edit tool, not Python heredocs (escape bugs, LESSONS.md).

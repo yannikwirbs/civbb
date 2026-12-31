@@ -215,13 +215,20 @@ fn generated(name: String) -> Task<Result<Handle, String>> {
     })
 }
 
+/// Whether a run names its pictures like this: `<digits>-<name>.png`. Others in the folder are the user's.
+fn is_picture(file: &str) -> bool {
+    let parts = file.strip_suffix(".png").and_then(|f| f.split_once('-'));
+    parts.is_some_and(|(frame, _)| !frame.is_empty() && frame.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Makes `out` and takes away an earlier run's log and pictures.
 fn clear(out: &Path) -> Result<(), String> {
     let at = |e: std::io::Error| format!("{}: {e}", out.display());
     std::fs::create_dir_all(out).map_err(at)?;
     for entry in std::fs::read_dir(out).map_err(at)? {
         let path = entry.map_err(at)?.path();
-        if path.file_name().is_some_and(|n| n == LOG) || path.extension().is_some_and(|e| e == "png") {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if name == LOG || is_picture(&name) {
             std::fs::remove_file(&path).map_err(at)?;
         }
     }

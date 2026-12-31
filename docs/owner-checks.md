@@ -55,7 +55,6 @@ Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corp
 - [ ] **Crouching,** once #378 is fixed, with Blackbird: C while standing still, the feet stay on the floor. (Walking, running, jumping and the wings are fine, 2026-12-30.)
 - [ ] **Small and big avatars,** once #379 is fixed: `-` many times, then close by: the outline is as thin as at normal size.
 - [ ] **Avatar sounds (#226):** KohzieBoi makes one sound as it appears; `--copies 4` several; `--avatar-sounds 0` none.
-- [ ] **Eyes (#178):** add `--copies 4`: they blink at different times, and from within 4 m in front of one its eyes follow you.
 - [ ] **Minimise (#247):** the CPU load falls, and restoring shows the picture at once. Resize quickly and minimise in the middle of it: the client stays open.
 - [ ] **Loading (#205):** start twice with several avatars and `--cache out/checks/cache`: the second start shows them at once.
 - [ ] **Microphone (#224),** on speakers: `cargo test --release -p civbb-audio --test all by_hand -- --ignored --nocapture` records 25 s. Speak and type, be quiet from 10 to 18 s while a

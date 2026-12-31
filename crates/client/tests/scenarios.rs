@@ -1,10 +1,18 @@
 //! Scenarios played through the assembled viewer (`play::run`, ADR 0312). Skips without a graphics device.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use civbb_client::play::run::{LOG, Played, play};
 use civbb_client::play::scenario::Scenario;
+use civbb_format::package::{ContentKind, Header};
+use civbb_format::state::{Entry, EntryKind, Platform};
+use civbb_format::{BlobId, Document, FORMAT_VERSION, Package, SigningKey};
 use serde_json::Value;
+
+/// The run folder of `test`.
+fn folder(test: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("civbb-play-{test}-{}", std::process::id()))
+}
 
 /// Plays `text` into a folder of its own; `None` without a device.
 fn played(test: &str, text: &str) -> Option<(Played, String, Vec<Value>, PathBuf)> {
@@ -17,7 +25,7 @@ fn played(test: &str, text: &str) -> Option<(Played, String, Vec<Value>, PathBuf
         Err(e) => panic!("{e}"),
     }
     let scenario = Scenario::read(text).expect("a scenario");
-    let out = std::env::temp_dir().join(format!("civbb-play-{test}-{}", std::process::id()));
+    let out = folder(test);
     let played = play(&scenario, "test", &out, false).expect("set up");
     let log = std::fs::read_to_string(out.join(LOG)).expect("a log");
     let lines = log.lines().map(|l| serde_json::from_str(l).expect("a JSON line"));
@@ -42,7 +50,7 @@ fn done(lines: &[Value], n: u32) -> u64 {
 /// The value that held in `frame`.
 fn held<'a>(lines: &'a [Value], who: &str, key: &str, frame: u64) -> &'a Value {
     let before = values(lines, who, key).into_iter().take_while(|v| v.0 <= frame);
-    before.last().expect("a value").1
+    before.last().unwrap_or_else(|| panic!("{who} has no {key}")).1
 }
 
 fn place(value: &Value) -> [f64; 2] {
@@ -126,6 +134,8 @@ fn a_step_that_cannot_be_done_fails_the_run() {
         return;
     }
     fails("fly", "steps = [\"fly\"]", &["step 1 (fly)", "nothing changed"]);
+    let sit = "world = \"test\"\nsteps = [\"sit\"]";
+    fails("sit", sit, &["step 1 (sit)", "nothing changed"]);
     fails(
         "limit",
         "limit = 1\nsteps = [{ wait = 100 }]",
@@ -162,4 +172,227 @@ fn the_eyes_blink_and_follow() {
         let yaw = look[0].as_f64().unwrap_or_default();
         assert!(yaw * side > 5.0, "avatar 2 looks to {look} at {end}");
     }
+}
+
+/// A picture of the run.
+fn picture(out: &Path, file: &str) -> image::RgbaImage {
+    let path = out.join(file);
+    image::open(&path).unwrap_or_else(|e| panic!("{file}: {e}")).to_rgba8()
+}
+
+/// How many pixels differ.
+fn apart(a: &image::RgbaImage, b: &image::RgbaImage) -> usize {
+    assert_eq!(a.dimensions(), b.dimensions());
+    a.pixels().zip(b.pixels()).filter(|(a, b)| a != b).count()
+}
+
+/// The file of the picture `name`, as the log has it.
+fn file_of(lines: &[Value], name: &str) -> String {
+    let end = format!("-{name}.png");
+    let mut files = lines.iter().filter_map(|l| l["file"].as_str());
+    let file = files.find(|f| f.ends_with(&end));
+    file.unwrap_or_else(|| panic!("no picture {name}")).to_owned()
+}
+
+#[test]
+fn pictures_are_of_their_time() {
+    let text = r#"
+avatars = ["lean"]
+size = [160, 90]
+rate = 30
+pictures = [0.0, 0.5, 3.0]
+steps = [
+  { wait = 0.5 }, { picture = "before" },
+  { walk = { by = [1, 0], for = 0.5 } }, { picture = "after" },
+  { turn = { by = 90 } }, { picture = "turned" },
+]
+"#;
+    let Some((run, _, lines, out)) = played("pictures", text) else {
+        return;
+    };
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let mut told = Vec::new();
+    for line in lines.iter().filter(|l| l["event"] == "picture") {
+        let file = line["file"].as_str().expect("a file").to_owned();
+        assert!(file.starts_with(&format!("{}-", line["f"])), "{line}");
+        told.push(file);
+    }
+    for timed in ["1-at.png", "15-at.png", "90-at.png"] {
+        assert!(told.iter().any(|f| f == timed), "{timed} is not in {told:?}");
+    }
+    assert_eq!(run.pictures as usize, told.len());
+    let there = std::fs::read_dir(&out).expect("the run folder");
+    let mut there: Vec<String> = there
+        .map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".png"))
+        .collect();
+    there.sort();
+    told.sort();
+    assert_eq!(there, told);
+    // The steps were done long before the last picture.
+    assert!(done(&lines, 6) < 90, "{}", done(&lines, 6));
+    let [before, after, turned] = ["before", "after", "turned"].map(|n| picture(&out, &file_of(&lines, n)));
+    assert_eq!(before.dimensions(), (160, 90));
+    assert_eq!(apart(&picture(&out, "15-at.png"), &before), 0);
+    for (a, b, what) in [
+        (&before, &after, "the walk"),
+        (&after, &turned, "the turn"),
+        (&before, &turned, "both"),
+    ] {
+        assert!(apart(a, b) > 0, "{what} can't be seen");
+    }
+}
+
+#[test]
+fn raw_mouse_and_focus_do_what_the_windows_do() {
+    let text = r#"
+avatars = ["lean"]
+size = [64, 64]
+rate = 30
+steps = [
+  { wait = 0.1 }, { picture = "start" }, { wait = 0.1 }, { picture = "still" },
+  { mouse = { to = [10, 10] } }, { mouse = { hold = "left" } }, { mouse = { to = [60, 10] } },
+  { mouse = { release = "left" } }, { wait = 0.1 }, { picture = "dragged" },
+  { mouse = { wheel = 3 } }, { wait = 0.1 }, { picture = "zoomed" },
+  { view = "first" }, { mouse = { motion = [200, 0] } }, { wait = 0.1 },
+  { key = { hold = "KeyW" } }, { wait = 0.5 }, { focus = false }, { wait = 0.5 },
+]
+"#;
+    let Some((run, _, lines, out)) = played("raw", text) else {
+        return;
+    };
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let [start, dragged, zoomed] = ["start", "dragged", "zoomed"].map(|n| picture(&out, &file_of(&lines, n)));
+    let still = picture(&out, &file_of(&lines, "still"));
+    let by_itself = apart(&start, &still);
+    assert!(apart(&still, &dragged) > by_itself, "the drag did not turn the orbit");
+    assert!(apart(&dragged, &zoomed) > by_itself, "the wheel did not zoom");
+    let player = |key, step| held(&lines, "player", key, done(&lines, step)).as_f64().expect(key);
+    let yaw = player("yaw", 16);
+    assert!((yaw + 28.6).abs() <= 1.5, "{yaw}");
+    assert!(player("speed", 18) > 0.5, "the key did not walk");
+    assert_eq!(player("speed", 20), 0.0, "the key is held without the focus");
+    let mut inputs: Vec<&str> = Vec::new();
+    for line in lines.iter().filter(|l| l["who"] == "input") {
+        let event = line["event"].as_str().expect("an event");
+        if !inputs.contains(&event) {
+            inputs.push(event);
+        }
+    }
+    assert_eq!(inputs, ["cursor", "button", "wheel", "motion", "key", "focus"]);
+}
+
+/// Writes `document` as `<name>.civpkg` into `dir`, signed by the key in `key` there.
+fn packed(dir: &Path, name: &str, kind: ContentKind, document: &Document) -> PathBuf {
+    let header = Header {
+        format_version: FORMAT_VERSION,
+        compiler: "test".into(),
+        kind,
+        platform: civbb_format::package::Platform::Desktop,
+        root: BlobId([0; 32]),
+        cost: None,
+    };
+    let package = Package {
+        header,
+        blobs: Default::default(),
+    };
+    let key = SigningKey::from_bytes(&[3; 32]);
+    let path = dir.join(format!("{name}.civpkg"));
+    std::fs::write(&path, package.with_document(document).encode_signed(&key)).expect("the package is written");
+    let public: String = (key.verifying_key().as_bytes().iter())
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    std::fs::write(dir.join("key"), public).expect("the key is written");
+    path
+}
+
+#[test]
+fn packages_and_their_poses_are_played() {
+    let dir = std::env::temp_dir().join(format!("civbb-play-packed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    for p in [Platform::GestureLeft, Platform::GestureRight] {
+        avatar.state.entries.push(Entry::new(p.name(), p.kind(), 0.0));
+    }
+    let pose = Entry::new(civbb_anim::defaults::POSE, EntryKind::Int, 0.0);
+    avatar.state.entries.push(pose);
+    let avatar = packed(&dir, "posing", ContentKind::Avatar, &avatar);
+    let world = packed(&dir, "hall", ContentKind::World, &civbb_corpus::world());
+    let text = format!(
+        r#"
+avatars = ['{}']
+key = '{}'
+world = '{}'
+copies = 2
+size = [64, 64]
+rate = 30
+steps = [
+  {{ gesture = {{ left = 2, right = 5 }} }}, {{ gesture = {{ left = 0 }} }},
+  {{ scale = 0.5 }}, {{ scale = 2 }},
+  "crouch", "prone", "prone",
+  "floor_pose", "floor_pose", "floor_pose",
+  "fly", "fly",
+  {{ walk = {{ to = [0, -2.4] }} }}, "sit", "sit",
+  {{ walk = {{ before = 2, away = 1, aside = 0.5 }} }}, {{ wait = 0.2 }},
+]
+"#,
+        avatar.display(),
+        dir.join("key").display(),
+        world.display()
+    );
+    let Some((run, log, lines, _)) = played("packages", &text) else {
+        return;
+    };
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let is = |step, who: &str, key: &str, value: Value| {
+        let now = held(&lines, who, key, done(&lines, step));
+        let same = match (now.as_f64(), value.as_f64()) {
+            (Some(a), Some(b)) => a == b,
+            _ => *now == value,
+        };
+        assert!(same, "after step {step} {who}'s {key} is {now}, not {value}");
+    };
+    let [left, right] = [Platform::GestureLeft, Platform::GestureRight].map(|p| format!("param {}", p.name()));
+    is(1, "avatar 1", &left, 2.into());
+    is(1, "avatar 1", &right, 5.into());
+    is(2, "avatar 1", &left, 0.into());
+    is(2, "avatar 1", &right, 5.into());
+    is(3, "player", "scale", 0.5.into());
+    is(4, "player", "scale", 1.into());
+    is(5, "player", "posture", "crouching".into());
+    is(6, "player", "posture", "prone".into());
+    is(7, "player", "posture", "standing".into());
+    is(8, "player", "floor_pose", "sitting".into());
+    is(9, "player", "floor_pose", "lying".into());
+    is(10, "player", "floor_pose", Value::Null);
+    is(11, "player", "flying", 1.into());
+    is(12, "player", "flying", 0.into());
+    is(14, "player", "seated", 1.into());
+    is(15, "player", "seated", 0.into());
+    let end = done(&lines, 17);
+    let [x, z] = place(held(&lines, "avatar 2", "at", end));
+    let [px, pz] = place(held(&lines, "player", "at", end));
+    let off = (px - x - 0.5).hypot(pz - z - 1.0);
+    assert!(off <= 0.07, "[{px}, {pz}] before [{x}, {z}]");
+    assert_eq!(lines[0]["avatars"], serde_json::json!(["posing", "posing"]));
+    let folder = dir.file_name().expect("a name").to_string_lossy();
+    assert!(!log.contains(&*folder), "a path is in the log");
+    std::fs::remove_dir_all(&dir).expect("the directory goes");
+}
+
+#[test]
+fn a_run_clears_only_its_own_files() {
+    let out = folder("clears");
+    std::fs::create_dir_all(&out).expect("a directory");
+    for file in ["7-old.png", "mine.png", LOG] {
+        std::fs::write(out.join(file), "old").expect("written");
+    }
+    let text = "avatars = [\"lean\"]\nsize = [64, 64]\nrate = 30\nsteps = [{ wait = 0.03 }]";
+    let Some((run, log, ..)) = played("clears", text) else {
+        return;
+    };
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    assert!(!out.join("7-old.png").exists(), "an earlier run's picture is left");
+    assert!(out.join("mine.png").exists(), "the user's picture is gone");
+    assert!(log.starts_with("{\"format\":1"), "{log}");
 }
