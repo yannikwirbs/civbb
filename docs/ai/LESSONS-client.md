@@ -100,3 +100,4 @@ Read before working in `civbb-client` or `civbb-xr`.
 - VR tests that put things at world positions: the body stands the viewpoint's z behind the headset, so put the head that far forward (`lean`: 8.3 cm in user metres). Moving the play space's origin
   also invalidates saved tracker offsets (#174).
 - ALVR's switch from controllers to bare hands is about 0.1 s of nothing, then curled joints: a flag like "seen open" must not survive a gap (#174).
+- A run played again and compared with the first needs the first one's length given to it: whatever keeps a run going (late pictures, diffs) may be dropped in the second (#381).

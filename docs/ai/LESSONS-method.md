@@ -174,3 +174,4 @@ run that takes minutes.
 - "Same run, same result" needs the limits checked too: a limit by wall time inside a library (the script host's 20 ms) decides differently on a slow PC, fuel does not. CI logs say it: look for "not loaded" or "out of time" before suspecting threads (#381).
 - Targets from a prototype that lacks one of the rules are measured again with all rules on before they become acceptance. "Elbow over the line from shoulder to hand" misleads for low hands: ask also whether
   the elbow is above the shoulder (#174).
+- Which run of a test died with `0xc0000005`: count the sets of `pCreateInfos[8..11]` warnings in its log, one per run (#385).
