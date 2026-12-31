@@ -1050,6 +1050,8 @@ Internal deps: none
 - `docs/adr/0321-fresh-reviewers-and-pictures-as-text.md`: 0321: Fresh reviewers, smaller planners, and pictures read by an agent
 - `docs/adr/0322-recorded-desk-sessions.md`: 0322: Recorded desk sessions, played again with the recording's own frame lengths
 - `docs/adr/0323-body-elbows-and-bare-hands-from-a-recording.md`: 0323: The body under the head, elbows by the hand, and bare hands that press
+- `docs/adr/0326-builds-run-at-full-speed-behind-the-owners-programs.md`: 0326: Builds run at full speed, behind the owner's programs
+- `docs/adr/0327-a-script-may-be-late-now-and-then.md`: 0327: A world's script may be late now and then
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

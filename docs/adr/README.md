@@ -203,3 +203,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0321 supersedes 0304 for who reviews: a new `sprint-reviewer` from brief and diff, no waiting planner, planners under 150 k tokens; videos and more than two pictures go to the agent `picture-reader`, which answers in text.
 - 0322 builds on 0312 and 0319: `view --record` without `--xr` writes a desk session that a scenario's `desk` plays again with the recorded frame lengths as its clock, not at a fixed rate; F9 sets a mark.
 - 0323 supersedes "straight above its origin" in 0144 point 1, what 0125 point 2 keeps above the origin and that the body turns only past 45 degrees, and 0111's bend towards the animated joint for arms; bare hands pinch to press; adds to 0126, 0129, 0293 and 0306.
+- 0326 adds to 0209: the hidden process that keeps the PC awake also opts builds and tests out of Windows' power throttling and runs them below normal priority, behind the owner's programs.
+- 0327 supersedes the update time in 0278 point 5: a script's 20 ms hold on average, with 1 s of slack that quick calls give back; only then is a module stopped.
