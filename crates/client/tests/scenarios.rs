@@ -571,6 +571,24 @@ fn a_blink_is_found_by_its_difference() {
     assert_eq!(without_pictures(&lines), without_pictures(&again), "{log}");
     let (_, _, _, out) = played("blink", BLINK).expect("a device");
     assert!(!out.join("diffs.jsonl").exists());
+
+    let white = "who = \"avatar 2\", material = \"EyeWhite\", least = 0.5";
+    let judge = |name: &str| {
+        let scenario = Scenario::read(&format!("{text}\nexpect = [{{ diff = \"{name}\", {white} }}]"));
+        judged(&scenario.expect("a scenario"), "test", &folder("blink"), false).expect("set up")
+    };
+    let run = judge("blink");
+    assert_eq!((run.verdict.failed.len(), run.around), (0, None));
+    let run = judge("quiet");
+    let failed: Vec<&str> = run.verdict.failed.iter().map(|f| f.text.as_str()).collect();
+    assert_eq!(
+        failed,
+        ["expect 1: `quiet`: expected at least 0.5 of avatar 2 EyeWhite to change, found 0.0000"]
+    );
+    let around = run.around.expect("played again");
+    for frame in pairs[1] {
+        assert!(around.join(format!("{frame}-at.png")).is_file(), "{frame}");
+    }
 }
 
 #[test]

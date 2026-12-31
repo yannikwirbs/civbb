@@ -51,6 +51,7 @@ enum What {
         changes: Option<f64>,
         stays: Option<f64>,
     },
+    Diff(super::diff::Test),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -466,6 +467,16 @@ impl Run<'_> {
                     let expected = expected.join(" and ");
                     format!("`{a}` and `{b}`: expected {expected} of the pixels to differ, found {share:.4}")
                 })
+            }
+            What::Diff(test) => {
+                match test.judge(folder)? {
+                    Ok((wrong, frames)) => found.wrong.extend(wrong.map(|text| Failure {
+                        text,
+                        times: frames.map(|f| self.seconds(f)).to_vec(),
+                    })),
+                    Err(why) => found.miss(why),
+                }
+                None
             }
             What::Key { .. } | What::Event { .. } => None,
         };

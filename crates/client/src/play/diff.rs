@@ -279,6 +279,109 @@ pub(super) fn compare(a: &Seen, b: &Seen) -> Result<Difference, String> {
     })
 }
 
+/// Room for what a number loses as text.
+const EPSILON: f64 = 1e-9;
+/// The most parts a failure names.
+const NAMED: usize = 5;
+
+/// An expectation on a difference.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Test {
+    pub name: String,
+    /// Whose parts are meant; empty is anybody's.
+    pub who: Vec<String>,
+    pub mesh: Option<String>,
+    pub material: Option<String>,
+    pub least: Option<f64>,
+    pub most: Option<f64>,
+}
+
+impl Test {
+    /// Judges it by the folder's [`FILE`]: what is wrong, if anything, and the two frames that were compared. The inner
+    /// `Err` says what the run doesn't have.
+    #[allow(clippy::type_complexity)]
+    pub fn judge(&self, folder: &Path) -> Result<Result<(Option<String>, [u32; 2]), String>, String> {
+        let path = folder.join(FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let name = &self.name;
+        for line in text.lines() {
+            let line: Line = serde_json::from_str(line).map_err(|e| format!("{}: {e}", path.display()))?;
+            if line.diff != *name {
+                continue;
+            }
+            let frames = [line.from, line.to];
+            return Ok(self.share(&line.found).map(|share| (self.wrong(share), frames)));
+        }
+        Ok(Err(format!("the run has no difference `{name}`")))
+    }
+
+    /// The share that changed of what is meant.
+    fn share(&self, found: &Difference) -> Result<f64, String> {
+        if self.who.is_empty() && self.mesh.is_none() && self.material.is_none() {
+            return Ok(found.share);
+        }
+        let meant = |p: &&Changed| {
+            (self.who.is_empty() || self.who.contains(&p.named.who))
+                && self.mesh.as_ref().is_none_or(|m| *m == p.named.mesh)
+                && self.material.as_ref().is_none_or(|m| *m == p.named.material)
+        };
+        let (pixels, changed) = (found.parts.iter().filter(meant))
+            .fold((0, 0), |(pixels, changed), p| (pixels + p.pixels, changed + p.changed));
+        if pixels > 0 {
+            return Ok(f64::from(changed) / f64::from(pixels));
+        }
+        let there: Vec<String> = (found.parts.iter().take(NAMED))
+            .map(|p| format!("{} {} {}", p.named.who, p.named.mesh, p.named.material))
+            .collect();
+        let there = if there.is_empty() {
+            "none".into()
+        } else {
+            there.join(", ")
+        };
+        Err(format!("`{}` shows no {}; there are: {there}", self.name, self.meant()))
+    }
+
+    /// How a message names what is meant.
+    fn meant(&self) -> String {
+        let who = match self.who.as_slice() {
+            [] => None,
+            [one] => Some(one.as_str()),
+            _ => Some("avatars"),
+        };
+        let words: Vec<&str> = [who, self.mesh.as_deref(), self.material.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        if words.is_empty() {
+            "the picture".into()
+        } else {
+            words.join(" ")
+        }
+    }
+
+    fn wrong(&self, share: f64) -> Option<String> {
+        let least = self.least.is_none_or(|n| share >= n - EPSILON);
+        let most = self.most.is_none_or(|n| share <= n + EPSILON);
+        let bounds = [
+            self.least.map(|n| format!("at least {n}")),
+            self.most.map(|n| format!("at most {n}")),
+        ];
+        let expected: Vec<String> = bounds.into_iter().flatten().collect();
+        (!least || !most).then(|| {
+            format!(
+                "`{}`: expected {} of {} to change, found {share:.4}",
+                self.name,
+                expected.join(" and "),
+                self.meant()
+            )
+        })
+    }
+}
+
 /// `b` in grey at a quarter of its brightness, what changed since `a` from dark red over yellow to white by how much.
 pub(super) fn heat(a: &RgbaImage, b: &RgbaImage) -> RgbaImage {
     RgbaImage::from_fn(b.width(), b.height(), |x, y| {

@@ -100,6 +100,40 @@ fn expectations_are_read() {
     wrong(r#"{ picture = "a", most = 1, who = "player" }"#, "`who`");
     wrong(r#"{ pictures = ["a", "b"] }"#, "`changes` or `stays`");
 
+    wrong(r#"{ diff = "blink", least = 1 }"#, "there are: none");
+    wrong(r#"{ who = "player", key = "at", stays = 1, mesh = "Body" }"#, "`mesh`");
+    wrong(r#"{ picture = "a", most = 1, material = "Body" }"#, "`material`");
+
+    let diffs = "diffs = [{ name = \"a\", between = [0, 1] }, { name = \"b\", between = [1, 2] }]";
+    let read = |expect: &str| {
+        let text = format!("avatars = [\"eyes\", \"eyes\"]\n{diffs}\nexpect = [{expect}]");
+        Scenario::read(&text)
+    };
+    let good = r#"{ diff = "a", least = 0.1 }, { diff = "b", who = "world", most = 1 },
+        { diff = "a", who = "avatars", mesh = "Body", least = 0 },
+        { diff = "a", who = "avatar 2", material = "EyeWhite", least = 0.5, known = 1 }"#;
+    assert_eq!(read(good).expect("readable").expect.len(), 4);
+    for (expect, word) in [
+        (r#"{ diff = "c", least = 1 }"#, "there are: a, b"),
+        (r#"{ diff = "a" }"#, "`least` or `most`"),
+        (r#"{ diff = "a", is = 1 }"#, "`is`"),
+        (r#"{ diff = "a", least = 1, within = 1 }"#, "`within`"),
+        (r#"{ diff = "a", least = 1, area = [0, 0, 1, 1] }"#, "`area`"),
+        (r#"{ diff = "a", least = 1, at = 1 }"#, "`at`"),
+        (r#"{ diff = "a", least = 1, from = 1 }"#, "`from`"),
+        (r#"{ diff = "a", least = 1, changes = 1 }"#, "`changes`"),
+        (r#"{ diff = "a", least = 1, who = "player" }"#, "`who`"),
+        (r#"{ diff = "a", least = 1, who = "avatar 3" }"#, "`who`"),
+        (r#"{ diff = "a", least = 1, picture = "a" }"#, "exactly one"),
+        (r#"{ diff = "a", least = nan }"#, "finite"),
+    ] {
+        let error = read(expect).expect_err(expect);
+        assert!(
+            error.starts_with("expect 1: ") && error.contains(word),
+            "{expect}: {error}"
+        );
+    }
+
     let twice = scenario("", r#"{ mark = "a" }, { mark = "a" }"#).expect_err("two marks");
     assert!(twice.contains("step 2") && twice.contains("`a`"), "{twice}");
 }
@@ -400,6 +434,74 @@ fn pictures_are_compared() {
     fails(r#"{ picture = "none", most = 1, known = 3 }"#, "no picture `none`");
     fails(r#"{ picture = "twice", most = 1 }"#, "2 pictures are called `twice`");
     let window = judged(r#"{ picture = "black", most = 1 }"#, "", &log, 10, None);
+    assert_eq!((window.unchecked, window.failed.len()), (1, 0));
+    std::fs::remove_dir_all(&folder).expect("removed");
+}
+
+#[test]
+fn a_difference_is_judged() {
+    let folder = std::env::temp_dir().join(format!("civbb-diff-expect-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let part = |who: &str, mesh: &str, material: &str, pixels: u32, changed: u32| {
+        format!(
+            r#"{{"who":"{who}","mesh":"{mesh}","material":"{material}","pixels":{pixels},"changed":{changed},"share":0}}"#
+        )
+    };
+    let parts = [
+        part("avatar 2", "Body", "EyeWhite", 100, 100),
+        part("avatar 2", "Body", "Skin", 900, 0),
+        part("world", "Floor", "Stone", 200, 50),
+    ];
+    let line = format!(
+        r#"{{"diff":"blink","from":15,"to":30,"camera":null,"share":0.0312,"box":[0,0,1,1],"parts":[{}]}}"#,
+        parts.join(",")
+    );
+    std::fs::write(folder.join("diffs.jsonl"), format!("{line}\n")).expect("written");
+    let log = log(|_| {});
+    let diffs = "diffs = [{ name = \"blink\", between = [0.5, 1] }, { name = \"other\", between = [1, 2] }]";
+    let verdict = |expect: &str, folder: Option<&Path>| {
+        let text = format!("avatars = [\"eyes\", \"eyes\"]\n{diffs}\nexpect = [{expect}]");
+        let scenario = Scenario::read(&text).expect("readable");
+        judge(&scenario.expect, &log, 60, RATE, folder).expect("judged")
+    };
+    let failed = |expect: &str| verdict(expect, Some(&folder)).failed;
+    let holds = |expect: &str| assert!(failed(expect).is_empty(), "{expect}: {:?}", failed(expect));
+    let fails = |expect: &str, word: &str| {
+        let failed = failed(expect);
+        assert_eq!(failed.len(), 1, "{expect}: {failed:?}");
+        let text = &failed[0].text;
+        assert!(text.contains(word), "{expect}: {text} lacks {word}");
+    };
+    holds(r#"{ diff = "blink", least = 0.0312, most = 0.0312 }"#);
+    fails(
+        r#"{ name = "it blinks", diff = "blink", least = 0.5 }"#,
+        "expect 1 (it blinks): `blink`: expected at least 0.5 of the picture to change, found 0.0312",
+    );
+    holds(r#"{ diff = "blink", who = "avatar 2", material = "EyeWhite", least = 1 }"#);
+    holds(r#"{ diff = "blink", material = "Skin", most = 0 }"#);
+    // Both parts of the mesh together.
+    holds(r#"{ diff = "blink", mesh = "Body", least = 0.1, most = 0.1 }"#);
+    holds(r#"{ diff = "blink", who = "avatars", least = 0.1, most = 0.1 }"#);
+    holds(r#"{ diff = "blink", who = "world", least = 0.25, most = 0.25 }"#);
+    fails(
+        r#"{ diff = "blink", who = "avatar 2", material = "EyeWhite", most = 0.5 }"#,
+        "expected at most 0.5 of avatar 2 EyeWhite to change, found 1.0000",
+    );
+    let wrong = failed(r#"{ diff = "blink", most = 0 }"#);
+    let seconds = [15, 30].map(|f| f64::from(f) / f64::from(RATE));
+    assert_eq!(wrong[0].times, seconds);
+    let known = verdict(r#"{ diff = "blink", most = 0, known = 3 }"#, Some(&folder));
+    assert_eq!((known.failed.len(), known.known.len()), (0, 1));
+    fails(
+        r#"{ diff = "blink", who = "avatar 2", material = "EyeWite", least = 0 }"#,
+        "`blink` shows no avatar 2 EyeWite; there are: avatar 2 Body EyeWhite",
+    );
+    fails(
+        r#"{ diff = "blink", who = "avatar 1", least = 0, known = 3 }"#,
+        "shows no avatar 1",
+    );
+    fails(r#"{ diff = "other", least = 0, known = 3 }"#, "no difference `other`");
+    let window = verdict(r#"{ diff = "blink", least = 1 }"#, None);
     assert_eq!((window.unchecked, window.failed.len()), (1, 0));
     std::fs::remove_dir_all(&folder).expect("removed");
 }

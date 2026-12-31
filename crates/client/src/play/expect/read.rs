@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 
+use super::super::diff;
 use super::super::log::EVENTS;
 use super::super::scenario::{finite, one_of};
 use super::{Bounds, EventTest, Expect, Holds, KeyTest, Moment, Span, Want, What};
@@ -16,6 +17,9 @@ pub(in crate::play) struct RawExpect {
     part: Option<usize>,
     picture: Option<String>,
     pictures: Option<[String; 2]>,
+    diff: Option<String>,
+    mesh: Option<String>,
+    material: Option<String>,
     area: Option<[u32; 4]>,
     at: Option<toml::Value>,
     from: Option<toml::Value>,
@@ -91,33 +95,46 @@ fn everybody(who: &str, avatars: usize) -> Result<Vec<String>, String> {
     ))
 }
 
+/// The avatars `who` of a `diff` names, or the world.
+fn seen(who: &str, avatars: usize) -> Result<Vec<String>, String> {
+    if who == "world" {
+        return Ok(vec![who.into()]);
+    }
+    let found = everybody(who, avatars).ok();
+    let found = found.filter(|_| who.starts_with("avatar"));
+    found.ok_or_else(|| format!("`who` of a `diff` is world, avatars or avatar 1 to {avatars}, not `{who}`"))
+}
+
 impl RawExpect {
-    /// The expectation, in a scenario of `avatars` avatars whose steps set `marks`.
-    pub(in crate::play) fn checked(mut self, avatars: usize, marks: &[&str]) -> Result<Expect, String> {
+    /// The expectation, in a scenario of `avatars` avatars whose steps set `marks` and that compares `diffs`.
+    pub(in crate::play) fn checked(mut self, avatars: usize, marks: &[&str], diffs: &[&str]) -> Result<Expect, String> {
         let kinds = [
             self.key.as_ref().map(|_| 0),
             self.event.as_ref().map(|_| 1),
             self.picture.as_ref().map(|_| 2),
             self.pictures.as_ref().map(|_| 3),
+            self.diff.as_ref().map(|_| 4),
         ];
-        let kind = one_of(kinds, "`key`, `event`, `picture`, `pictures`")?;
+        let kind = one_of(kinds, "`key`, `event`, `picture`, `pictures`, `diff`")?;
         let given = [
             ("part", self.part.is_some(), kind == 0),
             ("holds", self.holds.is_some(), kind == 0),
-            ("within", self.within.is_some(), kind != 1 && kind != 3),
+            ("within", self.within.is_some(), kind == 0 || kind == 2),
             ("changes", self.changes.is_some(), kind == 0 || kind == 3),
             ("stays", self.stays.is_some(), kind == 0 || kind == 3),
-            ("is", self.is.is_some(), kind != 3),
+            ("is", self.is.is_some(), kind < 3),
             ("least", self.least.is_some(), kind != 3),
             ("most", self.most.is_some(), kind != 3),
             ("apart", self.apart.is_some(), kind == 1),
-            ("area", self.area.is_some(), kind >= 2),
-            ("who", self.who.is_some(), kind < 2),
+            ("area", self.area.is_some(), kind == 2 || kind == 3),
+            ("who", self.who.is_some(), kind < 2 || kind == 4),
+            ("mesh", self.mesh.is_some(), kind == 4),
+            ("material", self.material.is_some(), kind == 4),
             ("at", self.at.is_some(), kind < 2),
             ("from", self.from.is_some(), kind < 2),
             ("to", self.to.is_some(), kind < 2),
         ];
-        let kind_name = ["a `key`", "an `event`", "a `picture`", "`pictures`"][kind];
+        let kind_name = ["a `key`", "an `event`", "a `picture`", "`pictures`", "a `diff`"][kind];
         if let Some((name, ..)) = given.iter().find(|(_, given, fits)| *given && !fits) {
             return Err(format!("`{name}` does not go with {kind_name}"));
         }
@@ -143,6 +160,7 @@ impl RawExpect {
         }
         let span = self.span(marks)?;
         let who = match &self.who {
+            Some(who) if kind == 4 => seen(who, avatars)?,
             Some(who) => everybody(who, avatars)?,
             None if kind < 2 => return Err("`who` is missing".into()),
             None => Vec::new(),
@@ -159,6 +177,7 @@ impl RawExpect {
             self.event.take(),
             self.picture.take(),
             self.pictures.take(),
+            self.diff.take(),
         ) {
             (Some(key), ..) => {
                 if !bounded && self.changes.is_none() && self.stays.is_none() {
@@ -198,7 +217,7 @@ impl RawExpect {
                 };
                 What::Event { who, event, test }
             }
-            (None, None, Some(picture), _) => {
+            (None, None, Some(picture), ..) => {
                 if !bounded || matches!(bounds.is, Some(Want::Word(_) | Want::List(_))) {
                     return Err("a `picture` needs a number as `is`, `least` or `most`".into());
                 }
@@ -209,7 +228,28 @@ impl RawExpect {
                     test: bounds,
                 }
             }
-            (None, None, None, pictures) => {
+            (.., Some(name)) => {
+                if !diffs.contains(&name.as_str()) {
+                    let there = if diffs.is_empty() {
+                        "none".into()
+                    } else {
+                        diffs.join(", ")
+                    };
+                    return Err(format!("no difference is called `{name}`; there are: {there}"));
+                }
+                if !bounded {
+                    return Err("a `diff` needs `least` or `most`".into());
+                }
+                What::Diff(diff::Test {
+                    name,
+                    who,
+                    mesh: self.mesh.take(),
+                    material: self.material.take(),
+                    least: bounds.least,
+                    most: bounds.most,
+                })
+            }
+            (None, None, None, pictures, None) => {
                 if self.changes.is_none() && self.stays.is_none() {
                     return Err("`pictures` needs `changes` or `stays`".into());
                 }

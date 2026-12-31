@@ -612,9 +612,11 @@ impl Scenario {
         if file.expect.len() > STEPS {
             return Err(format!("`expect` has more than {STEPS}"));
         }
+        let compared: Vec<&str> = diffs.iter().map(|d| d.name.as_str()).collect();
         let expect = file.expect.into_iter().enumerate().map(|(k, value)| {
             let raw = RawExpect::deserialize(value).map_err(|e| e.to_string());
-            (raw.and_then(|r| r.checked(count, &marks))).map_err(|e| format!("expect {}: {}", k + 1, e.trim_end()))
+            (raw.and_then(|r| r.checked(count, &marks, &compared)))
+                .map_err(|e| format!("expect {}: {}", k + 1, e.trim_end()))
         });
         let expect = expect.collect::<Result<_, _>>()?;
         Ok(Scenario {
