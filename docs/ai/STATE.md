@@ -821,7 +821,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   the avatar's `EyeTrackingActive`
   entry is on, or while the `Eyes` pose part is on Animation; an animation away from rest keeps its shape or bone.
   A user's tracked mouth is not sent (#242). `civbb_corpus::eyes::add` gives a
-  generated avatar eyes. 0.8 us per frame for 40 avatars. Tests: `anim/tests/eyes.rs`, `client/tests/look.rs`.
+  generated avatar eyes that can be seen (whites on the head, pupils on the eye bones; a blink flattens both). 0.8 us per frame for 40 avatars. Tests: `anim/tests/eyes.rs`, `client/tests/look.rs`.
 - Haptics (#173, ADR 0133): xr `haptic` output action per hand on `<hand>/output/haptic` (all four profiles),
   `civbb_xr::Pulse { seconds, frequency, amplitude }` (0 s = runtime's shortest, 0 Hz = runtime's choice),
   `Session::pulse(hand, pulse)`. Client `vr::Haptics([Option<Pulse>; 2])` (added by `add_headset`; `pulse` keeps the
