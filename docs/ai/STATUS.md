@@ -11,7 +11,8 @@ recheck (#174) only.
 **#174 first: fix body, elbows and tracked hands on the owner's recording.** The owner did all quests; `scratch/174/first-quests.jsonl` holds them, `scratch/174/replay.toml` shows
 them from front and side in 4 s, and the last comment of #174 says what is sure (why the right hand doesn't grab, why nothing can be pressed) and what is a guess (the body
 stands too far ahead). Compare before and after in the same replay; only then the owner goes in again with `scratch/174/quests.cmd` (build the release client first). The rest of the
-recording, from 117 s on, is not looked at. What the desktop window (ADR 0320) costs in the headset is not measured. #389: a note never drawn.
+recording, from 117 s on, is only looked at for the bench (`replay-late.toml`: seated, Taro stands through it). The owner's wish: the headset's own view in a replay, with menu, ray and dot (last comment
+of #174). VR ran smoothly with the desktop window (ADR 0320) open; whether it shows the picture in a real session is not known. #389: a note never drawn.
 
 **#381 goes on** (scripted runs of the client, the owner's wish). Built: `civbb-client play <scenario>` with fixed clock, steps, pictures and state log (ADR 0312), expectations and `cargo xtask play` (ADR 0316),
 shots of the same moment from several cameras with an object mask (ADR 0314), a scenario's named cameras (ADR 0317). Scenarios so far: `eyes`, `crouch`. Next, each with a brief checked against the code:
