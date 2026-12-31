@@ -8,11 +8,10 @@ recheck (#174) only.
 
 ## Next
 
-**#174 first, with the owner:** they follow the quests in the headset (`scratch/174/quests.cmd`, list in `crates/client/quests/headset.toml`), which writes a
-recording into `scratch/174/recordings/` (ADR 0319). Then: a scenario with `headset = "<that file>"`, `rate = 120`, Taro, `world = "test"` and cameras from front and
-side; lines with `done` say when each quest ended. To find: why the body is misaligned and the elbows move weirdly, why the tracked right hand doesn't grab (guess: ALVR
-tells a controller beside the joints and `vr::closed` believes its grip), and to build: pressing with tracked hands (`press.rs` and `pickups.rs` only read `fingers.trigger`,
-which they don't have). Not seen in a headset yet: the quests' board, and the desktop window (ADR 0320), whose cost there is not measured. #389: a note never drawn.
+**#174 first: fix body, elbows and tracked hands on the owner's recording.** The owner did all quests; `scratch/174/first-quests.jsonl` holds them, `scratch/174/replay.toml` shows
+them from front and side in 4 s, and the last comment of #174 says what is sure (why the right hand doesn't grab, why nothing can be pressed) and what is a guess (the body
+stands too far ahead). Compare before and after in the same replay; only then the owner goes in again with `scratch/174/quests.cmd` (build the release client first). The rest of the
+recording, from 117 s on, is not looked at. What the desktop window (ADR 0320) costs in the headset is not measured. #389: a note never drawn.
 
 **#381 goes on** (scripted runs of the client, the owner's wish). Built: `civbb-client play <scenario>` with fixed clock, steps, pictures and state log (ADR 0312), expectations and `cargo xtask play` (ADR 0316),
 shots of the same moment from several cameras with an object mask (ADR 0314), a scenario's named cameras (ADR 0317). Scenarios so far: `eyes`, `crouch`. Next, each with a brief checked against the code:
@@ -103,4 +102,4 @@ The newest three; `SESSIONS.md` has them all.
 
 - 2026-12-31 (105, sprint): closed #349, #351, #352 (the flaky toy test looked a frame too early), #363, #366, #367 (an exit time of exactly 1 recurs in Unity, ADR 0318: the next emote starts after 0.9 s instead of 8.3 s), #368, #380 and #384. #381: parts 1, 2, 3a and the cameras of 3b, ADRs 0312, 0314, 0316, 0317; its driven runs found a real limit in the script host (20 ms of wall time, #386), first seen as a red GitHub CI on Linux. Filed: #382, #383, #385 (NVIDIA's driver crashes while a device is destroyed), #386. Parity over all avatars after #367: no state worse. Unfinished: #381's differences, sheets, videos and the other scenarios; briefs are in `scratch/381/`.
 - 2026-12-31 (106): the owner asked for the checks again; done with scenarios on the real avatars, windows without mouse or keyboard, and Windows' level meter. Passed and taken out of `docs/owner-checks.md`: standing emotes but Clap (#151, #367), avatar sounds (#226), minimise (#247), loading (#205: 3.9 s cold, 1 to 2 s warm for seven avatars), VRM avatars (#251, #253). Four viewers joined a local node, one stayed in while minimised. Filed: #387 (avatars with an Action layer of their own stand in a seat). The friends' zip of d41d544 is in `target/pack/`. Not done: what needs the headset, the pad, a microphone, a friend, Unity or clicks in several windows.
-- 2026-12-31 (107): with the owner, headset checks (#174): controllers and grabbing fine; body, elbows and tracked hands not. Built for finding out why: recorded headset sessions that scenarios play again, a board of quests in the headset (ADR 0319), and a window on the desktop beside the headset (ADR 0320). The OpenXR loader was missing beside `target/release`: copied from the zip. Filed: #389.
+- 2026-12-31 (107): with the owner, headset checks (#174): controllers and grabbing fine; body, elbows and tracked hands not. Built for finding out why: recorded headset sessions that scenarios play again, a board of quests in the headset (ADR 0319), and a window on the desktop beside the headset (ADR 0320). The owner did all 31 quests and is recorded; the causes for the hands are found, nothing is fixed yet. The OpenXR loader was missing beside `target/release`: copied from the zip. Filed: #389.

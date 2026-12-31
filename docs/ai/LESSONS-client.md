@@ -90,3 +90,5 @@ Read before working in `civbb-client` or `civbb-xr`.
 - Platform parameters are in play's log by their document names (`param platform/gesture_left`, not `GestureLeft`): take `Platform::name()` in tests, the full key in scenarios (#381).
 - Built-in idle, walk, crouch and prone come from `defaults::apply`, which only runs when a package is loaded, and only for a humanoid with muscle frames. An avatar made with `Package::new` or `named` changes `posture` but no pixel: derive the frames and apply the defaults first (#381).
 - A menu button clicked in a scenario needs `hold`, a `wait` and `release`: `press` lasts one frame, and an emote layer that first goes to a "Prepare" state then finds the parameter back at 0 and waits there. Cokoro's seated emotes need about 0.6 s (#387).
+- ALVR tells hand joints with controllers in the hands too, and a right controller at rest (all zero) with tracked hands: neither joints nor `fingers` alone says what the player holds (#174).
+- OpenXR on the owner's PC needs `openxr_loader.dll` beside the client; `target/release` has a copy from the zip, which a clean takes away (#174).
