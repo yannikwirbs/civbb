@@ -12,13 +12,15 @@ const TIMES: usize = 8;
 const BAD: [&str; 3] = ["failed", "error", "trouble"];
 
 /// One line of a log after the first.
-struct Line<'a> {
-    text: &'a str,
+pub(super) struct Line<'a> {
+    pub(super) text: &'a str,
+    /// The frame.
+    pub(super) f: u32,
     t: f64,
-    who: String,
+    pub(super) who: String,
     /// The key of a value, or the event.
-    name: String,
-    value: Option<Value>,
+    pub(super) name: String,
+    pub(super) value: Option<Value>,
 }
 
 #[derive(Default)]
@@ -58,6 +60,19 @@ pub fn query(log: &str, args: &[String]) -> Result<String, String> {
             filter.words.push(arg.clone());
         }
     }
+    let (header, lines) = parse(log)?;
+    Ok(if changed {
+        changes(&lines, &filter)
+    } else if args.is_empty() {
+        summary(header, &lines)
+    } else {
+        let kept = lines.iter().filter(|l| filter.has(l) && filter.within(l.t));
+        kept.map(|l| format!("{}\n", l.text)).collect()
+    })
+}
+
+/// The first line of a log, and the others.
+pub(super) fn parse(log: &str) -> Result<(&str, Vec<Line<'_>>), String> {
     let mut header = "";
     let mut lines = Vec::new();
     for (k, text) in log.lines().enumerate() {
@@ -70,8 +85,9 @@ pub fn query(log: &str, args: &[String]) -> Result<String, String> {
             header = text;
             continue;
         }
-        let (Some(t), Some(who)) = (json["t"].as_f64(), json["who"].as_str()) else {
-            return Err(wrong("has no `t` or `who`"));
+        let f = json["f"].as_u64().and_then(|f| u32::try_from(f).ok());
+        let (Some(f), Some(t), Some(who)) = (f, json["t"].as_f64(), json["who"].as_str()) else {
+            return Err(wrong("has no `f`, `t` or `who`"));
         };
         let (name, value) = match (json["key"].as_str(), json["event"].as_str()) {
             (Some(key), _) => (key, Some(json["value"].clone())),
@@ -80,20 +96,14 @@ pub fn query(log: &str, args: &[String]) -> Result<String, String> {
         };
         lines.push(Line {
             text,
+            f,
             t,
             who: who.into(),
             name: name.into(),
             value,
         });
     }
-    Ok(if changed {
-        changes(&lines, &filter)
-    } else if args.is_empty() {
-        summary(header, &lines)
-    } else {
-        let kept = lines.iter().filter(|l| filter.has(l) && filter.within(l.t));
-        kept.map(|l| format!("{}\n", l.text)).collect()
-    })
+    Ok((header, lines))
 }
 
 #[derive(Default)]

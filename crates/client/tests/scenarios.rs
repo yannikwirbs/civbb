@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use civbb_client::play::judge::{judged, missing};
 use civbb_client::play::run::{LOG, Played, play};
 use civbb_client::play::scenario::Scenario;
 use civbb_format::package::{ContentKind, Header};
@@ -9,20 +10,27 @@ use civbb_format::state::{Entry, EntryKind, Platform};
 use civbb_format::{BlobId, Document, FORMAT_VERSION, Package, SigningKey};
 use serde_json::Value;
 
-/// The run folder of `test`.
+/// False, and said, without a graphics device.
+fn device() -> bool {
+    match civbb_render::Renderer::headless(false, 64, 64) {
+        Ok(_) => true,
+        Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => {
+            eprintln!("skipped: {e}");
+            false
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// A folder of this test's own.
 fn folder(test: &str) -> PathBuf {
     std::env::temp_dir().join(format!("civbb-play-{test}-{}", std::process::id()))
 }
 
 /// Plays `text` into a folder of its own; `None` without a device.
 fn played(test: &str, text: &str) -> Option<(Played, String, Vec<Value>, PathBuf)> {
-    match civbb_render::Renderer::headless(false, 64, 64) {
-        Ok(_) => {}
-        Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => {
-            eprintln!("skipped: {e}");
-            return None;
-        }
-        Err(e) => panic!("{e}"),
+    if !device() {
+        return None;
     }
     let scenario = Scenario::read(text).expect("a scenario");
     let out = folder(test);
@@ -145,33 +153,83 @@ fn a_step_that_cannot_be_done_fails_the_run() {
     fails("real", real, &["step 1 (wait 100)", "wall time"]);
 }
 
+/// A file of `scenarios/`, by its name.
+fn file(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios").join(name);
+    std::fs::read_to_string(&path).expect("a scenario's file")
+}
+
+/// Plays `scenarios/<name>.toml` and judges it: nothing fails, and nothing is a known bug.
+fn passes(name: &str) {
+    if !device() {
+        return;
+    }
+    let scenario = Scenario::read(&file(&format!("{name}.toml"))).expect("a scenario");
+    let out = folder(name);
+    let run = judged(&scenario, name, &out, false).expect("set up");
+    assert_eq!(run.played.failed, Vec::<String>::new(), "{}", out.display());
+    assert_eq!(run.verdict.failed, [], "{}", out.display());
+    assert_eq!((run.verdict.known.len(), run.verdict.unchecked), (0, 0));
+}
+
 /// #178.
 #[test]
-fn the_eyes_blink_and_follow() {
-    let Some((run, _, lines, _)) = played("eyes", include_str!("../scenarios/eyes.toml")) else {
-        return;
-    };
-    assert!(run.failed.is_empty(), "{:?}", run.failed);
-    let first = [1, 2, 3, 4].map(|n| {
-        let who = format!("avatar {n}");
-        let blink = lines.iter().find(|l| l["who"] == who.as_str() && l["event"] == "blink");
-        blink.unwrap_or_else(|| panic!("{who} never blinked"))["f"].as_u64()
-    });
-    assert!(
-        first.iter().any(|f| *f != first[0]),
-        "all avatars blinked first in frame {first:?}"
-    );
-    for (end, side) in [("-left.png", 1.0), ("-right.png", -1.0)] {
-        let picture = lines
-            .iter()
-            .find(|l| l["event"] == "picture" && l["file"].as_str().is_some_and(|f| f.ends_with(end)));
-        let frame = picture.and_then(|l| l["f"].as_u64()).expect("a picture");
-        let at = held(&lines, "avatar 2", "looks_at", frame);
-        assert_eq!(at, "avatar 1", "avatar 2 looks at {at} at {end}");
-        let look = held(&lines, "avatar 2", "look", frame);
-        let yaw = look[0].as_f64().unwrap_or_default();
-        assert!(yaw * side > 5.0, "avatar 2 looks to {look} at {end}");
+fn eyes() {
+    passes("eyes");
+}
+
+#[test]
+fn crouch() {
+    passes("crouch");
+}
+
+#[test]
+fn every_scenario_can_be_read() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios");
+    let files = std::fs::read_dir(folder).expect("the folder");
+    for entry in files {
+        let name = entry.expect("a file").file_name().to_string_lossy().into_owned();
+        if let Err(why) = Scenario::read(&file(&name)) {
+            panic!("{name}: {why}");
+        }
     }
+}
+
+#[test]
+fn a_file_that_is_not_in_the_repo_is_named() {
+    let text = "avatars = [\"lean\", \"out/none.civpkg\"]\nkey = \"out/none.key\"";
+    let scenario = Scenario::read(text).expect("a scenario");
+    assert_eq!(missing(&scenario).as_deref(), Some("out/none.civpkg"));
+    let other = Scenario::read("avatars = [\"lean\"]\nworld = \"test\"").expect("a scenario");
+    assert_eq!(missing(&other), None);
+}
+
+#[test]
+fn a_failed_expectation_is_played_again() {
+    if !device() {
+        return;
+    }
+    let start = "avatars = [\"eyes\"]\nsize = [64, 64]\nrate = 30\nsteps = [{ wait = 1 }]\n";
+    let read = |expect: &str| Scenario::read(&format!("{start}expect = [{expect}]")).expect("a scenario");
+    let out = folder("again");
+    let early = read(r#"{ who = "avatars", event = "blink", to = 0.1 }"#);
+    let run = judged(&early, "test", &out, false).expect("set up");
+    let failed: Vec<&str> = run.verdict.failed.iter().map(|f| f.text.as_str()).collect();
+    assert_eq!(
+        failed,
+        ["expect 1: expected at least 1 blink, found none by avatar 1, 0 s to 0.1 s"]
+    );
+    let around = out.join("around");
+    assert_eq!(run.around.as_deref(), Some(around.as_path()));
+    // 0.2 s before and after 0, 0.03 and 0.1 s; frame 0 draws nothing.
+    for frame in [1, 3, 6, 7, 9] {
+        let picture = around.join(format!("{frame}-at.png"));
+        assert!(picture.is_file(), "{}", picture.display());
+    }
+    let late = read(r#"{ who = "avatars", event = "blink", most = 9 }"#);
+    let run = judged(&late, "test", &out, false).expect("set up");
+    assert_eq!((run.verdict.failed.len(), run.around), (0, None));
+    assert!(!around.exists());
 }
 
 /// A picture of the run.

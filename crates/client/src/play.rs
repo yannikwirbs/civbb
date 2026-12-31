@@ -1,6 +1,9 @@
 //! Scripted scenarios (ADR 0312): what a scenario is, the log of what happened, and questions to that log.
 
+pub mod expect;
+pub mod judge;
 pub mod log;
+mod measure;
 mod pictures;
 pub mod query;
 pub mod run;
@@ -17,7 +20,8 @@ use scenario::Scenario;
 pub const USAGE: &str =
     "civbb-client play <scenario.toml> [--out <dir>] [--show]\n       civbb-client play query <run folder> [filters]";
 
-/// `civbb-client play`: exit code 0, 1 where the run failed, 2 where it could not be read.
+/// `civbb-client play`: exit code 0, 1 where the run or an expectation failed, 2 where it could not be read, 3 where a
+/// file that is not in the repo is missing.
 pub fn command(args: &[String]) -> ExitCode {
     let usage = |why: &str| {
         eprintln!("civbb-client: {why}\nusage: {USAGE}");
@@ -60,20 +64,37 @@ pub fn command(args: &[String]) -> ExitCode {
     };
     let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let out = out.unwrap_or_else(|| Path::new("target/play").join(&name));
-    match run::play(&scenario, &name, &out, show) {
-        Ok(played) if played.failed.is_empty() => {
-            let seconds = f64::from(played.frames) / f64::from(scenario.rate);
-            let log = out.join(run::LOG);
-            println!(
-                "{name}: {seconds:.1} s, {} pictures, {}",
-                played.pictures,
-                log.display()
-            );
-            ExitCode::SUCCESS
-        }
-        Ok(played) => {
-            for why in &played.failed {
+    if let Some(path) = judge::missing(&scenario) {
+        println!("{name}: skipped, {path} is missing");
+        return ExitCode::from(3);
+    }
+    match judge::judged(&scenario, &name, &out, show) {
+        Ok(judged) => {
+            let verdict = &judged.verdict;
+            for known in &verdict.known {
+                println!("{name}: {known}");
+            }
+            if verdict.unchecked > 0 {
+                let unchecked = verdict.unchecked;
+                println!("{name}: {unchecked} picture expectations not checked in a window");
+            }
+            let expected = verdict.failed.iter().map(|f| &f.text);
+            let failed: Vec<&String> = judged.played.failed.iter().chain(expected).collect();
+            if failed.is_empty() {
+                println!(
+                    "{name}: {:.1} s, {} expectations, {} pictures, {}",
+                    f64::from(judged.played.frames) / f64::from(scenario.rate),
+                    scenario.expect.len(),
+                    judged.played.pictures,
+                    out.join(run::LOG).display()
+                );
+                return ExitCode::SUCCESS;
+            }
+            for why in failed {
                 eprintln!("{name}: {why}");
+            }
+            if let Some(around) = judged.around {
+                eprintln!("{name}: pictures around it: {}", around.display());
             }
             ExitCode::FAILURE
         }

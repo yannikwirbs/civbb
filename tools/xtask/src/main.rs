@@ -1,4 +1,4 @@
-//! Repo automation: `cargo xtask ci | pre-push | test | arch | codemap [--check] | shaders [--check] | pack`.
+//! Repo automation: `cargo xtask ci | pre-push | test | arch | codemap [--check] | shaders [--check] | pack | play`.
 //!
 //! - `ci`: the full local gate (fmt, clippy, tests, arch rules, fresh code map and shaders). Run before every commit.
 //! - `pre-push`: `ci` for the git hook, skipped for exactly the tree it last passed on (`passed.rs`, ADR 0206).
@@ -10,6 +10,7 @@
 //! - `shaders`: compiles `crates/*/shaders/*.slang` to committed SPIR-V with `slangc` (`$VULKAN_SDK/Bin` or PATH);
 //!   `--check` fails if a source changed since (ADR 0021), without needing the compiler.
 //! - `pack`: builds the programs in release and zips them for people without build tools (`pack.rs`, ADR 0181).
+//! - `play [name..]`: plays the client's scenarios, all or the named ones (`play.rs`, ADR 0316).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,6 +20,7 @@ use std::process::{Command, ExitCode};
 mod notices;
 mod pack;
 mod passed;
+mod play;
 
 /// Crates with no internal dependencies at all.
 const LEAF: &[&str] = &["civbb-format", "civbb-protocol", "civbb-wit"];
@@ -61,9 +63,10 @@ fn main() -> ExitCode {
         Some("shaders") => shaders(check),
         Some("schema") => schema(),
         Some("pack") => pack::pack(),
+        Some("play") => play::play(&args[1..]),
         Some("notices") => notices::image(args.get(1)),
         _ => Err(
-            "usage: cargo xtask <ci [--quick]|pre-push|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack|notices <out dir>>".into(),
+            "usage: cargo xtask <ci [--quick]|pre-push|test|arch|rules|codemap [--check]|shaders [--check]|schema|pack|play [name..]|notices <out dir>>".into(),
         ),
     };
     match result {

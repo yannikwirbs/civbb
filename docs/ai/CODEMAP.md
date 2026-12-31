@@ -152,7 +152,10 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/pickups.rs`: The world's pickups in the player's hands (ADRs 0303, 0306): which one each hand means, takes, uses, carries and lets
+- `src/play/expect.rs`: What a scenario expects (ADR 0316): reading `expect`, and judging a run's log and pictures by it.
+- `src/play/judge.rs`: A scenario played and judged (ADR 0316), with pictures around what failed.
 - `src/play/log.rs`: The log of a run (ADR 0312): JSON lines of values, written when they change, and of events.
+- `src/play/measure.rs`: Numbers out of pictures, for expectations (ADR 0316): how much of two differs, and how bright one is.
 - `src/play/pictures.rs`: The pictures of a run (ADR 0312): which are due, taking them and saving them into the run folder.
 - `src/play/query.rs`: Questions to a run's log (ADR 0312): a summary, the lines a filter keeps, or what changed in a span.
 - `src/play/run.rs`: Plays a scenario through the assembled viewer and fills the run folder (ADR 0312).
@@ -224,6 +227,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/cull.rs`: Frustum culling of mesh instances (ADR 0077): the bounds hold every skinned vertex in every parity state, and
 - `tests/decode.rs`: Decoding a stranger's package root takes no more memory than its limit, whatever the root holds, and real avatars stay far
 - `tests/drive.rs`: The viewer on a fixed clock, driven from outside (`view::drive`, ADR 0312). Skips without a graphics device.
+- `tests/expect.rs`: Expectations of scenarios (ADR 0316): reading them, and judging logs and pictures written here.
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/grabs.rs`: Hands grab and pose bones (ADR 0266): in VR and at a desktop, one's own and others', who is let, and who wins.
@@ -703,10 +707,11 @@ Repo automation: CI gate, architecture rules, code map.
 
 Internal deps: none
 
-- `src/main.rs`: Repo automation: `cargo xtask ci | pre-push | test | arch | codemap [--check] | shaders [--check] | pack`.
+- `src/main.rs`: Repo automation: `cargo xtask ci | pre-push | test | arch | codemap [--check] | shaders [--check] | pack | play`.
 - `src/notices.rs`: The third-party notices that go with the released programs (#234, ADR 0181): the licence texts of every crate built into
 - `src/pack.rs`: `cargo xtask pack`: the zip that people without build tools start CIVBB from (#257, ADR 0181): client, node, compiler,
 - `src/passed.rs`: Which tree the gate passed on, so that the pre-push hook doesn't run it again for exactly that one (ADR 0206).
+- `src/play.rs`: `cargo xtask play`: plays the scenarios of `crates/client/scenarios` (ADR 0316), several at once.
 
 ## Docs
 
@@ -1023,6 +1028,7 @@ Internal deps: none
 - `docs/adr/0313-scripts-that-share-nothing-name-no-module.md`: 0313: Scripts that share nothing name no module
 - `docs/adr/0314-other-cameras-and-the-object-mask.md`: 0314: Other cameras and the object mask of a driven run
 - `docs/adr/0315-reset-avatar-resets-the-size.md`: 0315: "Reset avatar" gives the avatar its own size back
+- `docs/adr/0316-expectations-of-scenarios.md`: 0316: What a scenario expects, bugs that are known, and `cargo xtask play`
 - `docs/adr/0318-an-exit-time-of-one-recurs.md`: 0318: An exit time of exactly 1 recurs, and states that pass through a still pose are short
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

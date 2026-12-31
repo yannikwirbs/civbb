@@ -607,11 +607,17 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Scenarios (#381, ADR 0312, `civbb_client::play`): `scenario` reads the TOML and checks all that needs no file, `log` writes
   the JSON lines (a value when it is beyond its tolerance, events always), `watch` fills the log from a `Runtime` after each
   frame (`island/seen.rs` gives the eyes and animator), `query` answers about a log.
+  `expect` (ADR 0316) is judged after the run on log and pictures (`expect`, `measure`): a `key` or `event` of a `who`,
+  or `picture`/`pictures`; `from`/`to`/`at` take seconds or the name a `{ mark = "x" }` step gave; `known = <issue>`
+  has to fail. A new event's name goes into `log::EVENTS`.
   `civbb-client play <scenario.toml> [--out <dir>] [--show]` plays one (`run`; `steps` sets each frame's input, `pictures`
   saves `<frame>-<name>.png`) into `target/play/<name>`; `play query <run folder> [filters]` asks its log.
-  Scenarios are in `crates/client/scenarios/` (`eyes.toml`). A run ends when the steps are done and every time in `pictures` has
+  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`), all played by `cargo xtask play [name]`. A run ends when the steps are done and every time in `pictures` has
   its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;
   closing the window fails the run with "closed". An earlier run's log and `<digits>-<name>.png` in the folder are deleted first.
+  Exit 0, 1 failed, 2 not readable, 3 a `corpus/local/` or `out/` file is missing. A failed expectation plays the run again
+  (`judge`), pictures around the times into `around/`. A scenario gets into the gate by a test of its own in
+  `tests/scenarios.rs` (generated avatars, at most 10 s).
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 

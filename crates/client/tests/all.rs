@@ -6,6 +6,7 @@ mod controller;
 mod crowd;
 mod cull;
 mod drive;
+mod expect;
 mod face;
 mod frame;
 mod grabs;

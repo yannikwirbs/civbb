@@ -7,6 +7,14 @@ rate = 30
 steps = [
     { wait = 13 },
     { walk = { before = 2, away = 1.5 } }, { turn = { towards = 2 } }, { wait = 2 },
-    { walk = { before = 2, away = 1.5, aside = 0.6 } }, { wait = 2 }, { picture = "left" },
-    { walk = { before = 2, away = 1.5, aside = -0.6 } }, { wait = 2 }, { picture = "right" },
+    { walk = { before = 2, away = 1.5, aside = 0.6 } }, { wait = 2 }, { picture = "left" }, { mark = "left" },
+    { walk = { before = 2, away = 1.5, aside = -0.6 } }, { wait = 2 }, { picture = "right" }, { mark = "right" },
+]
+expect = [
+    { name = "everybody blinks", who = "avatars", event = "blink" },
+    { name = "not all at once", who = "avatars", event = "blink", apart = 0.03 },
+    { who = "avatar 2", key = "looks_at", at = "left", is = "avatar 1" },
+    { who = "avatar 2", key = "look", part = 0, at = "left", least = 5 },
+    { who = "avatar 2", key = "looks_at", at = "right", is = "avatar 1" },
+    { who = "avatar 2", key = "look", part = 0, at = "right", most = -5 },
 ]

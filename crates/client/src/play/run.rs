@@ -222,7 +222,7 @@ fn is_picture(file: &str) -> bool {
 }
 
 /// Makes `out` and takes away an earlier run's log and pictures.
-fn clear(out: &Path) -> Result<(), String> {
+pub(super) fn clear(out: &Path) -> Result<(), String> {
     let at = |e: std::io::Error| format!("{}: {e}", out.display());
     std::fs::create_dir_all(out).map_err(at)?;
     for entry in std::fs::read_dir(out).map_err(at)? {

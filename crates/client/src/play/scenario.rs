@@ -8,6 +8,8 @@ use winit::keyboard::KeyCode;
 
 use crate::player::View;
 
+use super::expect::{Expect, RawExpect};
+
 /// The avatars that need no file.
 pub const GENERATED: [&str; 3] = ["lean", "bloated", "eyes"];
 /// The most avatars in the grid.
@@ -42,6 +44,8 @@ pub struct Scenario {
     pub pictures: Vec<f32>,
     /// What is done, one after the other.
     pub steps: Vec<Step>,
+    /// What has to hold of the run.
+    pub expect: Vec<Expect>,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +72,8 @@ struct File {
     pictures: Vec<f32>,
     #[serde(default)]
     steps: Vec<toml::Value>,
+    #[serde(default)]
+    expect: Vec<toml::Value>,
 }
 
 fn one() -> u32 {
@@ -110,6 +116,8 @@ impl From<ViewName> for View {
 pub enum Step {
     /// Lets these seconds pass.
     Wait(f32),
+    /// Gives this moment a name, for expectations.
+    Mark(String),
     /// Walks.
     Walk(Walk),
     /// Turns, and looks up or down.
@@ -237,6 +245,7 @@ pub enum Mouse {
 #[serde(rename_all = "snake_case")]
 enum Raw {
     Wait(f32),
+    Mark(String),
     Walk(RawWalk),
     Turn(RawTurn),
     Gesture(RawGesture),
@@ -303,7 +312,7 @@ struct RawMouse {
 }
 
 /// The one of `choices` that is given.
-fn one_of<T>(choices: impl IntoIterator<Item = Option<T>>, names: &str) -> Result<T, String> {
+pub(super) fn one_of<T>(choices: impl IntoIterator<Item = Option<T>>, names: &str) -> Result<T, String> {
     let mut given = choices.into_iter().flatten();
     match (given.next(), given.next()) {
         (Some(one), None) => Ok(one),
@@ -311,10 +320,19 @@ fn one_of<T>(choices: impl IntoIterator<Item = Option<T>>, names: &str) -> Resul
     }
 }
 
-fn finite(values: &[f32], name: &str) -> Result<(), String> {
+pub(super) fn finite(values: &[f32], name: &str) -> Result<(), String> {
     let all = values.iter().all(|v| v.is_finite());
     all.then_some(())
         .ok_or_else(|| format!("`{name}` is not a finite number"))
+}
+
+/// The names of pictures and marks.
+fn plain_name(name: &str, of: &str) -> Result<(), String> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    if name.is_empty() || name.len() > 64 || !name.chars().all(plain) {
+        return Err(format!("a {of}'s name is 1 to 64 letters, digits, `-` or `_`"));
+    }
+    Ok(())
 }
 
 fn positive(value: f32, name: &str) -> Result<(), String> {
@@ -355,6 +373,10 @@ impl Raw {
                     return Err("`wait` is negative".into());
                 }
                 Step::Wait(seconds)
+            }
+            Raw::Mark(name) => {
+                plain_name(&name, "mark")?;
+                Step::Mark(name)
             }
             Raw::Walk(w) => Step::Walk(w.checked(avatar)?),
             Raw::Turn(t) => {
@@ -397,10 +419,7 @@ impl Raw {
             }
             Raw::View(v) => Step::View(v.into()),
             Raw::Picture(name) => {
-                let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-                if name.is_empty() || name.len() > 64 || !name.chars().all(plain) {
-                    return Err("a picture's name is 1 to 64 letters, digits, `-` or `_`".into());
-                }
+                plain_name(&name, "picture")?;
                 Step::Picture(name)
             }
             Raw::Key(k) => {
@@ -523,8 +542,27 @@ impl Scenario {
             let raw = Raw::deserialize(value).map_err(|e| e.to_string());
             (raw.and_then(|r| r.checked(count))).map_err(|e| format!("step {}: {}", k + 1, e.trim_end()))
         });
+        let steps = steps.collect::<Result<Vec<_>, _>>()?;
+        let mut marks = Vec::new();
+        for (k, step) in steps.iter().enumerate() {
+            if let Step::Mark(name) = step {
+                if marks.contains(&name.as_str()) {
+                    return Err(format!("step {}: a mark is already called `{name}`", k + 1));
+                }
+                marks.push(name.as_str());
+            }
+        }
+        if file.expect.len() > STEPS {
+            return Err(format!("`expect` has more than {STEPS}"));
+        }
+        let expect = file.expect.into_iter().enumerate().map(|(k, value)| {
+            let raw = RawExpect::deserialize(value).map_err(|e| e.to_string());
+            (raw.and_then(|r| r.checked(count, &marks))).map_err(|e| format!("expect {}: {}", k + 1, e.trim_end()))
+        });
+        let expect = expect.collect::<Result<_, _>>()?;
         Ok(Scenario {
-            steps: steps.collect::<Result<_, _>>()?,
+            steps,
+            expect,
             avatars: file.avatars,
             key: file.key,
             copies: file.copies,
@@ -549,6 +587,7 @@ impl fmt::Display for Step {
         };
         match self {
             Step::Wait(s) => write!(f, "wait {s}"),
+            Step::Mark(name) => write!(f, "mark {name}"),
             Step::Walk(w) => {
                 match w.goal {
                     Goal::To([x, z]) => write!(f, "walk to [{x}, {z}]")?,

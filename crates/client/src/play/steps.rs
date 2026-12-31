@@ -165,6 +165,10 @@ fn start<W: Write>(step: &Step, rate: u32, stage: &mut Stage, log: &mut Log<W>) 
     };
     Ok(match *step {
         Step::Wait(seconds) => Running::Frames(frames(seconds)),
+        Step::Mark(ref name) => {
+            log.event("client", "mark", &[("name", name.as_str().into())]);
+            Running::Frames(0)
+        }
         Step::Walk(walk) => start_walk(walk, frames, stage)?,
         Step::Turn(turn) => Running::Turn(start_turn(turn, stage)?),
         Step::Gesture { left, right } => {

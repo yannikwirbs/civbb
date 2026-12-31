@@ -1,0 +1,14 @@
+# Crouching: one avatar stands, stands on, then crouches and walks to its side. `posture` says that it crouches;
+# `lean` has no animator and keeps its pose, so the pictures see it move, not bend.
+avatars = ["lean"]
+size = [320, 180]
+rate = 30
+steps = [
+    { picture = "standing" }, { wait = 0.5 }, { picture = "still" },
+    "crouch", { walk = { by = [1, 0], for = 0.5 } }, { wait = 1 }, { picture = "crouched" }, { mark = "end" },
+]
+expect = [
+    { who = "player", key = "posture", at = "end", is = "crouching" },
+    { pictures = ["standing", "still"], stays = 0.035 },
+    { pictures = ["standing", "crouched"], changes = 0.035 },
+]
