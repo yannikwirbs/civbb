@@ -634,7 +634,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   colour and brightness (`curve`); the names are checked in frame 0. `videos` (at most 4) are `<name>.mp4`: every frame goes
   to `ffmpeg` as it is made (`video`; 0.3 GB of it at 2560 x 1440, the client 20 MB more); without it, or when it fails, a
   message and no video, same log and exit code; a change of the picture's size ends it. Each film has one `film`
-  event with its `file`; nothing measured on a picture is in the log. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
+  event when it has ended, with its `file` if that was written, else `unwritten`; a run fails at once where a film's file is
+  still there after clearing (the user's); nothing measured on a picture is in the log. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
   Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`), all played by `cargo xtask play [name]`. Their generated
   avatars have the built-in animations (they crouch and lie down to the eye), but not in a `desk` replay. A run ends when the steps are done and every time in `pictures` has
   its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;

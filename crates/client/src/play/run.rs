@@ -54,6 +54,14 @@ pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, u
     });
     let headset = headset.transpose()?;
     clear(out)?;
+    // What is still there under a film's name is the user's: it is neither written over nor, later, deleted.
+    let mut films = scenario.films.iter().map(|f| out.join(f.file()));
+    if let Some(there) = films.find(|p| p.symlink_metadata().is_ok()) {
+        return Err(format!(
+            "{} is there and no earlier run's log names it",
+            there.display()
+        ));
+    }
     let path = out.join(LOG);
     let at = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut log = Log::new(BufWriter::new(File::create(&path).map_err(at)?));
@@ -98,7 +106,7 @@ pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, u
         Err(e) => run.fails("client", e.to_string()),
     }
     // Whatever ended the run, what is still open holds what there was.
-    for why in run.pictures.finish() {
+    for why in run.pictures.finish(&mut run.log) {
         run.fails("client", why);
     }
     run.log.finish().map_err(at)?;

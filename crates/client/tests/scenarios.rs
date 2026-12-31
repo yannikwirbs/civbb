@@ -790,3 +790,51 @@ fn films_do_not_change_the_run() {
         assert_eq!(frames_of(&out, "walk.mp4", 160 * 120), Some(run.frames as usize));
     }
 }
+
+#[test]
+fn a_users_file_under_a_films_name_stays() {
+    if !device() {
+        return;
+    }
+    let text = "avatars = [\"lean\"]\nsize = [64, 64]\nrate = 30\nsteps = [{ wait = 0.1 }]\n\
+                videos = [{ name = \"walk\" }]\ncurves = [{ name = \"data\", who = \"avatar 1\" }]\n";
+    let base = folder("owned");
+    std::fs::create_dir_all(&base).expect("a directory");
+    let scenario = base.join("films.toml");
+    std::fs::write(&scenario, text).expect("written");
+    // A `PATH` without `ffmpeg` needs a process of its own.
+    let play = |out: &Path, ffmpeg: bool| {
+        let mut client = std::process::Command::new(env!("CARGO_BIN_EXE_civbb-client"));
+        client.arg("play").arg(&scenario).arg("--out").arg(out);
+        if !ffmpeg {
+            client.env("PATH", &base);
+        }
+        let run = client.output().expect("the client");
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    let theirs = |out: &Path, file: &str| std::fs::write(out.join(file), "theirs").expect("written");
+    let kept = |out: &Path, file: &str| std::fs::read(out.join(file)).is_ok_and(|b| b == b"theirs");
+    for ffmpeg in [true, false] {
+        let out = base.join(format!("there-{ffmpeg}"));
+        std::fs::create_dir_all(&out).expect("a directory");
+        for file in ["walk.mp4", "data.csv"] {
+            theirs(&out, file);
+        }
+        for _ in 0..2 {
+            let (passed, said) = play(&out, ffmpeg);
+            assert!(!passed && said.contains("walk.mp4 is there"), "{said}");
+            assert!(kept(&out, "walk.mp4") && kept(&out, "data.csv"), "{ffmpeg}");
+        }
+    }
+    // A run that wrote no video names none: one put there later is the user's.
+    let out = base.join("later");
+    let (passed, said) = play(&out, false);
+    assert!(passed, "{said}");
+    theirs(&out, "walk.mp4");
+    for _ in 0..2 {
+        let (passed, said) = play(&out, false);
+        assert!(!passed && said.contains("walk.mp4 is there"), "{said}");
+        assert!(kept(&out, "walk.mp4"));
+    }
+    std::fs::remove_dir_all(base).expect("removed");
+}

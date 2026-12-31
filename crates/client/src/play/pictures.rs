@@ -8,11 +8,16 @@ use image::RgbaImage;
 
 use super::cameras::Camera;
 use super::diff::{self, Seen, Waiting};
-use super::films::Rolling;
+use super::films::{Ended, Rolling};
 use super::log::Log;
 use super::scenario::{Scenario, TIMED};
 use crate::frame::Runtime;
 use crate::view::{Shot, Stage};
+
+/// Writes into the log that a film has ended.
+fn filmed_event<W: Write>(log: &mut Log<W>, (key, file): &Ended) {
+    log.event("client", "film", &[(key, file.as_str().into())]);
+}
 
 /// The pictures of a run.
 pub(super) struct Pictures {
@@ -71,9 +76,15 @@ impl Pictures {
     }
 
     /// Closes the films that are still open, with what they have; returns why one couldn't be saved.
-    pub fn finish(&mut self) -> Vec<String> {
-        let folder = &self.folder;
-        self.films.iter_mut().filter_map(|f| f.close(folder).err()).collect()
+    pub fn finish<W: Write>(&mut self, log: &mut Log<W>) -> Vec<String> {
+        let mut failed = Vec::new();
+        for film in &mut self.films {
+            match film.close(&self.folder) {
+                Ok(ended) => ended.iter().for_each(|e| filmed_event(log, e)),
+                Err(why) => failed.push(why),
+            }
+        }
+        failed
     }
 
     /// Pictures saved so far.
@@ -176,8 +187,8 @@ impl Pictures {
             }
         }
         for (k, view) in filmed.into_iter().zip(shown) {
-            if let Some(file) = self.films[k].take(frame, &taken[view], stage.runtime(), &self.folder)? {
-                log.event("client", "film", &[("file", file.into())]);
+            if let Some(ended) = self.films[k].take(frame, &taken[view], stage.runtime(), &self.folder)? {
+                filmed_event(log, &ended);
             }
         }
         for (k, seen) in wanted.into_iter().zip(seen) {

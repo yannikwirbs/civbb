@@ -85,6 +85,7 @@ Read before working in `civbb-client` or `civbb-xr`.
 - `watching` in `tests/pickups.rs` reads properties 23 and 24 of every object it hears of: an event on a node that is no pickup stops the whole module, and the test only sees an event that was never logged. Use a module that logs the event's number alone there, and look at `Scripts::trouble()` when an event is missing (#349).
 - Tests name the test world's nodes by their fixed numbers (turntable 3, button 4, cap 5, remote 6, stand 7), never by `nodes.len() - n`: new nodes go at the end, and a branch beside it breaks without a merge conflict (#349, #381).
 - A tool that clears its output folder deletes only names it writes itself, never by `*.png`: `--out` may point at somebody's pictures (#381).
+- So `play` deletes `diffs.jsonl`, the log, and the plain file names that `client` events of that log have as `file`. An event says `file` only once the file is written (else another key, here `unwritten`), and a run fails where a film's file is still there: `ffmpeg -y` and `File::create` write over the user's (#381).
 - An island that `sync` spawns gets its flags in the next frame: a test that waits for it steps once more before it looks (#352).
 - The settings' writer takes null as "no change": a setting that can be taken back needs a written value for none (`eye_height: 0`, #380).
 - Platform parameters are in play's log by their document names (`param platform/gesture_left`, not `GestureLeft`): take `Platform::name()` in tests, the full key in scenarios (#381).

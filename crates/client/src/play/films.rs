@@ -84,6 +84,21 @@ pub struct Film {
     kind: Kind,
 }
 
+impl Film {
+    /// Its file in the run folder.
+    pub(super) fn file(&self) -> String {
+        match self.kind {
+            Kind::Sheet { .. } => format!("sheet-{}.png", self.name),
+            Kind::Video => format!("{}.mp4", self.name),
+            Kind::Curve { .. } => format!("{}.csv", self.name),
+        }
+    }
+}
+
+/// What the log says of a film that has ended: its file as `file`, which the next run deletes (ADR 0317), only where
+/// it was written, else as `unwritten`.
+pub(super) type Ended = (&'static str, String);
+
 /// What every kind has.
 struct Common {
     name: String,
@@ -227,8 +242,9 @@ fn following(clock: &Clock, from: f64, every: f64, k: f64, frame: u32) -> f64 {
 /// What a film that has begun holds.
 enum Open {
     Sheet(Sheet),
-    /// `None` where `ffmpeg` can't be started.
-    Video(Option<Video>),
+    /// `None` where `ffmpeg` can't be started. The size is its first picture's: with one or without, a change of it
+    /// ends the film, so that the log is the same.
+    Video(Option<Video>, [u32; 2]),
     Curve(Curve),
 }
 
@@ -289,8 +305,9 @@ impl Rolling {
     }
 
     /// Whether the run has to go on after `frame` for it: to its end where it has one, else until it has begun.
+    /// Whether it takes frames has no say: a run in a window is as long as one without.
     pub fn pending(&self, frame: u32) -> bool {
-        !self.done && (self.last.is_some() || frame < self.first)
+        frame < self.last.unwrap_or(self.first)
     }
 
     /// Whether it needs to know what each pixel shows.
@@ -336,17 +353,16 @@ impl Rolling {
         Some(count)
     }
 
-    /// Takes `taken`, the picture of `frame`, the runtime's last; returns the film's file where this is its first.
-    /// Closes it after its last.
+    /// Takes `taken`, the picture of `frame`, the runtime's last. Closes it after its last, and then returns what the
+    /// log says of it.
     pub fn take(
         &mut self,
         frame: u32,
         taken: &Taken,
         runtime: &Runtime,
         folder: &Path,
-    ) -> Result<Option<String>, String> {
-        let begun = self.open.is_none();
-        if begun {
+    ) -> Result<Option<Ended>, String> {
+        if self.open.is_none() {
             self.open = Some(self.begin(folder, &taken.picture)?);
         }
         let what = self.what();
@@ -363,10 +379,12 @@ impl Rolling {
                 let next = self.clock.frame(from + self.k * f64::from(every));
                 ended |= self.last.is_some_and(|last| next > last);
             }
-            (Some(Open::Video(Some(video))), Kind::Video) => {
-                if !video.frame(&taken.picture) {
+            (Some(Open::Video(video, size)), Kind::Video) => {
+                if taken.picture.dimensions() != (size[0], size[1]) {
                     eprintln!("civbb-client: {what}: the size changes, so it ends here");
                     ended = true;
+                } else if let Some(video) = video {
+                    video.frame(&taken.picture);
                 }
             }
             (Some(Open::Curve(curve)), Kind::Curve { who, mesh, material }) => {
@@ -384,11 +402,7 @@ impl Rolling {
             }
             _ => {}
         }
-        let file = begun.then(|| self.file());
-        if ended {
-            self.close(folder)?;
-        }
-        Ok(file)
+        if ended { self.close(folder) } else { Ok(None) }
     }
 
     /// What its first frame opens.
@@ -399,43 +413,63 @@ impl Rolling {
                 Open::Sheet(Sheet::new(self.count(every), places))
             }
             Kind::Video => {
-                let path = folder.join(self.file());
-                let video = Video::start("ffmpeg", &path, picture.dimensions().into(), self.clock.rate());
+                let path = folder.join(self.film.file());
+                let size = picture.dimensions().into();
+                let video = Video::start("ffmpeg", &path, size, self.clock.rate());
                 // Without one the run goes on, and as with one.
                 let none = |why| eprintln!("civbb-client: {}: {why}, so there is none", self.what());
-                Open::Video(video.map_err(none).ok())
+                Open::Video(video.map_err(none).ok(), size)
             }
             Kind::Curve { .. } => {
-                let path = folder.join(self.file());
+                let path = folder.join(self.film.file());
                 Open::Curve(Curve::create(&path).map_err(|e| format!("{}: {e}", path.display()))?)
             }
         })
     }
 
-    fn file(&self) -> String {
-        match self.film.kind {
-            Kind::Sheet { .. } => format!("sheet-{}.png", self.film.name),
-            Kind::Video => format!("{}.mp4", self.film.name),
-            Kind::Curve { .. } => format!("{}.csv", self.film.name),
-        }
-    }
-
-    /// Writes out what there is and lets it go.
-    pub fn close(&mut self, folder: &Path) -> Result<(), String> {
-        let Some(open) = self.open.take() else { return Ok(()) };
-        self.done = true;
-        let path = folder.join(self.file());
-        let saved = match open {
-            Open::Sheet(sheet) => sheet.picture().save(&path).map_err(|e| e.to_string()),
-            Open::Video(video) => {
-                // A video that failed is no failure of the run.
-                if let Some(Err(why)) = video.map(Video::finish) {
-                    eprintln!("civbb-client: {}: {why}, so there is none", self.what());
-                }
-                Ok(())
-            }
-            Open::Curve(curve) => curve.finish().map_err(|e| e.to_string()),
+    /// Writes out what there is, lets it go and returns what the log says of it; `None` where it wasn't open.
+    pub fn close(&mut self, folder: &Path) -> Result<Option<Ended>, String> {
+        let Some(open) = self.open.take() else {
+            return Ok(None);
         };
-        saved.map_err(|e| format!("{}: {e}", path.display()))
+        self.done = true;
+        let file = self.film.file();
+        let path = folder.join(&file);
+        let written = match open {
+            Open::Sheet(sheet) => sheet.picture().save(&path).map(|()| true).map_err(|e| e.to_string()),
+            // A video that failed is no failure of the run.
+            Open::Video(video, _) => Ok(video.is_some_and(|v| {
+                let ended = v.finish();
+                let none = |why: &String| eprintln!("civbb-client: {}: {why}, so there is none", self.what());
+                ended.inspect_err(none).is_ok()
+            })),
+            Open::Curve(curve) => curve.finish().map(|()| true).map_err(|e| e.to_string()),
+        };
+        let written = written.map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Some((if written { "file" } else { "unwritten" }, file)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_film_keeps_the_run_going_without_taking_frames() {
+        let film = |to| Film {
+            name: "x".into(),
+            camera: None,
+            from: 1.0,
+            to,
+            kind: Kind::Video,
+        };
+        // As in a window, which has no pictures.
+        for (to, end) in [(Some(2.0), 60), (None, 30)] {
+            let mut rolling = Rolling::new(&film(to), Clock::Rate(30));
+            rolling.drop_out();
+            assert!(!rolling.wants(30));
+            assert!(rolling.pending(1) && rolling.pending(end - 1), "{to:?}");
+            assert!(!rolling.pending(end), "{to:?}");
+        }
     }
 }
