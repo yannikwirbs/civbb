@@ -16,7 +16,7 @@ use civbb_format::package::{ContentKind, Platform};
 use civbb_format::{BlobId, Caps, Document, validate};
 use civbb_pipeline::atlas::GUTTER;
 use civbb_pipeline::gltf_import::{Limits, dir_resolver, import};
-use civbb_pipeline::texture::{ENCODING_DEPENDENCIES, LADDER, decode, encode_ktx2, max_side};
+use civbb_pipeline::texture::{Codec, ENCODING_DEPENDENCIES, LADDER, decode, encode_ktx2, encode_ktx2_on, max_side};
 use civbb_pipeline::{Imported, atlas, compress, compress_cached, package, prune};
 use image::RgbaImage;
 
@@ -653,4 +653,72 @@ fn atlas_leaves_scrolling_and_gradient_textures_alone() {
         panic!("a toon");
     };
     kept(t.emission.and_then(|e| e.gradient).unwrap());
+}
+
+/// Large textures are encoded on all threads (ADR 0328): the bytes are those of one thread.
+#[test]
+fn threads_do_not_change_a_texture() {
+    let mut a = pattern(512, 512, 3);
+    let mut b = smooth(500, 300);
+    for image in [&mut a, &mut b] {
+        for (x, y, p) in image.enumerate_pixels_mut() {
+            p[3] = ((x + 2 * y) % 256) as u8 ^ (p[0] & 7);
+        }
+    }
+    for (image, srgb) in [(&a, true), (&a, false), (&b, true), (&b, false)] {
+        for codec in LADDER {
+            let one = encode_ktx2(image, srgb, codec).unwrap();
+            for _ in 0..3 {
+                let all = encode_ktx2_on(image, srgb, codec, true).unwrap();
+                assert!(
+                    all == one,
+                    "{codec:?} {:?} srgb {srgb}: threads changed the bytes",
+                    image.dimensions()
+                );
+            }
+        }
+    }
+}
+
+/// The most private memory this process has had.
+#[cfg(windows)]
+fn peak_private_bytes() -> usize {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Counters {
+        cb: u32,
+        page_faults: u32,
+        peak_working_set: usize,
+        working_set: usize,
+        quotas: [usize; 4],
+        pagefile: usize,
+        peak_pagefile: usize,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32GetProcessMemoryInfo(process: isize, counters: *mut Counters, size: u32) -> i32;
+    }
+    let mut c = Counters::default();
+    let size = u32::try_from(size_of::<Counters>()).unwrap();
+    // SAFETY: `c` is a `PROCESS_MEMORY_COUNTERS` of the size passed, and the pseudo handle is always valid.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut c, size) };
+    assert!(ok != 0);
+    c.peak_pagefile
+}
+
+/// The budget lets 4096 x 4096 texels be encoded at once, so the bytes per texel are what `civbb build` peaks at
+/// (ADR 0328): noise, the worst case, takes about 520. The peak is the whole process's: nextest runs every test in
+/// its own.
+#[cfg(windows)]
+#[test]
+fn an_encode_takes_no_more_than_its_weight() {
+    let image = pattern(1024, 1024, 5);
+    // The encoder's fixed tables come with its first encode.
+    encode_ktx2_on(&pattern(16, 16, 1), true, Codec::Xuastc(75), true).unwrap();
+    let before = peak_private_bytes();
+    encode_ktx2_on(&image, true, Codec::Xuastc(75), true).unwrap();
+    let per_texel = (peak_private_bytes() - before) / (1024 * 1024);
+    println!("{per_texel} bytes per texel");
+    assert!(per_texel < 600, "{per_texel} bytes per texel");
 }

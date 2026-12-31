@@ -9,7 +9,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use basisu_c_sys::BasisTextureFormat;
-use basisu_c_sys::common::{BU_COMP_FLAGS_KTX2_OUTPUT, BU_COMP_FLAGS_KTX2_UASTC_ZSTD, BU_COMP_FLAGS_SRGB};
+use basisu_c_sys::common::{
+    BU_COMP_FLAGS_KTX2_OUTPUT, BU_COMP_FLAGS_KTX2_UASTC_ZSTD, BU_COMP_FLAGS_SRGB, BU_COMP_FLAGS_THREADED,
+};
 use basisu_c_sys::extra::{
     BasisuEncoder, BasisuEncoderParams, SourceImage, SourceImageFormat, basisu_encoder_init, types,
 };
@@ -20,6 +22,7 @@ use image::RgbaImage;
 use image::imageops::FilterType;
 
 use crate::Imported;
+use crate::budget::Budget;
 
 /// Largest side a source image may have when decoded.
 const MAX_DECODED_SIDE: u32 = 16384;
@@ -80,18 +83,27 @@ pub enum Codec {
 /// is kept, else the smallest of them (ADR 0035).
 pub const LADDER: [Codec; 3] = [Codec::Uastc, Codec::Xuastc(90), Codec::Xuastc(75)];
 
-/// Encoder threads at most: one 4096-texel encode needs about 3 GB.
+/// Textures encoded at once, at most.
 const MAX_WORKERS: usize = 4;
 
+/// Texels of the textures being encoded at once, at most: an XUASTC encode takes about 300 bytes per texel on avatar
+/// textures and 520 on noise, so this is about 6 GB, 9 GB at worst (ADR 0328).
+const MAX_TEXELS: u64 = 4096 * 4096;
+
 /// Encodes RGBA8 texels as KTX2 with `codec`, with the mips the renderer makes for RGBA8 textures
-/// ([`civbb_core::mips::mips`]). Single-threaded, so the same input gives the same bytes.
+/// ([`civbb_core::mips::mips`]). Single-threaded.
 pub fn encode_ktx2(image: &RgbaImage, srgb: bool, codec: Codec) -> Result<Vec<u8>, String> {
+    encode_ktx2_on(image, srgb, codec, false)
+}
+
+/// [`encode_ktx2`], on all of the PC's threads when `all_threads`. The bytes are the same: without RDO the
+/// encoder's threads work on separate blocks.
+pub fn encode_ktx2_on(image: &RgbaImage, srgb: bool, codec: Codec, all_threads: bool) -> Result<Vec<u8>, String> {
     basisu_encoder_init();
     let mut encoder = BasisuEncoder::new();
     let (width, height) = image.dimensions();
-    let mut levels = vec![image.as_raw().clone()];
-    levels.extend(civbb_core::mips::mips(image.as_raw(), width, height, srgb));
-    for (i, data) in levels.iter().enumerate() {
+    let mips = civbb_core::mips::mips(image.as_raw(), width, height, srgb);
+    for (i, data) in std::iter::once(image.as_raw()).chain(&mips).enumerate() {
         let size = types::Extent3d {
             width: (width >> i).max(1),
             height: (height >> i).max(1),
@@ -102,9 +114,14 @@ pub fn encode_ktx2(image: &RgbaImage, srgb: bool, codec: Codec) -> Result<Vec<u8
             .set_image_slice(i as u32, SourceImage { data, format, size })
             .map_err(|e| e.to_string())?;
     }
+    // The encoder has its own copy of every slice.
+    drop(mips);
     let mut flags = BU_COMP_FLAGS_KTX2_OUTPUT;
     if srgb {
         flags |= BU_COMP_FLAGS_SRGB;
+    }
+    if all_threads {
+        flags |= BU_COMP_FLAGS_THREADED;
     }
     let (format, quality, effort) = match codec {
         Codec::Uastc => {
@@ -126,10 +143,10 @@ pub fn encode_ktx2(image: &RgbaImage, srgb: bool, codec: Codec) -> Result<Vec<u8
 
 /// Encodes `image` with each [`LADDER`] codec in turn until one is no larger than `budget` bytes; returns it, or the
 /// smallest when none fits, and the codec.
-fn encode_within(image: &RgbaImage, srgb: bool, budget: usize) -> Result<(Vec<u8>, Codec), String> {
+fn encode_within(image: &RgbaImage, srgb: bool, budget: usize, all_threads: bool) -> Result<(Vec<u8>, Codec), String> {
     let mut best: Option<(Vec<u8>, Codec)> = None;
     for codec in LADDER {
-        let ktx2 = encode_ktx2(image, srgb, codec)?;
+        let ktx2 = encode_ktx2_on(image, srgb, codec, all_threads)?;
         if ktx2.len() <= budget {
             return Ok((ktx2, codec));
         }
@@ -138,6 +155,24 @@ fn encode_within(image: &RgbaImage, srgb: bool, budget: usize) -> Result<(Vec<u8
         }
     }
     Ok(best.expect("the ladder is not empty"))
+}
+
+/// The texels `source` is encoded at, from its header alone: what it takes of [`MAX_TEXELS`]. 0 if the header
+/// can't be read ([`decode`] says why).
+fn encoded_texels(source: &[u8], format: ImageFormat, cap: u32) -> u64 {
+    let format = match format {
+        ImageFormat::Png => image::ImageFormat::Png,
+        ImageFormat::Jpeg => image::ImageFormat::Jpeg,
+        ImageFormat::Ktx2 => return 0,
+    };
+    let reader = image::ImageReader::with_format(Cursor::new(source), format);
+    let Ok((mut w, mut h)) = reader.into_dimensions() else {
+        return 0;
+    };
+    while w.max(h) > cap {
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    u64::from(w) * u64::from(h)
 }
 
 /// The dependencies whose versions decide encoded bytes besides this file and the mip function, as in
@@ -190,7 +225,8 @@ fn write_cached(path: &Path, ktx2: &[u8], codec: Codec, capped: bool) -> Result<
 
 /// Encodes every PNG and JPEG texture of a validated import to KTX2, halving those larger than the platform's cap,
 /// each with the best [`LADDER`] codec no larger than its source blob, and drops the source blobs. Textures are
-/// encoded in parallel, one per thread at a time, on at most four threads.
+/// encoded largest first, at most four at once with [`MAX_TEXELS`] texels among them; one with more than half of
+/// that runs on all threads (ADR 0328).
 pub fn compress(imported: &mut Imported, platform: Platform) -> Result<Compressed, String> {
     compress_cached(imported, platform, None)
 }
@@ -207,9 +243,17 @@ pub fn compress_cached(
     }
     let a = &mut imported.avatar;
     let cap = max_side(platform, a.kind());
-    let todo: Vec<usize> = (0..a.textures.len())
+    // The textures to encode as (texels, index), largest first.
+    let mut todo: Vec<(u64, usize)> = (0..a.textures.len())
         .filter(|&i| a.textures[i].format != ImageFormat::Ktx2)
+        .map(|i| {
+            let t = &a.textures[i];
+            let source = imported.blobs.get(&t.blob);
+            (source.map_or(0, |b| encoded_texels(b, t.format, cap)), i)
+        })
         .collect();
+    todo.sort_by_key(|&(texels, i)| (std::cmp::Reverse(texels), i));
+    let budget = Budget::new(MAX_TEXELS);
     let next = AtomicUsize::new(0);
     // Per texture: its KTX2 bytes, the codec, whether it was capped and whether it came from the cache.
     type Done = BTreeMap<usize, Result<(Vec<u8>, Codec, bool, bool), String>>;
@@ -222,7 +266,7 @@ pub fn compress_cached(
     std::thread::scope(|s| {
         for _ in 0..workers {
             s.spawn(|| {
-                while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                while let Some(&(texels, i)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let t = &textures[i];
                     let result = (|| {
                         let bytes = blobs.get(&t.blob).ok_or("blob missing")?;
@@ -231,13 +275,15 @@ pub fn compress_cached(
                         if let Some((ktx2, codec, capped)) = entry.as_deref().and_then(read_cached) {
                             return Ok((ktx2, codec, capped, true));
                         }
+                        // Held from before the decode until the KTX2 is there.
+                        let _taken = budget.take(texels);
                         let mut image = decode(bytes, t.format)?;
                         let capped = image.width().max(image.height()) > cap;
                         while image.width().max(image.height()) > cap {
                             let (w, h) = ((image.width() / 2).max(1), (image.height() / 2).max(1));
                             image = image::imageops::resize(&image, w, h, FilterType::Triangle);
                         }
-                        let (ktx2, codec) = encode_within(&image, srgb, bytes.len())?;
+                        let (ktx2, codec) = encode_within(&image, srgb, bytes.len(), texels > MAX_TEXELS / 2)?;
                         if let Some(entry) = &entry {
                             write_cached(entry, &ktx2, codec, capped)?;
                         }

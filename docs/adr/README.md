@@ -206,3 +206,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0326 adds to 0209: the hidden process that keeps the PC awake also opts builds and tests out of Windows' power throttling and runs them below normal priority, behind the owner's programs.
 - 0327 supersedes the update time in 0278 point 5: a script's 20 ms hold on average, with 1 s of slack that quick updates give back; only then is a module stopped.
 - 0325 supersedes "Width" in 0034 and point 7 of 0174: outlines are as wide as the avatar is large, and the mirror is drawn at the view's full resolution.
+- 0328 adds to 0029 and 0035: encodes share a budget of 4096 x 4096 texels, a large texture has all threads; same bytes.

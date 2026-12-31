@@ -5,12 +5,14 @@ Read before working on atlasing, mips, KTX2 or the Basis Universal encoder. Add 
 - `basisu_c_sys` (Basis Universal encoder) runs bindgen at build time: it found Visual Studio's libclang without
   `LIBCLANG_PATH`. Its `default-features = false` build fails (transcoder code compiled out but still referenced):
   keep the defaults and add `encoder`. Its own threading (`BU_COMP_FLAGS_THREADED`) makes UASTC RDO output differ
-  between runs; encode single-threaded and parallelise across textures.
+  between runs; without RDO (quality 100 UASTC, every XUASTC) the bytes are those of one thread and an encode is
+  about 3x faster on 16 threads (ADR 0328, a test holds it).
 - Unity-exported UVs often sit a whole tile off 0..1 (AliciaSolid's V runs 1 to 2); with a repeating sampler
   that is equal to 0..1, so check "each triangle in one unit tile", not "inside 0..1".
-- Basis Universal encodes need about 3 GB per 4096-texel texture (UASTC and XUASTC). One encode per core (16) committed
-  51 GB and swapped the reference PC: cap encoder threads at 4 (`texture::MAX_WORKERS`), in throwaway studies too,
-  and check a long run's memory (`Get-Process ... PagedMemorySize64`) in its first minutes.
+- An XUASTC encode takes 280 to 365 bytes per texel on avatar textures and 520 on noise (~6 to 9 GB at 4096);
+  UASTC far less. One encode per core (16) committed 51 GB and swapped the reference PC, four at 4096 took 17 GB:
+  bound the texels in flight, not only the threads (`texture::MAX_TEXELS`), in throwaway studies too, and check a
+  long run's memory (`Get-Process ... PagedMemorySize64`) in its first minutes. `source_memory` can't see it (C++).
 - `basisu_c_sys` details: in 2D mode `set_image_slice(i)` for i > 0 supplies mip i (then leave out the GEN_MIPS
   flags); unified UASTC quality below 100 turns RDO on, and a low-level RDO lambda needs `quality_level = -1`.
   ETC1S's quality setting barely changes its error (its ceiling, not a knob). `basisu` 0.1 multiplies the KTX2

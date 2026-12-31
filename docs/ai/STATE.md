@@ -343,8 +343,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   - `compress` (ADRs 0029, 0035): every texture to KTX2 with `basisu_c_sys` (C++ Basis Universal, bindgen needs
     libclang): the first of UASTC, XUASTC 90, XUASTC 75 no larger than the source blob, else the smallest (JPEG
     sources grow). Mips from `civbb_core::mips` (the renderer uses the same for RGBA8), single-threaded per texture
-    (reproducible), at most 4 encoder threads (~3 GB per 4096-texel encode), sides capped at 4096 desktop / 2048
-    Quest. Booth avatars 0.80 to 1.00x their source texture bytes; HAOLAN builds in ~90 s.
+    (reproducible). Encodes in flight share 4096 x 4096 texels (ADR 0328, `budget.rs`), largest first, at most 4;
+    one over half of that runs on all threads (same bytes). Peak about one 4096 encode: ~6 GB on avatar textures
+    (extrapolated, not yet measured), 9 GB on noise. Sides capped at 4096 desktop / 2048 Quest. Booth avatars 0.80 to 1.00x their source texture bytes; HAOLAN builds in ~90 s.
   - Build log (#128): `import seconds` (stderr) and `stage seconds` per stage. `compress` is nearly all of a build
     (Yumeka 271.25 of 272 s; every other stage under 0.1 s). `--texture-cache <dir>` (ADR 0097,
     `compress_cached`) keys each encoded texture by source hash, format, colour space, cap, the source text of

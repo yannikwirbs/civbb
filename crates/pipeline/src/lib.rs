@@ -3,6 +3,7 @@
 mod accessor;
 pub mod atlas;
 pub mod audio;
+mod budget;
 pub mod collapse;
 pub mod gltf_import;
 pub mod item;

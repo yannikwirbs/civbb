@@ -503,6 +503,7 @@ Internal deps: civbb-anim, civbb-core, civbb-format, civbb-hub-client
 - `src/accessor.rs`: Bounded glTF accessor reading: every offset, stride, count and sparse index is checked before use.
 - `src/atlas.rs`: Compiler stage 4 texture atlasing: textures of one material model share an atlas, so materials that differ only
 - `src/audio.rs`: Compiler stage for audio: every clip decoded from WAV, resampled to 48 kHz and encoded as Opus (design doc §13,
+- `src/budget.rs`: A budget that threads take shares of and give back, waiting while it is spent (ADR 0328).
 - `src/collapse.rs`: Compiler stage 5 toggle collapsing: layers that only switch between two constant clips on one bool collapse
 - `src/gltf_import/animation.rs`: glTF animations to clips: translation, rotation, scale and morph weight channels as Hermite keys, within the caps.
 - `src/gltf_import/audio.rs`: Audio sources and clips of a source document: `CIVBB_audio` and Unity dialect 1's `X_audio`, which share one shape
@@ -1059,6 +1060,7 @@ Internal deps: none
 - `docs/adr/0325-outlines-by-the-avatars-size-and-a-full-size-mirror.md`: 0325: Outlines by the avatar's size, and a full-size mirror
 - `docs/adr/0326-builds-run-at-full-speed-behind-the-owners-programs.md`: 0326: Builds run at full speed, behind the owner's programs
 - `docs/adr/0327-a-script-may-be-late-now-and-then.md`: 0327: A world's script may be late now and then
+- `docs/adr/0328-texture-encodes-share-a-texel-budget.md`: 0328: Texture encodes share a budget of texels, and a large one has all threads
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
