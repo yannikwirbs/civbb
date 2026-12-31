@@ -119,6 +119,9 @@ run that takes minutes.
   packet from before a stall counts as a round trip of seconds and delays the next probe by seconds (#240).
 - A quinn `Controller`'s `on_sent` comes once per batch, after the window was checked for each packet in it: an "unlimited"
   window for one packet lets a whole batch through (#240).
+- quinn's default connection ids have only 24 random bits, and `retry()` does not check a new one against those in use: the joiner's packets then
+  go to another connection, which drops them. A handshake that ends in INVALID_TOKEN after about 15 s had its packets dropped until the retry token
+  ran out; quinn's debug log says "discarding unexpected Initial packet". The node uses `RandomConnectionIdGenerator` (#366).
 - A real-time test that fails on a loaded PC: `unless_overloaded` (`client/tests/overload.rs`) repeats it, twice at most, only if the PC had no
   idle time left, and never passes it for that. Don't loosen what it asserts (#286).
 - `grep pattern $F` with an empty `$F` waits for stdin until the Bash timeout: quote it and check it first.
