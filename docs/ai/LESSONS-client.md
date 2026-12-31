@@ -62,7 +62,7 @@ Read before working in `civbb-client` or `civbb-xr`.
   system's `Local` struct (#94).
 - A client test that reaches for something needs `Player.view = View::First` (the default is `Orbit`) and an avatar with a `viewpoint`: `Document::default()` has 0,
   so its size is 0 and its hands reach nothing (#261).
-- `Island::matrix` panics before the island's first step, its world placements are empty: step once before asking where a node is (#341).
+- `Island::matrix` panics before the island's first step, its world placements are empty: step once before asking where a node is (#341). Also in the first call of a driven run, at frame 0 (#381).
 - The test world's role names nodes (its station's): a test that cuts its hierarchy short has to reset the role, or `Station::all` panics (#342).
 - Q, R and the grip are shared by toys, pickups and hair, one system after the other: each has to ask whether the hand is full with any of the others' before it takes, and
   the press that lets go of one must not take another. A test per pair, or a hand ends up holding two things (#349).
@@ -78,3 +78,5 @@ Read before working in `civbb-client` or `civbb-xr`.
   `0x31` over Bluetooth, which that page doesn't read either (#195).
 - To see a viewer window without the owner: `PrintWindow` with flag 2 from a PowerShell script takes the Vulkan picture of that window only, also when others cover it. Look at a new overlay that way before handing it over.
 - A pose judged from frames half a second apart hides what lies between: a stand-up of 0.25 s showed only at 10 frames a second (#374).
+- winit's `KeyEvent` can't be built outside winit: whatever takes input takes `view::Happened`, and a new key goes into `Viewer::key`, or driven runs don't have it (#381).
+- Whoever adds a thread whose answer matters, a clock or randomness to the client asks for `frame::Fixed`, or two driven runs differ (#381).

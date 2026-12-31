@@ -191,3 +191,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0309 builds on 0147, 0146, 0285 and 0298: where a player's client has named a script module, the node lets players rise 5 m/s without flight, and a faster rise takes a teleport; without scripts nothing changes.
 - 0310 builds on 0298: before the node passes a call on, it sends the receiver the owner and state of the called script if they still wait, within the 8 KiB per tick.
 - 0311 builds on 0099, 0291, 0294 and 0296: a world's document lists what Unity's property names mean for the materials its scripts name; the client shows values set on shared materials and says once which names it does not know; `Renderer.material` and property blocks stay errors.
+- 0312 builds on 0103, 0104 and 0281: a driven run has a fixed clock, shows packages in the order asked instead of as they finish loading, and waits each frame for the scripts' answer to the last one.
