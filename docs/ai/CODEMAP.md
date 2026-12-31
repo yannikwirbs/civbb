@@ -1048,6 +1048,7 @@ Internal deps: none
 - `docs/adr/0320-a-window-beside-the-headset.md`: 0320: A window on the desktop beside the headset
 - `docs/adr/0321-fresh-reviewers-and-pictures-as-text.md`: 0321: Fresh reviewers, smaller planners, and pictures read by an agent
 - `docs/adr/0322-recorded-desk-sessions.md`: 0322: Recorded desk sessions, played again with the recording's own frame lengths
+- `docs/adr/0323-body-elbows-and-bare-hands-from-a-recording.md`: 0323: The body under the head, elbows by the hand, and bare hands that press
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
