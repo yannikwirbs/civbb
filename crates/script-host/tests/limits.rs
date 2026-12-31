@@ -109,7 +109,7 @@ fn quick_calls_between_its_late_updates_give_it_no_time_back() {
         ..Limits::default()
     })
     .unwrap();
-    let fills = "i32.const 0 i32.const 7 i32.const 16777216 memory.fill ".repeat(16);
+    let fills = "i32.const 0 i32.const 7 i32.const 16777216 memory.fill ".repeat(64);
     let filling = wasm(&format!(
         r#"(module (memory (export "memory") 256) (func (export "update") {fills})
              (func (export "wants") (param i32) (result i32) i32.const 0))"#
