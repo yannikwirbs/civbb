@@ -222,3 +222,94 @@ fn a_toggle_that_is_on_looks_so_under_the_pointer() {
         assert!(!colors[..i].contains(color), "{colors:?}");
     }
 }
+
+#[test]
+fn labels_and_icons_come_after_every_sector() {
+    let controls = (0..8).map(|i| Control {
+        icon: Some(i),
+        ..control("Hat", ControlKind::Toggle, None, &[])
+    });
+    let m = Menu {
+        controls: controls.collect(),
+    };
+    let mut r = Radial::default();
+    r.open();
+    let mut list = DrawList::default();
+    r.draw(&m, &[], &mut Text::new(), &mut list, SCREEN);
+    let plain = list.vertices.iter().rposition(|v| v.texture == Texture::None);
+    let other = list.vertices.iter().position(|v| v.texture != Texture::None);
+    assert!(plain < other, "{plain:?} {other:?}");
+}
+
+/// Machines without fonts draw no glyphs (ADR 0116).
+#[test]
+fn long_labels_stay_in_their_sector() {
+    let names = [
+        "MUTEアニメーションOFF",
+        "マニュアル操作3(カスタム)",
+        "Locomotion settings",
+    ];
+    let mut text = Text::new();
+    let mut r = Radial::default();
+    r.open();
+    let mut seen = 0;
+    for screen in [SCREEN, [1280.0, 720.0]] {
+        let ring = Ring::new(screen);
+        for name in names {
+            for (icon, i) in [None, Some(0)]
+                .into_iter()
+                .flat_map(|icon| (0..8).map(move |i| (icon, i)))
+            {
+                let controls = (0..8).map(|k| Control {
+                    icon,
+                    ..control(if k == i { name } else { "" }, ControlKind::Toggle, None, &[])
+                });
+                let m = Menu {
+                    controls: controls.collect(),
+                };
+                text.begin();
+                let mut list = DrawList::default();
+                r.draw(&m, &[], &mut text, &mut list, screen);
+                for v in list.vertices.iter().filter(|v| v.texture == Texture::Atlas) {
+                    let (dx, dy) = (v.pos[0] - ring.center[0], v.pos[1] - ring.center[1]);
+                    let d = dx.hypot(dy);
+                    // Within the centre disc is "Close".
+                    if d <= ring.inner {
+                        continue;
+                    }
+                    seen += 1;
+                    let off = (dx.atan2(-dy) - Ring::middle(8, i) + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
+                    let over = (off.abs() - TAU / 16.0) * d;
+                    assert!(
+                        over <= 2.0 && d <= ring.outer + 2.0,
+                        "{name} in sector {i} of {screen:?}, icon {icon:?}: {over} px beside it, {d} from the centre"
+                    );
+                }
+            }
+        }
+    }
+    if seen == 0 {
+        eprintln!("skipped: no fonts");
+    }
+}
+
+#[test]
+fn a_short_label_is_drawn_as_before() {
+    let (m, mut r) = (menu(), Radial::default());
+    r.open();
+    let mut text = Text::new();
+    let mut list = DrawList::default();
+    r.draw(&m, &[0.0; 12], &mut text, &mut list, SCREEN);
+    let ring = Ring::new(SCREEN);
+    let at = ring.at((ring.outer + ring.inner) / 2.0, Ring::middle(3, 0));
+    let (width, size) = ((ring.outer - ring.inner) * 1.1, (ring.outer * 0.07).max(12.0));
+    let mut alone = DrawList::default();
+    text.label(&mut alone, "Hat", at, width, size, LABEL);
+    if alone.vertices.is_empty() {
+        return eprintln!("skipped: no fonts");
+    }
+    let drawn = list.vertices.windows(alone.vertices.len()).any(|w| {
+        (w.iter().zip(&alone.vertices)).all(|(a, b)| a.pos == b.pos && a.uv == b.uv && a.texture == b.texture)
+    });
+    assert!(drawn, "Hat");
+}

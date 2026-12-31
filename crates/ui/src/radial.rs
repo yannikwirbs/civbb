@@ -56,6 +56,22 @@ impl Ring {
         (i as f32 + 0.5) * TAU / n as f32
     }
 
+    /// Whether a box of `size` pixels around `center` lies wholly in sector `i` of `n`.
+    fn holds(&self, n: usize, i: usize, center: [f32; 2], size: [f32; 2]) -> bool {
+        let step = TAU / n as f32;
+        let half = step / 2.0 - gap(step);
+        let lo = [center[0] - size[0] / 2.0, center[1] - size[1] / 2.0];
+        let hi = [lo[0] + size[0], lo[1] + size[1]];
+        let corners = [lo, [hi[0], lo[1]], [lo[0], hi[1]], hi];
+        let inside = corners.iter().all(|c| {
+            let (dx, dy) = (c[0] - self.center[0], c[1] - self.center[1]);
+            let off = (dx.atan2(-dy) - Self::middle(n, i) + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
+            off.abs() <= half && dx.hypot(dy) <= self.outer
+        });
+        let near = [0, 1].map(|a| self.center[a].clamp(lo[a], hi[a]) - self.center[a]);
+        inside && near[0].hypot(near[1]) >= self.inner
+    }
+
     /// A point `r` pixels from the centre at angle `a`.
     pub fn at(&self, r: f32, a: f32) -> [f32; 2] {
         [self.center[0] + r * a.sin(), self.center[1] - r * a.cos()]
@@ -271,8 +287,8 @@ impl Radial {
         }
         list.disc(ring.center, ring.outer + 4.0, BACKGROUND);
         let n = page.controls.len();
+        let step = TAU / n as f32;
         for (i, c) in page.controls.iter().enumerate() {
-            let step = TAU / n as f32;
             let on = matches!(c.kind, ControlKind::Toggle | ControlKind::Button)
                 && c.parameter.is_some()
                 && c.value != 0.0
@@ -283,7 +299,7 @@ impl Radial {
                 (false, true) => ON,
                 (false, false) => SECTOR,
             };
-            let gap = GAP.min(step / 4.0);
+            let gap = gap(step);
             list.sector(
                 ring.center,
                 ring.inner,
@@ -292,18 +308,6 @@ impl Radial {
                 (i + 1) as f32 * step - gap,
                 color,
             );
-            let a = Ring::middle(n, i);
-            let at = ring.at(mid, a);
-            match c.icon {
-                Some(icon) => {
-                    let s = (ring.outer - ring.inner) * 0.45;
-                    let top = at[1] - s * 0.75;
-                    let (min, max) = ([at[0] - s / 2.0, top], [at[0] + s / 2.0, top + s]);
-                    list.rect(min, max, [0.0; 2], [1.0; 2], [1.0; 4], Texture::Icon(icon));
-                    text.label(list, &c.name, [at[0], top + s + size * 0.8], width, size, LABEL);
-                }
-                None => text.label(list, &c.name, at, width, size, LABEL),
-            }
         }
         let centre = if self.hover == Some(Hover::Centre) {
             HOVERED
@@ -311,9 +315,32 @@ impl Radial {
             SECTOR
         };
         list.disc(ring.center, ring.inner - 4.0, centre);
+        // Over every sector, so that no later one covers a label (#376).
+        for (i, c) in page.controls.iter().enumerate() {
+            let at = ring.at(mid, Ring::middle(n, i));
+            let mut label = |list: &mut DrawList, center: [f32; 2]| {
+                let fits = |b: [f32; 2]| ring.holds(n, i, center, b);
+                text.label_in(list, &c.name, center, width, size, fits, LABEL);
+            };
+            match c.icon {
+                Some(icon) => {
+                    let s = (ring.outer - ring.inner) * 0.45;
+                    let top = at[1] - s * 0.75;
+                    let (min, max) = ([at[0] - s / 2.0, top], [at[0] + s / 2.0, top + s]);
+                    list.rect(min, max, [0.0; 2], [1.0; 2], [1.0; 4], Texture::Icon(icon));
+                    label(list, [at[0], top + s + size * 0.8]);
+                }
+                None => label(list, at),
+            }
+        }
         let back = if self.path.is_empty() { "Close" } else { "Back" };
         text.label(list, back, ring.center, ring.inner * 1.8, size, LABEL);
     }
+}
+
+/// The free angle on each side of a sector that spans `step`.
+fn gap(step: f32) -> f32 {
+    GAP.min(step / 4.0)
 }
 
 /// The page at `path` (submenu indices from the root), if every step is a submenu.

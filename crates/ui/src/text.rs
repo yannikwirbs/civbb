@@ -124,6 +124,43 @@ impl Text {
         self.place(list, at, [f32::MIN, f32::MAX], color);
     }
 
+    /// [`Text::label`] where the box of the text (its widest line, its height) around `center` has to satisfy `fits`: wrapped
+    /// narrower than `width`, then in type smaller than `size`, the first that does; else the last one tried.
+    #[allow(clippy::too_many_arguments, reason = "a label, with the test of where it may be")]
+    pub fn label_in(
+        &mut self,
+        list: &mut DrawList,
+        text: &str,
+        center: [f32; 2],
+        width: f32,
+        size: f32,
+        fits: impl Fn([f32; 2]) -> bool,
+        color: [f32; 4],
+    ) {
+        self.shape(text, Some(width), size, Align::Center);
+        let (mut wrap, mut height) = (width, 0.0);
+        'tries: for scale in [1.0, 0.85, 0.7, 0.6] {
+            let size = size * scale;
+            for narrowed in 0..7 {
+                wrap = width * 0.85f32.powi(narrowed);
+                self.buffer
+                    .set_metrics_and_size(Metrics::new(size, size * 1.25), Some(wrap), None);
+                self.buffer.shape_until_scroll(&mut self.fonts, false);
+                let mut widest = 0.0f32;
+                height = size * 1.25;
+                for run in self.buffer.layout_runs() {
+                    widest = widest.max(run.line_w);
+                    height = run.line_top + run.line_height;
+                }
+                if fits([widest, height]) {
+                    break 'tries;
+                }
+            }
+        }
+        let at = [center[0] - wrap / 2.0, (center[1] - height / 2.0).round()];
+        self.place(list, at, [f32::MIN, f32::MAX], color);
+    }
+
     /// The height of `text` as [`Text::label`] draws it: that of one line at least.
     pub fn height(&mut self, text: &str, width: f32, size: f32) -> f32 {
         self.shape(text, Some(width), size, Align::Center);
