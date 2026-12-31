@@ -59,5 +59,5 @@ Read before working on the wire, the node, `net` or `civbb-audio`.
 - A request that the server answers to its sender too needs no timer to survive a lost line: keep it until any answer about that object, and compare the new table with what was named before (`Shared::unheard`, #358).
 - Dropping a state "because the bytes are equal to what was sent" is wrong when the script may have moved on: load it, and only keep the memory of what was sent (#360).
 - `Link::numbering` doesn't change when a reopened instance gives a client its old number again: whatever must match the node's new table is reset at `News::fresh`, not at renumbering (#365).
-- A compiled module exports `scripts` only if something in it is networked: without it `Actor::scripts()` is empty and `Wire::shares()` false, however many scripts move things (#363).
+- A compiled module exports `scripts` only if something in it is networked: without it `Actor::scripts()` is empty and `Wire::shares()` false, however many scripts move things. The client then names zeros (`UNSHARED_MODULE`, ADR 0313), never the real hash: the first hash named shuts out all others (#363).
 - A test with several clients over a real node: each is moved to a spawn place, maybe a while after joining; wait, then `put` them. `Link::connect` joins at once, so make links in the order the players should join (#349).
