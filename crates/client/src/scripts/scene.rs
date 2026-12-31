@@ -8,6 +8,7 @@ use civbb_format::audio::AudioClipIndex;
 use civbb_format::world::{Asset, StartValue};
 use civbb_script_host::{AssetKind, Error, Property, Scene, Target, Value};
 
+use super::paint::Paint;
 use crate::island::Change;
 
 /// Why a node's meshes don't block: its collider is off, or a trigger.
@@ -52,10 +53,23 @@ impl Start {
     }
 }
 
+/// A start value of the list as the scripts have it.
+fn started(value: &StartValue) -> Value {
+    match value {
+        StartValue::Number(n) => Value::Number(*n),
+        StartValue::Vector(v) => Value::Vector(*v),
+        StartValue::Color(c) => Value::Color(*c),
+        StartValue::Asset(a) => Value::Asset(Some(*a)),
+        StartValue::Text(t) => Value::Text(t.clone()),
+    }
+}
+
 /// The part the client keeps.
 #[derive(Default)]
 pub(super) struct Listed {
-    assets: Vec<Asset>,
+    pub(super) assets: Vec<Asset>,
+    /// The materials scripts can set values of.
+    pub(super) paint: Paint,
     /// Per node with a mesh at the start, its asset.
     meshes: HashMap<u32, u32>,
     /// The nodes that carry a mesh for the list alone.
@@ -70,6 +84,7 @@ impl Listed {
         };
         let mut listed = Self {
             assets: scripts.assets.clone(),
+            paint: Paint::of(world, &scripts.assets, &scripts.names),
             meshes: HashMap::new(),
             spare: (scripts.assets.iter())
                 .filter_map(|a| match *a {
@@ -103,17 +118,17 @@ impl Listed {
                 if property.kinds() & object.kinds == 0 {
                     continue;
                 }
-                let value = match value {
-                    StartValue::Number(n) => Value::Number(*n),
-                    StartValue::Vector(v) => Value::Vector(*v),
-                    StartValue::Color(c) => Value::Color(*c),
-                    StartValue::Asset(a) => Value::Asset(Some(*a)),
-                    StartValue::Text(t) => Value::Text(t.clone()),
-                };
+                let value = started(value);
                 if let (Property::SharedMesh, &Value::Asset(Some(a))) = (property, &value) {
                     listed.meshes.insert(object.node, a);
                 }
                 start.values.push((Target::Property(object.node, property), value));
+            }
+        }
+        for name in &scripts.names {
+            if let Some(value) = &name.start {
+                let target = Target::Material(name.material, name.name.clone());
+                start.values.push((target, started(value)));
             }
         }
         // Unity's blendshape weights go to 100.
@@ -163,7 +178,8 @@ impl Listed {
                 let &Value::Number(weight) = value else { return None };
                 return Some(Sorted::Island(Change::Weight(node, shape, weight / 100.0)));
             }
-            Target::Material(..) => return Some(Sorted::NotShown("material values")),
+            // `Paint` takes these.
+            Target::Material(..) => return None,
             Target::Property(node, property) => (node, property),
         };
         let set = matches!(value, &Value::Number(n) if n != 0.0);

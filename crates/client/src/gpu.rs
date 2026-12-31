@@ -61,6 +61,13 @@ struct Instance {
     own: Vec<MaterialId>,
     /// Per mesh, the material map of an animated renderer: the shared one with its own records.
     maps: Vec<Option<Vec<MaterialId>>>,
+    /// Its own records for the materials scripts can set, in [`crate::Model::painted`] order (ADR 0311).
+    painted: Vec<MaterialId>,
+    /// The map of the other renderers: the shared one with those records; `None` without any.
+    base: Option<Vec<MaterialId>>,
+    /// The island's paints that its records have; 0 for a new island and after a skipped frame, so the next frame
+    /// writes all that is painted.
+    paints: u64,
     /// The records last written for its own materials; empty for a new island and after a skipped frame, so the next
     /// frame writes them all.
     packed: Vec<[u32; MATERIAL_WORDS]>,
@@ -76,7 +83,7 @@ impl Instance {
         // SAFETY: per the contract.
         unsafe {
             self.meshes.into_iter().for_each(|m| m.destroy(ctx, scene));
-            self.own.into_iter().for_each(|m| scene.remove_material(m));
+            (self.own.into_iter().chain(self.painted)).for_each(|m| scene.remove_material(m));
         }
     }
 }
@@ -401,7 +408,8 @@ fn need(snapshot: &Snapshot, built: Option<&Built>) -> Capacity {
     }
     let mut sum = Capacity::default();
     for (id, (p, n)) in new {
-        let own: u32 = p.model.animated_materials().map(|(_, m)| m.len() as u32).sum();
+        let animated: u32 = p.model.animated_materials().map(|(_, m)| m.len() as u32).sum();
+        let own = animated + p.model.painted().len() as u32;
         let add = Capacity::for_meshes(&p.avatar.meshes, n, own * n);
         sum.skinned += add.skinned;
         sum.materials += add.materials;
@@ -466,12 +474,25 @@ fn new_instance(ctx: &Context, scene: &mut Scene, u: &Upload, p: &Package, seen:
         meshes: Vec::new(),
         own: Vec::new(),
         maps: vec![None; p.avatar.meshes.len()],
+        painted: Vec::new(),
+        base: None,
+        paints: 0,
         packed: Vec::new(),
         seen,
     };
     let made = (|| -> Result<()> {
+        // First: an animated renderer's map starts from this one, and its own copy wins.
+        if !p.model.painted().is_empty() {
+            let mut base = u.materials.clone();
+            for &m in p.model.painted() {
+                let id = scene.add_material(ctx, &p.avatar.materials[m as usize], &u.bindless)?;
+                base[m as usize] = id;
+                i.painted.push(id);
+            }
+            i.base = Some(base);
+        }
         for (mesh, indices) in p.model.animated_materials() {
-            let mut map = u.materials.clone();
+            let mut map = i.base.as_ref().unwrap_or(&u.materials).clone();
             for &m in indices {
                 let id = scene.add_material(ctx, &p.avatar.materials[m as usize], &u.bindless)?;
                 map[m as usize] = id;

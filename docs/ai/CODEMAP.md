@@ -163,6 +163,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
 - `src/scripts/holding.rs`: What the player's hands hold of a world's pickups, and what the scripts hear and read of it (ADRs 0303, 0306).
 - `src/scripts/outbox.rs`: What a world's scripts have for the others, waiting for the client's half of the node's limits (ADR 0298).
+- `src/scripts/paint.rs`: The materials of a world as its scripts leave them: what a value set under a name of Unity's does to one (ADR 0311).
 - `src/scripts/players.rs`: Who is in the world as its scripts see them: numbers, the master, names and places (ADR 0299).
 - `src/scripts/scene.rs`: What of a world's script list the client works with: what the scripts start from, and what their changes mean
 - `src/scripts/send.rs`: What the scripts' thread gathers after a frame for the others (ADR 0298): owners, states and network events.
@@ -234,6 +235,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/net.rs`: The network thread against a loopback node (ADR 0140): synced parameters pack in table order, a walking player's
 - `tests/node_lies.rs`: A node that lies (#249): whatever it announces or says the time is, the client ends the connection and keeps running.
 - `tests/overload.rs`: Real-time tests on a loaded PC (#286): a priority for what stands in for devices, lines and other PCs, and a second and
+- `tests/painted.rs`: The material values a world's scripts set, as the client shows them (ADR 0311).
 - `tests/parity.rs`: FLIP parity scoring without a device (ADR 0033): FLIP of an image against itself is 0, a known perturbation
 - `tests/pickups.rs`: Taking, holding, using and letting go of a world's pickups (ADRs 0303, 0306).
 - `tests/play.rs`: Scripted scenarios (ADR 0312): the scenario file, the log, what a runtime puts into it and the questions to it.

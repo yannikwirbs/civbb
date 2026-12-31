@@ -29,6 +29,7 @@ use crate::vr::{Haptics, HeadsetPoses};
 
 mod holding;
 mod outbox;
+mod paint;
 mod players;
 mod scene;
 mod send;
@@ -345,6 +346,12 @@ impl Scripts {
     fn sort(&mut self, changes: &[(Target, Value)]) -> Vec<Change> {
         let mut shown = Vec::new();
         for (target, value) in changes {
+            if let Target::Material(asset, name) = target {
+                if !self.listed.paint.set(&self.listed.assets, *asset, name, value) {
+                    self.say("material values");
+                }
+                continue;
+            }
             match self.listed.sort(target, value) {
                 Some(Sorted::Island(change)) => shown.push(change),
                 Some(Sorted::Passable(node, why, on)) => {
@@ -499,6 +506,7 @@ impl Scripts {
                     if island.change(&shown) {
                         self.say("a mesh two objects want");
                     }
+                    self.listed.paint.hand(|index, material| island.paint(index, material));
                     let mut lacks = None;
                     sound::hear(&self.listed, &mut island, &changes, &deeds.list, |what| {
                         lacks = Some(what)

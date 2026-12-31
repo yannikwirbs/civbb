@@ -67,6 +67,10 @@ pub struct IslandSnapshot {
     pub weights: Vec<Vec<f32>>,
     /// The island's animated materials, in [`crate::Model::animated_materials`] order.
     pub materials: Vec<Material>,
+    /// Per material that scripts can set, what it was last painted and as which paint; empty while none is.
+    pub painted: Vec<Option<(u64, Material)>>,
+    /// Paints of the island so far.
+    pub paints: u64,
     /// Per mesh, the material of each submesh when the animator swaps any; empty otherwise.
     pub slots: Vec<Vec<u32>>,
     /// Per mesh, the buffer of its matrices while its node is inactive.
@@ -145,6 +149,8 @@ impl Snapshot {
                 joints: Vec::new(),
                 weights: Vec::new(),
                 materials: Vec::new(),
+                painted: Vec::new(),
+                paints: 0,
                 slots: Vec::new(),
                 spare: Vec::new(),
             });
@@ -157,6 +163,11 @@ impl Snapshot {
 impl IslandSnapshot {
     /// Overwrites the entry with the island of `source`, for the views `seen`.
     fn fill(&mut self, (key, package, island): Source, seen: Seen) {
+        // Entries go by position: one that shows another island holds nothing of this one's paint.
+        if self.key != key || !Arc::ptr_eq(&self.package, package) {
+            self.painted.clear();
+            self.paints = 0;
+        }
         (self.key, self.seen) = (key, seen);
         if !Arc::ptr_eq(&self.package, package) {
             self.package = Arc::clone(package);
@@ -165,6 +176,14 @@ impl IslandSnapshot {
         (self.origin, self.faded) = (island.origin.pos, island.faded);
         island.shape_weights(&mut self.weights);
         island.materials(&mut self.materials);
+        let (painted, paints) = island.painted();
+        self.painted.resize_with(painted.len(), || None);
+        for (held, new) in self.painted.iter_mut().zip(painted) {
+            if new.as_ref().is_some_and(|new| new.0 > self.paints) {
+                held.clone_from(new);
+            }
+        }
+        self.paints = paints;
         self.joints.resize(avatar.meshes.len(), None);
         self.slots.resize_with(avatar.meshes.len(), Vec::new);
         self.spare.resize_with(avatar.meshes.len(), Vec::new);
@@ -259,7 +278,43 @@ pub(crate) fn extract_system(
 
 #[cfg(test)]
 mod tests {
+    use civbb_format::material::MaterialField;
+    use civbb_format::world::{Asset, MaterialName, Meaning, Scripts, World};
+    use civbb_format::{BlobId, Role};
+
     use super::*;
+
+    #[test]
+    fn an_entry_that_shows_another_island_takes_its_paint() {
+        let mut document = civbb_corpus::world();
+        let mut scripts = Scripts::new(BlobId::of(b"module"));
+        scripts.assets = vec![Asset::Material(0)];
+        scripts.names = vec![MaterialName {
+            material: 0,
+            name: "_Glossiness".into(),
+            means: Meaning::Number(MaterialField::Roughness),
+            start: None,
+        }];
+        document.role = Role::World(World {
+            scripts: Some(scripts),
+            ..World::default()
+        });
+        let paint = [document.materials[0].clone(), document.materials[0].clone()];
+        let [mut first, mut second] = paint;
+        (first.name, second.name) = ("first".into(), "second".into());
+        let package = crate::package::Package::new(document, Vec::new());
+        let islands = [(1, &first), (2, &second)].map(|(id, material)| {
+            let mut island = Island::new(Arc::clone(&package.model), id, false, Pose::IDENTITY);
+            island.step(0.01, &mut Counters::default());
+            island.paint(0, material);
+            island
+        });
+        let mut snapshot = Snapshot::default();
+        for (key, (island, material)) in (1..).zip(islands.iter().zip([&first, &second])) {
+            snapshot.extract((key, &package, island), Camera::default());
+            assert_eq!(snapshot.islands[0].painted, [Some((1, material.clone()))]);
+        }
+    }
 
     #[test]
     fn the_snapshots_time_adds_up_the_steps_and_wraps() {

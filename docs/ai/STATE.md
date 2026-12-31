@@ -1039,8 +1039,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   no changes of the scripts'.
 - The client fills them from the world's list (`client/src/scripts/scene.rs`, which also sorts each write) and shows
   renderers, material slot 0, mesh swaps and blendshapes (`island/scripted.rs`) and lets the player through colliders
-  that are off or triggers (ADR 0296). Said once, not shown: texts, rigidbodies, probes, box and sphere sizes, material
-  values, one mesh wanted by two objects. Sounds go to the island's sources (`scripts/sound.rs`).
+  that are off or triggers (ADR 0296). Material values set by name show on every renderer of the material
+  (`scripts/paint.rs`, ADR 0311; per island own records, `Island::paint`, `gpu.rs`), but not on a renderer whose materials
+  an animator moves. Said once, not shown: texts, rigidbodies, probes, box and sphere sizes, material values under a name
+  the list lacks or of another type (each name on stderr), one mesh wanted by two objects. Sounds go to the island's
+  sources (`scripts/sound.rs`).
 - Players and owners (ADR 0295, `players.rs`): every `Frame` has all `players` (none listed: nobody is there), `Frame::owners`
   only the host's changes. The export `player_event` (0 joined, 1 left) runs in `update` before the events, `start` tells
   nobody. Out come `Actor::take_owners`, `take_speeds` (the local player's 4 to 8) and `Deed::Pulse`. Another player's speeds
@@ -1076,7 +1079,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   The node gives a member its own state back once if it had told it another in between.
 - A world's file: `package::load_world`, `civbb-client view --world-file <w.civpkg> --key <keys>` (ADR 0284).
   Its `scripts.assets`/`objects` (ADR 0294) come from the GLB's `X_scripts` (`gltf_import/scripts.rs`), and `scripts.names` (ADR 0311: what Unity's property names mean for those materials, applied by
-  `civbb_anim::material::give`; the client reads no names yet); compiler stages keep
+  `civbb_anim::material::give`); compiler stages keep
   the listed materials, textures and skinned meshes' blend shapes as they are (`tests/world_scripts.rs`).
   Meshes a script can see get tangents if a material it can name has a normal map (`gltf_import/tangents.rs`).
 - Fuzz target `script_module`; its generator is `tests/generate.rs`. Cost: `cargo bench -p civbb-script-host --bench calls`.

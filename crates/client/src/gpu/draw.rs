@@ -101,6 +101,14 @@ pub(crate) fn draw_views(
                 s.updates.push((id.index, record));
             }
         }
+        for (painted, id) in island.painted.iter().zip(&instance.painted) {
+            if let Some((paint, m)) = painted
+                && *paint > instance.paints
+            {
+                s.updates.push((id.index, pack(m, bindless)));
+            }
+        }
+        instance.paints = island.paints;
     }
     overlay(renderer.context(), b, snapshot, &mut s.overlay)?;
     let camera = &snapshot.camera;
@@ -127,7 +135,8 @@ pub(crate) fn draw_views(
             if !direct && !mirrored {
                 continue;
             }
-            let materials = instance.maps[m].as_deref().unwrap_or(&u.materials);
+            let map = instance.maps[m].as_deref().or(instance.base.as_deref());
+            let materials = map.unwrap_or(&u.materials);
             let (mesh, own, slots) = (&u.meshes[m], &instance.meshes[m], &island.slots[m]);
             if direct {
                 mesh.draws(own, materials, slots, distance, island.faded, &mut s.draws);
@@ -193,7 +202,10 @@ pub(crate) fn draw_views(
     if status == FrameStatus::Skipped {
         // The updates were not recorded: the next frame writes every record again.
         let b = gpu.built.as_mut().expect("synced above");
-        b.instances.values_mut().for_each(|i| i.packed.clear());
+        for i in b.instances.values_mut() {
+            i.packed.clear();
+            i.paints = 0;
+        }
     }
     Ok((status == FrameStatus::Presented).then_some((draws, skinned)))
 }
@@ -260,10 +272,104 @@ fn overlay(ctx: &Context, b: &mut Built, snapshot: &Snapshot, out: &mut Vec<Vert
 #[cfg(test)]
 mod tests {
     use civbb_corpus::{generate, lean};
-    use civbb_format::material::{Blink, Emission, MaterialModel};
+    use civbb_format::animator::{MeshProperty, Target};
+    use civbb_format::material::{Blink, Emission, MaterialField, MaterialModel};
+    use civbb_format::world::{Asset, MaterialName, Meaning, Scripts, World};
+    use civbb_format::{BlobId, Document, Role};
 
+    use super::super::need;
     use super::super::tests::{at, end, renderer, runtime};
     use super::*;
+    use crate::package::Package;
+
+    /// The lean avatar as a world whose scripts can set values of `painted`, its outfit's emission animated on the body
+    /// too, so that there are records of both kinds.
+    fn paintable(painted: &[u32]) -> Document {
+        let mut document = generate(&lean());
+        let mut emission = document.clips[0].curves[0].clone();
+        emission.target = Target::Mesh {
+            mesh: 0,
+            property: MeshProperty::Material {
+                field: MaterialField::Emission,
+                component: 1,
+                srgb: true,
+            },
+        };
+        document.clips[0].curves.push(emission);
+        let mut scripts = Scripts::new(BlobId::of(b"module"));
+        scripts.assets = painted.iter().map(|&m| Asset::Material(m)).collect();
+        scripts.names = (0..scripts.assets.len() as u32)
+            .map(|material| MaterialName {
+                material,
+                name: "_Glossiness".into(),
+                means: Meaning::Number(MaterialField::Roughness),
+                start: None,
+            })
+            .collect();
+        document.role = Role::World(World {
+            scripts: Some(scripts),
+            ..World::default()
+        });
+        document
+    }
+
+    /// What scripts paint is drawn, also when the frame that had it first was skipped. Skips without a device.
+    #[test]
+    fn a_painted_material_is_drawn() {
+        let Some(mut renderer) = renderer() else { return };
+        let document = paintable(&[]);
+        let outfit = document.meshes[1].submeshes[0].material;
+        let mut material = document.materials[outfit as usize].clone();
+        let mut gpu = Gpu::new(&renderer, 1, 1);
+        let mut scratch = Scratch::default();
+        let mut runtime = runtime();
+        let package = Package::new(paintable(&[outfit]), Vec::new());
+        runtime.spawn_package(&package, 0, true, at(0.0));
+        runtime.step(1.0 / 60.0);
+        let mut snapshot = runtime.world.resource_mut::<Snapshot>();
+        assert!(!snapshot.islands[0].materials.is_empty());
+        draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap();
+        let mut before = renderer.read_last().unwrap();
+
+        for (paint, color, skipped) in [(1, [1.0, 0.0, 0.0, 1.0], false), (2, [0.0, 0.0, 1.0, 1.0], true)] {
+            let MaterialModel::Toon(t) = &mut material.model else {
+                panic!("toon")
+            };
+            (t.base_color, t.shade_color) = (color, [color[0], color[1], color[2]]);
+            let island = &mut snapshot.islands[0];
+            (island.painted, island.paints) = (vec![Some((paint, material.clone()))], paint);
+            if skipped {
+                renderer.resize(0, 0);
+                assert_eq!(draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap(), None);
+                renderer.resize(64, 64);
+            }
+            draw(&mut renderer, &mut gpu, &snapshot, &mut scratch).unwrap();
+            let after = renderer.read_last().unwrap();
+            let mut fresh = Gpu::new(&renderer, 1, 1);
+            draw(&mut renderer, &mut fresh, &snapshot, &mut scratch).unwrap();
+            assert!(before != after, "the change is in view");
+            assert!(after == renderer.read_last().unwrap(), "differs from a fresh scene's");
+            end(&renderer, fresh);
+            before = after;
+        }
+        end(&renderer, gpu);
+    }
+
+    #[test]
+    fn only_listed_materials_get_records() {
+        let records = |document: Document| {
+            let mut runtime = runtime();
+            runtime.spawn_package(&Package::new(document, Vec::new()), 0, true, at(0.0));
+            runtime.step(1.0 / 60.0);
+            need(runtime.world.resource::<Snapshot>(), None).materials
+        };
+        // Without names: the avatar as it was.
+        let mut unnamed = paintable(&[]);
+        unnamed.role = generate(&lean()).role;
+        let without = records(unnamed);
+        let with = [&[] as &[u32], &[0], &[0, 1]].map(|painted| records(paintable(painted)));
+        assert_eq!(with, [without, without + 1, without + 2]);
+    }
 
     /// The snapshot's time reaches the materials (ADR 0260): emission that blinks once in two seconds is on in the first and
     /// off in the second. Skips without a device.

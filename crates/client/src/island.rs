@@ -72,6 +72,8 @@ pub struct Model {
     renderers: Vec<AnimatedRenderer>,
     /// Per mesh, the animator slot of each submesh whose material it swaps; empty for most meshes.
     swaps: Vec<Vec<(u8, Slot)>>,
+    /// The materials scripts can set values of (ADR 0311), ascending; empty but for a world with such scripts.
+    painted: Vec<u32>,
     /// The humanoid head and, per node, whether it is the head or below it; `None` without a head.
     head: Option<(NodeIndex, Vec<bool>)>,
     /// Each hand's wrist, left and right.
@@ -252,6 +254,7 @@ impl Model {
             chain_outputs,
             renderers,
             swaps,
+            painted: scripted::painted_of(avatar),
             head,
             wrists: Wrist::of(avatar),
             parts: crate::body::parts(avatar),
@@ -277,6 +280,11 @@ impl Model {
     /// this order.
     pub fn animated_materials(&self) -> impl Iterator<Item = (MeshIndex, &[u32])> {
         self.renderers.iter().map(|r| (r.mesh, r.indices.as_slice()))
+    }
+
+    /// The materials scripts can set values of: every island has its own record of each.
+    pub(crate) fn painted(&self) -> &[u32] {
+        &self.painted
     }
 
     /// The compiled animator, if the avatar has one.

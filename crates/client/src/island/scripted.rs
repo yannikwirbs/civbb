@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, HashMap};
 use civbb_core::math::{Pose, conj, cross, dot, mat4_mul, mul, sub};
 use civbb_format::Document;
 use civbb_format::hierarchy::NodeIndex;
+use civbb_format::material::Material;
 use civbb_format::math::{Mat4, Quat, Transform, Vec3};
 use civbb_format::mesh::MeshIndex;
+use civbb_format::world::Asset;
 
 use super::Island;
 
@@ -59,6 +61,26 @@ pub(super) struct Scripted {
     /// Per mesh, the node it is drawn at.
     place: Vec<Option<NodeIndex>>,
     weights: HashMap<(NodeIndex, u32), f32>,
+    /// Per material of [`super::Model::painted`], what it was last painted and as which paint.
+    painted: Vec<Option<(u64, Material)>>,
+    /// Paints so far.
+    paints: u64,
+}
+
+/// The materials of `document` whose values its scripts can set, ascending, each once.
+pub(super) fn painted_of(document: &Document) -> Vec<u32> {
+    let Some(scripts) = document.world().and_then(|w| w.scripts.as_ref()) else {
+        return Vec::new();
+    };
+    let mut painted: Vec<u32> = (scripts.names.iter())
+        .filter_map(|n| match scripts.assets.get(n.material as usize) {
+            Some(&Asset::Material(m)) => Some(m).filter(|&m| (m as usize) < document.materials.len()),
+            _ => None,
+        })
+        .collect();
+    painted.sort_unstable();
+    painted.dedup();
+    painted
 }
 
 /// Where each mesh is drawn, `own` being its node: there while that node shows it, else at the first node that names it
@@ -80,7 +102,7 @@ fn places(
 }
 
 impl Scripted {
-    fn new(meshes: &[(NodeIndex, bool)], nodes: usize) -> Self {
+    fn new(meshes: &[(NodeIndex, bool)], nodes: usize, painted: usize) -> Self {
         let mut of = vec![Vec::new(); nodes];
         for (i, &(node, _)) in meshes.iter().enumerate() {
             if let Some(of) = of.get_mut(node as usize) {
@@ -94,6 +116,8 @@ impl Scripted {
             other: BTreeMap::new(),
             place: meshes.iter().map(|&(node, _)| Some(node)).collect(),
             weights: HashMap::new(),
+            painted: vec![None; painted],
+            paints: 0,
         }
     }
 
@@ -135,7 +159,8 @@ impl Island {
         }
         let meshes = &self.model.meshes;
         let nodes = self.model.rest.len();
-        let s = (self.scripted).get_or_insert_with(|| Box::new(Scripted::new(meshes, nodes)));
+        let painted = self.model.painted.len();
+        let s = (self.scripted).get_or_insert_with(|| Box::new(Scripted::new(meshes, nodes, painted)));
         let mut moved = false;
         for &change in changes {
             match change {
@@ -168,6 +193,26 @@ impl Island {
         let (place, twice) = places(meshes.iter().map(|m| m.0), &s.other);
         s.place = place;
         twice
+    }
+
+    /// Shows material `index` of the document as `material` from now on; ignored for one scripts cannot set.
+    pub(crate) fn paint(&mut self, index: u32, material: &Material) {
+        let Ok(at) = self.model.painted.binary_search(&index) else {
+            return;
+        };
+        let (meshes, nodes, painted) = (&self.model.meshes, self.model.rest.len(), self.model.painted.len());
+        let s = (self.scripted).get_or_insert_with(|| Box::new(Scripted::new(meshes, nodes, painted)));
+        s.paints += 1;
+        s.painted[at] = Some((s.paints, material.clone()));
+    }
+
+    /// Per material of [`super::Model::painted`], what it was last painted and as which paint, and the paints so far;
+    /// empty and 0 while nothing is painted.
+    pub(crate) fn painted(&self) -> (&[Option<(u64, Material)>], u64) {
+        match &self.scripted {
+            Some(s) if s.paints > 0 => (&s.painted, s.paints),
+            _ => (&[], 0),
+        }
     }
 
     /// Puts `node` at `pos` in the world, turned by `rot`, as a hand holding it does: now, and from the next step on.

@@ -22,6 +22,7 @@ mod nameplates;
 mod net;
 mod node_lies;
 mod overload;
+mod painted;
 mod parity;
 mod pickups;
 mod play;

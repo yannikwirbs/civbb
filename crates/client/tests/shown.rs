@@ -6,7 +6,7 @@ use civbb_client::frame::Runtime;
 use civbb_format::hierarchy::Hierarchy;
 use civbb_format::math::Vec3;
 use civbb_format::mesh::BlendShape;
-use civbb_format::world::{Asset, ScriptObject, Scripts as Listed, StartValue, World};
+use civbb_format::world::{Asset, MaterialName, ScriptObject, Scripts as Listed, StartValue, World};
 use civbb_format::{BlobId, Document, Role};
 use civbb_script_host::{Kind, Limits, Property};
 
@@ -15,13 +15,13 @@ use crate::scripts::{
 };
 
 /// The handle of the asset at `index` of a world's list.
-fn asset(index: u32) -> i32 {
+pub(crate) fn asset(index: u32) -> i32 {
     (1 << 30) + index as i32 + 1
 }
 
 /// The corpus world's ground on its root, a mesh of the quad [`WALL`] on each of the nodes at `places`, numbered from
 /// 1, and a second material. Each quad has its own number of submeshes, two.
-fn quads(places: &[Vec3]) -> Document {
+pub(crate) fn quads(places: &[Vec3]) -> Document {
     let mut document = civbb_corpus::world();
     let mut all = vec![document.hierarchy.nodes[0].clone()];
     all.extend(places.iter().map(|&at| node(at, 0)));
@@ -40,9 +40,20 @@ fn quads(places: &[Vec3]) -> Document {
 }
 
 /// `document` as a world whose scripts find `objects` (node, components and start values) and `assets`, run by `wasm`.
-fn listed(mut document: Document, assets: Vec<Asset>, objects: Vec<ScriptObject>, wasm: Vec<u8>) -> Runtime {
+fn listed(document: Document, assets: Vec<Asset>, objects: Vec<ScriptObject>, wasm: Vec<u8>) -> Runtime {
+    named(document, assets, objects, Vec::new(), wasm)
+}
+
+/// As [`listed`], with these names of material values.
+pub(crate) fn named(
+    mut document: Document,
+    assets: Vec<Asset>,
+    objects: Vec<ScriptObject>,
+    names: Vec<MaterialName>,
+    wasm: Vec<u8>,
+) -> Runtime {
     let mut scripts_of = Listed::new(BlobId::of(&wasm));
-    (scripts_of.assets, scripts_of.objects) = (assets, objects);
+    (scripts_of.assets, scripts_of.objects, scripts_of.names) = (assets, objects, names);
     document.role = Role::World(World {
         scripts: Some(scripts_of),
         ..World::default()
@@ -52,7 +63,7 @@ fn listed(mut document: Document, assets: Vec<Asset>, objects: Vec<ScriptObject>
     runtime
 }
 
-fn object(node: u32, kinds: &[Kind], values: &[(Property, StartValue)]) -> ScriptObject {
+pub(crate) fn object(node: u32, kinds: &[Kind], values: &[(Property, StartValue)]) -> ScriptObject {
     ScriptObject {
         node,
         kinds: kinds.iter().fold(0, |mask, k| mask | k.bit()),
@@ -61,7 +72,7 @@ fn object(node: u32, kinds: &[Kind], values: &[(Property, StartValue)]) -> Scrip
 }
 
 /// An update that does `then` while the E key is held and `other` while it isn't.
-fn keyed(imports: &[&str], then: &str, other: &str) -> Vec<u8> {
+pub(crate) fn keyed(imports: &[&str], then: &str, other: &str) -> Vec<u8> {
     let body = format!(
         r#"(func (export "update") (if (i32.and (call $key (i32.const 101)) (i32.const 1))
              (then {then}) (else {other})))"#
@@ -69,7 +80,7 @@ fn keyed(imports: &[&str], then: &str, other: &str) -> Vec<u8> {
     module(&[&["key"], imports].concat(), &body)
 }
 
-fn hold(runtime: &mut Runtime, held: bool) {
+pub(crate) fn hold(runtime: &mut Runtime, held: bool) {
     runtime.world.resource_mut::<Controls>().set(101, held);
 }
 
@@ -118,7 +129,7 @@ fn a_renderer_switched_off_is_not_drawn_but_still_blocks() {
 }
 
 /// The materials the submeshes of `mesh` of `document` draw with.
-fn materials(runtime: &Runtime, document: &Document, mesh: usize) -> Vec<u32> {
+pub(crate) fn materials(runtime: &Runtime, document: &Document, mesh: usize) -> Vec<u32> {
     let mut out = Vec::new();
     runtime.islands()[0].submesh_materials(document, mesh as u32, &mut out);
     if out.is_empty() {
