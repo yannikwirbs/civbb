@@ -106,7 +106,7 @@ Read by the coordinator of a sprint.
 - A branch that carries commits main already has under other hashes: `git merge --squash` onto main gives one round of conflicts, picking them one by one gave four (#381).
 - A `cd` into a worktree in one single call moved the session there again: `git -C` and absolute paths, also for a quick test run (session 105).
 - Builds or tests many times slower than usual with idle disks: look at the load per core. Windows keeps processes without a visible window on the four efficiency cores (power throttling); a gate took 28 minutes
-  and four tests timed out. `python scratch/s110/fast.py <hours>` in the background opts our processes out: compilers went from 3 to 11.7 cores (#393, session 110).
+  and four tests timed out. `tools/unthrottle.py`, run by the holder that keeps the PC awake, opts ours out and puts builds below normal priority (ADR 0326): look whether a holder runs.
 - `slot.sh` can fail with "robocopy 9" while a build in `main` holds files open: run the same robocopy again (31 of 21,710 files were missing), then the worktree is good (session 110).
 - Planners write new ADRs into `scratch/<issue>/`, not into `docs/adr/`: a file that appears there while a merge gate runs on `main` turns it red (code map stale). A brief names the ADR list's line and an owner check per issue
   (session 110).

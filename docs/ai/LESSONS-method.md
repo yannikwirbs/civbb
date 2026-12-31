@@ -175,3 +175,5 @@ run that takes minutes.
 - Targets from a prototype that lacks one of the rules are measured again with all rules on before they become acceptance. "Elbow over the line from shoulder to hand" misleads for low hands: ask also whether
   the elbow is above the shoulder (#174).
 - Which run of a test died with `0xc0000005`: count the sets of `pCreateInfos[8..11]` warnings in its log, one per run (#385).
+- A wasmtime epoch deadline is seen only at function entry, loop back-edges and before bulk operations: a test of a time limit needs a check after the slow part, and has to be late by a wide factor on a fast, idle PC.
+  Run it about 30 times and look at the spread, not at one pass (#386).
