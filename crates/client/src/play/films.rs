@@ -1,6 +1,8 @@
-//! The contact sheets and curves of a scenario (ADR 0317): reading them and taking their frames.
+//! The contact sheets, videos and curves of a scenario (ADR 0317): reading them and taking their frames.
 
 use std::path::Path;
+
+use image::RgbaImage;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -10,11 +12,14 @@ use super::clock::Clock;
 use super::curve::Curve;
 use super::diff::{camera_place, named, names_of, plain_name};
 use super::sheet::{self, Sheet};
+use super::video::Video;
 use crate::frame::Runtime;
 use crate::view::{Part, Taken};
 
 /// The most films of all kinds.
 const FILMS: usize = 20;
+/// The most videos: each is a program of its own, a third of a gigabyte at 2560 x 1440.
+const VIDEOS: usize = 4;
 /// The most names an error lists.
 const NAMES: usize = 20;
 
@@ -27,6 +32,16 @@ struct RawSheet {
     from: Option<f32>,
     to: Option<f32>,
     every: Option<f32>,
+}
+
+/// A video as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVideo {
+    name: String,
+    camera: Option<String>,
+    from: Option<f32>,
+    to: Option<f32>,
 }
 
 /// A curve as written.
@@ -47,6 +62,8 @@ struct RawCurve {
 enum Kind {
     /// Small pictures, one every so many seconds.
     Sheet { every: f32 },
+    /// Every frame.
+    Video,
     /// A row for each frame, of the pixels of `who`, or of a mesh and a material of it.
     Curve {
         who: String,
@@ -123,6 +140,18 @@ impl RawSheet {
     }
 }
 
+impl RawVideo {
+    fn checked(self, cameras: &[Camera]) -> Result<Film, String> {
+        let common = Common {
+            name: self.name,
+            camera: self.camera,
+            from: self.from,
+            to: self.to,
+        };
+        common.checked(Kind::Video, cameras)
+    }
+}
+
 impl RawCurve {
     fn checked(self, cameras: &[Camera], avatars: usize) -> Result<Film, String> {
         let avatar = |who: &str| {
@@ -170,15 +199,20 @@ fn add<T: DeserializeOwned>(
 /// The films of a scenario with these cameras and this many avatars.
 pub(super) fn read(
     sheets: Vec<toml::Value>,
+    videos: Vec<toml::Value>,
     curves: Vec<toml::Value>,
     cameras: &[Camera],
     avatars: usize,
 ) -> Result<Vec<Film>, String> {
-    if sheets.len() + curves.len() > FILMS {
-        return Err(format!("there are more than {FILMS} sheets and curves"));
+    if sheets.len() + videos.len() + curves.len() > FILMS {
+        return Err(format!("there are more than {FILMS} sheets, videos and curves"));
+    }
+    if videos.len() > VIDEOS {
+        return Err(format!("`videos` has more than {VIDEOS}"));
     }
     let mut films = Vec::new();
     add(&mut films, "sheet", sheets, |r: RawSheet| r.checked(cameras))?;
+    add(&mut films, "video", videos, |r: RawVideo| r.checked(cameras))?;
     add(&mut films, "curve", curves, |r: RawCurve| r.checked(cameras, avatars))?;
     Ok(films)
 }
@@ -193,6 +227,8 @@ fn following(clock: &Clock, from: f64, every: f64, k: f64, frame: u32) -> f64 {
 /// What a film that has begun holds.
 enum Open {
     Sheet(Sheet),
+    /// `None` where `ffmpeg` can't be started.
+    Video(Option<Video>),
     Curve(Curve),
 }
 
@@ -234,6 +270,7 @@ impl Rolling {
     pub fn what(&self) -> String {
         let kind = match self.film.kind {
             Kind::Sheet { .. } => "sheet",
+            Kind::Video => "video",
             Kind::Curve { .. } => "curve",
         };
         format!("{kind} {}", self.film.name)
@@ -246,7 +283,7 @@ impl Rolling {
                 let time = f64::from(self.film.from) + self.k * f64::from(every);
                 self.clock.frame(time) <= frame
             }
-            Kind::Curve { .. } => self.last.is_none_or(|last| frame <= last),
+            Kind::Video | Kind::Curve { .. } => self.last.is_none_or(|last| frame <= last),
         };
         !self.done && frame >= self.first && due
     }
@@ -310,7 +347,7 @@ impl Rolling {
     ) -> Result<Option<String>, String> {
         let begun = self.open.is_none();
         if begun {
-            self.open = Some(self.begin(folder)?);
+            self.open = Some(self.begin(folder, &taken.picture)?);
         }
         let what = self.what();
         let time = self.clock.time(frame);
@@ -325,6 +362,12 @@ impl Rolling {
                 self.k = following(&self.clock, from, f64::from(every), self.k, frame);
                 let next = self.clock.frame(from + self.k * f64::from(every));
                 ended |= self.last.is_some_and(|last| next > last);
+            }
+            (Some(Open::Video(Some(video))), Kind::Video) => {
+                if !video.frame(&taken.picture) {
+                    eprintln!("civbb-client: {what}: the size changes, so it ends here");
+                    ended = true;
+                }
             }
             (Some(Open::Curve(curve)), Kind::Curve { who, mesh, material }) => {
                 let mask = taken.mask.as_ref().ok_or("the picture says nothing of its pixels")?;
@@ -349,11 +392,18 @@ impl Rolling {
     }
 
     /// What its first frame opens.
-    fn begin(&self, folder: &Path) -> Result<Open, String> {
+    fn begin(&self, folder: &Path, picture: &RgbaImage) -> Result<Open, String> {
         Ok(match self.film.kind {
             Kind::Sheet { every } => {
                 let places = if every < 0.01 { 3 } else { 2 };
                 Open::Sheet(Sheet::new(self.count(every), places))
+            }
+            Kind::Video => {
+                let path = folder.join(self.file());
+                let video = Video::start("ffmpeg", &path, picture.dimensions().into(), self.clock.rate());
+                // Without one the run goes on, and as with one.
+                let none = |why| eprintln!("civbb-client: {}: {why}, so there is none", self.what());
+                Open::Video(video.map_err(none).ok())
             }
             Kind::Curve { .. } => {
                 let path = folder.join(self.file());
@@ -365,6 +415,7 @@ impl Rolling {
     fn file(&self) -> String {
         match self.film.kind {
             Kind::Sheet { .. } => format!("sheet-{}.png", self.film.name),
+            Kind::Video => format!("{}.mp4", self.film.name),
             Kind::Curve { .. } => format!("{}.csv", self.film.name),
         }
     }
@@ -376,6 +427,13 @@ impl Rolling {
         let path = folder.join(self.file());
         let saved = match open {
             Open::Sheet(sheet) => sheet.picture().save(&path).map_err(|e| e.to_string()),
+            Open::Video(video) => {
+                // A video that failed is no failure of the run.
+                if let Some(Err(why)) = video.map(Video::finish) {
+                    eprintln!("civbb-client: {}: {why}, so there is none", self.what());
+                }
+                Ok(())
+            }
             Open::Curve(curve) => curve.finish().map_err(|e| e.to_string()),
         };
         saved.map_err(|e| format!("{}: {e}", path.display()))

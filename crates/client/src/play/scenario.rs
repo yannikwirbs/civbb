@@ -64,7 +64,7 @@ pub struct Scenario {
     pub cameras: Vec<Camera>,
     /// The moments that are compared (ADR 0317).
     pub diffs: Vec<Diff>,
-    /// Contact sheets and curves of the run (ADR 0317).
+    /// Contact sheets, videos and curves of the run (ADR 0317).
     pub films: Vec<Film>,
     /// What is done, one after the other.
     pub steps: Vec<Step>,
@@ -104,6 +104,8 @@ struct File {
     sheets: Vec<toml::Value>,
     #[serde(default)]
     curves: Vec<toml::Value>,
+    #[serde(default)]
+    videos: Vec<toml::Value>,
     #[serde(default)]
     steps: Vec<toml::Value>,
     #[serde(default)]
@@ -606,7 +608,7 @@ impl Scenario {
         let steps: Vec<Step> = steps.collect::<Result<_, _>>()?;
         check_names(&file.pictures, &steps, &cameras)?;
         let diffs = diff::read(file.diffs, &cameras, &steps)?;
-        let films = films::read(file.sheets, file.curves, &cameras, count)?;
+        let films = films::read(file.sheets, file.videos, file.curves, &cameras, count)?;
         let recorded = desk.as_ref().map_or(Vec::new(), |d| d.marks());
         let mut marks: Vec<&str> = recorded.iter().map(String::as_str).collect();
         for (k, step) in steps.iter().enumerate() {

@@ -725,3 +725,68 @@ fn a_blink_is_in_its_curve() {
         assert!(!out.join("lids.csv").exists(), "{part}");
     }
 }
+
+/// The frames of a video in the run folder, or `None` without `ffmpeg`.
+fn frames_of(out: &Path, file: &str, pixels: usize) -> Option<usize> {
+    let mut ffmpeg = std::process::Command::new("ffmpeg");
+    ffmpeg
+        .args(["-loglevel", "error", "-threads", "1", "-i"])
+        .arg(out.join(file));
+    let read = ffmpeg.args(["-f", "rawvideo", "-pix_fmt", "gray", "-"]).output();
+    read.ok().map(|r| r.stdout.len() / pixels)
+}
+
+#[test]
+fn films_do_not_change_the_run() {
+    if !device() {
+        return;
+    }
+    let ffmpeg = std::process::Command::new("ffmpeg").arg("-version").output().is_ok();
+    let scene = BLINK.replace("{ wait = 7 }", "{ wait = 0.5 }, { picture = \"near\" }, { wait = 0.5 }");
+    let films = "sheets = [{ name = \"lids\", camera = \"eyes2\", every = 0.1 }]\n\
+                 videos = [{ name = \"walk\" }]\n\
+                 curves = [{ name = \"white\", camera = \"eyes2\", who = \"avatar 2\", material = \"EyeWhite\" }]\n";
+    let expect = "expect = [{ who = \"avatars\", event = \"blink\", to = 0.1 }]";
+    let out = folder("films");
+    let scenario = Scenario::read(&format!("{scene}{films}{expect}")).expect("a scenario");
+    let run = judged(&scenario, "test", &out, false).expect("set up");
+    let (plain, plain_log, ..) = played("films-without", &scene).expect("a device");
+    assert!(run.played.failed.is_empty(), "{:?}", run.played.failed);
+    assert!(plain.failed.is_empty(), "{:?}", plain.failed);
+    let failed: Vec<&str> = run.verdict.failed.iter().map(|f| f.text.as_str()).collect();
+    assert!(failed.len() == 1 && failed[0].starts_with("expect 1:"), "{failed:?}");
+    let around = run.around.expect("played again");
+    for file in ["sheet-lids.png", "walk.mp4", "white.csv"] {
+        assert!(!around.join(file).exists(), "{file}");
+    }
+    let log = std::fs::read_to_string(out.join(LOG)).expect("a log");
+    let kept = |log: &str| -> Vec<String> {
+        let other = |l: &&str| !l.contains("\"event\":\"picture\"") && !l.contains("\"event\":\"film\"");
+        log.lines().filter(other).map(str::to_owned).collect()
+    };
+    assert_eq!(kept(&log), kept(&plain_log));
+    assert_eq!(log.matches("\"event\":\"film\"").count(), 3, "{log}");
+    assert!(out.join("sheet-lids.png").is_file());
+    assert_eq!(out.join("walk.mp4").is_file(), ffmpeg);
+    // Each frame once, though a step's picture is taken in one of them.
+    let rows = |out: &Path| -> Vec<u32> {
+        let csv = std::fs::read_to_string(out.join("white.csv")).expect("white.csv");
+        let rows = csv.lines().skip(1).map(|r| r.split(',').next().expect("a frame"));
+        rows.map(|f| f.parse().expect("a number")).collect()
+    };
+    assert_eq!(rows(&out), (1..=run.played.frames).collect::<Vec<_>>());
+    if ffmpeg {
+        let found = frames_of(&out, "walk.mp4", 160 * 120);
+        assert_eq!(found, Some(run.played.frames as usize));
+    }
+
+    // A run that fails in the middle of a step keeps what there was.
+    let cut = format!("{scene}limit = 0.4\n{films}");
+    let (run, _, _, out) = played("films-cut", &cut).expect("a device");
+    assert!(!run.failed.is_empty());
+    assert!(out.join("sheet-lids.png").is_file());
+    assert_eq!(rows(&out).len(), run.frames as usize);
+    if ffmpeg {
+        assert_eq!(frames_of(&out, "walk.mp4", 160 * 120), Some(run.frames as usize));
+    }
+}

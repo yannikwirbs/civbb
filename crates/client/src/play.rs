@@ -16,6 +16,7 @@ pub mod run;
 pub mod scenario;
 mod sheet;
 mod steps;
+mod video;
 pub mod watch;
 
 use std::path::{Path, PathBuf};

@@ -159,7 +159,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/play/diff.rs`: The difference of two moments of a run (ADR 0317): which pixels changed and which parts of what they belong to.
 - `src/play/expect/read.rs`: Reading `expect` (ADR 0316): one entry of a scenario's file into an [`Expect`].
 - `src/play/expect.rs`: What a scenario expects (ADR 0316): reading `expect`, and judging a run's log and pictures by it.
-- `src/play/films.rs`: The contact sheets and curves of a scenario (ADR 0317): reading them and taking their frames.
+- `src/play/films.rs`: The contact sheets, videos and curves of a scenario (ADR 0317): reading them and taking their frames.
 - `src/play/judge.rs`: A scenario played and judged (ADR 0316), with pictures around what failed.
 - `src/play/log.rs`: The log of a run (ADR 0312): JSON lines of values, written when they change, and of events.
 - `src/play/measure.rs`: Numbers out of pictures, for expectations (ADR 0316): how much of two differs, and how bright one is.
@@ -169,6 +169,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/play/scenario.rs`: The scenario file (ADR 0312): reading it and checking all that needs no other file.
 - `src/play/sheet.rs`: A contact sheet (ADR 0317): small pictures in rows, at most 1600 x 900, the time above each.
 - `src/play/steps.rs`: Does a scenario's steps, one after the other: each sets the input of the frames after it (ADR 0312).
+- `src/play/video.rs`: A video (ADR 0317): each frame goes to `ffmpeg` through a pipe as it is made; without one there is only a message.
 - `src/play/watch.rs`: Fills the log from a runtime after each frame (ADR 0312): the player, the avatars, the scripts and the menu.
 - `src/play.rs`: Scripted scenarios (ADR 0312): what a scenario is, the log of what happened, and questions to that log.
 - `src/player/speeds.rs`: How fast the player walks and how high it jumps: our own values, or what a world's scripts set (ADR 0299).

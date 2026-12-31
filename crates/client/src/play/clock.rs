@@ -26,6 +26,18 @@ impl Clock {
         }
     }
 
+    /// Frames a second. A recording's frames each last their own time: there it is their number over their seconds, so
+    /// in a video of them frame n is right and its time only about.
+    pub fn rate(&self) -> f64 {
+        match self {
+            Self::Rate(rate) => f64::from((*rate).max(1)),
+            Self::Times(times) => match times.last() {
+                Some(&end) if end > 0.0 => (times.len() - 1) as f64 / end,
+                _ => 1.0,
+            },
+        }
+    }
+
     /// The first frame at `seconds` or later; one after the last where there is none.
     pub fn frame(&self, seconds: f64) -> u32 {
         match self {
@@ -50,5 +62,7 @@ mod tests {
         }
         assert_eq!(uneven.frame(0.02), 2);
         assert_eq!(uneven.frame(0.2), 4, "after the last");
+        assert_eq!(Clock::Rate(30).rate(), 30.0);
+        assert!((uneven.rate() - 30.0).abs() < 1e-9, "3 frames in 0.1 s");
     }
 }

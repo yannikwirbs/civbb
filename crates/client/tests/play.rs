@@ -510,6 +510,7 @@ fn films_are_read() {
     let cameras = r#"cameras = [{ name = "eyes2", frame = "eyes", of = 2 }]"#;
     // The ADR's.
     let examples = r#"sheets = [{ name = "blinks", camera = "eyes2", from = 14, to = 15, every = 0.1 }]
+videos = [{ name = "walk", from = 2, to = 8 }]
 curves = [{ name = "lids", camera = "eyes2", who = "avatar 2", material = "EyeWhite" }]"#;
     Scenario::read(&text(&format!("{cameras}\n{examples}"))).expect("the examples");
 
@@ -538,6 +539,25 @@ curves = [{ name = "lids", camera = "eyes2", who = "avatar 2", material = "EyeWh
     ] {
         sheet(film, named);
     }
+    let many = |kind: &str, count: usize, rest: &str| {
+        let list: Vec<String> = (0..count)
+            .map(|k| format!("{{ name = \"{kind}{k}\"{rest} }}"))
+            .collect();
+        format!("{kind}s = [{}]\n", list.join(", "))
+    };
+    let video = |film: &str, named: &str| refused("video", r#"name = "x""#, film, named);
+    for (film, named) in [
+        (r#"name = "y", camera = "eye""#, "there are: eyes2"),
+        (r#"name = "y", from = 2, to = 1"#, "after `to`"),
+        (r#"name = "y", to = nan"#, "seconds from 0"),
+        (r#"name = "x""#, "of this name"),
+        (r#"name = "y", every = 1"#, "every"),
+        (r#"name = "../y""#, "name"),
+    ] {
+        video(film, named);
+    }
+    let why = Scenario::read(&text(&many("video", 5, ""))).expect_err("5");
+    assert!(why.contains("more than 4"), "{why}");
     let curve = |film: &str, named: &str| refused("curve", r#"name = "x", who = "world""#, film, named);
     for (film, named) in [
         (r#"name = "y", who = "world", camera = "eye""#, "there are: eyes2"),
@@ -557,12 +577,6 @@ curves = [{ name = "lids", camera = "eyes2", who = "avatar 2", material = "EyeWh
 curves = [{ name = "Walk", who = "world" }]"#;
     let why = Scenario::read(&text(kinds)).expect_err("one name twice");
     assert!(why.starts_with("curve 1: ") && why.contains("of this name"), "{why}");
-    let many = |kind: &str, count: usize, rest: &str| {
-        let list: Vec<String> = (0..count)
-            .map(|k| format!("{{ name = \"{kind}{k}\"{rest} }}"))
-            .collect();
-        format!("{kind}s = [{}]\n", list.join(", "))
-    };
     let why = Scenario::read(&text(&many("sheet", 21, ", every = 1"))).expect_err("21");
     assert!(why.contains("more than 20"), "{why}");
 }
