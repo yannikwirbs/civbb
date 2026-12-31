@@ -16,6 +16,9 @@ pub const MAX_STATES: usize = 256;
 pub const MAX_STATES_BYTES: usize = 16_000;
 /// In place of a player whom the receiver isn't told of (ADR 0245).
 pub const SOMEBODY: PlayerId = PlayerId(u16::MAX);
+/// What a client names instead of its module's hash when its scripts share nothing: it runs scripts, and takes no part
+/// in which module the instance shares (ADR 0313).
+pub const UNSHARED_MODULE: [u8; 32] = [0; 32];
 
 /// A script in the world: numbers of the script module that all who share the world have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -497,3 +497,24 @@ fn a_lost_line_keeps_what_is_held() {
         assert_eq!(both[0] == b, held, "while lost: {while_lost}, {:?}", lines(&all[1]));
     }
 }
+
+#[test]
+fn scripts_that_share_nothing_leave_the_module_to_others() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let node = server(&rt);
+    let mut a = player(&module(&[], r#"(func (export "update"))"#), to(&node, node.addr));
+    together(&mut [&mut a], |all| {
+        scripts(all[0]).ready() && net(all[0]).shared.answer().is_some()
+    });
+    let alone = civbb_client::net::shared::Answer {
+        shared: false,
+        master: civbb_protocol::script::SOMEBODY,
+    };
+    assert_eq!(net(&a).shared.answer(), Some(alone));
+    let mut b = player(WASM, to(&node, node.addr));
+    together(&mut [&mut a, &mut b], met);
+    let answer = net(&b).shared.answer().expect("an answer");
+    assert!(answer.shared);
+    assert_eq!(net(&b).status, Status::Joined(answer.master));
+    assert_eq!(net(&a).shared.answer(), Some(alone));
+}

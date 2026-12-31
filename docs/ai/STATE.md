@@ -1187,9 +1187,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   and `LetGo` before a changed `Avatar` or a parting's `PlayerLeft` (a leaver's by `PlayerLeft` alone). Rates: two buckets in
   `connection.rs` (grab; let go and shake off). Tests: `grabs.rs`, `node/tests/grabs.rs`, `tests/apart.rs`.
 - Client side of shared scripts (ADR 0298): `net/shared.rs` `Shared` on `Network`: the node's answer, owners, waiting states and calls, bounded; `take()` gives what is new once the node has answered. `Network::share(hash)` names the
-  module at every join, `Network::script(request)` asks. Tests: in the file, `client/tests/shared.rs` (real node). The scripts call `share` once they are loaded, if the module lists scripts, which a compiled one does only if something in it is networked (a lone lift is not named yet, #363).
+  module at every join, `Network::script(request)` asks. Tests: in the file, `client/tests/shared.rs` (real node). The scripts call `share` once they are loaded, with `script::UNSHARED_MODULE` if the module lists no scripts, which a compiled one does only if something in it is networked (ADR 0313).
   World scripts (ADR 0298, wire 10; node only so far): `node/src/world.rs` `World` (pure): the module's hash (the first decides until all
-  have left), members in order of arrival (the first is master), owners by object and state by script (4,096, 4,096, 1 MiB; past that new
+  have left), members in order of arrival (the first is master), `World::alone` (who runs a module without sharing: names `UNSHARED_MODULE` or another
+  module than the shared one; counts for `runs` only), owners by object and state by script (4,096, 4,096, 1 MiB; past that new
   ones are dropped), and each member's news. `instance/scripts.rs`: `World` is answered at once (`Owners`, `World`), owners, master and
   states (8 KiB each time, only while half of the queue is free) with the things' tick (`TELL`), `Called` at once after its script's owner and state (`World::ahead`); who is apart is named
   `SOMEBODY`, and `turn` makes it news. A kept seat stays in but gets and says nothing until it says `World` again; who leaves or names

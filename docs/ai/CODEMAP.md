@@ -1010,6 +1010,7 @@ Internal deps: none
 - `docs/adr/0310-a-call-brings-its-scripts-state.md`: 0310: A call brings its script's state
 - `docs/adr/0311-material-values-by-unitys-names.md`: 0311: What a world's scripts set on a material by Unity's property names
 - `docs/adr/0312-scripted-scenarios-and-their-log.md`: 0312: Scripted scenarios: a fixed clock, and the formats of scenario and log
+- `docs/adr/0313-scripts-that-share-nothing-name-no-module.md`: 0313: Scripts that share nothing name no module
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

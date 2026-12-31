@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use civbb_protocol::PlayerId;
-use civbb_protocol::script::{SOMEBODY, Script};
+use civbb_protocol::script::{SOMEBODY, Script, UNSHARED_MODULE};
 use civbb_script_host::{Frame, Synced};
 
 use super::outbox::Outbox;
@@ -17,7 +17,8 @@ pub(super) struct Wire {
     module: [u8; 32],
     /// Each script's object.
     objects: BTreeMap<u32, u32>,
-    named: bool,
+    /// What the node is to be told of the module, once it is loaded.
+    naming: Option<[u8; 32]>,
     outbox: Outbox,
     /// The local player's id at the last join, and the [`Link::numbering`](crate::net::Link::numbering) of then.
     you: Option<PlayerId>,
@@ -47,7 +48,7 @@ impl Wire {
         Self {
             module,
             objects: BTreeMap::new(),
-            named: false,
+            naming: None,
             outbox: Outbox::default(),
             you: None,
             numbering: 0,
@@ -61,6 +62,7 @@ impl Wire {
     /// The module is loaded and has these scripts.
     pub(super) fn ready(&mut self, scripts: &[Synced]) {
         self.objects = scripts.iter().map(|s| (s.script, s.object)).collect();
+        self.naming = Some(if self.shares() { self.module } else { UNSHARED_MODULE });
     }
 
     /// Whether there is anything to share.
@@ -70,9 +72,10 @@ impl Wire {
 
     /// Looks at the connection once a frame: names the module, and forgets what waits under an earlier id.
     pub(super) fn look(&mut self, net: &mut Network) {
-        // A compiled module lists its scripts only if something in it is networked, so a lone lift is not named yet (#363).
-        if self.shares() && !std::mem::replace(&mut self.named, true) {
-            net.share(self.module);
+        // A module that shares nothing is named too, as zeros: the node lets floors that scripts move carry players up
+        // (ADR 0309, 0313).
+        if let Some(module) = self.naming.take() {
+            net.share(module);
         }
         if let Status::Joined(you) = net.status {
             let before = self.you.replace(you);
@@ -384,5 +387,22 @@ mod tests {
         // Nor does the frame made under the old id count.
         wire.leave(given(4, true), &mut net);
         assert_eq!(wire.outbox.owners().count(), 0);
+    }
+
+    #[test]
+    fn a_module_that_shares_nothing_is_named_as_zeros() {
+        let (mut wire, mut net) = (Wire::new([9; 32]), network(0));
+        assert_eq!(wire.naming, None);
+        wire.ready(&[]);
+        assert_eq!(wire.naming, Some(UNSHARED_MODULE));
+        wire.look(&mut net);
+        assert_eq!(wire.naming, None);
+        let mut wire = Wire::new([9; 32]);
+        wire.ready(&[Synced {
+            script: 0,
+            object: 3,
+            mode: None,
+        }]);
+        assert_eq!(wire.naming, Some([9; 32]));
     }
 }

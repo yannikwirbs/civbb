@@ -204,7 +204,8 @@ pub enum ClientControl {
         request: grab::Request,
     },
     /// The client's world runs this script module, by the BLAKE3 hash of its bytes (ADR 0298), after the join. The answer is
-    /// [`ServerControl::World`].
+    /// [`ServerControl::World`]. [`script::UNSHARED_MODULE`](crate::script::UNSHARED_MODULE) stands for a module that
+    /// shares nothing.
     World {
         /// The hash.
         module: [u8; 32],

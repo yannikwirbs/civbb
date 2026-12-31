@@ -265,6 +265,9 @@ the table and doesn't know the module.
 - `World` of a client names its module by the BLAKE3 hash of its bytes: after every `Joined`, once the module is loaded. The first in the instance decides
   which one is shared until nobody who shares it is left; then nothing of the table stays. The node answers with `Owners`, as many as it takes, then
   `World`, then `States`. Without `shared` the client gets nothing more, and what it asks for is dropped, as is what a client asks for that sent no `World`.
+- A client whose scripts share nothing names 32 zero bytes instead (ADR 0313). That hash is never the shared one and is answered without `shared`; the node only
+  notes that this player runs scripts, which lets floors carry players up (ADR 0309). A player whose module is refused
+  because another one is shared counts as running scripts too.
 - The master is who shared the world first of those still there, and owns what is in no `Owners`. `World` is sent again when it changes. When a player leaves
   or names another module, its objects are the master's, and all are told so in `Owners`.
 - `Own` gives an object, whoever has it, to a player who shares the world. All who share it are told, who asked too. If the player doesn't share it, or

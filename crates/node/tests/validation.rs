@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use civbb_node::{Clock, Config, Dropped, Node, dev};
 use civbb_protocol::message::MAX_ACKS;
 use civbb_protocol::pose::{self, Pose};
+use civbb_protocol::script::UNSHARED_MODULE;
 use civbb_protocol::{
     AvatarId, ClientControl, ClientDatagram, InstanceId, Message, PlayerId, Refusal, ServerControl, ServerDatagram,
     VERSION, frame,
@@ -290,13 +291,15 @@ async fn silences_do_not_add_up_to_flight() {
     assert!(node.dropped().flight >= 7);
 }
 
-/// Says that `a` runs a script module and waits for the answer: a pose could overtake the request.
-async fn runs_scripts(a: &mut Client) {
-    a.control(ClientControl::World { module: [1; 32] }).await;
+/// Says that `a` runs the script module `module` and waits for the answer: a pose could overtake the request.
+async fn runs_scripts(a: &mut Client, module: [u8; 32]) {
+    a.control(ClientControl::World { module }).await;
     loop {
         match a.next().await {
-            Some(ServerControl::World { shared: true, .. }) => return,
-            Some(ServerControl::World { .. }) | None => panic!("the world is not shared"),
+            Some(ServerControl::World { shared, .. }) => {
+                return assert_eq!(shared, module != UNSHARED_MODULE);
+            }
+            None => panic!("no answer about the world"),
             Some(_) => {}
         }
     }
@@ -317,16 +320,16 @@ async fn rise(a: &Client, tx: &mut pose::Sender, speed: f32, seconds: f32) -> (V
 
 #[tokio::test]
 async fn a_lift_carries_who_rides_it_where_scripts_run() {
-    for scripts in [true, false] {
+    for module in [Some([1; 32]), Some(UNSHARED_MODULE), None] {
         let node = node(false);
         let mut a = Client::join(&node).await;
         let mut tx = pose::Sender::default();
-        if scripts {
-            runs_scripts(&mut a).await;
+        if let Some(module) = module {
+            runs_scripts(&mut a, module).await;
         }
         let (acked, _) = rise(&a, &mut tx, 3.0, 3.0).await;
         let dropped = node.dropped();
-        if scripts {
+        if module.is_some() {
             assert!(acked.iter().all(|&a| a), "{acked:?}");
             assert_eq!((dropped.flight, dropped.speed), (0, 0));
         } else {
@@ -340,7 +343,7 @@ async fn rising_faster_than_a_lift_costs_teleports() {
     let node = node(false);
     let mut a = Client::join(&node).await;
     let mut tx = pose::Sender::default();
-    runs_scripts(&mut a).await;
+    runs_scripts(&mut a, [1; 32]).await;
     let (acked, height) = rise(&a, &mut tx, 20.0, 4.0).await;
     let hops = acked.iter().filter(|&&a| a).count();
     assert!((3..=6).contains(&hops), "{hops} poses passed");

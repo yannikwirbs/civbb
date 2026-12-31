@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Excluded, Unbounded};
 
 use civbb_protocol::PlayerId;
-use civbb_protocol::script::{Owner, SOMEBODY, Script, State, To};
+use civbb_protocol::script::{Owner, SOMEBODY, Script, State, To, UNSHARED_MODULE};
 
 /// Objects whose owner the table keeps at most.
 pub const MAX_OBJECTS: usize = 4096;
@@ -65,6 +65,8 @@ impl Member {
 /// The table of one instance.
 #[derive(Default)]
 pub struct World {
+    /// Who runs a script module without sharing the world: no member.
+    alone: BTreeSet<PlayerId>,
     /// The hash of the script module, while somebody shares it.
     module: Option<[u8; 32]>,
     /// In the order they came: the first is the master.
@@ -79,18 +81,20 @@ pub struct World {
 impl World {
     /// Whether a player here runs a script module.
     pub fn runs(&self) -> bool {
-        self.module.is_some()
+        self.module.is_some() || !self.alone.is_empty()
     }
 
     /// `player` has the script module `module` and says so: whether it shares the world. If it does, everything is news
-    /// for it. Who was in with another module leaves first.
+    /// for it. Who was in with another module leaves first. [`UNSHARED_MODULE`] shares nothing with anybody.
     pub fn enter(&mut self, player: PlayerId, module: [u8; 32]) -> bool {
         if self.module != Some(module) {
             self.leave(player);
         }
-        if *self.module.get_or_insert(module) != module {
+        if module == UNSHARED_MODULE || *self.module.get_or_insert(module) != module {
+            self.alone.insert(player);
             return false;
         }
+        self.alone.remove(&player);
         let at = self.at(player).unwrap_or_else(|| {
             self.members.push(Member {
                 player,
@@ -117,12 +121,17 @@ impl World {
 
     /// `player` shares the world no more: what it owned is the master's, who may be another now.
     pub fn leave(&mut self, player: PlayerId) {
+        self.alone.remove(&player);
         let Some(at) = self.at(player) else {
             return;
         };
         self.members.remove(at);
         if self.members.is_empty() {
-            *self = World::default();
+            let alone = std::mem::take(&mut self.alone);
+            *self = World {
+                alone,
+                ..World::default()
+            };
             return;
         }
         let mut freed = Vec::new();
@@ -358,6 +367,41 @@ mod tests {
 
     fn script(object: u32) -> Script {
         Script { object, script: 0 }
+    }
+
+    #[test]
+    fn who_shares_nothing_runs_scripts_and_takes_no_part_in_the_module() {
+        let mut w = World::default();
+        assert!(!w.enter(B, UNSHARED_MODULE));
+        assert!(w.runs());
+        assert!(w.enter(A, M));
+        assert_eq!(w.take(A, 0).master, Some(A));
+        w.forget(B);
+        w.leave(A);
+        assert!(w.runs());
+        assert!(w.enter(A, M));
+        w.leave(B);
+        assert!(w.runs());
+        w.leave(A);
+        assert!(!w.runs());
+    }
+
+    #[test]
+    fn who_is_refused_runs_scripts_too() {
+        let mut w = World::default();
+        assert!(w.enter(A, M));
+        assert!(!w.enter(B, OTHER));
+        w.leave(A);
+        assert!(w.runs());
+        w.leave(B);
+        assert!(!w.runs());
+
+        assert!(w.enter(A, M));
+        assert!(!w.enter(B, OTHER));
+        assert!(w.enter(B, M));
+        w.leave(A);
+        w.leave(B);
+        assert!(!w.runs());
     }
 
     #[test]
