@@ -35,6 +35,7 @@ use crate::package::{self, Handle, Package};
 use crate::pickups::{Pickups, carry_system, pickups_system};
 use crate::player::{Input, Player, WorldRules, player_system};
 use crate::press::{Press, press_marks_system, press_system};
+use crate::quests::{Quests, quests_system};
 use crate::reaching::Reaching;
 use crate::safety::{self, Safety, safety_system, space_system};
 use crate::scripts::{Scripts, scripts_system};
@@ -336,6 +337,12 @@ impl Runtime {
                 .before(comfort_system)
                 .in_set(Step::PosesIn),
         );
+    }
+
+    /// Hangs the board of `quests` beside the player (ADR 0319; after [`Self::add_headset`]).
+    pub fn add_quests(&mut self, quests: Quests) {
+        self.world.insert_resource(quests);
+        (self.schedule).add_systems(quests_system.before(extract_system).in_set(Step::Extract));
     }
 
     /// Lets every avatar blink and look at the heads near it (ADR 0168): in `Avatars`, before the islands' step.

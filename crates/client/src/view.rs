@@ -43,6 +43,7 @@ use crate::net::remote::{Library, Loader};
 use crate::net::{Connect, INTERVAL, Link, Network};
 use crate::package::{Handle, Package};
 use crate::player::{Input, Player, View};
+use crate::quests::Quests;
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::safety::People;
 use crate::scripts::Scripts;
@@ -530,6 +531,16 @@ impl Viewer {
     /// Makes the player a VR player (ADRs 0124, 0125), its headset's poses set by [`Viewer::headset`].
     pub(crate) fn add_headset(&mut self, vr: Vr) {
         self.runtime.add_headset(vr);
+    }
+
+    /// Gives the headset's player things to do (ADR 0319).
+    pub(crate) fn add_quests(&mut self, quests: Quests) {
+        self.runtime.add_quests(quests);
+    }
+
+    /// The quests ticked off since the last call.
+    pub(crate) fn ticked(&mut self) -> Vec<String> {
+        (self.runtime.world.get_resource_mut::<Quests>()).map_or(Vec::new(), |mut q| q.news())
     }
 
     /// The headset's poses for the next [`Viewer::frame`].

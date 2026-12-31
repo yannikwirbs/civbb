@@ -15,6 +15,7 @@ use super::watch::Watch;
 use crate::frame::Fixed;
 use crate::mirror::test_mirror;
 use crate::package::{self, Handle, Package};
+use crate::recording::Replay;
 use crate::scripts::{self, Scripts};
 use crate::view::{Config, Stage, drive};
 
@@ -37,6 +38,11 @@ pub struct Played {
 pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<Played, String> {
     let started = Instant::now();
     let cfg = config(scenario)?;
+    let headset = scenario.headset.as_deref().map(|path| {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string());
+        (text.and_then(|t| Replay::read(&t))).map_err(|e| format!("{}: {e}", path.display()))
+    });
+    let headset = headset.transpose()?;
     clear(out)?;
     let path = out.join(LOG);
     let at = |e: std::io::Error| format!("{}: {e}", path.display());
@@ -55,6 +61,7 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
     });
     let mut run = Run {
         scenario,
+        headset,
         watch: Watch::default(),
         log,
         steps: Steps::new(scenario.steps.clone(), scenario.rate),
@@ -85,6 +92,7 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
 /// A run between two frames.
 struct Run<'a> {
     scenario: &'a Scenario,
+    headset: Option<Replay>,
     watch: Watch,
     log: Log<BufWriter<File>>,
     steps: Steps,
@@ -116,6 +124,12 @@ impl Run<'_> {
                 scripts.wait_for(limit.saturating_sub(self.started.elapsed()));
             }
             stage.view(self.scenario.view);
+            if self.headset.is_some() {
+                stage.wear();
+            }
+        }
+        if let Some(headset) = &mut self.headset {
+            stage.headset(headset.at(f64::from(frame) / f64::from(self.scenario.rate)));
         }
         if let Err(why) = self.pictures.due(stage, &mut self.log) {
             self.fails("client", why);

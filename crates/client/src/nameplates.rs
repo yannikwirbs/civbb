@@ -82,6 +82,24 @@ impl Plate {
         })
     }
 
+    /// `list`, laid out around the origin in atlas pixels with y down, called `name`; [`Plate::put`] says where it is.
+    pub(crate) fn board(name: &str, list: DrawList) -> Plate {
+        Plate {
+            at: [0.0; 3],
+            axes: [[0.0; 3]; 2],
+            alpha: 1.0,
+            laid: Arc::new(Laid {
+                name: name.into(),
+                list,
+            }),
+        }
+    }
+
+    /// Puts its middle at `at`, one pixel to the right and upwards being `axes`.
+    pub(crate) fn put(&mut self, at: Vec3, axes: [Vec3; 2]) {
+        (self.at, self.axes) = (at, axes);
+    }
+
     /// The name it shows, or the note.
     pub fn name(&self) -> &str {
         &self.laid.name

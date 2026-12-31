@@ -35,7 +35,7 @@ pub fn run(screen: Screen) -> std::result::Result<Summary, String> {
 /// [`run`] in the headset.
 pub fn run_xr(mut screen: Screen) -> std::result::Result<(Summary, Pacing), String> {
     let cfg = screen.nowhere();
-    xr::show(headset(&cfg), || Viewer::starting(screen))
+    xr::show(headset(&cfg), None, None, || Viewer::starting(screen))
 }
 
 /// [`run`] without a window, as [`super::run_watched`], for as long as `watch` returns `true`.

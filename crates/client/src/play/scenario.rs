@@ -33,6 +33,8 @@ pub struct Scenario {
     pub copies: u32,
     /// `test` or a path; `None` is a flat ground.
     pub world: Option<String>,
+    /// A recorded headset session that moves the player (ADR 0319).
+    pub headset: Option<PathBuf>,
     /// The picture's pixels.
     pub size: [u32; 2],
     /// Frames a second.
@@ -63,6 +65,7 @@ struct File {
     #[serde(default = "one")]
     copies: u32,
     world: Option<String>,
+    headset: Option<PathBuf>,
     #[serde(default = "size")]
     size: [u32; 2],
     #[serde(default = "rate")]
@@ -590,6 +593,7 @@ impl Scenario {
             key: file.key,
             copies: file.copies,
             world: file.world,
+            headset: file.headset,
             size: file.size,
             rate: file.rate,
             seed: file.seed,

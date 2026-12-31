@@ -508,7 +508,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `Error::Create`. `civbb-xr` (engine crate, `openxr` 0.22 `loaded`: `CIVBB_OPENXR_LOADER` path, else the system
   search): `Xr::new` (instance with XR_KHR_vulkan_enable2, HMD system, `views`, `blend`, `vulkan` min/max as
   `VK_MAKE_API_VERSION`), `create_vulkan_instance`/`vulkan_physical_device`/`create_vulkan_device` in raw handles.
-  Client `xr.rs`: `ByRuntime` (implements `Create`; keeps the loader's `vkGetInstanceProcAddr`).
+  Client `xr/runtime.rs`: `ByRuntime` (implements `Create`; keeps the loader's `vkGetInstanceProcAddr`).
 - Stereo frames (#163, ADR 0123): `Session::new(..) -> (Session, Frames)`: `Session` on the simulation thread
   (`poll`: begins on READY, `Status::Stopping` on STOPPING for the caller to settle and `end`, `Status::Exit` on
   EXITING/LOSS_PENDING; `wait`, `request_exit`), `Frames` on the render thread (`begin`, `views(time)` = `None`
@@ -538,6 +538,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   `menu` on left A (Index), right menu (simple); shared on Vive (left menu button) and Touch (left Y, ADR 0143, as SteamVR takes Touch's left menu button): a short press is `menu`, a 1 s hold calibrates (`Hold`, `shared` action, ADR 0135); bindings for simple, Touch, Vive, Index) and locates the VIEW space and action spaces in its own stage/local
   space. `xr::frame_loop` sets them after each wait (`Viewer::headset`); `view --xr` adds them as the player's
   source (`Viewer::add_headset`, `Runtime::add_headset`) and refuses `--trackers`.
+- Recorded sessions (ADR 0319, #174): `view --xr --record <dir>` (`recording.rs`, `Recorder` in `xr::frame_loop`) writes each frame's `Poses` as a line
+  of JSON; a scenario's `headset = "<file>"` plays it again (`Replay::at`, `Stage::wear` and `headset`). `--quests <toml>` (`quests.rs`, `Runtime::add_quests`)
+  hangs things to do beside the player, `Overlay::quests`; the owner's are in `crates/client/quests/headset.toml`, started by `scratch/174/quests.cmd`.
 - Late latching (#167, ADR 0127): `Headset::present` begins, acquires (not when `should_render` is false), then
   locates the eyes, culls, records, releases and ends with the views drawn with; the simulation's head pose only
   poses the avatar, `Camera::stage` places the play space. `Headset<S: Swapchain>` (trait over `Frames`' begin,

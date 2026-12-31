@@ -323,6 +323,8 @@ pub struct Overlay {
     pub plates: Vec<Plate>,
     /// That the world's scripts do not run, drawn over names and marks.
     pub note: Option<Plate>,
+    /// The board of things to do ([`crate::quests`]).
+    pub quests: Option<Plate>,
     /// The marks above the heads of those who talk ([`crate::talking`]).
     pub talkers: Vec<Talker>,
     /// The marks on things ([`crate::toys::marks`]).

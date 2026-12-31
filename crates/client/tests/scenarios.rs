@@ -11,7 +11,7 @@ use civbb_format::{BlobId, Document, FORMAT_VERSION, Package, SigningKey};
 use serde_json::Value;
 
 /// False, and said, without a graphics device.
-fn device() -> bool {
+pub fn device() -> bool {
     match civbb_render::Renderer::headless(false, 64, 64) {
         Ok(_) => true,
         Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => {

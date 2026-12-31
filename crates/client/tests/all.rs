@@ -30,6 +30,7 @@ mod play;
 mod player;
 mod press;
 mod reconnect;
+mod recording;
 mod remote;
 mod safety;
 mod scenarios;

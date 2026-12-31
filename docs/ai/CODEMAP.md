@@ -167,7 +167,9 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/player/speeds.rs`: How fast the player walks and how high it jumps: our own values, or what a world's scripts set (ADR 0299).
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/press.rs`: What of a world a script can be pressed (ADR 0293): what the player means by looking or pointing at it, the press
+- `src/quests.rs`: Things to do in the headset, on a board beside the player (ADR 0319): each is ticked off by doing it, by its time running
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
+- `src/recording.rs`: What a headset session tells, frame by frame, in a file (ADR 0319): `view --xr --record` writes it, a scenario's
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
 - `src/scripts/holding.rs`: What the player's hands hold of a world's pickups, and what the scripts hear and read of it (ADRs 0303, 0306).
@@ -219,6 +221,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
 - `src/vr.rs`: The VR player (design doc §18, ADRs 0125, 0126, 0128, 0129, 0131, 0144): the controllers' sticks move and turn
+- `src/xr/runtime.rs`: The Vulkan instance and device as an OpenXR runtime creates them (ADR 0122).
 - `src/xr.rs`: The headset (ADRs 0122 to 0124): the OpenXR runtime creates the Vulkan instance and device through
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/alloc.rs`: Island steps and whole frames allocate nothing on the heap after warm-up (design doc §5 "Scheduling rules", #135,
@@ -253,6 +256,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
 - `tests/press.rs`: Pressing what a world's script can be pressed (ADR 0293).
 - `tests/reconnect.rs`: A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node
+- `tests/recording.rs`: A headset session written, played again and seen from outside, and the board of quests in it (ADR 0319).
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
 - `tests/scenarios.rs`: Scenarios played through the assembled viewer (`play::run`, ADR 0312). Skips without a graphics device.
@@ -1032,6 +1036,7 @@ Internal deps: none
 - `docs/adr/0316-expectations-of-scenarios.md`: 0316: What a scenario expects, bugs that are known, and `cargo xtask play`
 - `docs/adr/0317-cameras-differences-and-films.md`: 0317: Cameras of a scenario, differences of two moments, contact sheets, videos and curves
 - `docs/adr/0318-an-exit-time-of-one-recurs.md`: 0318: An exit time of exactly 1 recurs, and states that pass through a still pose are short
+- `docs/adr/0319-recorded-headset-sessions-and-quests.md`: 0319: Recorded headset sessions, played again as scenarios, and quests in the headset
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

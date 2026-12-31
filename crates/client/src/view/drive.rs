@@ -18,6 +18,7 @@ use crate::net::Link;
 use crate::player::{Player, View};
 use crate::render_thread::Own;
 use crate::scripts::Scripts;
+use crate::vr::Vr;
 
 /// How long loading may take.
 const LOADS: Duration = Duration::from_secs(120);
@@ -54,6 +55,16 @@ impl Stage<'_> {
     pub fn walk(&mut self, toward: Option<[f32; 2]>, run: bool) {
         self.viewer.walk = toward.map(|way| (way, f32::MAX));
         self.viewer.running = run && toward.is_some();
+    }
+
+    /// Makes the player a VR player, whose headset tells `poses` each frame ([`Stage::headset`]).
+    pub fn wear(&mut self) {
+        self.viewer.add_headset(Vr::default());
+    }
+
+    /// What the headset tells for the next frame.
+    pub fn headset(&mut self, poses: civbb_xr::Poses) {
+        self.viewer.headset(poses);
     }
 
     /// Changes the camera mode, capturing the cursor outside orbit mode.

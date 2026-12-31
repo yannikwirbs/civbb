@@ -8,77 +8,20 @@ use std::time::{Duration, Instant};
 
 use civbb_core::math::{Pose, mul};
 use civbb_render::ash::vk::Handle as _;
-use civbb_render::{Context, Create, DEPTH, Error, External, Renderer, Use, View, ash, vk};
-use civbb_xr::xr::sys::platform::VkGetInstanceProcAddr;
+use civbb_render::{Context, DEPTH, Error, External, Renderer, Use, View, vk};
 use civbb_xr::{DEPTH_FORMAT, Frames, Session, Status, Xr, xr};
 
 use crate::extract::{Camera, Snapshot};
 use crate::gpu::{Gpu, NEAR, Scratch, draw_views};
+use crate::quests::Quests;
+use crate::recording::Recorder;
 use crate::render_thread::{Pace, Present};
 use crate::view::{Config, Summary, Viewer};
 use crate::vr::Vr;
 
-/// Creates the Vulkan instance and device through an OpenXR runtime (XR_KHR_vulkan_enable2).
-pub struct ByRuntime<'a> {
-    xr: &'a Xr,
-    /// The Vulkan loader's `vkGetInstanceProcAddr`, kept from the instance's creation for the device's.
-    gipa: Option<VkGetInstanceProcAddr>,
-}
+mod runtime;
 
-impl<'a> ByRuntime<'a> {
-    /// Creation through `xr`'s runtime.
-    pub fn new(xr: &'a Xr) -> Self {
-        Self { xr, gipa: None }
-    }
-}
-
-fn failed(e: civbb_xr::Error) -> Error {
-    match e {
-        civbb_xr::Error::Vulkan(r) => Error::Vk(vk::Result::from_raw(r)),
-        e => Error::Create(e.to_string()),
-    }
-}
-
-impl Create for ByRuntime<'_> {
-    unsafe fn instance(
-        &mut self,
-        entry: &ash::Entry,
-        info: &vk::InstanceCreateInfo<'_>,
-    ) -> civbb_render::Result<ash::Instance> {
-        // SAFETY: both are `vkGetInstanceProcAddr`'s signature; dispatchable handles are pointers either way.
-        let gipa: VkGetInstanceProcAddr = unsafe { std::mem::transmute(entry.static_fn().get_instance_proc_addr) };
-        self.gipa = Some(gipa);
-        // SAFETY: the info is valid per the trait's contract; the function is the loader's.
-        let raw = unsafe { self.xr.create_vulkan_instance(gipa, std::ptr::from_ref(info).cast()) }.map_err(failed)?;
-        // SAFETY: the runtime created the instance with this entry's loader.
-        Ok(unsafe { ash::Instance::load(entry.static_fn(), vk::Instance::from_raw(raw as u64)) })
-    }
-
-    unsafe fn physical(&mut self, instance: &ash::Instance) -> civbb_render::Result<Option<vk::PhysicalDevice>> {
-        let raw = instance.handle().as_raw() as *const c_void;
-        // SAFETY: the instance came from `instance` above, i.e. from the runtime.
-        let physical = unsafe { self.xr.vulkan_physical_device(raw) }.map_err(failed)?;
-        Ok(Some(vk::PhysicalDevice::from_raw(physical as u64)))
-    }
-
-    unsafe fn device(
-        &mut self,
-        instance: &ash::Instance,
-        physical: vk::PhysicalDevice,
-        info: &vk::DeviceCreateInfo<'_>,
-    ) -> civbb_render::Result<ash::Device> {
-        let gipa = (self.gipa).ok_or_else(|| Error::Create("the device before the instance".into()))?;
-        let physical = physical.as_raw() as *const c_void;
-        // SAFETY: the physical device is the runtime's and the info valid, per the trait's contract.
-        let raw = unsafe {
-            self.xr
-                .create_vulkan_device(gipa, physical, std::ptr::from_ref(info).cast())
-        }
-        .map_err(failed)?;
-        // SAFETY: the runtime created the device on this instance.
-        Ok(unsafe { ash::Device::load(instance.fp_v1_0(), vk::Device::from_raw(raw as u64)) })
-    }
-}
+pub use runtime::ByRuntime;
 
 /// Where the headset's play space sits in the world without a VR player placing it (ADR 0125): on the ground below
 /// the camera, its forward (-Z) along the camera's look (ADR 0123).
@@ -247,18 +190,24 @@ impl<S: Swapchain> Present for Headset<S> {
 }
 
 /// Opens a session and runs the viewer of `cfg` in the headset until the runtime ends the session, or for
-/// `cfg.frames` frames past the warm-up: what the viewer measured and how the runtime paced it.
-pub fn run(cfg: Config) -> Result<(Summary, Pacing), String> {
+/// `cfg.frames` frames past the warm-up: what the viewer measured and how the runtime paced it. The session is written by
+/// `recorder`, and `quests` hang beside the player (ADR 0319).
+pub fn run(cfg: Config, recorder: Option<Recorder>, quests: Option<Quests>) -> Result<(Summary, Pacing), String> {
     if cfg.trackers.is_some() {
         return Err("scripted trackers and the headset both drive the player: use one".into());
     }
     let mut vr = Vr::new(cfg.turning, cfg.steer);
     (vr.seated, vr.one_handed) = (cfg.seated, cfg.one_handed);
-    show(vr, || Viewer::new(cfg))
+    show(vr, recorder, quests, || Viewer::new(cfg))
 }
 
 /// [`run`] of the viewer that `make` returns, once there is a headset.
-pub(crate) fn show(vr: Vr, make: impl FnOnce() -> Viewer) -> Result<(Summary, Pacing), String> {
+pub(crate) fn show(
+    vr: Vr,
+    mut recorder: Option<Recorder>,
+    quests: Option<Quests>,
+    make: impl FnOnce() -> Viewer,
+) -> Result<(Summary, Pacing), String> {
     let xr = Xr::new().map_err(|e| e.to_string())?;
     println!(
         "OpenXR: {}, {} x {} per eye",
@@ -343,9 +292,12 @@ pub(crate) fn show(vr: Vr, make: impl FnOnce() -> Viewer) -> Result<(Summary, Pa
     }
     let mut viewer = make();
     viewer.add_headset(vr);
+    if let Some(quests) = quests {
+        viewer.add_quests(quests);
+    }
     let mut pacing = Pacing::default();
     viewer.start_on(renderer, 2, Box::new(headset));
-    let mut result = frame_loop(&mut session, &mut viewer, &mut pacing);
+    let mut result = frame_loop(&mut session, &mut viewer, &mut pacing, recorder.as_mut());
     // No frame may be in flight when the session goes; then the render thread ends, dropping the swapchain before
     // the device.
     let settled = viewer.settle();
@@ -365,6 +317,7 @@ fn frame_loop(
     session: &mut Session,
     viewer: &mut Viewer,
     pacing: &mut Pacing,
+    mut recorder: Option<&mut Recorder>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut asked = false;
     let mut last: Option<i64> = None;
@@ -403,9 +356,19 @@ fn frame_loop(
         }
         last = Some(time);
         let sampled = Instant::now();
-        viewer.headset(session.poses(state.predicted_display_time)?);
+        let poses = session.poses(state.predicted_display_time)?;
+        if let Some(recorder) = &mut recorder {
+            recorder.frame(sampled, &poses)?;
+        }
+        viewer.headset(poses);
         viewer.pace = Some(Pace { state, sampled });
         viewer.frame()?;
+        for name in viewer.ticked() {
+            println!("done: {name}");
+            if let Some(recorder) = &mut recorder {
+                recorder.done(&name)?;
+            }
+        }
         for (hand, pulse) in viewer.pulses().into_iter().enumerate() {
             if let Some(p) = pulse {
                 session.pulse(hand, p)?;

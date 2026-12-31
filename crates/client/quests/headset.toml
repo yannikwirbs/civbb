@@ -1,0 +1,128 @@
+# What the owner does in the headset so that a session can look at the recording (ADR 0319, #174). In the test world:
+#   civbb-client view <package> --key <key> --xr --world --data <new folder> --record <folder> --quests <this file>
+
+[[quest]]
+name = "Get ready"
+how = "Controllers in your hands, stand straight, look ahead."
+
+# The body and the elbows.
+[[quest]]
+name = "Arms down"
+how = "Let both arms hang and stand still."
+seconds = 6
+[[quest]]
+name = "Arms ahead"
+how = "Both arms straight ahead, still."
+seconds = 6
+[[quest]]
+name = "T-pose"
+how = "Both arms straight out to the sides, still."
+seconds = 6
+[[quest]]
+name = "Arms up"
+how = "Both arms straight up, still."
+seconds = 6
+[[quest]]
+name = "Hands on your hips"
+how = "Elbows out to the sides, still."
+seconds = 6
+[[quest]]
+name = "Hands on your shoulders"
+how = "Each hand on its own shoulder, still."
+seconds = 6
+[[quest]]
+name = "The odd elbow"
+how = "Do slowly what made the elbows look wrong."
+seconds = 15
+[[quest]]
+name = "Look around"
+how = "Only the head: left, right, up, down."
+seconds = 10
+[[quest]]
+name = "Look down at yourself"
+how = "Where is the body wrong? Stay there for a moment."
+seconds = 8
+[[quest]]
+name = "Crouch"
+how = "Go down slowly, and up again."
+done = "crouch"
+[[quest]]
+name = "Stand"
+how = "Stand straight again."
+seconds = 5
+
+# Moving.
+[[quest]]
+name = "Walk and turn"
+how = "Left stick walks, right stick turns. Also a real step or two."
+seconds = 15
+[[quest]]
+name = "Jump"
+how = "Press A."
+done = "jump"
+[[quest]]
+name = "Open the menu"
+how = "Press Y on the left. Does the dot sit on what lights up?"
+done = "menu"
+[[quest]]
+name = "Mirror"
+how = "In the menu: Locomotion, Mirror."
+done = "mirror"
+[[quest]]
+name = "Look into the mirror"
+how = "Close the menu, look at body, arms and head in it."
+seconds = 20
+[[quest]]
+name = "Fly"
+how = "In the menu: Locomotion, Fly."
+done = "fly"
+[[quest]]
+name = "Up and down"
+how = "Look up and push the left stick, then look down and push it."
+seconds = 15
+[[quest]]
+name = "Land"
+how = "Switch Fly off again and walk to the bench."
+[[quest]]
+name = "Sit"
+how = "Press B at the bench."
+done = "sit"
+[[quest]]
+name = "Seated view"
+how = "Is the height right? Then get up with B."
+
+# Tracked hands. No stick to click, so everything goes by time.
+[[quest]]
+name = "To the red post"
+how = "Walk up to it and to the remote on its stand, an arm's length away. After this you put the controllers down."
+[[quest]]
+name = "Controllers away"
+how = "Put them down and hold both hands up until they show."
+seconds = 25
+[[quest]]
+name = "Right fist"
+how = "Close and open the right hand, slowly, five times."
+seconds = 15
+[[quest]]
+name = "Left fist"
+how = "The same with the left hand."
+seconds = 15
+[[quest]]
+name = "Right pinch"
+how = "Thumb and index finger together and apart, five times."
+seconds = 12
+[[quest]]
+name = "Grab the remote, right"
+how = "Try it with the right hand, more than once."
+seconds = 20
+[[quest]]
+name = "Grab the remote, left"
+how = "Now with the left hand."
+seconds = 20
+[[quest]]
+name = "Press the red button"
+how = "Point at it and pinch or bend the index finger, as you would expect it to work."
+seconds = 20
+[[quest]]
+name = "Done"
+how = "Take the controllers again."

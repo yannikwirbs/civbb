@@ -13,6 +13,8 @@ use civbb_client::gamepad::{self, Turning};
 use civbb_client::mirror::{Faced, test_mirror};
 use civbb_client::net::{Connect, fetch, ticket};
 use civbb_client::package::{self, Handle, Package, load_avatar, read as load_package};
+use civbb_client::quests::Quests;
+use civbb_client::recording::Recorder;
 use civbb_client::settings::{Flags, Kept};
 use civbb_client::start::screen::Screen;
 use civbb_client::toys::Folder;
@@ -38,7 +40,8 @@ const USAGE: &str = "usage:
                     [--trackers 3|6|10] [--walk R,F,S]
                     [--tone] [--avatar-sounds 0..1] [--show-keys]
                     [--turn smooth|snap]
-                    [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]]
+                    [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]
+                    [--record <dir>] [--quests <quests.toml>]]
                     [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>)
                      [--cache <dir> [--hub <https://...> --account <key-file> [--cache-limit <GiB>]]] [--voice push|open]]
                     [--items <dir>] [--data <dir>]
@@ -97,7 +100,9 @@ right menu button on Vive wands); walking in the room moves the avatar, walls st
 is your head's height (ADR 0125). --vignette darkens the view's edges while the player moves or turns smoothly, at
 that strength (default 1 in the headset, 0 on the desktop); --seated lifts you to your standing height; --one-handed
 puts moving, turning (sideways), running (a full push) and the menu (the stick's click) on that hand's stick
-(ADR 0131). The menu's Locomotion page sets all three. --connect joins instance --instance (default 1) of the node
+(ADR 0131). The menu's Locomotion page sets all three. --record writes what the headset and controllers tell each frame into a
+new file in that folder, about 0.5 MB a second, which a scenario's `headset` plays again; --quests hangs a list of things to do beside
+the player, ticked off by doing them, by their time or by a click of the right stick (ADR 0319). --connect joins instance --instance (default 1) of the node
 at that address, trusting only the certificate `civbb-node serve --cert` wrote, and sends the player's pose at 30
 Hz; the title shows the connection. A lost one is tried again until it is there or the node refuses, while the player
 keeps running (ADRs 0140, 0190). --ticket joins an instance of a hub instead, with what the hub answers to
@@ -326,6 +331,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let mut msaa = view::MSAA;
     let (mut xr, mut tone, mut keys) = (false, false, false);
     let mut offscreen = None;
+    let (mut record, mut quests) = (None, None);
     let (mut connect, mut instance, mut cert, mut cache) = (None, 1, None, None);
     let (mut hub, mut server, mut account, mut limit) = (None, None, None, None);
     let (mut items, mut data) = (None, None);
@@ -388,6 +394,8 @@ fn run_view(args: &[String]) -> ExitCode {
                 xr = true;
                 Some(())
             }
+            "--record" => it.next().map(|v| record = Some(PathBuf::from(v))),
+            "--quests" => it.next().map(|v| quests = Some(PathBuf::from(v))),
             "--tone" => {
                 tone = true;
                 Some(())
@@ -490,6 +498,24 @@ fn run_view(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if (record.is_some() || quests.is_some()) && !xr {
+        eprintln!("civbb-client: --record and --quests need --xr\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    let quests = quests.map(|path| {
+        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string());
+        (text.and_then(|t| Quests::read(&t))).map_err(|e| format!("{}: {e}", path.display()))
+    });
+    let (recorder, quests) = match (record.as_deref().map(Recorder::new).transpose(), quests.transpose()) {
+        (Ok(recorder), Ok(quests)) => (recorder, quests),
+        (Err(e), _) | (_, Err(e)) => {
+            eprintln!("civbb-client: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(recorder) = &recorder {
+        println!("recording to {}", recorder.path().display());
+    }
     // Runs of so many frames are for measuring and looking (all --offscreen ones are): the same on every PC.
     let data = data.or_else(|| frames.is_none().then(data::folder).flatten());
     let scripts = data.as_ref().map(|d| d.join("scripts"));
@@ -585,7 +611,7 @@ fn run_view(args: &[String]) -> ExitCode {
     };
     let _playing = tone.then(test_tone);
     let ran = match offscreen {
-        _ if xr => civbb_client::xr::run(cfg).map(|(s, pacing)| (s, Some(pacing))),
+        _ if xr => civbb_client::xr::run(cfg, recorder, quests).map(|(s, pacing)| (s, Some(pacing))),
         Some((w, h)) => view::run_headless(cfg, w, h).map_or_else(|e| Err(e.to_string()), |(s, _)| Ok((s, None))),
         None => view::run(cfg).map(|s| (s, None)),
     };
