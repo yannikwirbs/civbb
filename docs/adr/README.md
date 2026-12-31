@@ -194,3 +194,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0312 builds on 0103, 0104 and 0281: a driven run has a fixed clock, shows packages in the order asked instead of as they finish loading, and waits each frame for the scripts' answer to the last one.
 - 0313 supersedes one point of 0309 and builds on 0298: a client whose scripts share nothing names 32 zero bytes instead of its module's hash; the node never shares those, but counts that player, and one whose module was refused, as running scripts; protocol stays 10.
 - 0314 builds on 0312: other cameras draw a driven run's last frame again, and which avatar, mesh and material a pixel shows comes from a pass of its own over the same draws; ordinary frames stay as they were.
+- 0315 supersedes point 3 of 0235: "Reset avatar" also forgets the chosen eye height.
