@@ -10,6 +10,7 @@ package(civbb-client) and (test(/^(reconnect|stall|hub|voice|voice_controls)::/)
   or package(civbb-node) and test(/^seats::/)
   or package(civbb-pipeline) and (test(/^(parity|lod|merge)::/) or binary(source_memory))
   or package(civbb-audio) and test(/^(process|guard)::/)
+  or package(civbb-script-host) and test(/^random::/)
 '''
 priority = 100
 

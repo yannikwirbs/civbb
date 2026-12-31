@@ -1,12 +1,12 @@
 """Context size of the running Claude Code session: a status line, and a hook that says when to wrap up (ADR 0092), when to
-hand a stuck problem to a fresh agent (ADR 0236), and keeps the PC awake while agents work (ADR 0209).
+hand a stuck problem to a fresh agent (ADR 0236), and keeps the PC awake while agents work (ADR 0209) and their builds at full speed (ADR 0326).
 
 Reads the newest main-thread API usage from the end of the session transcript (input + cache read + cache write
 tokens: what the next call re-reads).
 
     python tools/context.py statusline   # statusLine command: prints "ctx 254k/250k"
     python tools/context.py hook         # hook after each tool call, message and session start (ADR 0254): one note per band past the limit, one per 3 red cargo runs in a row
-    python tools/context.py awake        # what the hook starts: keeps Windows from sleeping for half an hour, then ends
+    python tools/context.py awake        # what the hook starts: keeps Windows from sleeping and runs unthrottle.py for half an hour, then ends
 
 The limit is 250 k tokens (CIVBB_CONTEXT_LIMIT overrides it), 120 k for a subagent. Both read Claude Code's JSON on stdin.
 """
@@ -71,7 +71,12 @@ def stay_awake():
 def hold_awake():
     import ctypes
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
-    time.sleep(AWAKE)
+    end = time.time() + AWAKE
+    try:
+        import unthrottle  # not at the top: the hook stays quick
+        unthrottle.watch(end)
+    except Exception:  # whatever it is, the holder stays, or the PC sleeps
+        time.sleep(max(0.0, end - time.time()))
 
 
 def once_per_step(name, step):
