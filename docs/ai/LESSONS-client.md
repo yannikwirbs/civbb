@@ -95,3 +95,5 @@ Read before working in `civbb-client` or `civbb-xr`.
 - A driven run whose menu has to be the one of a window needs `Config::sounds`: without it there is no Voice page and the sectors shift (#390).
 - To try the real window without the owner's keyboard: `PostMessageW` with `WM_KEYDOWN`, `WM_KEYUP` (scan code in bits 16 to 23) and `WM_CLOSE` to the viewer's own window reaches winit without the focus; raw mouse
   movement does not work that way. `subprocess.Popen` needs the exe's absolute path (#390).
+- Copy a resource into the snapshot by taking it apart with a full pattern without `..`: two fields of `Overlay` (the note, a moderator's mute) were lost without a word in a copy field by field (#389).
+- A test that reads `Overlay` doesn't show that something is drawn: read `Snapshot.overlay` (after `extract_to_snapshot()`) or compare pictures (#389).
