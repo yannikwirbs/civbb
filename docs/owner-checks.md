@@ -120,6 +120,10 @@ Start your headset's software and SteamVR first. `target/release/civbb-client vi
 - [ ] **Bench (#156):** is the view at the right height when seated?
 - [ ] **A button in the world (#349):** in the test world point a hand at the red post under the yellow bar, ahead to the right, and pull the trigger: a short pulse and the bar stops;
   holding the trigger does nothing more. (At the desk it works, 2026-12-30.)
+- [ ] **Holding (#349):** in the test world, at the desk and in the headset: the remote on the thin stand left of the red post gets a
+  ring; R or Q (the grip) takes it, the left mouse button (the trigger) stops the bar, R or Q again (opening the hand) leaves it
+  hanging there. Does it sit well in the hand? It never pushes you. With two viewers: when one takes it from the other, the
+  other's hand is empty.
 - [ ] **Start screen (#307):** `target/release/civbb-client --xr` with setup B: the panel, the trigger, "Paste", and the pages for friends, avatars and moderators. Do "Yes, block NAME" and the rows of buttons fit?
 
 With a second player (setup A or the zip, `--xr` for you):

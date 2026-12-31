@@ -21,7 +21,7 @@ use civbb_script_host::Limits;
 use civbb_xr::{Fingers, Poses, xr};
 
 use crate::hands_touch::hanging;
-use crate::press::{document, module, posef, runtime, settle};
+use crate::press::{document, module, posef, put, runtime, settle};
 use crate::toys::{Dir, SCREEN, item, lean, offered, open_items, press, things, until};
 
 const DT: f32 = 0.1;
@@ -783,4 +783,53 @@ fn what_is_held_stays_held() {
         "{:?} {offset:?}",
         from_wrist(&runtime)
     );
+}
+
+#[test]
+fn the_test_worlds_remote_stops_the_turntable_from_the_hand() {
+    let mut runtime = Runtime::default();
+    runtime.add_world(&civbb_client::scripts::test_world(None));
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_toys(None);
+    runtime.extract_to_snapshot();
+    let avatar = runtime.spawn_package(&lean(), 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(avatar);
+    until(&mut [&mut runtime], "the scripts are ready", |r| {
+        r[0].world.resource::<Scripts>().ready()
+    });
+    let [x, y, z] = civbb_corpus::REMOTE_AT;
+    // Down from the avatar's viewpoint to the top of the remote.
+    let eyes = lean().avatar.avatar().expect("an avatar").viewpoint[1];
+    let mut player = runtime.world.resource_mut::<Player>();
+    (player.view, player.pitch) = (View::First, (y + 0.02 - eyes).atan2(0.8));
+    put(&mut runtime, [x, 0.0, z - 0.8], 0.0);
+    assert_eq!(rings(&runtime), 1);
+    // Node 3 is the turntable: where its own +Z points.
+    let turned = |r: &Runtime| {
+        let at = r.islands()[0].matrix(3);
+        [at[8], at[10]]
+    };
+    let turns = |runtime: &mut Runtime| {
+        let before = turned(runtime);
+        settle(runtime);
+        before != turned(runtime)
+    };
+    let lay = at(&runtime, 6);
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), Some(6));
+    assert!(turns(&mut runtime));
+    code(&mut runtime, 323, true);
+    code(&mut runtime, 323, false);
+    assert!(!turns(&mut runtime));
+    code(&mut runtime, 323, true);
+    code(&mut runtime, 323, false);
+    assert!(turns(&mut runtime));
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), None);
+    let left = at(&runtime, 6);
+    assert!(length(sub(left, lay)) > 0.1, "{left:?} {lay:?}");
+    runtime.world.resource_mut::<Player>().yaw = 1.0;
+    settle(&mut runtime);
+    assert!(close(at(&runtime, 6), left));
 }

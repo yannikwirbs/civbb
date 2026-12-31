@@ -8,7 +8,7 @@ use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::material::{AlphaMode, Material, MaterialModel, Pbr};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::mesh::{Mesh, Submesh};
-use civbb_format::world::{Rules, Scripts, Station, World};
+use civbb_format::world::{Rules, ScriptObject, Scripts, Station, World};
 use civbb_format::{BlobId, Document, Role};
 
 use crate::{cross, normalize, sub};
@@ -32,14 +32,16 @@ pub const EXIT: Vec3 = [0.0, 0.0, -2.4];
 /// the origin across the way to the ramp, 8 m wide and 3 m high; not a mesh, so nobody walks into it.
 pub const MIRROR: [Vec3; 3] = [[0.0, 1.5, 3.0], [-4.0, 0.0, 0.0], [0.0, 1.5, 0.0]];
 
-/// The module of [`scripted`]: `turntable/Turntable.cs`, `turntable/Button.cs` and `turntable/world.json` as the script
-/// compiler makes it (ADR 0281). In this folder:
+/// The module of [`scripted`]: `turntable/Turntable.cs`, `turntable/Button.cs`, `turntable/Remote.cs` and
+/// `turntable/world.json` as the script compiler makes it (ADR 0281). In this folder:
 /// `dotnet ../../../script-compiler/bin/Debug/net6.0/script-compiler.dll world.json <folder of the .cs> -o turntable.wasm`
 pub const TURNTABLE: &[u8] = include_bytes!("turntable/turntable.wasm");
 /// Where the turntable of [`scripted`] turns: above everybody's reach, since what a player walks on stays at rest.
 pub const TURNTABLE_AT: Vec3 = [-5.0, 2.6, 3.0];
 /// Where the button of [`scripted`] stands, which stops and starts the turntable.
 pub const BUTTON_AT: Vec3 = [-5.0, 0.0, 1.8];
+/// Where the remote control of [`scripted`] lies, a pickup which stops and starts the turntable from the hand.
+pub const REMOTE_AT: Vec3 = [-4.4, 1.1, 1.8];
 
 /// Flat-shaded triangles of one material.
 #[derive(Default)]
@@ -197,8 +199,9 @@ pub fn world() -> Document {
     }
 }
 
-/// [`world`] with a turntable in the air that [`TURNTABLE`] turns, and a button on a post that stops and starts it: after the
-/// world's nodes, the turntable's, then the button's and below that the one of its mesh.
+/// [`world`] with a turntable in the air that [`TURNTABLE`] turns, a button on a post that stops and starts it, and a remote
+/// control on a stand that does so from the hand: after the world's nodes, the turntable's, the button's and below that
+/// the one of its mesh, the remote's and its stand's. The module names them by these numbers.
 pub fn scripted() -> Document {
     let mut document = world();
     let node = document.hierarchy.nodes.len() as u32;
@@ -247,9 +250,41 @@ pub fn scripted() -> Document {
         node: button + 1,
         ..post.mesh("Button", material)
     });
+    let remote = document.hierarchy.nodes.len() as u32;
+    document.hierarchy.nodes.push(child("Remote", 0, REMOTE_AT));
+    let [x, y, z] = REMOTE_AT;
+    // Not a child of the remote: it stays when that is taken.
+    document.hierarchy.nodes.push(child("Stand", 0, [x, 0.0, z]));
+    let mut case = Part::default();
+    case.cuboid([-0.03, -0.02, -0.1], [0.03, 0.02, 0.1]);
+    // Seen from below in the hand.
+    case.face(&[
+        [-0.03, -0.02, -0.1],
+        [0.03, -0.02, -0.1],
+        [0.03, -0.02, 0.1],
+        [-0.03, -0.02, 0.1],
+    ]);
+    let mut stand = Part::default();
+    stand.cuboid([-0.02, 0.0, -0.02], [0.02, y - 0.02, 0.02]);
+    for (name, node, part, color) in [
+        ("Remote", remote, case, [0.1, 0.1, 0.12]),
+        ("Stand", remote + 1, stand, [0.4, 0.4, 0.45]),
+    ] {
+        let material = document.materials.len() as u32;
+        document.materials.push(pbr(name, color));
+        document.meshes.push(Mesh {
+            node,
+            ..part.mesh(name, material)
+        });
+    }
     if let Role::World(role) = &mut document.role {
-        let module = BlobId::of(TURNTABLE);
-        role.scripts = Some(Scripts::new(module));
+        let mut scripts = Scripts::new(BlobId::of(TURNTABLE));
+        scripts.objects = vec![ScriptObject {
+            node: remote,
+            kinds: 1 << 11,
+            values: Vec::new(),
+        }];
+        role.scripts = Some(scripts);
     }
     document
 }
@@ -272,12 +307,14 @@ mod tests {
         assert!(ramp.normals[0][2] < 0.0);
         let scripted = scripted();
         validate(&scripted, &Caps::default(), |id| id == BlobId::of(TURNTABLE)).unwrap_or_else(|e| panic!("{e:?}"));
-        let [.., turntable, button] = scripted.meshes.as_slice() else {
+        let [.., turntable, button, remote, stand] = scripted.meshes.as_slice() else {
             panic!("{}", scripted.meshes.len())
         };
         let nodes = &scripted.hierarchy.nodes;
-        assert_eq!(turntable.node as usize, nodes.len() - 3);
+        assert_eq!(turntable.node as usize, nodes.len() - 5);
         assert_eq!(nodes[button.node as usize].parent, Some(button.node - 1));
         assert!(turntable.normals.iter().any(|n| n[1] < -0.99), "it is seen from below");
+        assert!(remote.normals.iter().any(|n| n[1] > 0.99) && remote.normals.iter().any(|n| n[1] < -0.99));
+        assert_eq!(nodes[stand.node as usize].parent, Some(0), "the stand stays behind");
     }
 }

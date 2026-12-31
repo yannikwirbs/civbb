@@ -1050,13 +1050,12 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Players and owners (ADR 0295, `players.rs`): every `Frame` has all `players` (none listed: nobody is there), `Frame::owners`
   only the host's changes. The export `player_event` (0 joined, 1 left) runs in `update` before the events, `start` tells
   nobody. Out come `Actor::take_owners`, `take_speeds` (the local player's 4 to 8) and `Deed::Pulse`. Another player's speeds
-  read as the defaults. The client gives no players yet, and takes none of these out.
+  read as the defaults.
 - Synced fields and network events (ADR 0297, `sync.rs`): the exports `scripts`, `object_of`, `sync`, `save`, `load`,
   `receive`, `owned`, each of which may be missing. `Actor::scripts` and `save` run between frames, within an update's limits.
   `Frame::states` and `received` go in before the events; `take_requests` and `take_sends` come out. A send to oneself (and
   to the owner, where that is oneself or nobody) the host delivers in the next `update` itself; at most 256 sends a frame.
-  `owned` runs in `update` for owners that changed from somebody to somebody else. The client uses none of this yet, and the
-  compiler makes no such module yet.
+  `owned` runs in `update` for owners that changed from somebody to somebody else.
 - A module over a limit (`Limits::default`: fuel, epoch time, memory, table, stack, log) or with a trap is stopped for good
   (`Stop`). The cache holds machine code: the user's own folder only, never from the network.
 - In the client (ADR 0281): `client/src/scripts.rs`, resource `Scripts`, one thread per world, added by `Runtime::add_world`
@@ -1066,12 +1065,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   what they move and hide (ADR 0285, `collision_system`); what is off at rest blocks once a script shows it (#347). That they
   do not run is said once before the player's eyes (`nameplates::note_system`, #344). Pressing (ADR 0293, `press.rs`): the
   scripts' thread asks `wants` once at load; E (desktop) or a hand's trigger on what `WorldMesh::hit` meets (3 m) rings it
-  (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable. Not there:
+  (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable, and so does its remote (`Remote.cs`, a pickup on node 6, its
+  stand node 7) from the hand. Not there:
   input events. Pickups are held (ADRs 0303, 0306; `pickups.rs` what each hand means, takes, uses and carries,
   `scripts/holding.rs` what is held and what the scripts hear, `Island::carry` in `island/scripted.rs` the placing): at or
   below a pickup only rays meet it (`controller::Meets`); a skinned pickup can't be taken, by ray or touch (`Ringed` leaves
   skinned meshes out, other than ADR 0306 says). Over the node, taking owns (`Wire::took`); a hand lets go when a script gives
-  the object away, or when 1 s after the take the node says it is another's. Others see nothing move by the hands alone. Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
+  the object away (the script's place for it then counts), or when 1 s after the take the node says it is another's. Others see nothing move by the hands alone. Players (ADR 0299, `scripts/players.rs`): who is there with number, master,
   name, VR and places; speeds (`player/speeds.rs`) and controller pulses they set count. Over the network (ADR 0298):
   `scripts/send.rs` (thread: what to save and send, kept bytes), `scripts/wire.rs` (main: what goes into a frame, `scripts/outbox.rs`).
   The master is the node's; without its answer within 5 s the scripts run alone. `Scripts::lines`/`press` for tests

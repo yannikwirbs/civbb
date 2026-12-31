@@ -113,8 +113,8 @@ pub(crate) fn close(a: Vec3, b: Vec3) -> bool {
 fn a_script_moves_its_object() {
     let world = test_world(None);
     let nodes = &world.avatar.hierarchy.nodes;
-    // The button and its cap come after it.
-    let turntable = nodes.len() - 3;
+    // The first node after the test world's own three.
+    let turntable = 3;
     let mut runtime = runtime(&world);
     until(&mut runtime, 0.0, |r| scripts(r).ready());
     for _ in 0..20 {

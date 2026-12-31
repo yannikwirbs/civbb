@@ -1,1 +1,1 @@
-{"scripts": [{"class": "Turntable", "object": 4}, {"class": "Button", "object": 5, "fields": {"turntable": {"script": 0}}}]}
+{"scripts": [{"class": "Turntable", "object": 4}, {"class": "Button", "object": 5, "fields": {"turntable": {"script": 0}}}, {"class": "Remote", "object": 7, "fields": {"turntable": {"script": 0}}}]}
