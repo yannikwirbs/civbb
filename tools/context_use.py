@@ -10,7 +10,7 @@ calls, by, big, first, last = {}, collections.Counter(), [], None, None
 for line in open(sys.argv[1], encoding="utf-8"):
     try: m = json.loads(line)
     except ValueError: continue
-    if m.get("isSidechain"): continue
+    if m.get("isSidechain") or not m.get("timestamp"): continue  # a compaction leaves copies without a time
     msg = m.get("message") or {}
     u = msg.get("usage")
     if u:
@@ -24,6 +24,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
         elif b.get("type") == "tool_result":
             n = size(b.get("content"))
             by["tool results"] += n
+            by["pictures (a count)"] += sum(p.get("type") == "image" for p in b["content"]) if isinstance(b.get("content"), list) else 0
             big.append((n, calls.get(b.get("tool_use_id"), "?")))
 print("tokens at first call", first, "now", last)
 print(dict(by), "characters")

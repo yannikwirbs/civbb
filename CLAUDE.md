@@ -21,9 +21,9 @@ CIVBB is a social VR platform on a custom Rust + Vulkan engine. The product spec
   already has a handoff from an earlier session, take another issue and list this one under STATUS.md's blockers.
 - Don't wait idle: run long jobs (parity, Unity, release builds, studies) in the background and do other work meanwhile. Don't watch GitHub CI after pushing; the next session checks it.
 
-## Sprints (ADRs 0160, 0206, 0236, 0304)
+## Sprints (ADRs 0160, 0206, 0236, 0304, 0321)
 
-`/sprint` starts a coordinator that opens no code: `sprint-planner` agents read, design, brief and review, `sprint-worker` agents build; the workers' rules are in
+`/sprint` starts a coordinator that opens no code: `sprint-planner` agents read, design and brief, `sprint-worker` agents build, `sprint-reviewer` agents review; the workers' rules are in
 `.claude/agents/sprint-worker.md`. A worker follows them where they differ from this file.
 
 ## Working loop
@@ -50,6 +50,9 @@ Use these helpers, not raw command lines: each prints one line on success and on
   except for exactly the tree it last passed on (ADR 0206; once per clone: `git config core.hooksPath .githooks`).
 - Unity: `tools/unity-batch.sh <project> <Class.Method> [args]` (the method must exit itself; `Muscles.Record` still needs `unity run`).
 - Scenarios: `cargo xtask play [name]` plays `crates/client/scenarios/` into `target/play/<name>`; `civbb-client play query <folder>` asks a log (ADRs 0312, 0316).
+- Pictures and videos (ADR 0321): ask the state log first (`play query`), pictures only for what it can't answer. A video, or more than two pictures, goes to an Agent call,
+  `subagent_type: picture-reader`, with the path and the questions; it answers in text. What you open yourself is at most 1600 x 900: a contact sheet or a crop, never a whole frame of
+  2560 x 1440 (4,800 tokens, paid for again in every later call).
 - Parity against Unity: `tools/parity.sh [--against <old dir>] <out dir> [name regex]` (all exports ~25 min: background it). Numbers are printed unrounded.
 - GitHub: `tools/issue.sh show|queue|new`, `tools/ci.sh [commit]` (failed jobs' error lines only).
 - Edit with the Edit tool, not Python heredocs (escape bugs, LESSONS.md).

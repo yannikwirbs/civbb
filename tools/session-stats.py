@@ -24,8 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS_AI = "docs/ai/"
-# Price of input, cache read, 5 min and 1 h cache write, relative to input.
-RATIO = (1.0, 0.1, 1.25, 2.0)
+# Price of input, cache read, 5 min and 1 h cache write, relative to input. With these the fit gives the list prices to the cent (ADR 0321);
+# fitted prices that aren't round mean that they changed (but for Haiku, whose totals include web searches).
+RATIO = (1.0, 0.05, 1.25, 2.0)
 # A cache of a worker lives this long.
 CACHE_LIFE = 300
 # Bash command classes, first match wins. Order: specific before generic.

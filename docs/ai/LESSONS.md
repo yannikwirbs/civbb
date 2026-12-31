@@ -75,7 +75,7 @@ Add a line to the matching file whenever something costs more than one attempt.
   pattern is matched, so the option is emptied on frames where `flag` is false (a held menu button lost its
   release, #149). Test the flag first, or `opt.filter(|_| flag)` and clear it inside.
 - `grep -r ... fuzz/` walks `fuzz/target` (gigabytes) and ran past the Bash timeout: search `fuzz/src` and
-  `fuzz/fuzz_targets` only.
+  `fuzz/fuzz_targets` only. The same with `.claude/`, which holds the worktrees with their build output: `git grep` looks at tracked files only.
 - `mv` of a new directory under `crates/` failed with "Permission denied" (rust-analyzer holds it open). To commit
   one issue while the next one's crate already sits in the tree, `git add` the first issue's paths and stage
   regenerated shared files without the second crate's lines through `git update-index --cacheinfo

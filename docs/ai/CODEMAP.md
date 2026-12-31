@@ -1040,6 +1040,7 @@ Internal deps: none
 - `docs/adr/0318-an-exit-time-of-one-recurs.md`: 0318: An exit time of exactly 1 recurs, and states that pass through a still pose are short
 - `docs/adr/0319-recorded-headset-sessions-and-quests.md`: 0319: Recorded headset sessions, played again as scenarios, and quests in the headset
 - `docs/adr/0320-a-window-beside-the-headset.md`: 0320: A window on the desktop beside the headset
+- `docs/adr/0321-fresh-reviewers-and-pictures-as-text.md`: 0321: Fresh reviewers, smaller planners, and pictures read by an agent
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

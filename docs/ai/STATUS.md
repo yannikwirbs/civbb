@@ -21,6 +21,12 @@ shots of the same moment from several cameras with an object mask (ADR 0314), a 
 3. `scratch/381/brief-3c.md`: contact sheets, curves, videos; `play` deletes only files its earlier log names (until then `--out` must not point at a folder with pictures called `<digits>-<name>.png`).
 4. Part 4, no brief yet: the other scenarios of the issue, the known bugs with `known = <issue>`, and what they cover leaves `docs/owner-checks.md`. Scenarios run without a node; network and voice are on the wall clock.
 
+**GitHub CI was red on `38fc76ae`:** `scripts::a_held_key_moves_a_node` passed and its process then died with SIGABRT, on Linux only. Seen once; look whether the next code push repeats it (#334 has other
+crashes on lavapipe).
+
+**#390** (record a desk session and play it again) saves the owner from filming and sessions from pictures: before the owner's next checks at the desk. After the next sprint look at what ADR 0321
+brought: `python tools/session-stats.py --since <day>`, planners and reviewers together under $2.60 per issue, no planner over 150 k tokens.
+
 **The owner's checks at the desk** (`docs/owner-checks.md`, part 1) wait for #381; don't ask the owner to go on with them by hand. The bugs they found, still open: #195 (read the pad's HID reports directly; its comment has the
 measurements), #387 (Cokoro, Inuinu, KohzieBoi and Tessakuchan stand in a seat), #369, #370 with #374 (floor poses), #371 with #373 (one view yaw and eye per posture), #372, #375 to #379. If a check by hand is needed all the same: `view --show-keys`, with
 `--data scratch/checks/data`. What scenarios can do of part 1 was done in session 106.
@@ -101,6 +107,6 @@ notes under a box become issues. Begun on 2026-12-30; part 1 waits for #381.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-31 (105, sprint): closed #349, #351, #352 (the flaky toy test looked a frame too early), #363, #366, #367 (an exit time of exactly 1 recurs in Unity, ADR 0318: the next emote starts after 0.9 s instead of 8.3 s), #368, #380 and #384. #381: parts 1, 2, 3a and the cameras of 3b, ADRs 0312, 0314, 0316, 0317; its driven runs found a real limit in the script host (20 ms of wall time, #386), first seen as a red GitHub CI on Linux. Filed: #382, #383, #385 (NVIDIA's driver crashes while a device is destroyed), #386. Parity over all avatars after #367: no state worse. Unfinished: #381's differences, sheets, videos and the other scenarios; briefs are in `scratch/381/`.
 - 2026-12-31 (106): the owner asked for the checks again; done with scenarios on the real avatars, windows without mouse or keyboard, and Windows' level meter. Passed and taken out of `docs/owner-checks.md`: standing emotes but Clap (#151, #367), avatar sounds (#226), minimise (#247), loading (#205: 3.9 s cold, 1 to 2 s warm for seven avatars), VRM avatars (#251, #253). Four viewers joined a local node, one stayed in while minimised. Filed: #387 (avatars with an Action layer of their own stand in a seat). The friends' zip of d41d544 is in `target/pack/`. Not done: what needs the headset, the pad, a microphone, a friend, Unity or clicks in several windows.
 - 2026-12-31 (107): with the owner, headset checks (#174): controllers and grabbing fine; body, elbows and tracked hands not. Built for finding out why: recorded headset sessions that scenarios play again, a board of quests in the headset (ADR 0319), and a window on the desktop beside the headset (ADR 0320). The owner did all 31 quests and is recorded; the causes for the hands are found, nothing is fixed yet. The OpenXR loader was missing beside `target/release`: copied from the zip. Filed: #389.
+- 2026-12-31 (108): no issue; what filled the owner's usage limit, measured: not pictures (1.6 % since 12-28), but the sprints' planners (63 % of the last two sprints' cost), which read too much and lost their cache while they waited for their workers. ADR 0321: agents `sprint-reviewer` and `picture-reader`, smaller planners; `session-stats.py` had cache reads at twice their price. #390 filed (record a desk session).
