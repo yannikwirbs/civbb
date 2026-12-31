@@ -811,7 +811,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   thumb base zeros are guesses), `hands::curled`/`pull` make the gesture and weight when joints exist (the trigger
   still the weight when a controller reports one), the wrist joint places a hand (ADR 0144).
   Bare hands (ADR 0323): `hands::hands_system` says once a frame what each hand does (`hands::Felt`): a controller that
-  tells nothing beside joints seen open is none, until it tells something; a bare hand closes by its three holding
+  tells nothing beside joints seen open is none, until it tells something (an open hand that loses tracking has to be seen open again); a bare hand closes by its three holding
   fingers, its pinch is the trigger (2 cm, let go at 3.5 cm, never while closed) for all that reads one through
   `hands::Headset` (press, pickups, menu, start screen, scripts), its index bend the weight; `HeadsetPoses` stays as
   told. Opening the menu with bare hands is not built (#392).

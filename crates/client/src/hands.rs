@@ -145,11 +145,14 @@ impl Hand {
         let tracked = joints.map(|j| muscles(j, right));
         let silent = fingers.is_none_or(|f| f.trigger <= 0.0 && f.squeeze <= 0.0 && !f.trigger_touch && !f.thumb);
         let open = tracked.is_some_and(|m| !curled(&m)[2..].contains(&true));
-        self.seen_open = silent && (self.seen_open || open);
-        // Lost joints leave a bare hand bare.
+        // Lost joints leave a closed hand as it was; an open one has to be seen open again, since the first joints
+        // after a gap (controllers put down) may be those of a relaxed, curled hand.
+        self.seen_open = silent && (open || self.seen_open && (tracked.is_some() || self.closed));
         self.bare = self.seen_open && (tracked.is_some() || self.bare);
         let controller = fingers.filter(|_| !self.bare);
-        self.closed = vr::closed(self.closed, controller.as_ref(), tracked.as_ref());
+        // Without a controller and never seen open, a hand does not newly close.
+        let may_close = self.closed || self.bare || fingers.is_some();
+        self.closed = vr::closed(self.closed, controller.as_ref(), tracked.as_ref()) && may_close;
         let apart = joints.map(|j| {
             let [a, b] = TIPS.map(|t| j[t].position);
             length(sub([a.x, a.y, a.z], [b.x, b.y, b.z]))

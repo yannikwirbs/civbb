@@ -283,8 +283,7 @@ fn open() -> Shape {
     shape([45.0, 20.0, 0.0, 0.0], [OPEN; 4])
 }
 
-/// The right hand's frame: its controller and its joints; returns whether it is closed and its trigger as a script
-/// reads it.
+/// The right hand's frame: its controller and its joints; returns whether it is closed and its gesture's weight.
 fn right(runtime: &mut Runtime, fingers: Option<Fingers>, joints: Option<Joints>) -> (bool, f32) {
     let poses = Poses {
         head: Some(posef([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0])),
@@ -340,4 +339,19 @@ fn a_controller_that_speaks_is_believed_at_once() {
         ..Fingers::default()
     });
     assert!(!right(&mut runtime, touch, at(&fist())).0);
+}
+
+#[test]
+fn a_hand_that_lost_tracking_open_has_to_open_once_more() {
+    let mut runtime = player();
+    let at = |s: &Shape| Some(joints(s, true, [0.3, 1.2, -0.2]));
+    // The controller is put down: all is gone for a moment, then the joints of a curled hand are there.
+    for fingers in [None, Some(Fingers::default())] {
+        right(&mut runtime, Some(Fingers::default()), at(&open()));
+        right(&mut runtime, None, None);
+        assert!(!right(&mut runtime, fingers, at(&fist())).0, "{fingers:?}");
+        right(&mut runtime, fingers, at(&open()));
+        assert!(right(&mut runtime, fingers, at(&fist())).0, "{fingers:?}");
+        right(&mut runtime, fingers, at(&open()));
+    }
 }

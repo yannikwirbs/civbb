@@ -394,8 +394,18 @@ mod tests {
     /// closes the page in an instance.
     #[test]
     fn in_the_headset_the_ray_presses_on_the_panel() {
+        presses_on_the_panel("vr", false);
+    }
+
+    #[test]
+    fn in_the_headset_a_bare_hands_pinch_presses_on_the_panel() {
+        presses_on_the_panel("vr-bare", true);
+    }
+
+    /// Presses with the right controller's trigger or, `bare`, with the right hand's pinch.
+    fn presses_on_the_panel(name: &str, bare: bool) {
         use civbb_xr::xr::{Posef, Quaternionf, Vector3f};
-        let (mut runtime, _) = runtime("vr");
+        let (mut runtime, _) = runtime(name);
         runtime.add_headset(Vr::default());
         let at = |x: f32, y: f32, z: f32| Posef {
             orientation: Quaternionf::IDENTITY,
@@ -416,10 +426,17 @@ mod tests {
             let [x, y, _] = panel.point([512.0, row as f32]);
             poses.aims[1] = Some(at(x, y, 0.0));
             for trigger in [0.0, 1.0] {
-                poses.fingers[1] = Some(civbb_xr::Fingers {
-                    trigger,
-                    ..Default::default()
-                });
+                if bare {
+                    // Open fingers, the tips of thumb and index finger apart or together.
+                    let mut joints = [at(0.0, 1.0, 0.0); 26];
+                    joints[10].position.x = if trigger > 0.0 { 0.01 } else { 0.1 };
+                    poses.hands[1] = Some(joints);
+                } else {
+                    poses.fingers[1] = Some(civbb_xr::Fingers {
+                        trigger,
+                        ..Default::default()
+                    });
+                }
                 runtime.world.insert_resource(HeadsetPoses(poses));
                 runtime.step(0.01);
             }

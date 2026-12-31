@@ -466,6 +466,42 @@ fn in_vr_the_menu_opens_on_a_panel_and_a_ray_flips_a_toggle() {
     );
 }
 
+#[test]
+fn in_vr_a_bare_hands_pinch_presses_in_the_menu() {
+    use civbb_client::menu::PRESS_PULSE;
+    use civbb_client::vr::{Haptics, HeadsetPoses, Vr};
+    use civbb_xr::Poses;
+
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    runtime.add_headset(Vr::default());
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime.step(DT);
+
+    // A right hand with open fingers and no controller, its thumb's tip `apart` metres from the index finger's.
+    let mut frame = |menu: bool, apart: f32| {
+        let ahead = [0.0, 0.0, 0.0, 1.0];
+        let mut joints = [posef([0.3, 1.2, -0.3], ahead); 26];
+        joints[10].position.x += apart;
+        runtime.world.insert_resource(HeadsetPoses(Poses {
+            head: Some(posef([0.0, 1.6, 0.0], ahead)),
+            aims: [None, Some(posef([0.0, 1.6, 0.0], ahead))],
+            hands: [None, Some(joints)],
+            menu,
+            ..Poses::default()
+        }));
+        runtime.step(DT);
+        std::mem::take(&mut runtime.world.resource_mut::<Haptics>().0)[1] == Some(PRESS_PULSE)
+    };
+    assert!(!frame(true, 0.1), "opening");
+    assert!(!frame(false, 0.1));
+    assert!(frame(false, 0.01), "the pinch");
+    assert!(!frame(false, 0.01), "held, it presses once");
+}
+
 /// One-handed on the left (ADR 0131): its stick's click opens the menu and its ray points, though the right controller
 /// is there too; the locomotion page in VR sets seated and one-handed mode and the avatar's and user's sizes.
 #[test]
