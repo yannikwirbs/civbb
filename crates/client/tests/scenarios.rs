@@ -134,3 +134,32 @@ fn a_step_that_cannot_be_done_fails_the_run() {
     let real = "real_limit = 0.001\nsteps = [{ wait = 100 }]";
     fails("real", real, &["step 1 (wait 100)", "wall time"]);
 }
+
+/// #178.
+#[test]
+fn the_eyes_blink_and_follow() {
+    let Some((run, _, lines, _)) = played("eyes", include_str!("../scenarios/eyes.toml")) else {
+        return;
+    };
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let first = [1, 2, 3, 4].map(|n| {
+        let who = format!("avatar {n}");
+        let blink = lines.iter().find(|l| l["who"] == who.as_str() && l["event"] == "blink");
+        blink.unwrap_or_else(|| panic!("{who} never blinked"))["f"].as_u64()
+    });
+    assert!(
+        first.iter().any(|f| *f != first[0]),
+        "all avatars blinked first in frame {first:?}"
+    );
+    for (end, side) in [("-left.png", 1.0), ("-right.png", -1.0)] {
+        let picture = lines
+            .iter()
+            .find(|l| l["event"] == "picture" && l["file"].as_str().is_some_and(|f| f.ends_with(end)));
+        let frame = picture.and_then(|l| l["f"].as_u64()).expect("a picture");
+        let at = held(&lines, "avatar 2", "looks_at", frame);
+        assert_eq!(at, "avatar 1", "avatar 2 looks at {at} at {end}");
+        let look = held(&lines, "avatar 2", "look", frame);
+        let yaw = look[0].as_f64().unwrap_or_default();
+        assert!(yaw * side > 5.0, "avatar 2 looks to {look} at {end}");
+    }
+}

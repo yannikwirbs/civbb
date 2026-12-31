@@ -1,0 +1,12 @@
+# Eyes (#178): four avatars blink, each at times of its own, and the eyes of avatar 2 follow the player's
+# avatar, who stands before it, then to its left (picture "left") and to its right ("right").
+avatars = ["eyes"]
+copies = 4
+size = [320, 180]
+rate = 30
+steps = [
+    { wait = 13 },
+    { walk = { before = 2, away = 1.5 } }, { turn = { towards = 2 } }, { wait = 2 },
+    { walk = { before = 2, away = 1.5, aside = 0.6 } }, { wait = 2 }, { picture = "left" },
+    { walk = { before = 2, away = 1.5, aside = -0.6 } }, { wait = 2 }, { picture = "right" },
+]

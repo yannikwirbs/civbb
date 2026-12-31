@@ -73,6 +73,8 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
             run.fails("client", format!("{} validation errors", s.validation_errors));
         }
         Ok(_) => {}
+        // `drive`'s own words, not a fault of the renderer.
+        Err(civbb_render::Error::Target(why)) => run.fails("client", why),
         Err(e) => run.fails("client", e.to_string()),
     }
     run.log.finish().map_err(at)?;
