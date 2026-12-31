@@ -13,7 +13,7 @@ use civbb_format::mesh::Mesh;
 use civbb_render::{Look, Surface};
 
 use crate::effects::Effects;
-use crate::frame::{Shows, Spawned, Workers, recycle};
+use crate::frame::{Fixed, Shows, Spawned, Workers, recycle};
 use crate::island::Island;
 use crate::menu::Overlay;
 use crate::mirror::Mirror;
@@ -85,7 +85,7 @@ pub struct Snapshot {
     /// Seconds, for materials that move: the frames' time steps added up, from 0 again every hour so that it stays exact.
     /// 0 in a snapshot no step made.
     pub time: f32,
-    /// Every island, in spawn order; after them, with a mirror, a second entry for one that is hidden or whose head is, under
+    /// Every island, in spawn order; after them, with a mirror or in a driven run (ADR 0314), a second entry for one that is hidden or whose head is, under
     /// the complement of its key ([`Seen::InMirror`]).
     pub islands: Vec<IslandSnapshot>,
     /// The mirror, while it is on (ADR 0174).
@@ -114,22 +114,24 @@ impl Snapshot {
     /// Makes `island` with its key and the package it shows the whole snapshot.
     pub fn extract(&mut self, island: Source, camera: Camera) {
         let mut entries = Vec::new();
-        self.entries(&mut vec![(Spawned(0), island, Seen::Everywhere)], camera, &mut entries);
+        let all = &mut vec![(Spawned(0), island, Seen::Everywhere)];
+        self.entries(all, camera, false, &mut entries);
         for (s, source, seen) in entries {
             s.fill(source, seen);
         }
     }
 
     /// Sets the camera and the entries, keeping existing ones' buffers; pairs each with its island of `all`, to which it adds those
-    /// that a mirror shows in another way.
+    /// that a mirror shows in another way, if there is one or `others` look at them too.
     fn entries<'s, 'a>(
         &'s mut self,
         all: &mut Vec<(Spawned, Source<'a>, Seen)>,
         camera: Camera,
+        others: bool,
         entries: &mut Vec<Entry<'s, 'a>>,
     ) {
         self.camera = camera;
-        if self.mirror.is_some() {
+        if self.mirror.is_some() || others {
             for k in 0..all.len() {
                 let (spawned, (key, package, island), _) = all[k];
                 if island.hide_all || island.hidden().is_some() {
@@ -231,6 +233,7 @@ type Extras<'w> = (
     Option<Res<'w, Overlay>>,
     Option<Res<'w, Mirror>>,
     Option<Res<'w, Effects>>,
+    Option<Res<'w, Fixed>>,
 );
 
 /// The extract system of [`civbb_core::schedule::Step::Extract`]: every island showing a package into the
@@ -239,7 +242,7 @@ pub(crate) fn extract_system(
     q: Query<(Entity, &Spawned, &Shows, &Island)>,
     camera: Res<Camera>,
     (workers, dt): (Res<Workers>, Res<Dt>),
-    (overlay, mirror, effects): Extras,
+    (overlay, mirror, effects, fixed): Extras,
     mut snapshot: ResMut<Snapshot>,
     mut counters: ResMut<Counters>,
     mut buffers: Local<Buffers>,
@@ -268,7 +271,8 @@ pub(crate) fn extract_system(
     all.extend(shown.map(|(e, spawned, shows, island)| (*spawned, (e.to_bits(), &shows.0, island), Seen::Everywhere)));
     all.sort_unstable_by_key(|(spawned, ..)| *spawned);
     let mut entries = recycle(std::mem::take(&mut buffers.entries));
-    snapshot.entries(&mut all, *camera, &mut entries);
+    // A driven run's other cameras see what a mirror does.
+    snapshot.entries(&mut all, *camera, fixed.is_some(), &mut entries);
     counters.merge(&jobs::islands(&workers.0, &mut entries, |(s, source, seen), c| {
         c.time(System::Extract, || s.fill(*source, *seen));
     }));

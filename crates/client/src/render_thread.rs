@@ -10,7 +10,10 @@ use civbb_render::{Renderer, Result};
 use civbb_xr::xr::FrameState;
 
 use crate::extract::Snapshot;
+use crate::gpu::Raw;
+use crate::gpu::shoot;
 use crate::gpu::{Gpu, Scratch, draw};
+use crate::view::Shot;
 
 /// An XR runtime's frame: its state from `xrWaitFrame` and when the simulation thread sampled the head and hands
 /// for it (ADR 0127).
@@ -25,7 +28,12 @@ enum Message {
     Resize(u32, u32),
     /// Asks for the last frame's pixels; in order with the frames, so it is the one handed over last.
     Picture(Sender<Result<Vec<u8>>>),
+    /// Asks for shots of the last frame, whose snapshot comes back with them.
+    Shoot(Box<Snapshot>, Vec<Shot>, Sender<Shots>),
 }
+
+/// The snapshot shot, and its shots.
+type Shots = (Box<Snapshot>, Result<Vec<Raw>>);
 
 /// Where the render thread's frames go: the renderer's own target (a window, or offscreen) or a headset.
 pub(crate) trait Present: Send {
@@ -157,6 +165,18 @@ impl RenderThread {
         pixels.recv().unwrap_or_else(gone)
     }
 
+    /// Shots of `snapshot`, the last one drawn and handed back. Only for an offscreen renderer.
+    pub(crate) fn shoot(&mut self, snapshot: Box<Snapshot>, shots: Vec<Shot>) -> Shots {
+        let (to, taken) = channel();
+        if let Some(thread) = &self.to {
+            let _ = thread.send(Message::Shoot(snapshot, shots, to));
+        }
+        match taken.recv() {
+            Ok(t) => t,
+            Err(_) => self.gone(),
+        }
+    }
+
     /// Ends the thread after the snapshots already handed over; returns the validation errors reported, or the
     /// error one of those snapshots failed with.
     pub(crate) fn end(mut self) -> Result<u32> {
@@ -195,6 +215,13 @@ fn run(
             Message::Resize(width, height) => renderer.resize(width, height),
             // Nobody may be waiting any more.
             Message::Picture(to) => _ = to.send(renderer.read_last()),
+            Message::Shoot(snapshot, shots, to) => {
+                let taken = match failed {
+                    true => Err(civbb_render::Error::Target("a frame before failed".into())),
+                    false => shoot(&mut renderer, &mut gpu, &snapshot, &shots, &mut scratch),
+                };
+                _ = to.send((snapshot, taken));
+            }
             Message::Frame(snapshot, pace) => {
                 let start = Instant::now();
                 let zone = civbb_core::profile::zone("render");

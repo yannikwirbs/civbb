@@ -115,6 +115,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/gamepad.rs`: Gamepad input for the desktop player (design doc §18, ADR 0115): gilrs buttons and sticks onto the player's
 - `src/gpu/draw.rs`: Draws a snapshot with what is on the GPU: culls its meshes, packs the changed materials, records skinning, the mirror,
 - `src/gpu/effects.rs`: The view effects' pass (ADR 0253), made for the target's size while the snapshots have a look, and gone with it.
+- `src/gpu/shoot.rs`: Draws the last frame's snapshot again, once per shot, and reads back the picture and what each of its pixels shows
 - `src/gpu/upload.rs`: What one package and one island have on the GPU, and how they get there and go (ADRs 0104, 0163).
 - `src/gpu.rs`: The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
 - `src/grabs.rs`: What hands do with bones (ADR 0266): which bone each own hand takes, holds and lets go of, and pulling every held bone to the
@@ -209,6 +210,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/view/drive.rs`: Runs the viewer on a fixed clock, driven from outside: offscreen, or in a window that takes no input (ADR 0312).
 - `src/view/input.rs`: What the keyboard, the mouse and the focus do in the viewer, from the window or from a driven run.
 - `src/view/orbit.rs`: The viewer's orbit camera, and where it starts: the grid of copies and an avatar's bounds.
+- `src/view/shot.rs`: What a driven run can ask of its last frame (ADR 0314): pictures from several cameras, and which island, mesh and
 - `src/view/start.rs`: The viewer with the start screen in front (ADR 0229): it changes the world for the one of the instance that the player goes into,
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
 - `src/voice.rs`: Voice from the microphone to the node and from the node to the mixer (design doc §13, ADR 0161), on a thread of its own:
@@ -253,6 +255,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
 - `tests/shared.rs`: What a world's scripts share between two clients on a real node (ADR 0298).
 - `tests/shared_scripts.rs`: A world's scripts between two clients of a node (ADR 0298).
+- `tests/shots.rs`: Other cameras of a driven run's last frame and what their pixels show (ADR 0314). Skips without a graphics device.
 - `tests/shown.rs`: What a world's scripts change on renderers, materials, meshes, blendshapes and colliders, as the client shows it
 - `tests/spawn.rs`: Where joining players start (#218, ADR 0167): ten clients joining the test world through a loopback node one after
 - `tests/stall.rs`: A line that stalls (#236, ADR 0171; #240, ADR 0175): whatever it held or lost for seconds, the one talking or listening

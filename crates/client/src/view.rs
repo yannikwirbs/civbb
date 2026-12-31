@@ -5,6 +5,7 @@
 mod drive;
 mod input;
 mod orbit;
+mod shot;
 pub mod start;
 
 use std::collections::{HashSet, VecDeque};
@@ -57,6 +58,8 @@ pub use drive::{Stage, drive};
 pub use input::Happened;
 pub(crate) use orbit::bounds;
 pub use orbit::{Drag, Orbit, grid};
+pub(crate) use shot::Numbered;
+pub use shot::{Mask, Part, Shot, Taken};
 
 /// The viewer's samples per pixel unless asked otherwise (ADR 0120).
 pub const MSAA: u32 = 4;

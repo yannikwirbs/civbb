@@ -36,6 +36,7 @@ mod scripts;
 mod settings;
 mod shared;
 mod shared_scripts;
+mod shots;
 mod shown;
 mod spawn;
 mod stall;

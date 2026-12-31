@@ -17,10 +17,10 @@ const FIXED: Fixed = Fixed {
     step: 1.0 / 30.0,
     seed: 7,
 };
-const SIZE: [u32; 2] = [320, 240];
+pub const SIZE: [u32; 2] = [320, 240];
 
 /// The lean avatar, with eyes that blink if `eyes`.
-fn avatar(eyes: bool) -> Handle {
+pub fn avatar(eyes: bool) -> Handle {
     let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
     if eyes {
         civbb_corpus::eyes::add(&mut avatar, true);
@@ -28,7 +28,7 @@ fn avatar(eyes: bool) -> Handle {
     Package::new(avatar, Vec::new())
 }
 
-fn config(copies: u32, world: Option<Handle>) -> Config {
+pub fn config(copies: u32, world: Option<Handle>) -> Config {
     Config {
         packages: vec![package::spawn(|| Ok(avatar(true)))],
         copies,
@@ -56,7 +56,7 @@ fn config(copies: u32, world: Option<Handle>) -> Config {
 }
 
 /// Drives `cfg` offscreen; false without a device.
-fn driven(cfg: Config, each: impl FnMut(&mut Stage) -> bool) -> bool {
+pub fn driven(cfg: Config, each: impl FnMut(&mut Stage) -> bool) -> bool {
     match drive(cfg, FIXED, SIZE, false, each) {
         Ok(_) => true,
         Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => {

@@ -6,7 +6,8 @@ use civbb_render::material::{MATERIAL_WORDS, pack};
 use civbb_render::overlay::{NO_TEXTURE, Vertex, lens, pixels};
 use civbb_render::skin::Job;
 use civbb_render::{
-    Access, Batches, Context, Draw, External, FrameStatus, Graph, ImageId, Pass, Renderer, Result, Use, View, batch,
+    Access, Batches, Context, Draw, External, FrameStatus, Graph, ImageId, Marks, Pass, Renderer, Result, Use, View,
+    batch,
 };
 use civbb_ui::draw::Texture;
 
@@ -31,6 +32,26 @@ pub(crate) struct Scratch {
     mirror_frusta: Vec<Frustum>,
     /// The views with the snapshot's time.
     views: Vec<View>,
+}
+
+impl Scratch {
+    /// The last draw's draws from the views, in the order they were numbered.
+    pub(super) fn draws(&self) -> &[Draw] {
+        &self.draws
+    }
+}
+
+/// What of a draw is not the snapshot's.
+#[derive(Default)]
+pub(super) struct How {
+    /// Into this instead of the renderer's own target.
+    pub(super) into: Option<External>,
+    /// Keeping the depth here.
+    pub(super) depth: Option<External>,
+    /// From another's camera than the frame's: the player with its head, nothing made for its own eye (ADR 0314).
+    pub(super) outside: bool,
+    /// With the object mask, for one view.
+    pub(super) marks: bool,
 }
 
 /// Skins and draws the islands of `snapshot`, each with its own instance in `gpu`, from the snapshot's camera;
@@ -62,7 +83,31 @@ pub(crate) fn draw_views(
     into: Option<External>,
     depth: Option<External>,
 ) -> Result<Option<(usize, usize)>> {
+    let how = How {
+        into,
+        depth,
+        ..How::default()
+    };
+    draw_with(renderer, gpu, snapshot, s, views, &how)
+}
+
+/// As [`draw_views`], and as `how` says.
+pub(super) fn draw_with(
+    renderer: &mut Renderer,
+    gpu: &mut Gpu,
+    snapshot: &Snapshot,
+    s: &mut Scratch,
+    views: &[View],
+    how: &How,
+) -> Result<Option<(usize, usize)>> {
     gpu.sync(renderer, snapshot)?;
+    if how.marks {
+        let size = renderer.extent().unwrap_or_default();
+        let b = gpu.built.as_mut().expect("synced above");
+        if b.marks.is_none() {
+            b.marks = Some(Marks::new(renderer.context(), &b.forward, size)?);
+        }
+    }
     // Taken and put back, to be borrowed beside the other buffers.
     let mut timed = std::mem::take(&mut s.views);
     timed.clear();
@@ -110,7 +155,10 @@ pub(crate) fn draw_views(
         }
         instance.paints = island.paints;
     }
-    overlay(renderer.context(), b, snapshot, &mut s.overlay)?;
+    match how.outside {
+        true => s.overlay.clear(),
+        false => overlay(renderer.context(), b, snapshot, &mut s.overlay)?,
+    }
     let camera = &snapshot.camera;
     let panel = (snapshot.overlay.panel)
         .map(|p| p.matrix(&camera.stage.unwrap_or_else(|| crate::xr::stage(camera))))
@@ -130,7 +178,9 @@ pub(crate) fn draw_views(
             // A mesh wholly outside the view is neither skinned nor drawn (ADR 0077).
             let bounds = u.bounds[m].world_box(joints, &island.weights[m]);
             let sees = |frusta: &[Frustum]| bounds.is_some_and(|(lo, hi)| frusta.iter().any(|f| f.sees(lo, hi)));
-            let direct = island.seen != Seen::InMirror && sees(&s.frusta);
+            // Another's camera sees what a mirror would.
+            let not_for = if how.outside { Seen::Directly } else { Seen::InMirror };
+            let direct = island.seen != not_for && sees(&s.frusta);
             let mirrored = island.seen != Seen::Directly && sees(&s.mirror_frusta);
             if !direct && !mirrored {
                 continue;
@@ -167,16 +217,21 @@ pub(crate) fn draw_views(
                 .record(|d, cmd| unsafe { skinning.record(d, cmd, &b.scene, &jobs) }),
         );
         let extent = graph.extent(target);
-        let depth = depth.map(|d| graph.import_depth(d.image, d.view, extent, d.layers, Use::Undefined, d.last));
+        let depth = how
+            .depth
+            .map(|d| graph.import_depth(d.image, d.view, extent, d.layers, Use::Undefined, d.last));
         // A window whose size just changed shows its mirror again in the next frame.
         let mirror = mirror.filter(|(m, ..)| m.target() == extent);
         // With a look the scene goes into the effects' image, and from there into the target, under the UI (ADR 0253).
-        let effects = b.effects.as_ref().filter(|p| p.target() == extent);
+        let effects = b.effects.as_ref().filter(|p| !how.outside && p.target() == extent);
         let effects = effects.map(|p| (p, p.import(graph)));
         let scene = effects.map_or(target, |(_, image)| image);
-        b.forward.add(
+        let sent = b.forward.add(
             graph, &b.scene, scene, depth, skinned, views, batches, updates, clear, mirror,
         );
+        if let Some(marks) = b.marks.as_ref().filter(|_| how.marks) {
+            b.forward.mark(graph, &b.scene, &sent, batches, marks);
+        }
         if let Some((p, image)) = effects {
             let tangents: Vec<_> = views.iter().map(|v| v.tangents).collect();
             p.add(graph, image, target, &snapshot.look, &tangents);
@@ -194,7 +249,7 @@ pub(crate) fn draw_views(
         matrices.extend(views.iter().map(|v| v.view_proj));
         b.overlay.add(graph, &b.scene, target, &matrices, overlay);
     });
-    let status = match into {
+    let status = match how.into {
         Some(t) => renderer.frame_into(t, build)?,
         None => renderer.frame(build)?,
     };

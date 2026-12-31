@@ -4,19 +4,21 @@
 
 mod draw;
 mod effects;
+mod shoot;
 mod upload;
 
 use std::collections::HashMap;
 
 use civbb_render::skin::Skinning;
 use civbb_render::{
-    Buffer, Capacity, Context, Error, Forward, LookPass, Mirror, Output, Overlay, Renderer, Result, Scene, vk,
+    Buffer, Capacity, Context, Error, Forward, LookPass, Marks, Mirror, Output, Overlay, Renderer, Result, Scene, vk,
 };
 
 use crate::extract::{IslandSnapshot, Snapshot};
 use crate::package::Package;
 
 pub(crate) use draw::{NEAR, Scratch, draw, draw_views};
+pub(crate) use shoot::{Raw, shoot};
 use upload::{Instance, Upload, new_instance, upload};
 
 /// Overlay vertices a frame can draw (ADR 0117).
@@ -32,6 +34,8 @@ struct Built {
     /// While the snapshots have a look (ADR 0253), and whether there was no memory for it.
     effects: Option<LookPass>,
     effects_short: bool,
+    /// The object mask's pass, once a shot asked for it (ADR 0314).
+    marks: Option<Marks>,
     /// The glyph atlas's bindless slot and the version uploaded into it (ADR 0116).
     atlas: Option<(u32, u64)>,
     /// By package id: those the last snapshot showed.
@@ -145,6 +149,9 @@ impl Built {
         // SAFETY: per the contract.
         unsafe {
             self.free(ctx, u64::MAX);
+            if let Some(m) = self.marks.take() {
+                m.destroy(ctx);
+            }
             self.forward.destroy(ctx);
             self.overlay.destroy(ctx);
             self.scene.destroy(ctx);
@@ -232,6 +239,7 @@ impl Gpu {
                     mirror: None,
                     effects: None,
                     effects_short: false,
+                    marks: None,
                     atlas: None,
                     scene,
                     uploads: HashMap::new(),

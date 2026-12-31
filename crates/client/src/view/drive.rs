@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use bevy_ecs::entity::Entity;
 use civbb_render::{Error, Renderer};
 use image::RgbaImage;
 use winit::application::ApplicationHandler;
@@ -9,7 +10,8 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::WindowId;
 
-use super::{Config, Happened, Summary, Viewer};
+use super::shot::rgba;
+use super::{Config, Happened, Mask, Shot, Summary, Taken, Viewer};
 use crate::frame::{Fixed, Runtime};
 use crate::menu::ExpressionMenu;
 use crate::net::Link;
@@ -60,26 +62,40 @@ impl Stage<'_> {
 
     /// The last frame as drawn; `None` in a window and before the first frame.
     pub fn picture(&mut self) -> civbb_render::Result<Option<RgbaImage>> {
-        let Some([width, height]) = self
-            .viewer
-            .size
-            .filter(|_| self.viewer.window.is_none() && self.frame > 0)
-        else {
-            return Ok(None);
-        };
+        let Some(size) = self.shootable() else { return Ok(None) };
         // A failed frame comes out as its own error, and nothing is left for the picture to wait behind.
         self.viewer.settle()?;
         let Some(render) = &self.viewer.render else {
             return Ok(None);
         };
-        let mut pixels = render.picture()?;
-        for p in pixels.as_chunks_mut::<4>().0 {
-            p.swap(0, 2);
-            p[3] = 255;
-        }
-        RgbaImage::from_raw(width, height, pixels)
-            .map(Some)
-            .ok_or_else(|| Error::Target("the picture has not the target's size".into()))
+        rgba(render.picture()?, size).map(Some)
+    }
+
+    /// Pictures of the last frame as `shots` ask, in their order (ADR 0314); nothing steps, and [`Stage::picture`] is
+    /// the frame's own afterwards. `None` in a window and before the first frame.
+    pub fn shoot(&mut self, shots: &[Shot]) -> civbb_render::Result<Option<Vec<Taken>>> {
+        let Some(size) = self.shootable() else { return Ok(None) };
+        self.viewer.settle()?;
+        let Some(render) = &mut self.viewer.render else {
+            return Ok(None);
+        };
+        let snapshot = self.viewer.free.take().expect("settled");
+        let (snapshot, taken) = render.shoot(snapshot, shots.to_vec());
+        self.viewer.free = Some(snapshot);
+        let runtime = &self.viewer.runtime;
+        let place = |bits| runtime.place_of(Entity::from_bits(bits));
+        let taken = taken?.into_iter().map(|raw| {
+            Ok(Taken {
+                picture: rgba(raw.pixels, size)?,
+                mask: raw.mask.map(|mask| Mask::new(&mask, size[0], place)),
+            })
+        });
+        taken.collect::<civbb_render::Result<_>>().map(Some)
+    }
+
+    /// The target's size, if it can be read back: offscreen and after a frame.
+    fn shootable(&self) -> Option<[u32; 2]> {
+        (self.viewer.size).filter(|_| self.viewer.window.is_none() && self.frame > 0)
     }
 }
 

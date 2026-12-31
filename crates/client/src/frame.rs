@@ -513,6 +513,11 @@ impl Runtime {
         e
     }
 
+    /// The place of island `e` in [`Runtime::islands`]; `None` if it is gone.
+    pub(crate) fn place_of(&self, e: Entity) -> Option<usize> {
+        self.order.iter().position(|&o| o == e)
+    }
+
     /// Removes the island `e`; the others keep their order. Returns whether it was there.
     pub fn despawn(&mut self, e: Entity) -> bool {
         let Some(k) = self.order.iter().position(|&o| o == e) else {
