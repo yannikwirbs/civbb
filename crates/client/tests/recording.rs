@@ -19,7 +19,7 @@ fn at(x: f32, y: f32, z: f32) -> xr::Posef {
 }
 
 /// Someone standing, both hands ahead at `height`.
-fn standing(height: f32) -> Poses {
+pub fn standing(height: f32) -> Poses {
     let hands = [-0.2, 0.2].map(|x| Some(at(x, height, -0.4)));
     Poses {
         head: Some(at(0.0, 1.6, 0.0)),

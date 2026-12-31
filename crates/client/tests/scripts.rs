@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use civbb_client::controller::RADIUS;
 use civbb_client::controls::Controls;
-use civbb_client::extract::Camera;
+use civbb_client::extract::{Camera, Snapshot};
 use civbb_client::frame::Runtime;
 use civbb_client::menu::{ExpressionMenu, Overlay};
 use civbb_client::package::{Handle, Module, Package};
@@ -283,13 +283,20 @@ fn a_world_shows_before_its_scripts_are_ready() {
 fn a_player_is_told_once_that_the_scripts_do_not_run() {
     let mut runtime = runtime(&world_of(Vec::new(), b"not wasm".to_vec(), Limits::default()));
     runtime.add_menu();
+    runtime.extract_to_snapshot();
     // The menu has its glyphs with an avatar.
     let avatar = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
     let avatar = runtime.spawn_package(&avatar, 0, true, Pose::IDENTITY);
     let mut player = runtime.world.resource_mut::<Player>();
     (player.island, player.view) = (Some(avatar), View::First);
+    /// The note, which the snapshot to draw has too.
     fn note(r: &Runtime) -> Option<&str> {
-        r.world.resource::<Overlay>().note.as_ref().map(|n| n.name())
+        fn of(overlay: &Overlay) -> Option<&str> {
+            overlay.note.as_ref().map(|n| n.name())
+        }
+        let note = of(r.world.resource::<Overlay>());
+        assert_eq!(of(&r.world.resource::<Snapshot>().overlay), note, "drawn");
+        note
     }
     runtime.world.resource_mut::<ExpressionMenu>().covered = true;
     until(&mut runtime, 0.0, |r| scripts(r).trouble().is_some());

@@ -3,6 +3,7 @@
 //! connection is never made.
 
 use civbb_audio::mixer::mixer;
+use civbb_client::extract::Snapshot;
 use civbb_client::frame::Runtime;
 use civbb_client::menu::{ExpressionMenu, Overlay};
 use civbb_client::net::{Connect, Link, Network};
@@ -27,6 +28,7 @@ fn player(talk: Talk) -> Runtime {
     let mut runtime = Runtime::default();
     runtime.add_player();
     runtime.add_menu();
+    runtime.extract_to_snapshot();
     runtime.add_headset(Vr::default());
     let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
     runtime.world.resource_mut::<Player>().island = Some(e);
@@ -102,7 +104,11 @@ fn a_microphone_that_is_never_opened_shows_nothing() {
 #[test]
 fn a_muted_player_sends_nothing_and_an_open_microphone_stays_off_after_it() {
     let silence = |runtime: &mut Runtime, muted| runtime.world.resource_mut::<Network>().muted = muted;
-    let silenced = |runtime: &Runtime| runtime.world.resource::<Overlay>().silenced;
+    let silenced = |runtime: &Runtime| {
+        let silenced = runtime.world.resource::<Overlay>().silenced;
+        assert_eq!(runtime.world.resource::<Snapshot>().overlay.silenced, silenced, "drawn");
+        silenced
+    };
     for (talk, after) in [
         (Talk::Open, [false, true, true, true, false, false, false]),
         (Talk::Push, [false, true, true, false, true, true, false]),

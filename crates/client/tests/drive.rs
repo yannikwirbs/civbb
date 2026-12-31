@@ -10,10 +10,13 @@ use civbb_client::package::{self, Handle, Package};
 use civbb_client::player::{Input, Player, View};
 use civbb_client::scripts::{Scripts, test_world};
 use civbb_client::view::{Config, Happened, Stage, drive};
+use civbb_format::Role;
+use civbb_format::world::World;
 use civbb_script_host::Limits;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use crate::recording::standing;
 use crate::scripts::{module, scripts, world_of};
 
 const FIXED: Fixed = Fixed {
@@ -312,6 +315,45 @@ fn a_picture_shows_the_frame_just_made() {
     assert!(a.pixels().any(|p| p != a.get_pixel(0, 0)), "one colour");
     assert_eq!(Some(a), b);
     assert_ne!(Some(a), after);
+}
+
+/// #389: what the player is told of the world's scripts is in the picture. Skips without a device.
+#[test]
+fn a_note_is_seen() {
+    // Takes the picture one frame after the note is known (`at` is `None`), else at frame `at`.
+    let look = |world: Handle, mut at: Option<u32>| {
+        let mut picture = None;
+        let ran = driven(config(1, Some(world)), |stage| {
+            if stage.frame() == 0 {
+                stage.wear();
+            }
+            stage.headset(standing(1.0));
+            let frame = stage.frame();
+            let scripts = stage.runtime().world.get_resource::<Scripts>();
+            if at.is_none() && scripts.is_some_and(|s| s.note().is_some()) {
+                at = Some(frame + 1);
+            }
+            if at != Some(frame) {
+                assert!(frame < 60, "no note");
+                return true;
+            }
+            picture = stage.picture().expect("a picture");
+            false
+        });
+        ran.then(|| (picture.expect("a picture"), at.expect("a frame")))
+    };
+    let broken = world_of(Vec::new(), b"not wasm".to_vec(), Limits::default());
+    let Some((with, at)) = look(broken, None) else { return };
+    let mut plain = civbb_corpus::world();
+    plain.hierarchy.nodes.truncate(1);
+    plain.meshes.truncate(1);
+    plain.role = Role::World(World::default());
+    let (without, _) = look(Package::new(plain, Vec::new()), Some(at)).expect("a device");
+    if let Ok(dir) = std::env::var("CIVBB_LOOK") {
+        with.save(std::path::Path::new(&dir).join("note.png")).expect("saved");
+    }
+    let changed = with.pixels().zip(without.pixels()).filter(|(a, b)| a != b).count();
+    assert!(changed > 300, "{changed} pixels show it");
 }
 
 #[test]

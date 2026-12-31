@@ -251,17 +251,35 @@ pub(crate) fn extract_system(
     snapshot.time = buffers.time as f32;
     let s = &mut snapshot.overlay;
     match overlay {
-        // Field by field: the vertex list keeps its allocation.
+        // Field by field: the vertex list keeps its allocation. Taken apart without `..`, so that a new field that
+        // is not copied does not compile.
         Some(o) => {
-            s.list.vertices.clone_from(&o.list.vertices);
-            (s.atlas, s.icons, s.panel, s.vignette, s.ray) = (o.atlas.clone(), o.icons, o.panel, o.vignette, o.ray);
-            s.microphone = o.microphone;
-            s.talkers.clone_from(&o.talkers);
-            s.plates.clone_from(&o.plates);
-            s.marks.clone_from(&o.marks);
-            s.presses.clone_from(&o.presses);
-            s.image = o.image;
-            s.quests.clone_from(&o.quests);
+            let Overlay {
+                list,
+                atlas,
+                icons,
+                panel,
+                vignette,
+                ray,
+                microphone,
+                silenced,
+                plates,
+                note,
+                quests,
+                talkers,
+                marks,
+                presses,
+                image,
+            } = &*o;
+            s.list.vertices.clone_from(&list.vertices);
+            (s.atlas, s.icons, s.panel, s.vignette, s.ray) = (atlas.clone(), *icons, *panel, *vignette, *ray);
+            (s.microphone, s.silenced, s.image) = (*microphone, *silenced, *image);
+            s.plates.clone_from(plates);
+            s.note.clone_from(note);
+            s.quests.clone_from(quests);
+            s.talkers.clone_from(talkers);
+            s.marks.clone_from(marks);
+            s.presses.clone_from(presses);
         }
         None => *s = Overlay::default(),
     }
