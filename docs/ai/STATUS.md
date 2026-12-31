@@ -8,20 +8,21 @@ recheck (#174) only.
 
 ## Next
 
-**The next sprint implements #381** (the owner's wish, 2026-12-31): `civbb-client play <scenario>`, scripted runs inside the client with cameras, pictures, a state log and expectations, so that sessions check
-by themselves. Its four parts are in the issue under "Order". Part 1 (runner, simulated clock, movement, screenshots, state log, the eyes as first scenario, the ADR for both formats) comes first and alone, since the others build on it;
-then part 2 (expectations, `cargo xtask play`) and part 3 (cameras, differences, object mask, video) can run at once; part 4 (the other scenarios) last. Beside part 1 there is room for #366 and #351 part 3b (below): neither touches the runner.
-Start from `view::run_watched`, not from input sent to a window: that was tried on 2026-12-31 and needs the focus.
+**#381 goes on** (scripted runs of the client, the owner's wish). Built: `civbb-client play <scenario>` with fixed clock, steps, pictures and state log (ADR 0312), expectations and `cargo xtask play` (ADR 0316),
+shots of the same moment from several cameras with an object mask (ADR 0314), a scenario's named cameras (ADR 0317). Scenarios so far: `eyes`, `crouch`. Next, each with a brief checked against the code:
+1. `scratch/381/brief-2b.md`: small repairs from the review of part 2, `expect.rs` split (922 lines), the built-in animations for generated avatars (without them `crouch` shows no crouch).
+2. `scratch/381/brief-3b2.md`: differences of two moments (which avatar, mesh and material changed), then `expect` on them. Beside 2b only if both keep to their files.
+3. `scratch/381/brief-3c.md`: contact sheets, curves, videos; `play` deletes only files its earlier log names (until then `--out` must not point at a folder with pictures called `<digits>-<name>.png`).
+4. Part 4, no brief yet: the other scenarios of the issue, the known bugs with `known = <issue>`, and what they cover leaves `docs/owner-checks.md`. Scenarios run without a node; network and voice are on the wall clock.
 
-**The owner's checks at the desk** (`docs/owner-checks.md`, part 1) wait for #381; don't ask the owner to go on with them by hand. The bugs they found so far, for after it: #195 (read the pad's HID reports directly; its comment has the
-measurements), #367 (emotes ignored for 8 s), #368, #369, #370 with #374 (floor poses), #371 with #373 (one view yaw and eye per posture), #372, #375 to #380. If a check by hand is needed all the same: `view --show-keys`, with
-`--data scratch/checks/data`, because the owner's own `settings.json` has the avatar at its smallest size (#380). `cargo xtask pack` (part 2's zip) is not done.
+**The owner's checks at the desk** (`docs/owner-checks.md`, part 1) wait for #381; don't ask the owner to go on with them by hand. The bugs they found, still open: #195 (read the pad's HID reports directly; its comment has the
+measurements), #369, #370 with #374 (floor poses), #371 with #373 (one view yaw and eye per posture), #372, #375 to #379. If a check by hand is needed all the same: `view --show-keys`, with
+`--data scratch/checks/data`. `cargo xtask pack` (part 2's zip) is not done.
 
-**#366, a real bug in the node** (two connections can get the same id; a player then joins 11 s late): `scratch/366/brief.md`, small. Then, each with a brief that is checked against the code:
-the rest of #349 (`scratch/349/brief-hold-share.md` from §2 on: a remote control in the test world, the exporter's lines, left-over tests); the rest of #363 (a world whose only script is an unsynced lift isn't named to the node: its last
-comment, `scratch/363/unshared-module.patch`, ADR 0312 is free); #351 part 3b, the client's half of material values (ADR 0311, `scratch/351/brief-materials-b.md`). After those: #337 part 2 (`scratch/337/outline.md`; part 1 is built, ADR 0307) and #362
-(`VRCObjectSync`: without it others see a held thing move only if a script syncs it; needs its design). #366, #351 3b and the rest of #349 can run at once.
-Everything of session 100 is on `main`, so `slot.sh --merged` is safe for all worktrees.
+**Small, beside #381:** #385 (a GPU test crashes in NVIDIA's driver about once in 110 runs under load: one context instead of four, its comment says how; a red gate with `0xc0000005` in `xr::tests::the_depth_layers...` is this),
+#386 (one script call over 20 ms of wall time stops a world's scripts for good, also in ordinary play; needs a decision). Then #337 part 2 (`scratch/337/outline.md`; part 1 is built, ADR 0307), #362
+(`VRCObjectSync`: without it others see a held thing move only if a script syncs it; needs its design), #382 and #383 (what #351 and #349 left). #349, #351, #363 and #366 are closed.
+Everything of session 105 is on `main`, so `slot.sh --merged` is safe for all worktrees.
 
 The full review of 2026-12-23 is checked and filed: `docs/ai/reviews/2026-12-full-review.md` has the table. All its high findings
 about hostile clients and avatars are fixed. The proving tests of the open ones are patches in `scratch/review/`.
@@ -37,7 +38,7 @@ touches the node. Open until the owner has it running from the egg and a friend 
 `VelocityX=1` on because the states stack. #110 is closed (ADR 0274: glass writes depth).
 **#346 is closed**: a world's scripts share owners, synced fields and network events between players (ADRs 0297 to 0299). To be tried by the owner with two viewers and a world whose scripts sync (the test world has none that do).
 #340's small things: delayed events (ADR 0300), `string.Equals`, Base64 and `GetComponent(typeof(T))` are built, #350 (casts between engine types) is closed. What the projects lack: `sh tools/script-lacks.sh VRCBilliards 60`, 5 s; billiards' rest is in #340's last comment.
-**#351 part 2 is built** (ADR 0296): the client shows and plays what scripts change; the Unity test scene ran in it for 300 frames. Left: part 3b (see Next); and three limits in the ADR (a trigger with an
+**#351 is closed** (ADRs 0296, 0311): the client shows and plays what scripts change; the Unity test scene ran in it for 300 frames. Left (#382): three limits in ADR 0296 (a trigger with an
 `Interact` can't be pressed, a mesh wanted by two objects shows once, meshes without a collider block), which wait for a real world that compiles.
 3d ports `scratch/213/play/Game.cs` and `world/scene/Scene.cs`. Read ADRs 0276, 0278 to 0300 as needed. #343 is closed: Unity's *Export world* takes UdonSharp scripts along
 (ADR 0292; never tried on a real UdonSharp project). An earlier comment of #340 names three silent
@@ -48,8 +49,8 @@ all packages imported, is `scratch/217/nosdk` in the worktree `slot-b`; `scratch
 `pipeline/tests/unity_dialect.rs` is at 954 of 1,000 lines: split it before the next test.
 #300 is closed with all three parts (ADRs 0253, 0255, 0257). The effects' pass is still to be measured at headset resolution (no flag of the viewer switches it on).
 #205 (loading) is closed: 13 avatars show in 0.7 s from a warm cache (ADR 0252).
-#204 (safety) is closed with all its parts. `client/src/view.rs` is at 956 of 1,000 lines, `node/src/things.rs`
-at 974, `client/src/island.rs` at 944: split them before adding there. Two tests fail now and then beside builds: #354 (a real race in the hub, small) and #355. #276 waits for somebody new to get from a link to a friend without a command line; uploading has its page now (#338, ADR 0273). Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
+#204 (safety) is closed with all its parts. `node/src/things.rs` is at 974 of 1,000 lines,
+`client/src/island.rs` at 958: split them before adding there. #276 waits for somebody new to get from a link to a friend without a command line; uploading has its page now (#338, ADR 0273). Avatar fidelity: #270 (check first what runs without the SDK). #280 stays open for its median: gates on main with ADR 0238 so far 157, 69, 115,
 98, 87, 126 (beside a parity run), 91, 95, 99, 59, 101, 148 (beside parity and two workers), 104, 130 and 96 s (these partly beside workers' builds) (before: 150 s); session 78: 67, 74 and 178 s (beside release builds); session 79: 158 s (beside a worker) and 176 s (beside parity); session 80: 200 s (beside a worker) and 58 s; session 81: 92 and 141 s (beside a worker, after a format change); session 84: 177, 222 and 159 s (beside workers, parity or release builds); session 90: 53 s (beside a worker); session 91: 119 and 207 s (beside three workers), 57 s (beside one); session 96: 148 and 219 s (beside two or three workers), 77 s; session 97: 184 s (beside two workers) and 147 s (beside one); session 98: 187 s (beside three) and 145 s (beside the compiler's tests). #61 (pipeline cache) has no number that asks for it.
 
 #97 waits for a project from the owner, from 2026-12-29 (see Blockers).
@@ -57,7 +58,7 @@ at 974, `client/src/island.rs` at 944: split them before adding there. Two tests
 `python tools/clean.py` (start and end of a sprint) freed 765 GB on `G:` on 2026-12-29: in the worktrees only dependencies are built now, so the first gate in each compiles our crates (328 s in `main`).
 Sprints (ADRs 0160, 0164): build folders are on `G:/civbb-target`, linked as `target`; `tools/slot.sh <name>` prepares a worktree (a
 cherry-pick with a code map conflict needs `--merged`). Warm: `slot-a`, `slot-b`, `slot-c` (the two `agent-*` ones are removed)
-(all their work is on `main` as of session 98, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
+(all their work is on `main` as of session 105, so `--merged` is safe; it goes before the name). Run the gate and `tools/parity.sh` side by side, then compare every view, not the
 summary only (`python scratch/cmp_parity.py <old run> <new run>`). Scratch files go into `scratch/` of the repo, never under `target/` (each write there asks the owner).
 
 Two viewers on one PC: `civbb-node serve --listen 127.0.0.1:7777 --flight --cert <dir>/node.der`, then `civbb-client view <pkg> --key
@@ -94,6 +95,6 @@ notes under a box become issues. Begun on 2026-12-30; part 1 waits for #381.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-30 (102): the owner's checks, one after the other, with videos. Passed: the turning bar (#341), the button at the desk (#349), seats (#248), flying (#161), the world's edge (#248), the menu's Locomotion page. Failed and filed: the PS5 pad gives nothing (#195, cause found), #367 to #369 (emotes), #370 and #374 (floor poses), #371 to #373 (camera and looking round). Built: `view --show-keys` (what is pressed and when, in the corner and in the log) and `tools/clean.py --scratch` with the rule for `scratch/` in CLAUDE.md (397 old entries, 721 MB deleted with the owner's yes). Next: the checks from the mirror on, else #366.
 - 2026-12-30 (103): the owner's checks went on. Passed: Reset avatar (#319), gestures (#278), Inuinu's and Blackbird's walking (#270), the wings (#107), glass and Cokoro's glow (#110). Filed: #375 (mirror blocky), #376 (menu labels covered), #377 (idle too faint), #378 (Blackbird's feet in the floor when crouching), #379 (outlines don't shrink with the avatar), #380 (no way back to the own size). Built, not gated and not committed: the orbit view's height by dragging with the right button, and its menu moved aside with the arrow keys. Stopped because the owner wanted the PC for a game.
 - 2026-12-31 (104): the owner had the session do the desk checks itself, with scripted mouse and keyboard and a recording. Passed: the orbit view's height and the menu moved aside, Cokoro's brightness dial (#110), Ostgaroa's glow (#94, against its gradient texture). Eyes (#178): no result. The owner stopped it as too clumsy and asked for a proper way: #381, for the next sprint. Committed: the orbit view's changes of session 103.
+- 2026-12-31 (105, sprint): closed #349, #351, #352 (the flaky toy test looked a frame too early), #363, #366, #367 (an exit time of exactly 1 recurs in Unity, ADR 0318: the next emote starts after 0.9 s instead of 8.3 s), #368, #380 and #384. #381: parts 1, 2, 3a and the cameras of 3b, ADRs 0312, 0314, 0316, 0317; its driven runs found a real limit in the script host (20 ms of wall time, #386), first seen as a red GitHub CI on Linux. Filed: #382, #383, #385 (NVIDIA's driver crashes while a device is destroyed), #386. Parity over all avatars after #367: no state worse. Unfinished: #381's differences, sheets, videos and the other scenarios; briefs are in `scratch/381/`.
