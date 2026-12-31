@@ -20,7 +20,7 @@ halved to 2048, 383 for generated noise at 2048 (520 counted from the start of t
 
 ## Consequences
 
-- The peak of the encode is that of one 4096 texture: about 4 to 7 GB for avatar textures, under 9 GB for noise. It bounds the encode of every
+- The peak of the encode is that of one 4096 texture: 4.3 to 6.2 GiB measured on avatars, under 9 GB calculated for noise. It bounds the encode of every
   source, not what comes before it: decoding and resizing an image above the cap, and the atlas's sources, are outside the budget (#400).
 - Whole builds (release, this commit's encoder settings, one at a time; peak private memory, `compress` seconds, the old build in brackets). The old
   runs were beside other builds on throttled cores, so the times don't compare exactly.
@@ -29,10 +29,9 @@ halved to 2048, 383 for generated noise at 2048 (520 counted from the start of t
   |---|---|---|---|
   | Tessakuchan | 0.73 GiB (0.8 GB) | 5.8 s (8.1 s) | same bytes |
   | Inuinu | 4.32 GiB | 17.6 s (41.7 s) | same bytes |
-  | Taro | at least 6.17 GiB, stopped after 130 s (17.2 GB) | not finished (324 s) | not compared |
-  | Ostgaroa | at least 4.11 GiB, stopped after 25 s | not finished (101 s) | not compared |
+  | Taro | 6.17 GiB (17.2 GB) | 171.7 s (324 s) | same bytes |
+  | Ostgaroa | 4.74 GiB | 57.7 s (100.8 s) | same bytes |
 
-  Taro and Ostgaroa were stopped by the memory guard because other programs held the rest of the PC's memory. Finished numbers: TODO (#395).
 - Taro's 6.17 GiB is one encode: by the budget no second texture is encoded or decoded beside a 4096 (a waiting worker has not decoded yet), and of
   earlier textures only the KTX2 bytes remain. There is nothing to release earlier.
 - Time of one 2048x2048 encode, one thread against all 16: UASTC 13.2 to 4.5 s, XUASTC 90 24.5 to 8.5 s, XUASTC 75 22.4 to 6.6 s. Memory is the
