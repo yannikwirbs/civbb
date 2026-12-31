@@ -7,7 +7,7 @@ use civbb_client::frame::Runtime;
 use civbb_client::grabs::Grabs;
 use civbb_client::menu::{ExpressionMenu, Overlay};
 use civbb_client::package::Package;
-use civbb_client::player::{Input, Player};
+use civbb_client::player::{Input, Player, View};
 use civbb_client::scripts::Scripts;
 use civbb_client::toys::shape::TALL;
 use civbb_client::toys::{Folder, Toys};
@@ -41,6 +41,7 @@ fn watching(update: &str) -> Vec<u8> {
         "set_local_position",
         "set_active",
         "drop",
+        "set_number",
     ];
     module(
         &imports,
@@ -639,4 +640,147 @@ fn a_chair_in_the_own_hand_is_no_seat() {
     assert_eq!(holds(&runtime, 1), None);
     sit(&mut runtime);
     assert!(seated(&runtime));
+}
+
+/// The fingers of hand `h` as they are, with the trigger at `trigger`.
+fn pull(runtime: &mut Runtime, h: usize, trigger: f32) {
+    let mut poses = runtime.world.resource::<HeadsetPoses>().0;
+    let squeeze = poses.fingers[h].map_or(0.0, |f| f.squeeze);
+    poses.fingers[h] = Some(Fingers {
+        squeeze,
+        trigger,
+        ..Fingers::default()
+    });
+    runtime.world.insert_resource(HeadsetPoses(poses));
+    settle(runtime);
+}
+
+#[test]
+fn an_open_menu_takes_nothing_and_ends_a_use() {
+    let cover = |runtime: &mut Runtime, covered| {
+        runtime.world.resource_mut::<ExpressionMenu>().covered = covered;
+        settle(runtime);
+    };
+    let mut runtime = desk("");
+    cover(&mut runtime, true);
+    assert_eq!(rings(&runtime), 0);
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), None);
+    cover(&mut runtime, false);
+    key(&mut runtime, 1);
+    code(&mut runtime, 323, true);
+    cover(&mut runtime, true);
+    assert_eq!((holds(&runtime, 1), kinds(&runtime)), (Some(2), "134".into()));
+    cover(&mut runtime, false);
+    assert_eq!(kinds(&runtime), "134");
+    cover(&mut runtime, true);
+    key(&mut runtime, 1);
+    assert_eq!((holds(&runtime, 1), kinds(&runtime)), (None, "1342".into()));
+
+    let mut runtime = desk("");
+    runtime.add_headset(Vr::default());
+    let grips = [[-0.25, 1.4, -0.35], [0.0, 1.4, -0.35]];
+    vr(&mut runtime, grips, [false; 2], 0.0);
+    vr(&mut runtime, grips, [false, true], 0.0);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    cover(&mut runtime, true);
+    vr(&mut runtime, grips, [false; 2], 0.0);
+    assert_eq!(holds(&runtime, 1), None);
+}
+
+#[test]
+fn a_full_hands_trigger_presses_nothing() {
+    // A second board, no pickup, behind the first.
+    let mut document = document(&[([0.0, 1.4, 1.5], 0), ([0.0, 1.4, 2.5], 0)], &[]);
+    board(&mut document, 2, [-0.1, -0.6], [0.1, 0.6]);
+    board(&mut document, 3, [-0.5, -0.6], [0.5, 0.6]);
+    scripted(&mut document, &[2], Vec::new());
+    // Logs each event's number only: the second board has no pickup's properties to read.
+    let wasm = module(
+        &["log"],
+        r#"(func (export "wants") (param $o i32) (result i32) (i32.eq (local.get $o) (i32.const 4)))
+           (func (export "event") (param $e i32) (param i32)
+             i32.const 0 local.get $e i32.const 48 i32.add i32.store16 i32.const 0 i32.const 1 call $log)
+           (func (export "update"))"#,
+    );
+    let mut runtime = player(document, wasm, Limits::default());
+    runtime.add_headset(Vr::default());
+    let grips = [[-0.25, 1.4, -0.35], [0.0, 1.4, -0.35]];
+    vr(&mut runtime, grips, [false; 2], 0.0);
+    vr(&mut runtime, grips, [false, true], 0.0);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    pull(&mut runtime, 1, 1.0);
+    assert_eq!(kinds(&runtime), "13", "{:?}", events(&runtime));
+    pull(&mut runtime, 1, 0.0);
+    pull(&mut runtime, 0, 1.0);
+    assert_eq!(kinds(&runtime), "1340", "{:?}", events(&runtime));
+}
+
+#[test]
+fn who_sits_can_take() {
+    let mut document = document(&[([0.0, 1.4, 1.5], 0), ([0.0, 0.0, 0.3], 0), ([1.0, 0.0, 0.3], 0)], &[]);
+    board(&mut document, 2, [-0.1, -0.6], [0.1, 0.6]);
+    scripted(&mut document, &[2], Vec::new());
+    let Role::World(world) = &mut document.role else {
+        unreachable!("a world")
+    };
+    world.stations = vec![Station {
+        seat: 3,
+        exit: 4,
+        seated: false,
+    }];
+    let mut runtime = player(document, watching(""), Limits::default());
+    let seated = |r: &Runtime| r.world.resource::<Player>().station.is_some();
+    let interact = |r: &mut Runtime| {
+        r.world.resource_mut::<Input>().interact = true;
+        settle(r);
+    };
+    interact(&mut runtime);
+    assert!(seated(&runtime));
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    assert!(seated(&runtime));
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), None);
+    assert!(seated(&runtime));
+    interact(&mut runtime);
+    assert!(!seated(&runtime));
+}
+
+#[test]
+fn what_is_held_stays_held() {
+    // H makes it no longer pickupable.
+    let update = r#"(if (i32.and (call $key (i32.const 104)) (i32.const 2)) (then
+        (call $set_number (i32.const 3) (i32.const 19) (f32.const 0))))"#;
+    let mut runtime = desk(update);
+    key(&mut runtime, 1);
+    code(&mut runtime, 104, true);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    key(&mut runtime, 1);
+    key(&mut runtime, 1);
+    assert_eq!((holds(&runtime, 1), kinds(&runtime)), (None, "12".into()));
+
+    let mut runtime = desk("");
+    key(&mut runtime, 1);
+    runtime.world.resource_mut::<Player>().view = View::Orbit;
+    settle(&mut runtime);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    key(&mut runtime, 1);
+    assert_eq!(holds(&runtime, 1), None);
+
+    // Another avatar.
+    let mut runtime = desk("");
+    key(&mut runtime, 1);
+    let offset = from_wrist(&runtime);
+    let new = runtime.spawn_package(&lean(), 1, true, Pose::IDENTITY);
+    let old = runtime.world.resource_mut::<Player>().island.replace(new);
+    runtime.despawn(old.expect("an avatar"));
+    runtime.world.resource_mut::<Input>().forward = 1.0;
+    runtime.step(DT);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    assert!(
+        close(from_wrist(&runtime), offset),
+        "{:?} {offset:?}",
+        from_wrist(&runtime)
+    );
 }
