@@ -672,8 +672,16 @@ mod tests {
     /// device.
     #[test]
     fn the_depth_layers_hold_each_eyes_depth() {
-        for (msaa, scale) in [(1, 1.0), (4, 1.0), (1, 0.25), (1, 2.0)] {
-            let Some(mut s) = Stereo::new(msaa) else { return };
+        // One device for all cases: the driver sometimes crashes under load when one goes (#385).
+        let Some(mut s) = Stereo::new(1) else { return };
+        for (msaa, scale) in [(1, 1.0), (1, 0.25), (1, 2.0), (4, 1.0)] {
+            if msaa != 1 {
+                // SAFETY: after the wait nothing uses the old one.
+                unsafe {
+                    s.renderer.context().device().device_wait_idle().unwrap();
+                    std::mem::replace(&mut s.gpu, Gpu::new(&s.renderer, msaa, 2)).destroy(&s.renderer);
+                }
+            }
             s.place.scale = scale;
             let info = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
@@ -736,8 +744,8 @@ mod tests {
                 ctx.device().device_wait_idle().unwrap();
                 ctx.destroy_image(depth);
             }
-            s.destroy();
         }
+        s.destroy();
     }
 
     /// A hand's length before the eyes is in front of the near plane for the smallest avatar's player too.
