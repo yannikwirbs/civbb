@@ -207,7 +207,7 @@ fn outlined_toon_materials_add_an_outline_draw() {
         [(PipelineKey::of(&m), 1), (outline, 1)],
         "the outline after its mesh"
     );
-    assert_eq!(&out.records[4..8], &out.records[..4], "same material and vertices");
+    assert_eq!(&out.records[5..10], &out.records[..5], "same material and vertices");
 }
 
 fn draw(first_index: u32, material: &Material, index: u32, distance: f32) -> Draw {
@@ -225,6 +225,7 @@ fn draw(first_index: u32, material: &Material, index: u32, distance: f32) -> Dra
         },
         distance,
         faded: 0.0,
+        scale: 1.0,
     }
 }
 

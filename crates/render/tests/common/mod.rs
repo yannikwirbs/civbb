@@ -6,8 +6,8 @@ use civbb_format::mesh::{Mesh, Submesh};
 use civbb_render::material::MATERIAL_WORDS;
 use civbb_render::skin::{Job, SkinnedMesh, Skinning};
 use civbb_render::{
-    Access, Batches, Context, Error, Forward, Graph, MaterialId, MemoryLocation, Output, Pass, Scene, Transients, Use,
-    View, batch, vk,
+    Access, Batches, Context, Error, Forward, Graph, MaterialId, MemoryLocation, Output, Pass, Scene, Shown,
+    Transients, Use, View, batch, vk,
 };
 
 pub const SIZE: u32 = 64;
@@ -119,10 +119,28 @@ pub fn render_faded(
     samples: vk::SampleCountFlags,
     faded: f32,
 ) -> Vec<u8> {
+    render_shown(ctx, scene, meshes, materials, updates, views, samples, faded, 1.0)
+}
+
+/// As [`render_faded`], the meshes `scale` times their size (ADR 0325).
+#[allow(clippy::too_many_arguments, reason = "as render_faded, with one more")]
+pub fn render_shown(
+    ctx: &Context,
+    scene: &mut Scene,
+    meshes: &[Mesh],
+    materials: &[MaterialId],
+    updates: &[(u32, [u32; MATERIAL_WORDS])],
+    views: &[View],
+    samples: vk::SampleCountFlags,
+    faded: f32,
+    scale: f32,
+) -> Vec<u8> {
     let layers = views.len() as u32;
     let data: Vec<_> = meshes.iter().map(|m| scene.add_mesh(ctx, m).unwrap()).collect();
     let instances: Vec<_> = data.iter().map(|d| SkinnedMesh::new(ctx, scene, d).unwrap()).collect();
-    let joints: Vec<Vec<Mat4>> = data.iter().map(|d| vec![IDENTITY; d.joint_count() as usize]).collect();
+    let mut joint = IDENTITY;
+    [0, 5, 10].into_iter().for_each(|i| joint[i] = scale);
+    let joints: Vec<Vec<Mat4>> = data.iter().map(|d| vec![joint; d.joint_count() as usize]).collect();
     let weights: Vec<Vec<f32>> = data.iter().map(|d| vec![0.0; d.shape_count()]).collect();
     let jobs: Vec<Job> = instances
         .iter()
@@ -132,7 +150,12 @@ pub fn render_faded(
         .collect();
     let mut draws = Vec::new();
     for (d, i) in data.iter().zip(&instances) {
-        d.draws(i, materials, &[], 1.0, faded, &mut draws);
+        let shown = Shown {
+            distance: 1.0,
+            faded,
+            scale,
+        };
+        d.draws(i, materials, &[], shown, &mut draws);
     }
     let mut batches = Batches::default();
     batch(&mut draws, &mut batches);
@@ -253,4 +276,40 @@ pub fn assert_near(got: [u8; 4], want: [u8; 3], tolerance: u8, what: &str) {
         got.iter().zip(&want).all(|(&g, &w)| g.abs_diff(w) <= tolerance),
         "{what}: got {got:?}, want about {want:?}"
     );
+}
+
+/// A cube of half-size `h` at the origin with normals pointing out of its corners (smooth, so a pushed-out hull
+/// stays closed), drawn with material 0.
+pub fn cube(h: f32) -> Mesh {
+    let corners: Vec<[f32; 3]> = (0..8)
+        .map(|i| [i & 1, (i >> 1) & 1, (i >> 2) & 1].map(|b| if b == 1 { h } else { -h }))
+        .collect();
+    let normals = corners.iter().map(|c| c.map(|v| v.signum() / 3f32.sqrt())).collect();
+    // Two counter-clockwise triangles per face, seen from outside.
+    let faces = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let indices: Vec<u32> = faces
+        .iter()
+        .flat_map(|f| [f[0], f[1], f[2], f[0], f[2], f[3]])
+        .collect();
+    Mesh {
+        name: "cube".into(),
+        tangents: vec![[1.0, 0.0, 0.0, 1.0]; 8],
+        uv0: vec![[0.5, 0.5]; 8],
+        submeshes: vec![Submesh {
+            first_index: 0,
+            index_count: indices.len() as u32,
+            material: 0,
+        }],
+        positions: corners,
+        normals,
+        indices,
+        ..Mesh::default()
+    }
 }

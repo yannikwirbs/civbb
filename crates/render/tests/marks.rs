@@ -1,11 +1,12 @@
 //! The object mask (ADR 0314) on a real device: which draw each pixel shows, and that the picture drawn in the same
 //! frame stays as it was. Skips without a Vulkan device.
 
+use crate::common::cube;
 use crate::common::{FORMAT, IDENTITY, SIZE, context, material, quad, toon, unlit};
-use crate::draw::cube;
 use civbb_format::material::{AlphaMode, MaterialModel, Outline};
 use civbb_format::math::Mat4;
 use civbb_format::mesh::{Mesh, Submesh};
+use civbb_render::Shown;
 use civbb_render::material::Shader;
 use civbb_render::skin::{Job, SkinnedMesh, Skinning};
 use civbb_render::{
@@ -58,7 +59,12 @@ fn frame(ctx: &Context, scene: &mut Scene, meshes: &[Mesh], materials: &[Materia
         .collect();
     let mut draws = Vec::new();
     for (d, i) in data.iter().zip(&instances) {
-        d.draws(i, materials, &[], 1.0, 0.0, &mut draws);
+        let shown = Shown {
+            distance: 1.0,
+            faded: 0.0,
+            scale: 1.0,
+        };
+        d.draws(i, materials, &[], shown, &mut draws);
     }
     let mut batches = Batches::default();
     batch(&mut draws, &mut batches);

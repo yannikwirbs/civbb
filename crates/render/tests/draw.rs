@@ -4,14 +4,14 @@
 //! Vulkan device.
 
 use crate::common::{
-    SIZE, assert_near, context, material, pixel, quad, render, render_faded, render_views, toon, unlit,
+    SIZE, assert_near, context, cube, material, pixel, quad, render, render_faded, render_views, toon, unlit,
 };
 use civbb_format::Document;
 use civbb_format::material::{
     Accents, AlphaMode, ColorAdjust, Emission, LightClamp, Matcap, MatcapBlend, MaterialModel, Outline, Pbr, Rim,
     RimShade, Shade, TextureSlot, Toon,
 };
-use civbb_format::mesh::{Mesh, Submesh};
+use civbb_format::mesh::Mesh;
 use civbb_render::material::pack;
 use civbb_render::{Capacity, Context, MaterialId, Scene, View, vk};
 
@@ -628,42 +628,6 @@ fn draws_the_bloated_avatar() {
     // SAFETY: `render` waited for the GPU to finish with the scene.
     unsafe { scene.destroy(&ctx) };
     assert_eq!(ctx.validation_errors(), 0, "validation reported errors (see stderr)");
-}
-
-/// A cube of half-size `h` at the origin with normals pointing out of its corners (smooth, so a pushed-out hull
-/// stays closed), drawn with material 0.
-pub(crate) fn cube(h: f32) -> Mesh {
-    let corners: Vec<[f32; 3]> = (0..8)
-        .map(|i| [i & 1, (i >> 1) & 1, (i >> 2) & 1].map(|b| if b == 1 { h } else { -h }))
-        .collect();
-    let normals = corners.iter().map(|c| c.map(|v| v.signum() / 3f32.sqrt())).collect();
-    // Two counter-clockwise triangles per face, seen from outside.
-    let faces = [
-        [0, 2, 3, 1],
-        [4, 5, 7, 6],
-        [0, 1, 5, 4],
-        [2, 6, 7, 3],
-        [0, 4, 6, 2],
-        [1, 3, 7, 5],
-    ];
-    let indices: Vec<u32> = faces
-        .iter()
-        .flat_map(|f| [f[0], f[1], f[2], f[0], f[2], f[3]])
-        .collect();
-    Mesh {
-        name: "cube".into(),
-        tangents: vec![[1.0, 0.0, 0.0, 1.0]; 8],
-        uv0: vec![[0.5, 0.5]; 8],
-        submeshes: vec![Submesh {
-            first_index: 0,
-            index_count: indices.len() as u32,
-            material: 0,
-        }],
-        positions: corners,
-        normals,
-        indices,
-        ..Mesh::default()
-    }
 }
 
 #[test]

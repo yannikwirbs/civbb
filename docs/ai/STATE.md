@@ -422,7 +422,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   with mirrored nodes go through `to_source_glb` and `import`. `civbb_corpus::scales::add` has such parts. `Scales.cs`
   (unity-truth, needs `--graphics`) records how Unity draws them; `pipeline/tests/scale.rs` replays it.
 - Toon outlines (ADR 0034): inverted hulls, a second indirect draw per outlined toon submesh (`Shader::Outline`,
-  front faces culled), width in metres times the width texture's G channel sampled in the vertex shader, unlit
+  front faces culled), width in metres of the avatar as built, so times `Draw::scale` (the island's scale; ADR 0325; a draw
+  record is five words), times the width texture's G channel sampled in the vertex shader, unlit
   outline colour times the outline texture. Material records are 176 words (toon: light model and bounds, matcap blend, tint and mask, rim
   shade, shadow bands, rim ramp, tone correction; ADRs 0050 to 0054, 0057, 0058). Matcaps add, multiply or replace
   (Poiyomi: towards the matcap lit as the colour is), each with an unlit emission weight; a toon has up to two

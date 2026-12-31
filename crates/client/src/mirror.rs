@@ -161,8 +161,8 @@ mod tests {
     }
 
     impl Rig {
-        /// The avatar at the origin, seen by `camera` (eye and target); `None` without a device.
-        fn new(msaa: u32, camera: [Vec3; 2]) -> Option<Self> {
+        /// The avatar at `origin`, seen by `camera` (eye and target); `None` without a device.
+        fn new(msaa: u32, camera: [Vec3; 2], origin: Pose) -> Option<Self> {
             let renderer = match Renderer::headless(cfg!(debug_assertions), SIZE, SIZE) {
                 Ok(r) => r,
                 Err(e @ (Error::Load(_) | Error::NoDevice)) => {
@@ -175,7 +175,7 @@ mod tests {
             let mut runtime = Runtime::default();
             runtime.extract_to_snapshot();
             let package = dressed();
-            runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+            runtime.spawn_package(&package, 0, true, origin);
             let mut rig = Rig {
                 renderer,
                 gpu,
@@ -266,7 +266,9 @@ mod tests {
     #[test]
     fn the_mirror_shows_the_avatar_behind_the_viewer() {
         for msaa in [1, 4] {
-            let Some(mut rig) = Rig::new(msaa, AWAY) else { return };
+            let Some(mut rig) = Rig::new(msaa, AWAY, Pose::IDENTITY) else {
+                return;
+            };
             let (nothing, counts) = rig.frame(None);
             assert_eq!(
                 (covered(&nothing), counts),
@@ -328,7 +330,9 @@ mod tests {
     #[test]
     fn a_mirror_nobody_sees_is_not_drawn() {
         let front = [[0.3, 1.2, 2.5], [0.0, 1.0, 0.0]];
-        let Some(mut rig) = Rig::new(4, front) else { return };
+        let Some(mut rig) = Rig::new(4, front, Pose::IDENTITY) else {
+            return;
+        };
         let (_, (once, _)) = rig.frame(None);
         for (camera, what) in [
             (front, "looking away from it"),
@@ -356,7 +360,9 @@ mod tests {
     /// drops the second copy.
     #[test]
     fn the_players_head_is_in_the_mirror() {
-        let Some(mut rig) = Rig::new(4, AWAY) else { return };
+        let Some(mut rig) = Rig::new(4, AWAY, Pose::IDENTITY) else {
+            return;
+        };
         let whole = rig.frame(mirror(WHOLE)).0;
         rig.runtime.island_mut(0).hide_head = true;
         let hidden = rig.frame(mirror(WHOLE)).0;
@@ -379,11 +385,42 @@ mod tests {
         rig.end();
     }
 
+    #[test]
+    fn outlines_follow_the_avatars_size() {
+        let mut built = 0;
+        for scale in [1.0, 0.25, 4.0] {
+            let origin = Pose {
+                scale,
+                ..Pose::IDENTITY
+            };
+            let camera = [[0.0, 1.0, 2.5], [0.0, 1.0, 0.0]].map(|p: Vec3| p.map(|v| v * scale));
+            let Some(mut rig) = Rig::new(1, camera, origin) else {
+                return;
+            };
+            let image = rig.frame(None).0;
+            rig.end();
+            // The outline's own colour, unlit: red in BGRA.
+            let red = (image.as_chunks::<4>().0.iter())
+                .filter(|p| p[..3] == [0, 0, 255])
+                .count();
+            if scale == 1.0 {
+                assert!(red > 500, "{red} outline pixels");
+                built = red;
+            }
+            assert!(
+                red.abs_diff(built) * 20 <= built,
+                "size {scale}: {red} outline pixels, {built} as built"
+            );
+        }
+    }
+
     /// By multiview, each eye has its own reflection: each layer is what that eye alone sees.
     #[test]
     fn each_eye_has_its_own_reflection() {
         for msaa in [1, 4] {
-            let Some(mut rig) = Rig::new(msaa, AWAY) else { return };
+            let Some(mut rig) = Rig::new(msaa, AWAY, Pose::IDENTITY) else {
+                return;
+            };
             rig.frame(mirror([1.0, 0.8]));
             let snapshot = rig.runtime.world.resource::<Snapshot>();
             let eyes = [0.468, 0.532].map(|x| {

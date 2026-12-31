@@ -6,14 +6,14 @@ use civbb_render::material::{MATERIAL_WORDS, pack};
 use civbb_render::overlay::{NO_TEXTURE, Vertex, lens, pixels};
 use civbb_render::skin::Job;
 use civbb_render::{
-    Access, Batches, Context, Draw, External, FrameStatus, Graph, ImageId, Marks, Pass, Renderer, Result, Use, View,
-    batch,
+    Access, Batches, Context, Draw, External, FrameStatus, Graph, ImageId, Marks, Pass, Renderer, Result, Shown, Use,
+    View, batch,
 };
 use civbb_ui::draw::Texture;
 
 use super::{Built, Gpu};
 use crate::cull::Frustum;
-use crate::extract::{Camera, Seen, Snapshot};
+use crate::extract::{Camera, IslandSnapshot, Seen, Snapshot};
 
 /// The near plane's distance in metres: the world's for the desktop camera, the user's for a headset's eyes.
 pub(crate) const NEAR: f32 = 0.05;
@@ -189,11 +189,12 @@ pub(super) fn draw_with(
             let materials = map.unwrap_or(&u.materials);
             let (mesh, own, slots) = (&u.meshes[m], &instance.meshes[m], &island.slots[m]);
             if direct {
-                mesh.draws(own, materials, slots, distance, island.faded, &mut s.draws);
+                let shown = shown(island, distance);
+                mesh.draws(own, materials, slots, shown, &mut s.draws);
             }
             if mirrored {
-                let distance = length(sub(o, behind));
-                mesh.draws(own, materials, slots, distance, island.faded, &mut s.mirror_draws);
+                let shown = shown(island, length(sub(o, behind)));
+                mesh.draws(own, materials, slots, shown, &mut s.mirror_draws);
             }
             jobs.push(Job {
                 mesh: &instance.meshes[m],
@@ -263,6 +264,15 @@ pub(super) fn draw_with(
         }
     }
     Ok((status == FrameStatus::Presented).then_some((draws, skinned)))
+}
+
+/// What every draw of `island` shares, seen from `distance`.
+fn shown(island: &IslandSnapshot, distance: f32) -> Shown {
+    Shown {
+        distance,
+        faded: island.faded,
+        scale: island.scale,
+    }
 }
 
 /// `build` as what [`Renderer::frame`] takes, so a closure's parameter types are inferred before it is passed on.

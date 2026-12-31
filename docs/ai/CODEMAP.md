@@ -634,6 +634,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/graph.rs`: Render graph planning (ADRs 0021, 0023), no device needed: image transitions before each pass and into each
 - `tests/marks.rs`: The object mask (ADR 0314) on a real device: which draw each pixel shows, and that the picture drawn in the same
 - `tests/mirror.rs`: What views see in a mirror (ADR 0174), no device needed: places in its image, the near plane at the mirror, the part
+- `tests/outline.rs`: Toon outlines on avatars that are not at their size as built (ADR 0325).
 - `tests/overlay.rs`: The overlay pass on a real device (ADR 0117): plain and textured triangles in window pixels, blended over the
 - `tests/select.rs`: Device and surface format choice (ADR 0021), no device needed.
 - `tests/skin.rs`: Compute skinning and sparse blendshapes (ADR 0022): the active shape list without a device, and on a device the
@@ -1050,6 +1051,7 @@ Internal deps: none
 - `docs/adr/0321-fresh-reviewers-and-pictures-as-text.md`: 0321: Fresh reviewers, smaller planners, and pictures read by an agent
 - `docs/adr/0322-recorded-desk-sessions.md`: 0322: Recorded desk sessions, played again with the recording's own frame lengths
 - `docs/adr/0323-body-elbows-and-bare-hands-from-a-recording.md`: 0323: The body under the head, elbows by the hand, and bare hands that press
+- `docs/adr/0325-outlines-by-the-avatars-size-and-a-full-size-mirror.md`: 0325: Outlines by the avatar's size, and a full-size mirror
 - `docs/adr/0326-builds-run-at-full-speed-behind-the-owners-programs.md`: 0326: Builds run at full speed, behind the owner's programs
 - `docs/adr/0327-a-script-may-be-late-now-and-then.md`: 0327: A world's script may be late now and then
 - `docs/adr/README.md`: Architecture decision records

@@ -22,6 +22,7 @@ struct Draw
     uint skinned; // first vertex in the skinned buffer
     uint attrs;   // first vertex in the attribute buffer
     float faded;  // 0: whole, 1: gone
+    float scale;  // the avatar's size against its size as built
 };
 
 // A texture slot: `st` is (scale u, scale v, offset u, offset v); `tex` is (texture or NONE, uv set, and the bits of the
@@ -134,8 +135,8 @@ float2 coords(Slot s, float4 uv)
     return (s.tex.y == 0 ? uv.xy : uv.zw) * s.st.xy + s.st.zw + moved;
 }
 
-// Toon outlines (ADR 0034): the vertex pushed out along its skinned normal by the outline width in metres, times
-// the width texture's G channel (MToon 1.0) sampled at the top mip.
+// Toon outlines (ADR 0034): the vertex pushed out along its skinned normal by the outline width, in metres of the avatar as
+// built and so times its size (ADR 0325), times the width texture's G channel (MToon 1.0) sampled at the top mip.
 [shader("vertex")]
 Varyings outline_vertex(uint index: SV_VulkanVertexID, uint instance: SV_VulkanInstanceID, uint view: SV_ViewID)
 {
@@ -143,7 +144,7 @@ Varyings outline_vertex(uint index: SV_VulkanVertexID, uint instance: SV_VulkanI
     Skinned s = pc.skinned[d.skinned + index];
     Material m = pc.materials[d.material];
     float4 uv = pc.attrs[d.attrs + index];
-    float width = m.outline.w;
+    float width = m.outline.w * d.scale;
     Slot w = m.outline_width;
     if (w.tex.x != NONE)
     {

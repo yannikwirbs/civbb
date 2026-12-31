@@ -9,6 +9,7 @@ mod forward;
 mod graph;
 mod marks;
 mod mirror;
+mod outline;
 mod overlay;
 mod select;
 mod skin;

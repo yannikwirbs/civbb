@@ -59,6 +59,8 @@ pub struct IslandSnapshot {
     pub seen: Seen,
     /// Where the avatar's root parent is in the world.
     pub origin: Vec3,
+    /// Its size against its size as built.
+    pub scale: f32,
     /// How much of it is left out, below 1: nothing is drawn of an island that is all faded.
     pub faded: f32,
     /// Per mesh, its skinning matrices; `None` for a mesh whose node is inactive.
@@ -147,6 +149,7 @@ impl Snapshot {
                 package: Arc::clone(package),
                 seen,
                 origin: [0.0; 3],
+                scale: 1.0,
                 faded: 0.0,
                 joints: Vec::new(),
                 weights: Vec::new(),
@@ -175,7 +178,7 @@ impl IslandSnapshot {
             self.package = Arc::clone(package);
         }
         let avatar = &package.avatar;
-        (self.origin, self.faded) = (island.origin.pos, island.faded);
+        (self.origin, self.scale, self.faded) = (island.origin.pos, island.origin.scale, island.faded);
         island.shape_weights(&mut self.weights);
         island.materials(&mut self.materials);
         let (painted, paints) = island.painted();

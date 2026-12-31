@@ -1,8 +1,8 @@
 //! What a material shows over the whole view: textures and emission that move with time (ADR 0260), an emission's strength, and
 //! rims, matcaps and outlines under the clamped light (ADR 0272). Skips without a Vulkan device.
 
+use crate::common::cube;
 use crate::common::{assert_near, context, material, pixel, quad, render, toon, unlit};
-use crate::draw::cube;
 use civbb_format::material::{
     Accents, AlphaMode, Blink, Emission, LightClamp, Matcap, MatcapBlend, MaterialModel, Outline, Rim, TextureSlot,
     Toon,

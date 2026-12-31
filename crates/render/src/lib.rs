@@ -28,7 +28,7 @@ pub mod texture;
 pub use ash::{self, vk};
 pub use context::{Candidate, Context, Create, Direct, Window, pick_device};
 pub use effects::{Look, LookPass};
-pub use forward::{Batches, DEPTH, Draw, Forward, Marks, Output, Sent, View, batch};
+pub use forward::{Batches, DEPTH, Draw, Forward, Marks, Output, Sent, Shown, View, batch};
 pub use graph::{Access, BufferId, Graph, ImageDesc, ImageId, Load, Pass, Transients, Use};
 pub use memory::{Buffer, Image, MemoryLocation};
 pub use mirror::{Mirror, Reflection, Surface};

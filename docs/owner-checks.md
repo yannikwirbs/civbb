@@ -58,7 +58,7 @@ film with `--show-keys` as before (videos go into `scratch/videos/`).
 - [ ] **Mirror (#206),** once #375 (its image is blocky) is fixed: V, then M: the reflection is about as sharp as an avatar at that distance. (It appears, with the head, and one walks through it, 2026-12-30.)
 - [ ] **Fading toggles (#272),** none of the avatars in `out/checks/` has one: toggles that fade show both parts during the fade.
 - [ ] **Crouching,** once #378 is fixed, with Blackbird: C while standing still, the feet stay on the floor. (Walking, running, jumping and the wings are fine, 2026-12-30.)
-- [ ] **Small and big avatars,** once #379 is fixed: `-` many times, then close by: the outline is as thin as at normal size.
+- [ ] **Small and big avatars:** `-` many times, then close by: the outline is as thin as at normal size.
 - [ ] **Microphone (#224),** on speakers: `cargo test --release -p civbb-audio --test all by_hand -- --ignored --nocapture` records 25 s. Speak and type, be quiet from 10 to 18 s while a
   voice plays, speak again. Compare `scratch/microphone-before.wav` with `scratch/microphone-after.wav`.
 
