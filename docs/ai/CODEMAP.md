@@ -591,6 +591,7 @@ Internal deps: civbb-core, civbb-format
 - `shaders/skin.slang`: Compute skinning and sparse blendshapes (design doc §6, ADR 0022). Compiled by `cargo xtask shaders`.
 - `src/context.rs`: The Vulkan instance with validation in debug builds, device selection and the logical device with its one queue;
 - `src/effects.rs`: The view effects (ADR 0253): a [`Look`], and the full-screen pass that applies it to the scene's image on its way
+- `src/forward/marks.rs`: The object mask (ADR 0314): a frame's draws once more into an image of numbers, each pixel that of its draw plus
 - `src/forward.rs`: The forward pass: draws sorted into runs by pipeline, one indirect multi-draw per run, vertices pulled from the
 - `src/graph.rs`: Render graph: passes declare the images they draw to and the buffers they read and write; the graph plans the
 - `src/lib.rs`: Renderer: a Vulkan 1.3 bootstrap, a render graph, compute skinning and a GPU-driven forward pass (design doc §6,
@@ -613,6 +614,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/features.rs`: What a material shows over the whole view: textures and emission that move with time (ADR 0260), an emission's strength, and
 - `tests/forward.rs`: The forward pass without a device (ADRs 0023, 0034): pipeline keys, material records, outline draws, draw batching
 - `tests/graph.rs`: Render graph planning (ADRs 0021, 0023), no device needed: image transitions before each pass and into each
+- `tests/marks.rs`: The object mask (ADR 0314) on a real device: which draw each pixel shows, and that the picture drawn in the same
 - `tests/mirror.rs`: What views see in a mirror (ADR 0174), no device needed: places in its image, the near plane at the mirror, the part
 - `tests/overlay.rs`: The overlay pass on a real device (ADR 0117): plain and textured triangles in window pixels, blended over the
 - `tests/select.rs`: Device and surface format choice (ADR 0021), no device needed.
@@ -1019,6 +1021,7 @@ Internal deps: none
 - `docs/adr/0311-material-values-by-unitys-names.md`: 0311: What a world's scripts set on a material by Unity's property names
 - `docs/adr/0312-scripted-scenarios-and-their-log.md`: 0312: Scripted scenarios: a fixed clock, and the formats of scenario and log
 - `docs/adr/0313-scripts-that-share-nothing-name-no-module.md`: 0313: Scripts that share nothing name no module
+- `docs/adr/0314-other-cameras-and-the-object-mask.md`: 0314: Other cameras and the object mask of a driven run
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
