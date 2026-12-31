@@ -1,7 +1,7 @@
 //! Hub, node and clients together (#274, ADR 0204): an instance opened over the hub's API, an account let in by a link, joins
 //! with the hub's tokens, and every other way in refused; nodes that are full, away, restarted or set up wrongly; who is muted (ADR 0233).
 
-use std::net::{SocketAddr, TcpListener};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -40,11 +40,10 @@ impl Home {
         let dir = std::env::temp_dir().join(format!("civbb-home-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a folder");
-        let free = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr());
         let mut home = Home {
             dir,
             listen: "127.0.0.1:0".parse().expect("an address"),
-            admin: free.expect("a free port"),
+            admin: "127.0.0.1:0".parse().expect("an address"),
             hub: hub.into(),
             running: None,
         };
@@ -78,7 +77,16 @@ impl Home {
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             };
-            let listener = tokio::net::TcpListener::bind(self.admin).await.expect("the admin port");
+            // A port of its own at first, the same one for a node that starts again.
+            let start = Instant::now();
+            let listener = loop {
+                match tokio::net::TcpListener::bind(self.admin).await {
+                    Ok(listener) => break listener,
+                    Err(e) => assert!(start.elapsed() < WAIT, "the admin port: {e}"),
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            self.admin = listener.local_addr().expect("the admin port");
             tokio::spawn(admin::serve(
                 listener,
                 node.manager.clone(),
