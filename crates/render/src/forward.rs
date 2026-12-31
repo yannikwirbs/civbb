@@ -4,6 +4,7 @@
 use ash::vk;
 use civbb_core::math::{dot, mat4_mul, normalize, rotate};
 use civbb_format::math::{Mat4, Quat, Vec3};
+use civbb_format::mesh::Submesh;
 
 use crate::graph::{Access, BufferId, Graph, ImageDesc, ImageId, Load, Pass};
 use crate::material::{MATERIAL_WORDS, PipelineKey, Shader};
@@ -12,6 +13,9 @@ use crate::mirror::{Mirror, Reflection, Surface};
 use crate::scene::{MaterialId, MeshData, Scene};
 use crate::skin::SkinnedMesh;
 use crate::{Buffer, Context, MemoryLocation, Result};
+
+mod marks;
+pub use marks::Marks;
 
 const SPIRV: &[u8] = include_bytes!("../shaders/spv/mesh.spv");
 /// Push constants: five buffer addresses.
@@ -211,6 +215,14 @@ pub struct Draw {
 }
 
 impl MeshData {
+    /// The submesh that `draw` (of this mesh, from [`MeshData::draws`]) draws.
+    pub fn submesh_of(&self, draw: &Draw) -> Option<usize> {
+        // An empty one starts where the next does.
+        let same =
+            |s: &Submesh| self.index_base + s.first_index == draw.first_index && s.index_count == draw.index_count;
+        self.submeshes.iter().position(same)
+    }
+
     /// Adds a draw per submesh of `instance` (an instance of this mesh), and an outline draw after it if its
     /// material has one; `materials` maps the avatar's material indices to the scene's. `slots`, when not empty,
     /// replaces each submesh's own material index (an animated material slot). Submeshes whose material is out of
@@ -345,8 +357,8 @@ impl Output {
     }
 }
 
-/// The frame's buffers in the graph.
-struct Buffers {
+/// A frame's buffers in the graph, as [`Forward::add`] wrote them, for [`Forward::mark`].
+pub struct Sent {
     skinned: BufferId,
     view: BufferId,
     records: BufferId,
@@ -368,6 +380,9 @@ struct Part<'a> {
     clear: [f32; 4],
     /// The mirror it shows, and its image.
     shown: Option<(&'a Mirror, Surface, ImageId)>,
+    /// What the target is, and a pipeline per key for it.
+    output: Output,
+    pipelines: &'a [vk::Pipeline],
 }
 
 /// The forward pipelines (one per [`PipelineKey`]) and the per-frame view, draw record and command buffers.
@@ -420,7 +435,7 @@ impl Forward {
                     None,
                 )?;
                 let module = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)?;
-                let pipelines = create_pipelines(d, f.layout, module, output);
+                let pipelines = create_pipelines(d, f.layout, module, output, false);
                 d.destroy_shader_module(module, None);
                 f.pipelines = pipelines?;
                 Ok(())
@@ -482,7 +497,7 @@ impl Forward {
         materials: &[(u32, [u32; MATERIAL_WORDS])],
         clear: [f32; 4],
         mirror: Option<(&'a Mirror, &Reflection, &Batches)>,
-    ) {
+    ) -> Sent {
         let mirrored = mirror.map_or(&[][..], |(_, r, _)| &r.views);
         let mut records = batches.records.clone();
         let mut commands = batches.commands.clone();
@@ -512,7 +527,7 @@ impl Forward {
         );
         let view_words: Vec<u32> = views.iter().chain(mirrored).flat_map(View::words).collect();
         let (records, commands) = (bytes(&records), bytes(&commands));
-        let buffers = Buffers {
+        let buffers = Sent {
             skinned,
             view: graph.import_buffer(self.view.handle, &[Access::VertexRead, Access::FragmentRead]),
             records: graph.import_buffer(self.records.handle, &[Access::VertexRead]),
@@ -555,6 +570,8 @@ impl Forward {
                 area: reflection.pixels(graph.extent(image)),
                 clear,
                 shown: None,
+                output: self.output,
+                pipelines: &self.pipelines,
             };
             self.pass(graph, scene, &buffers, part);
             (mirror, reflection.surface, image)
@@ -569,13 +586,16 @@ impl Forward {
             area: all,
             clear,
             shown,
+            output: self.output,
+            pipelines: &self.pipelines,
         };
         self.pass(graph, scene, &buffers, part);
+        buffers
     }
 
     /// Adds the pass drawing `part` of the frame.
-    fn pass<'a>(&'a self, graph: &mut Graph<'a>, scene: &'a Scene, buffers: &Buffers, part: Part<'a>) {
-        let Output { color, samples, views } = self.output;
+    fn pass<'a>(&'a self, graph: &mut Graph<'a>, scene: &'a Scene, buffers: &Sent, part: Part<'a>) {
+        let Output { color, samples, views } = part.output;
         let extent = graph.extent(part.target);
         let attachment = |format, usage| ImageDesc {
             samples,
@@ -649,7 +669,7 @@ impl Forward {
                         d.cmd_push_constants(cmd, self.layout, stages, 0, &push);
                         d.cmd_bind_index_buffer(cmd, scene.indices().handle, 0, vk::IndexType::UINT32);
                         for run in &part.runs {
-                            d.cmd_bind_pipeline(cmd, graphics, self.pipelines[run.key.index()]);
+                            d.cmd_bind_pipeline(cmd, graphics, part.pipelines[run.key.index()]);
                             d.cmd_set_depth_write_enable(cmd, run.depth);
                             let offset = u64::from(part.first_draw + run.first) * u64::from(stride);
                             d.cmd_draw_indexed_indirect(cmd, self.commands.handle, offset, run.count, stride);
@@ -692,7 +712,12 @@ fn draw_buffers(ctx: &Context, max_draws: u32) -> Result<[Buffer; 2]> {
     ])
 }
 
-/// One pipeline per key, in key index order.
+/// The mask's fragment shader for draws of `k`.
+fn mark_fragment(k: &PipelineKey) -> &'static std::ffi::CStr {
+    if k.blend { c"mark_blended" } else { c"mark" }
+}
+
+/// One pipeline per key, in key index order; with `marks`, those of the mask (`output` then is its image's).
 ///
 /// # Safety
 ///
@@ -702,12 +727,15 @@ unsafe fn create_pipelines(
     layout: vk::PipelineLayout,
     module: vk::ShaderModule,
     output: Output,
+    marks: bool,
 ) -> Result<Vec<vk::Pipeline>> {
     let keys: Vec<PipelineKey> = PipelineKey::all().collect();
     let stages: Vec<[vk::PipelineShaderStageCreateInfo; 2]> = keys
         .iter()
         .map(|k| {
             let (vertex, fragment) = match k.shader {
+                Shader::Outline if marks => (c"mark_outline_vertex", mark_fragment(k)),
+                _ if marks => (c"mark_vertex", mark_fragment(k)),
                 Shader::Pbr => (c"vertex", c"pbr"),
                 Shader::Toon => (c"vertex", c"toon"),
                 Shader::Unlit => (c"vertex", c"unlit"),
@@ -748,7 +776,8 @@ unsafe fn create_pipelines(
         .iter()
         .map(|k| {
             [vk::PipelineColorBlendAttachmentState::default()
-                .blend_enable(k.blend)
+                // An integer target can't blend.
+                .blend_enable(k.blend && !marks)
                 .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
                 .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
                 .color_blend_op(vk::BlendOp::ADD)

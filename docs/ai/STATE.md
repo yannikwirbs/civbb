@@ -405,6 +405,9 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Driven runs (ADR 0312, `client/src/view/drive.rs`): `view::drive` runs the viewer on `frame::Fixed { step, seed }`, offscreen or in a window that ignores input; `each` gets a `Stage`
   (runtime, walk, view, `Happened`, offscreen picture) before the first frame and after every one. Loads are shown in the order asked, scripts are waited for, no gamepad; network, voice and hub stay on the wall clock.
   Keys, mouse and focus go through `view::Happened` (`view/input.rs`), the window's handler included: what a new key does goes into `Viewer::happens`, not `window_event`.
+- Object mask (ADR 0314, `render/src/forward/marks.rs`): `Forward::mark` draws the frame's draws once more into `R32_UINT`, each pixel
+  its draw's number plus one. Alpha cutoff and fading are honoured, a blended material marks from alpha 0.5, an outline marks its mesh,
+  a mirror's surface nothing (what is behind it instead). One view only; the pass is made by whoever asks.
 - `view --show-keys` (`client/src/keys.rs`): the last ten presses of keys, mouse and pad with a clock in the top left corner, and each on stderr; for videos of checks by hand. Off otherwise, and in a headset.
 - A tangent of `[0, 0, 0, 1]` means none: the normal map is left out there, and where the tangent lies along the normal (ADR 0186).
   Test helpers of `render/tests/draw.rs`: `tests/common/mod.rs`.

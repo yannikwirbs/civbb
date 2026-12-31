@@ -345,3 +345,45 @@ float4 outline(Varyings i) : SV_Target
     float3 light = clamp(v.light_color.rgb + v.ambient.rgb, m.light.x, m.light.y);
     return float4(m.outline.xyz * sample(m.outline_tex, i.uv).rgb * lerp(1, light, m.shade_mix.w), base(m, i).a);
 }
+
+// The object mask (ADR 0314): the same draws once more, each pixel the number of its draw plus one.
+struct Marked
+{
+    Varyings v;
+    nointerpolation uint draw : DRAW;
+};
+
+[shader("vertex")]
+Marked mark_vertex(uint index: SV_VulkanVertexID, uint instance: SV_VulkanInstanceID, uint view: SV_ViewID)
+{
+    Marked o;
+    o.v = vertex(index, instance, view);
+    o.draw = instance + 1;
+    return o;
+}
+
+[shader("vertex")]
+Marked mark_outline_vertex(uint index: SV_VulkanVertexID, uint instance: SV_VulkanInstanceID, uint view: SV_ViewID)
+{
+    Marked o;
+    o.v = outline_vertex(index, instance, view);
+    o.draw = instance + 1;
+    return o;
+}
+
+// Discards as the colour passes do.
+[shader("fragment")]
+uint mark(Marked i) : SV_Target
+{
+    base(pc.materials[i.v.material], i.v);
+    return i.draw;
+}
+
+// A faint layer leaves the pixel to what is behind it.
+[shader("fragment")]
+uint mark_blended(Marked i) : SV_Target
+{
+    if (base(pc.materials[i.v.material], i.v).a < 0.5)
+        discard;
+    return i.draw;
+}
