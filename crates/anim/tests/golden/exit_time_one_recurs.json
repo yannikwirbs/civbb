@@ -1,0 +1,41 @@
+{
+  "source": "Recorded in Unity 6000.3 (Goldens.cs, #367): a 0.1 s clip whose exit time is reached during the 0.25 s fade into its state. An exit time of exactly 1 is asked again every cycle, as 0 is; one above 1 only once, so it is missed for good.",
+  "nodes": [{"name": "A"}],
+  "params": [{"name": "go", "kind": "bool", "default": 0}],
+  "clips": {"E": {"length": 1, "looping": false, "curves": [["A.x", [[0, 0]]]]}, "S": {"length": 0.1, "looping": false, "curves": [["A.x", [[0, 1]]]]}},
+  "layers": [
+    {"name": "zero", "states": [{"name": "a", "motion": {"clip": "E"}, "wd": true, "transitions": [{"to": "b", "if": ["go"], "duration": 0.25}]}, {"name": "b", "motion": {"clip": "S"}, "wd": true, "transitions": [{"to": "c", "exit_time": 0, "duration": 0}]}, {"name": "c", "motion": {"clip": "E"}, "wd": true}, {"name": "d", "motion": {"clip": "E"}, "wd": true}]},
+    {"name": "one", "states": [{"name": "a", "motion": {"clip": "E"}, "wd": true, "transitions": [{"to": "b", "if": ["go"], "duration": 0.25}]}, {"name": "b", "motion": {"clip": "S"}, "wd": true, "transitions": [{"to": "c", "exit_time": 1, "duration": 0}]}, {"name": "c", "motion": {"clip": "E"}, "wd": true}, {"name": "d", "motion": {"clip": "E"}, "wd": true}]},
+    {"name": "more", "states": [{"name": "a", "motion": {"clip": "E"}, "wd": true, "transitions": [{"to": "b", "if": ["go"], "duration": 0.25}]}, {"name": "b", "motion": {"clip": "S"}, "wd": true, "transitions": [{"to": "c", "exit_time": 1.2, "duration": 0}]}, {"name": "c", "motion": {"clip": "E"}, "wd": true}, {"name": "d", "motion": {"clip": "E"}, "wd": true}]},
+    {"name": "chain", "states": [{"name": "a", "motion": {"clip": "E"}, "wd": true, "transitions": [{"to": "b", "if": ["go"], "duration": 0.25}]}, {"name": "b", "motion": {"clip": "S"}, "wd": true, "transitions": [{"to": "c", "exit_time": 1, "duration": 0.25}]}, {"name": "c", "motion": {"clip": "S"}, "wd": true, "transitions": [{"to": "d", "exit_time": 1, "duration": 0}]}, {"name": "d", "motion": {"clip": "E"}, "wd": true}]}
+  ],
+  "dt": 0.04,
+  "frames": [
+    {"expect": {"zero": "a", "one": "a", "more": "a", "chain": "a"}},
+    {"set": {"go": 1}, "expect": {"zero": "a", "one": "a", "more": "a", "chain": "a"}},
+    {"expect": {"zero": "a", "one": "a", "more": "a", "chain": "a"}},
+    {"expect": {"zero": "a", "one": "a", "more": "a", "chain": "a"}},
+    {"expect": {"zero": "a", "one": "a", "more": "a", "chain": "a"}},
+    {"expect": {"zero": "a", "one": "a", "more": "a", "chain": "a"}},
+    {"expect": {"zero": "a", "one": "a", "more": "a", "chain": "a"}},
+    {"expect": {"zero": "a", "one": "a", "more": "a", "chain": "a"}},
+    {"expect": {"zero": "b", "one": "b", "more": "b", "chain": "b"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "b"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "b"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "b"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "b"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "b"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "b"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "c"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}},
+    {"expect": {"zero": "c", "one": "c", "more": "b", "chain": "d"}}
+  ]
+}

@@ -1023,6 +1023,7 @@ Internal deps: none
 - `docs/adr/0313-scripts-that-share-nothing-name-no-module.md`: 0313: Scripts that share nothing name no module
 - `docs/adr/0314-other-cameras-and-the-object-mask.md`: 0314: Other cameras and the object mask of a driven run
 - `docs/adr/0315-reset-avatar-resets-the-size.md`: 0315: "Reset avatar" gives the avatar its own size back
+- `docs/adr/0318-an-exit-time-of-one-recurs.md`: 0318: An exit time of exactly 1 recurs, and states that pass through a still pose are short
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

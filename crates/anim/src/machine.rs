@@ -207,16 +207,16 @@ fn holds(c: &Condition, params: &[f32]) -> bool {
 }
 
 /// The normalised time at which the exit time `e` was reached during the last advance of `p`, if it was: on the first
-/// frame that reaches it, every cycle for `e < 1`, once otherwise; the time a state starts at does not count (exit time 0
-/// fires at 1, #54). Whether the motion loops does not matter: Unity's normalised time keeps counting past a non-looping
-/// clip's end, and an empty state's too (probed in the SDK host project).
+/// frame that reaches it, every cycle for `e <= 1`, once above (recorded, ADR 0318); the time a state starts at does not
+/// count (exit time 0 fires at 1, #54). Whether the motion loops does not matter: Unity's normalised time keeps counting
+/// past a non-looping clip's end, and an empty state's too (probed in the SDK host project).
 fn exit_point(p: &Playing, e: f32) -> Option<f32> {
     let (prev, cur) = (p.prev, p.time);
     // Unity takes a negative exit time for 0 (recorded, ADR 0183).
     let e = e.max(0.0);
-    let mut point = if e < 1.0 { (prev - e).ceil().max(0.0) + e } else { e };
+    let mut point = if e <= 1.0 { (prev - e).ceil().max(0.0) + e } else { e };
     if point <= prev {
-        if e >= 1.0 {
+        if e > 1.0 {
             return None;
         }
         point += 1.0;
