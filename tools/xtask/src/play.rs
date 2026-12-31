@@ -11,7 +11,7 @@ const FOLDER: &str = "crates/client/scenarios";
 /// Clients at once: with one per core, that many devices have crashed one.
 const AT_ONCE: usize = 4;
 
-/// The scenarios to play: all of `there` for no `wanted`, sorted.
+/// The scenarios to play: all of `there` for no `wanted`, else those, sorted and each once.
 fn choose(mut there: Vec<String>, wanted: &[String]) -> Result<Vec<String>, String> {
     there.sort();
     if wanted.is_empty() {
@@ -19,7 +19,10 @@ fn choose(mut there: Vec<String>, wanted: &[String]) -> Result<Vec<String>, Stri
     }
     match wanted.iter().find(|w| !there.contains(w)) {
         Some(unknown) => Err(format!("no scenario `{unknown}`; there are: {}", there.join(", "))),
-        None => Ok(wanted.to_vec()),
+        None => {
+            there.retain(|t| wanted.contains(t));
+            Ok(there)
+        }
     }
 }
 
@@ -100,6 +103,7 @@ mod tests {
         let there = names(&["eyes", "crouch"]);
         assert_eq!(choose(there.clone(), &[]), Ok(names(&["crouch", "eyes"])));
         assert_eq!(choose(there.clone(), &names(&["eyes"])), Ok(names(&["eyes"])));
+        assert_eq!(choose(there.clone(), &names(&["eyes", "eyes"])), Ok(names(&["eyes"])));
         let unknown = choose(there, &names(&["eyes", "nonsense"])).expect_err("unknown");
         assert!(
             unknown.contains("`nonsense`") && unknown.contains("crouch, eyes"),

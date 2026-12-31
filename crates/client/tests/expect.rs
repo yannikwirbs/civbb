@@ -272,6 +272,19 @@ fn what_is_not_in_the_log_fails() {
     holds(&key(r#"key = "looks_at", is = "avatar 1", holds = "never""#), &log, 10);
     let both = r#"{ who = "avatars", key = "eyes", is = "own" }"#;
     fails(both, &log, 10, &["avatar 1 has no key `eyes`; its keys: none"]);
+    // A value that comes only later is not found either, and no open issue excuses that.
+    let late = self::log(|log| {
+        log.at(0, RATE);
+        log.at(20, RATE);
+        log.value("player", "x", 1.0, 0.0);
+    });
+    let early = r#"{ who = "player", key = "x", is = 1, at = 0.3 }"#;
+    fails(early, &late, 30, &["found none yet"]);
+    let known = r#"{ who = "player", key = "x", is = 1, at = 0.3, known = 7 }"#;
+    let verdict = judged(known, "", &late, 30, None);
+    assert_eq!(verdict.failed.len(), 1, "{verdict:?}");
+    assert!(verdict.failed[0].text.contains("found none yet"), "{verdict:?}");
+    assert!(verdict.known.is_empty(), "{verdict:?}");
     // A mark the run never got to.
     let marked = judged(
         &key(r#"key = "eyes", is = "own", at = "m""#),

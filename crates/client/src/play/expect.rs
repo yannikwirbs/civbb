@@ -281,8 +281,10 @@ impl Run<'_> {
                 continue;
             }
             if seen.is_empty() {
-                let body = format!("expected a value, found none yet, {}", span.text);
-                add(body, who.as_str(), self.around(span));
+                // Not found: `known` does not excuse it.
+                let text = format!("{who} {named}: expected a value, found none yet, {}", span.text);
+                let times = self.around(span);
+                found.missing.push(Failure { text, times });
                 continue;
             }
             for (body, frame) in judge_values(key, test, &seen) {

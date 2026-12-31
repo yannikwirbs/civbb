@@ -60,16 +60,23 @@ fn without_pictures(log: &str) -> impl Iterator<Item = &str> {
         .filter(|line| serde_json::from_str::<Value>(line).map_or(true, |v| v["event"] != "picture"))
 }
 
-/// The times of pictures around what failed, in a run of `end` seconds.
+/// The times of pictures around what failed, in a run of `end` seconds: at most [`PICTURES`]. The first time of every
+/// failure comes first, then what is [`MARGIN`] before and after those, then all other times with theirs.
 fn around(failed: &[Failure], end: f64) -> Vec<f32> {
-    let times = failed.iter().flat_map(|f| &f.times);
-    let mut times: Vec<f32> = times
-        .flat_map(|t| [t - MARGIN, *t, t + MARGIN])
-        .map(|t| t.clamp(0.0, end) as f32)
-        .collect();
+    let near = |t: f64| [t - MARGIN, t + MARGIN];
+    let firsts = failed.iter().filter_map(|f| f.times.first().copied());
+    let rest = (failed.iter().flat_map(|f| &f.times)).flat_map(|&t| {
+        let [before, after] = near(t);
+        [t, before, after]
+    });
+    let mut times = Vec::new();
+    for t in firsts.clone().chain(firsts.flat_map(near)).chain(rest) {
+        let t = t.clamp(0.0, end) as f32;
+        if times.len() < PICTURES && !times.contains(&t) {
+            times.push(t);
+        }
+    }
     times.sort_by(f32::total_cmp);
-    times.dedup();
-    times.truncate(PICTURES);
     times
 }
 
@@ -108,4 +115,27 @@ pub fn judged(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result
     }
     judged.around = Some(again);
     Ok(judged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(t: f64) -> Failure {
+        Failure {
+            text: String::new(),
+            times: vec![t],
+        }
+    }
+
+    #[test]
+    fn every_failure_gets_a_picture() {
+        let failed: Vec<Failure> = (1..=8).map(|t| at(f64::from(t))).collect();
+        let times = around(&failed, 10.0);
+        assert!(times.len() <= PICTURES && times.is_sorted(), "{times:?}");
+        assert!((1..=8).all(|t| times.contains(&(t as f32))), "{times:?}");
+
+        assert_eq!(around(&[at(0.0)], 10.0), [0.0, 0.2]);
+        assert_eq!(around(&[at(10.0)], 10.0), [9.8, 10.0]);
+    }
 }
