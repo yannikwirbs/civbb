@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use civbb_format::math::Transform;
 use wasmtime::{ResourceLimiter, Store, Trap, TypedFunc, WasmParams, WasmResults};
@@ -195,6 +195,8 @@ pub struct Actor {
     player_event: Option<TypedFunc<(i32, i32), ()>>,
     wants: Option<TypedFunc<i32, i32>>,
     limits: Limits,
+    /// How much of the limits' slack is used up.
+    late: Duration,
     started: bool,
     pub(crate) stopped: Option<Stop>,
 }
@@ -202,6 +204,12 @@ pub struct Actor {
 /// Ticks of the epoch that last at least `time`: the current one may be nearly over.
 fn ticks(time: Duration) -> u64 {
     time.as_micros().div_ceil(TICK.as_micros()) as u64 + 1
+}
+
+/// How late the calls are altogether after one that took `took`: at most the slack, though `Instant` counts a PC's
+/// sleep, which epoch ticks don't.
+fn late(before: Duration, took: Duration, limits: &Limits) -> Duration {
+    (before + took).saturating_sub(limits.update_time).min(limits.slack)
 }
 
 impl Actor {
@@ -267,6 +275,7 @@ impl Actor {
             player_event,
             wants,
             limits,
+            late: Duration::ZERO,
             started: false,
             stopped: None,
         })
@@ -302,24 +311,35 @@ impl Actor {
         let back = self.store.data_mut().sync.new_frame();
         self.take_in(frame);
         let news = self.store.data_mut().players.news();
-        self.store.set_epoch_deadline(ticks(self.limits.update_time));
-        for (event, player) in news {
-            if self.stopped.is_none() {
-                self.run(self.player_event.clone(), (event, player as i32));
+        self.timed(|actor| {
+            for (event, player) in news {
+                if actor.stopped.is_none() {
+                    actor.run(actor.player_event.clone(), (event, player as i32));
+                }
             }
-        }
-        self.store.data_mut().players.forget_gone();
-        self.tell_owners();
-        self.load_states(states);
-        self.receive(back.into_iter().chain(received));
-        for (event, object) in events {
-            if self.stopped.is_none() && (object as usize) < self.scene().len() {
-                self.run(self.event.clone(), (event as i32, object as i32 + 1));
+            actor.store.data_mut().players.forget_gone();
+            actor.tell_owners();
+            actor.load_states(states);
+            actor.receive(back.into_iter().chain(received));
+            for (event, object) in events {
+                if actor.stopped.is_none() && (object as usize) < actor.scene().len() {
+                    actor.run(actor.event.clone(), (event as i32, object as i32 + 1));
+                }
             }
-        }
-        if self.stopped.is_none() {
-            self.run(self.update.clone(), ());
-        }
+            if actor.stopped.is_none() {
+                actor.run(actor.update.clone(), ());
+            }
+        });
+    }
+
+    /// Runs `call` with the time of an update and what is left of the slack, and counts how late it was.
+    fn timed<T>(&mut self, call: impl FnOnce(&mut Self) -> T) -> T {
+        let left = self.limits.slack.saturating_sub(self.late);
+        self.store.set_epoch_deadline(ticks(self.limits.update_time + left));
+        let since = Instant::now();
+        let result = call(self);
+        self.late = late(self.late, since.elapsed(), &self.limits);
+        result
     }
 
     /// Keeps the frame for the imports; its players, owners and what hands did go to what lives across frames.
@@ -358,8 +378,7 @@ impl Actor {
     pub(crate) fn aside<T>(&mut self, call: impl FnOnce(&mut Self) -> T) -> Option<T> {
         let left = self.store.get_fuel().ok()?;
         self.store.set_fuel(self.limits.update_fuel).ok()?;
-        self.store.set_epoch_deadline(ticks(self.limits.update_time));
-        let result = call(self);
+        let result = self.timed(call);
         // Cannot fail: the fuel could be set above.
         let _ = self.store.set_fuel(left);
         Some(result)
@@ -428,5 +447,28 @@ fn classify(limiter: &Limiter, error: &wasmtime::Error) -> Stop {
             Some(fault) => Stop::Call(fault.0.clone()),
             None => Stop::Trap(format!("{error:#}")),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slack_is_used_by_late_calls_and_given_back_by_quick_ones() {
+        let ms = Duration::from_millis;
+        let limits = Limits {
+            update_time: ms(20),
+            slack: ms(1000),
+            ..Limits::default()
+        };
+        let mut behind = late(Duration::ZERO, ms(520), &limits);
+        assert_eq!(behind, ms(500));
+        for _ in 0..25 {
+            behind = late(behind, Duration::ZERO, &limits);
+        }
+        assert_eq!(behind, Duration::ZERO);
+        assert_eq!(late(behind, Duration::ZERO, &limits), Duration::ZERO);
+        assert_eq!(late(ms(900), ms(5000), &limits), ms(1000));
     }
 }

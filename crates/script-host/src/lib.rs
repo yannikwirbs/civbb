@@ -43,8 +43,12 @@ pub struct Limits {
     pub update_fuel: u64,
     /// Fuel for instantiation and `start` together.
     pub start_fuel: u64,
-    /// Wall time for one `update`; the backstop for what costs hardly any fuel (bulk instructions, host calls).
+    /// Wall time for one `update`, on average (see `slack`); the backstop for what costs hardly any fuel (bulk
+    /// instructions, host calls).
     pub update_time: Duration,
+    /// What updates, and what is asked between frames, may be late altogether, as on a loaded PC: a call that takes
+    /// longer than `update_time` uses it up by the difference, a quicker one gives back what it left (ADR 0327).
+    pub slack: Duration,
     /// Wall time for instantiation, and again for `start`.
     pub start_time: Duration,
     /// Wasm stack.
@@ -64,6 +68,7 @@ impl Default for Limits {
             update_fuel: 4_000_000,
             start_fuel: 200_000_000,
             update_time: Duration::from_millis(20),
+            slack: Duration::from_secs(1),
             start_time: Duration::from_secs(1),
             stack_bytes: 256 << 10,
             log_lines: 64,

@@ -60,6 +60,7 @@ fn fuel_is_set_anew_for_every_update() {
 fn one_that_stays_in_cheap_heavy_instructions_is_stopped_by_time() {
     let host = Host::new(Limits {
         update_fuel: u64::MAX / 2,
+        slack: Duration::ZERO,
         ..Limits::default()
     })
     .unwrap();
@@ -72,6 +73,31 @@ fn one_that_stays_in_cheap_heavy_instructions_is_stopped_by_time() {
     actor.update(Frame::default());
     assert_eq!(actor.stopped(), Some(&Stop::Time));
     assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+}
+
+#[test]
+fn one_that_is_late_in_every_call_is_stopped_once_its_slack_is_used() {
+    let host = Host::new(Limits {
+        update_fuel: u64::MAX / 2,
+        update_time: Duration::ZERO,
+        slack: Duration::from_millis(500),
+        ..Limits::default()
+    })
+    .unwrap();
+    let filling = wasm(
+        r#"(module (memory (export "memory") 256)
+             (func (export "update") i32.const 0 i32.const 7 i32.const 16777216 memory.fill))"#,
+    );
+    let mut actor = actor(&host, &filling, vec![]);
+    let since = Instant::now();
+    let mut updates = 0;
+    while actor.stopped().is_none() && since.elapsed() < Duration::from_secs(20) {
+        actor.update(Frame::default());
+        updates += 1;
+    }
+    assert_eq!(actor.stopped(), Some(&Stop::Time));
+    assert!(updates > 1, "{updates} updates");
+    assert!(since.elapsed() >= Duration::from_millis(400), "{:?}", since.elapsed());
 }
 
 #[test]

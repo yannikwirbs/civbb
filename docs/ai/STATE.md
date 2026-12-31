@@ -1099,6 +1099,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   to the owner, where that is oneself or nobody) the host delivers in the next `update` itself; at most 256 sends a frame.
   `owned` runs in `update` for owners that changed from somebody to somebody else.
 - A module over a limit (`Limits::default`: fuel, epoch time, memory, table, stack, log) or with a trap is stopped for good
+  (calls may be 1 s late altogether, `Limits::slack`, ADR 0327)
   (`Stop`). The cache holds machine code: the user's own folder only, never from the network.
 - In the client (ADR 0281): `client/src/scripts.rs`, resource `Scripts`, one thread per world, added by `Runtime::add_world`
   in `Step::Scripts`; `Package::scripted` with a `Module`; `Island::set_node`. The test world with a turntable is
