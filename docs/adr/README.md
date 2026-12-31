@@ -196,3 +196,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0314 builds on 0312: other cameras draw a driven run's last frame again, and which avatar, mesh and material a pixel shows comes from a pass of its own over the same draws; ordinary frames stay as they were.
 - 0315 supersedes point 3 of 0235: "Reset avatar" also forgets the chosen eye height.
 - 0318 supersedes point 2 of 0056 for an exit time of exactly 1, which recurs every cycle; states that pass through a standing or sitting clip get a short still one.
+- 0316 builds on 0312: a scenario's `expect` is judged after the run on log and pictures, a failure is played again with pictures around it, `known = <issue>` has to fail until that is fixed, and `cargo xtask play` plays all, skipping those whose local files are missing.
+- 0317 builds on 0312, 0314 and 0316: a scenario's named cameras (still, third person, or following a part of an avatar) take every picture too; differences of two moments say which avatar, mesh and material changed; contact sheets, videos through ffmpeg if it is there, and curves; nothing measured on a picture goes into the log.
