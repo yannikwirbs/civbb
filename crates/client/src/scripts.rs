@@ -450,12 +450,15 @@ impl Scripts {
                 out,
             }) => {
                 self.waiting = false;
-                // What the scripts have given away is let go of.
-                let number = self.number;
-                self.let_go_of(|node, _| {
-                    let given = out.owners.iter().rfind(|owner| owner.0 == node);
-                    given.is_some_and(|owner| Some(owner.1) != number)
-                });
+                // Whether this answer puts `node` somewhere.
+                let placed = |node: u32| changed.iter().any(|c| c.0 == node);
+                // What the scripts have given away is dropped.
+                for held in self.held().into_iter().flatten() {
+                    let given = out.owners.iter().rfind(|owner| owner.0 == held.node);
+                    if given.is_some_and(|owner| Some(owner.1) != self.number) {
+                        self.drop_object(held.node, placed(held.node));
+                    }
+                }
                 if let Some(net) = net {
                     self.wire.leave(out, net);
                 }
@@ -471,8 +474,7 @@ impl Scripts {
                         Deed::RenderProbe(_) => self.say("a reflection probe"),
                         Deed::Drop(object) => {
                             // Where the script puts what it drops counts, not where the hand had it.
-                            let placed = changed.iter().any(|c| c.0 == object);
-                            self.drop_object(object, placed);
+                            self.drop_object(object, placed(object));
                         }
                         Deed::Pulse {
                             hand: hand @ (1 | 2),

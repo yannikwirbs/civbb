@@ -250,7 +250,7 @@ const THING: u32 = 2;
 /// is what else an event does.
 fn owning(on_event: &str) -> Vec<u8> {
     module(
-        &["owner", "set_owner", "log"],
+        &["owner", "set_owner", "log", "drop", "set_local_position"],
         &format!(
             r#"(func (export "scripts") (result i32) (i32.const 1))
             (func (export "object_of") (param i32) (result i32) (i32.const 3))
@@ -447,11 +447,43 @@ fn what_the_node_said_before_it_had_our_word_does_not_end_a_hold() {
 }
 
 #[test]
+fn who_gives_it_away_can_put_it_somewhere() {
+    for drop in ["", "(call $drop (local.get $o))"] {
+        // The one who takes it gives it to player 1 and puts it somewhere in the same event.
+        let give = format!(
+            "(if (i32.eq (local.get $e) (i32.const 1)) (then {drop}
+              (call $set_owner (local.get $o) (i32.const 1))
+              (call $set_local_position (local.get $o) (f32.const 0.5) (f32.const 1) (f32.const 1))))"
+        );
+        let (_node, _rt, mut all) = pair(&give);
+        take(&mut all[1]);
+        seconds(&mut all);
+        assert!(!holding(&all[1]));
+        let at = all[1].islands()[0].matrix(2);
+        // The scripts' x is mirrored.
+        assert_eq!(at[12..15], [-0.5, 1.0, 1.0], "drop: {drop:?}");
+    }
+}
+
+#[test]
 fn giving_it_away_lets_go() {
     // The one who takes it gives it to player 1.
     let give = "(if (i32.eq (local.get $e) (i32.const 1)) (then (call $set_owner (local.get $o) (i32.const 1))))";
     let (_node, _rt, mut all) = pair(give);
     take(&mut all[1]);
+    // Well within the second a hand waits for the node's word: what the script said ends the hold.
+    let mut at_once = false;
+    for _ in 0..400 {
+        for runtime in &mut all {
+            runtime.step(0.001);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+        at_once = !holding(&all[1]) && lines(&all[1]).iter().any(|l| l.starts_with('1'));
+        if at_once {
+            break;
+        }
+    }
+    assert!(at_once, "{:?}", lines(&all[1]));
     seconds(&mut all);
     let a = me(&all[0]);
     assert_eq!(a.0, 0);
