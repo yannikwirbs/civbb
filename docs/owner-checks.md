@@ -47,27 +47,24 @@ Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corp
 - [ ] **PS5 pad (#195):** switch the pad on, click into the window, press every button, move both sticks. Copy what the terminal says about "gamepad"; nothing at all is an answer too.
   - 2026-12-30: nothing reacts, by cable or over Bluetooth; cause and what to do are in #195. Try again once that is built.
 - [ ] With a pad that works: menu, Locomotion, "Snap turning", restart: still on (#155).
-- [ ] **Emotes (#151),** with Cokoro: several in a row, standing and seated: the next one should start about half a second after the last has ended (#367). Die and getting up; seated also drum, laugh, disbelief, disapprove, shake fist. Should "disapprove" stretch out the index finger? Clap only once #369 (clapping hands) is fixed. (Wave, point, cheer, dance, sad kick and backflip are fine, 2026-12-30.)
+- [ ] **Emotes (#151),** with Cokoro: should "disapprove" in a seat stretch out the index finger? Now the hand is loosely closed. Clap only once #369 (clapping hands) is fixed, seated ones once #387 (it stands in
+  the seat) is. (Standing: the other seven play and the next one can start 0.6 s after the last, 2026-12-31, from a scenario's log and pictures.)
 - [ ] **Floor poses,** once #370 is fixed, with Blackbird: X, sitting and lying touch the floor, neither above it nor sunk in. (The keys and the menu's buttons work, 2026-12-30.)
 - [ ] **Mirror (#206),** once #375 (its image is blocky) is fixed: V, then M: the reflection is about as sharp as an avatar at that distance. (It appears, with the head, and one walks through it, 2026-12-30.)
 - [ ] **Fading toggles (#272),** none of the avatars in `out/checks/` has one: toggles that fade show both parts during the fade.
 - [ ] **Crouching,** once #378 is fixed, with Blackbird: C while standing still, the feet stay on the floor. (Walking, running, jumping and the wings are fine, 2026-12-30.)
 - [ ] **Small and big avatars,** once #379 is fixed: `-` many times, then close by: the outline is as thin as at normal size.
-- [ ] **Avatar sounds (#226):** KohzieBoi makes one sound as it appears; `--copies 4` several; `--avatar-sounds 0` none.
-- [ ] **Minimise (#247):** the CPU load falls, and restoring shows the picture at once. Resize quickly and minimise in the middle of it: the client stays open.
-- [ ] **Loading (#205):** start twice with several avatars and `--cache out/checks/cache`: the second start shows them at once.
 - [ ] **Microphone (#224),** on speakers: `cargo test --release -p civbb-audio --test all by_hand -- --ignored --nocapture` records 25 s. Speak and type, be quiet from 10 to 18 s while a
   voice plays, speak again. Compare `scratch/microphone-before.wav` with `scratch/microphone-after.wav`.
-- [ ] **VRM avatars (#251, #253),** if you have packages of them: AliciaSolid's face is lit, Seed-san's clothes show folds, VRM_COKORO's yellow glows less.
 
 ## 2. Two or three windows on one PC
 
 **Setup A:**
 
-- [ ] **Joining (#218):** everyone stands on a ring facing the middle, nobody slides in.
+- [ ] **Joining (#218):** everyone stands on a ring facing the middle, nobody slides in. (Four viewers joined and saw each other, 2026-12-31; ring and sliding were not judged.)
 - [ ] **Voice page and mouths (#225):** talk: in the other window the mouth moves, in time, and a green disc with bars stands above the head. Menu, Voice, Players, the player: Mute, Volume. Earmuffs:
   the voice is gone at 4 m. Switch devices, unplug the chosen one and plug it in again. The icon low on the left always fits.
-- [ ] **Minimise while connected (#247):** hold T and minimise: the other stops hearing you, and you don't freeze or leave for them.
+- [ ] **Minimise while connected (#247):** hold T and minimise: the other stops hearing you. (Minimised for 20 s one stays joined, and the picture is back at once, 2026-12-31.)
 - [ ] **Seats (#156):** nobody can sit down on the other.
 - [ ] **Doppler (#237),** with an avatar that has looping music: another one runs past closely, the pitch glides without steps. Your own music stays steady while you walk, run and teleport.
 
