@@ -491,3 +491,115 @@ fn a_picture_is_taken_by_every_camera() {
         .collect();
     assert_eq!(logged(&parsed), own.map(|n| format!("{n}.png")));
 }
+
+/// Two `eyes` avatars and a camera on the eyes of the second, over a blink of it.
+const BLINK: &str = "avatars = [\"eyes\"]\ncopies = 2\nsize = [160, 120]\nrate = 30\n\
+                     cameras = [{ name = \"eyes2\", frame = \"eyes\", of = 2 }]\nsteps = [{ wait = 7 }]\n";
+
+/// The lines of the run's `diffs.jsonl`.
+fn diffs(out: &Path) -> Vec<Value> {
+    let text = std::fs::read_to_string(out.join("diffs.jsonl")).expect("diffs.jsonl");
+    text.lines()
+        .map(|l| serde_json::from_str(l).expect("a JSON line"))
+        .collect()
+}
+
+/// The part of `avatar 2` with `material` in a line of `diffs.jsonl`.
+fn part<'a>(line: &'a Value, material: &str) -> &'a Value {
+    let parts = line["parts"].as_array().expect("parts");
+    let found = parts
+        .iter()
+        .find(|p| p["who"] == "avatar 2" && p["material"] == material);
+    found.unwrap_or_else(|| panic!("no {material} in {line}"))
+}
+
+/// Four frames apart with `avatar 2`'s eyes open and then shut, and four with them open: in frames, out of a run.
+fn blink_and_quiet(lines: &[Value]) -> [[u64; 2]; 2] {
+    let lids = values(lines, "avatar 2", "lids");
+    let largest = |a: (u64, f64), (f, v): (u64, &Value)| {
+        let v = v.as_f64().expect("a number");
+        if v > a.1 { (f, v) } else { a }
+    };
+    let (shut, most) = lids.iter().copied().fold((0, 0.0), largest);
+    assert!(most >= 0.9 && shut > 4, "{lids:?}");
+    let still = |from: &u64| {
+        let written = lids.iter().any(|&(f, _)| (from - 10..=from + 5).contains(&f));
+        let open = held(lines, "avatar 2", "lids", *from).as_f64() == Some(0.0);
+        !written && open
+    };
+    let quiet = (20..200).find(still).expect("four frames without a blink");
+    [[shut - 4, shut], [quiet, quiet + 4]]
+}
+
+#[test]
+fn a_blink_is_found_by_its_difference() {
+    let Some((run, _, lines, _)) = played("blink", BLINK) else {
+        return;
+    };
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let pairs = blink_and_quiet(&lines);
+    let diff = |name: &str, frames: [u64; 2]| {
+        let [a, b] = frames.map(|f| f as f64 / 30.0);
+        format!("{{ name = \"{name}\", between = [{a}, {b}], camera = \"eyes2\" }}")
+    };
+    let text = format!(
+        "{BLINK}diffs = [{}, {}]",
+        diff("blink", pairs[0]),
+        diff("quiet", pairs[1])
+    );
+    let (run, log, again, out) = played("blink", &text).expect("a device");
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let found = diffs(&out);
+    let of = |name: &str| found.iter().find(|l| l["diff"] == name).expect(name);
+    for (name, frames) in ["blink", "quiet"].into_iter().zip(pairs) {
+        assert_eq!([&of(name)["from"], &of(name)["to"]], frames, "{name}");
+        assert_eq!(of(name)["camera"], "eyes2");
+        assert!(out.join(format!("{}-diff-{name}.png", frames[1])).is_file());
+    }
+    let share = |name: &str, material: &str| part(of(name), material)["share"].as_f64().expect("a share");
+    assert!(share("blink", "EyeWhite") > 0.8, "{}", of("blink"));
+    assert!(
+        part(of("blink"), "Pupil")["changed"].as_u64() > Some(0),
+        "{}",
+        of("blink")
+    );
+    assert!(share("quiet", "EyeWhite") < 0.1, "{}", of("quiet"));
+    let without_pictures = |lines: &[Value]| -> Vec<Value> {
+        let others = lines.iter().filter(|l| l["event"] != "picture");
+        others.cloned().collect()
+    };
+    assert_eq!(without_pictures(&lines), without_pictures(&again), "{log}");
+    let (_, _, _, out) = played("blink", BLINK).expect("a device");
+    assert!(!out.join("diffs.jsonl").exists());
+}
+
+#[test]
+fn diffs_take_pictures_by_name() {
+    let start = "avatars = [\"eyes\"]\ncopies = 2\nsize = [160, 120]\nrate = 30\n\
+                 cameras = [{ name = \"face\", frame = \"head\", of = 2 }]\n\
+                 steps = [{ wait = 0.2 }, { picture = \"a\" }, { turn = { by = 40 } }, { picture = \"b\" }]\n";
+    let compared = "diffs = [{ name = \"own\", between = [\"a\", \"b\"] },\n\
+                    { name = \"face\", between = [\"a\", \"b\"], camera = \"face\" }]";
+    let Some((run, _, lines, out)) = played("named", &format!("{start}{compared}")) else {
+        return;
+    };
+    let (plain, _, plain_lines, plain_out) = played("named-without", start).expect("a device");
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    assert!(plain.failed.is_empty(), "{:?}", plain.failed);
+    for name in ["a", "b"] {
+        for end in ["", "-face"] {
+            let file = file_of(&plain_lines, &format!("{name}{end}"));
+            assert_eq!(picture(&out, &file), picture(&plain_out, &file), "{file}");
+        }
+    }
+    let logged: Vec<&str> = lines.iter().filter_map(|l| l["file"].as_str()).collect();
+    for name in ["diff-own", "diff-face"] {
+        assert_eq!(logged.iter().filter(|f| f.contains(name)).count(), 1, "{logged:?}");
+        assert!(out.join(file_of(&lines, name)).is_file());
+    }
+    assert_eq!((logged.len(), run.pictures), (6, 6));
+    let found = diffs(&out);
+    assert_eq!(found[0]["camera"], Value::Null);
+    assert_eq!(found[1]["camera"], "face");
+    assert!(found[0]["share"].as_f64() > Some(0.0), "{}", found[0]);
+}

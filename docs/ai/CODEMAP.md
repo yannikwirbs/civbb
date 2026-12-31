@@ -155,6 +155,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/play/cameras.rs`: A scenario's cameras (ADR 0317): what the file says of one, and where it stands in a frame.
 - `src/play/clock.rs`: When the frames of a run are: evenly spaced, or as a recorded desk session had them (ADR 0322).
 - `src/play/desk.rs`: Plays a recorded desk session again (ADR 0322): gives each frame its length and what was done before it, and says how far
+- `src/play/diff.rs`: The difference of two moments of a run (ADR 0317): which pixels changed and which parts of what they belong to.
 - `src/play/expect/read.rs`: Reading `expect` (ADR 0316): one entry of a scenario's file into an [`Expect`].
 - `src/play/expect.rs`: What a scenario expects (ADR 0316): reading `expect`, and judging a run's log and pictures by it.
 - `src/play/judge.rs`: A scenario played and judged (ADR 0316), with pictures around what failed.

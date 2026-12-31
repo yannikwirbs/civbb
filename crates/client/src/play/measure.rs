@@ -18,6 +18,11 @@ fn pixels(picture: &RgbaImage, area: Option<[u32; 4]>) -> Result<impl Iterator<I
     Ok((y..y + h).flat_map(move |y| (x..x + w).map(move |x| (x, y))))
 }
 
+/// Whether two pixels differ: a colour channel is more than [`OFF`] off.
+pub(super) fn differs(a: &Rgba<u8>, b: &Rgba<u8>) -> bool {
+    (0..3).any(|c| a.0[c].abs_diff(b.0[c]) > OFF)
+}
+
 /// The share, 0 to 1, of the pixels of `area` that differ between `a` and `b`.
 pub(super) fn share(a: &RgbaImage, b: &RgbaImage, area: Option<[u32; 4]>) -> Result<f64, String> {
     if a.dimensions() != b.dimensions() {
@@ -27,7 +32,6 @@ pub(super) fn share(a: &RgbaImage, b: &RgbaImage, area: Option<[u32; 4]>) -> Res
             a.0, a.1, b.0, b.1
         ));
     }
-    let differs = |a: &Rgba<u8>, b: &Rgba<u8>| (0..3).any(|c| a.0[c].abs_diff(b.0[c]) > OFF);
     let (mut all, mut different) = (0u32, 0u32);
     for (x, y) in pixels(a, area)? {
         all += 1;

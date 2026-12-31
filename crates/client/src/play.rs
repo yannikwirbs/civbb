@@ -3,6 +3,7 @@
 mod cameras;
 pub mod clock;
 mod desk;
+mod diff;
 pub mod expect;
 pub mod judge;
 pub mod log;

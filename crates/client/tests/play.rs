@@ -461,3 +461,45 @@ steps = [{ picture = "near" }, { picture = "near-eyes2" }]"#;
     let why = Scenario::read(&text(taken)).expect_err("one file twice");
     assert!(why.contains("near-eyes2"), "{why}");
 }
+
+#[test]
+fn diffs_are_read() {
+    let text = |rest: &str| format!("avatars = [\"eyes\"]\ncopies = 2\n{rest}");
+    let steps = r#"cameras = [{ name = "eyes2", frame = "eyes", of = 2 }]
+steps = [{ picture = "a" }, { picture = "b" }, { picture = "twice" }, { picture = "twice" }]"#;
+    // The ADR's, one of two picture names, one of a time and a name.
+    let examples = r#"diffs = [
+    { name = "blink", between = [14.0, 14.1], camera = "eyes2" },
+    { name = "turn", between = ["a", "b"] },
+    { name = "since-then", between = [0, "b"], camera = "eyes2" },
+]"#;
+    let read = Scenario::read(&text(&format!("{steps}\n{examples}"))).expect("the examples");
+    assert_eq!(read.diffs.len(), 3);
+
+    let second = |diff: &str| {
+        let list = format!("diffs = [{{ name = \"x\", between = [1, 2] }}, {{ {diff} }}]");
+        Scenario::read(&text(&format!("{steps}\n{list}"))).expect_err(diff)
+    };
+    for (diff, named) in [
+        (r#"name = "y", between = [1, 2], camera = "eye""#, "there are: eyes2"),
+        (r#"name = "y", between = ["a", "c"]"#, "no step takes a picture `c`"),
+        (r#"name = "y", between = ["a", "twice"]"#, "2 steps take"),
+        (r#"name = "y", between = [1]"#, "two moments"),
+        (r#"name = "y", between = [1, 2, 3]"#, "two moments"),
+        (r#"name = "y", between = [1, 1.0]"#, "twice"),
+        (r#"name = "y", between = ["a", "a"]"#, "twice"),
+        (r#"name = "y", between = [1, nan]"#, "seconds from 0"),
+        (r#"name = "y", between = [-0.1, 2]"#, "seconds from 0"),
+        (r#"name = "x", between = [3, 4]"#, "second difference"),
+        (r#"name = "y z", between = [1, 2]"#, "name"),
+        (r#"name = "y", between = [1, 2], size = 1"#, "size"),
+    ] {
+        let why = second(diff);
+        assert!(why.starts_with("diff 2: ") && why.contains(named), "{diff}: {why}");
+    }
+    let many: Vec<String> = (0..101)
+        .map(|k| format!("{{ name = \"d{k}\", between = [1, 2] }}"))
+        .collect();
+    let why = Scenario::read(&text(&format!("diffs = [{}]", many.join(", ")))).expect_err("101");
+    assert!(why.contains("more than 100"), "{why}");
+}

@@ -104,6 +104,7 @@ pub fn judged(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result
     }
     let scenario = Scenario {
         pictures,
+        diffs: Vec::new(),
         ..scenario.clone()
     };
     run::play(&scenario, name, &again, false)?;

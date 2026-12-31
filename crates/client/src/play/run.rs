@@ -9,6 +9,7 @@ use bevy_tasks::Task;
 
 use super::clock::Clock;
 use super::desk::Desk;
+use super::diff;
 use super::log::{Header, Log};
 use super::pictures::Pictures;
 use super::scenario::{GENERATED, Scenario};
@@ -296,7 +297,7 @@ pub(super) fn clear(out: &Path) -> Result<(), String> {
     for entry in std::fs::read_dir(out).map_err(at)? {
         let path = entry.map_err(at)?.path();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if name == LOG || is_picture(&name) {
+        if name == LOG || name == diff::FILE || is_picture(&name) {
             std::fs::remove_file(&path).map_err(at)?;
         }
     }
