@@ -80,3 +80,5 @@ Read before working in `civbb-client` or `civbb-xr`.
 - A pose judged from frames half a second apart hides what lies between: a stand-up of 0.25 s showed only at 10 frames a second (#374).
 - winit's `KeyEvent` can't be built outside winit: whatever takes input takes `view::Happened`, and a new key goes into `Viewer::key`, or driven runs don't have it (#381).
 - Whoever adds a thread whose answer matters, a clock or randomness to the client asks for `frame::Fixed`, or two driven runs differ (#381).
+- `IslandSnapshot` entries go by position and are reused: next frame one may show another island, even of the same package. Whatever an entry keeps from the last frame (`painted`) is thrown away when key or package differ; a count alone is not enough (#351).
+- Play's log: a key that stops applying is written as null, not left at its last value: whoever reads the log takes the last line as still true (#381).
