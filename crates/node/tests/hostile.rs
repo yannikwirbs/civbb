@@ -1,6 +1,7 @@
 //! What one hostile client can do to the node and the others (#244, ADR 0178): joining and leaving without end is told to
 //! the others a few times only, and who doesn't read is disconnected and loses its seat.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -238,4 +239,38 @@ async fn connecting_anew_for_every_join_is_held_back() {
         joins += usize::from(matches!(m, Some(ServerControl::PlayerJoined { .. })));
     }
     assert!(joins >= 1 && joins <= most, "{joins} joins, {most} at most");
+}
+
+/// Every join is given an id by a Retry, which quinn does not compare with those in use (#366).
+#[tokio::test]
+async fn no_two_connections_are_given_the_same_id() {
+    const IDS: usize = 20_000;
+    let node = node(10);
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.expect("socket");
+    // An Initial without a token; the node keeps nothing after its Retry, so it is sent again and again.
+    let mut packet = [0u8; 1200];
+    packet[..6].copy_from_slice(&[0xc0, 0, 0, 0, 1, 8]);
+    packet[16..18].copy_from_slice(&(0x4000u16 | (1200 - 18)).to_be_bytes());
+    let mut answer = [0u8; 1500];
+    let mut ids = HashSet::new();
+    let mut unanswered = 0;
+    // One at a time: of several equal datagrams that wait, only the first is answered.
+    while ids.len() < IDS {
+        socket.send_to(&packet, node.addr).await.expect("send");
+        let Ok(received) = timeout(Duration::from_millis(50), socket.recv(&mut answer)).await else {
+            // Three of four client ids give reserved bits that quinn rejects.
+            packet[6] = packet[6].wrapping_add(1);
+            unanswered += 1;
+            assert!(unanswered < 100, "no answer");
+            continue;
+        };
+        unanswered = 0;
+        let len = received.expect("recv");
+        assert!(
+            len >= 15 && answer[0] & 0xf0 == 0xf0 && answer[5..7] == [0, 8],
+            "no Retry"
+        );
+        let id: [u8; 8] = answer[7..15].try_into().expect("8 bytes");
+        assert!(ids.insert(id), "{id:02x?} given twice, after {} ids", ids.len());
+    }
 }

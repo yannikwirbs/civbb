@@ -116,7 +116,11 @@ impl Node {
             return Err(io::Error::other("too many items, or one with too long a name"));
         }
         let (certificate, server) = dev::server_config(config.identity.as_deref())?;
-        let endpoint = quinn::Endpoint::server(server, config.listen)?;
+        // Quinn's own ids have 24 random bits, and a Retry may give one that is in use: that client cannot join (#366).
+        let mut ids = quinn::EndpointConfig::default();
+        ids.cid_generator(|| Box::new(quinn_proto::RandomConnectionIdGenerator::default()));
+        let socket = std::net::UdpSocket::bind(config.listen)?;
+        let endpoint = quinn::Endpoint::new(ids, Some(server), socket, Arc::new(quinn::TokioRuntime))?;
         let addr = endpoint.local_addr()?;
         let clock = Clock(Instant::now());
         let door = config.hub.map(|hub| Door::new(hub, &certificate, clock)).transpose()?;

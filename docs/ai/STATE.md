@@ -1141,6 +1141,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   Per address (ADR 0251, `addresses.rs`): every address is validated by a Retry first; an IPv4 address or IPv6 /64 holds
   `Limits::connections_per_address` (32, also as many new at once, then 1/s), else QUIC's CONNECTION_REFUSED. No exemption
   for loopback: who joins more from one PC (tests, `benches/load.rs`) sets it.
+  Connection ids are 8 random bytes, not quinn's hashed ones, because a Retry may give one in use (#366).
   Congestion (ADR 0175): `congestion::Trickle`: Cubic plus two packets per 200 ms without an acknowledgement, 50 steps at
   most, so a line that lost everything is noticed to work again.
   Clock (ADR 0148): `civbb_node::Clock` (µs since start, `Node::clock()`); pings answered after the hello (burst 5,
