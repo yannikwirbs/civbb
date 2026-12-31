@@ -35,9 +35,12 @@ target/release/civbb-client --data out/cleo
 
 `invite` prints a code for one new account; run it once per account. The hub's address in the client is `http://127.0.0.1:7780`.
 
+Orbit view: drag turns, drag with the right button moves the view up and down, the wheel zooms, the left and right arrow keys move the menu aside.
 Keys: Tab menu, V view, M mirror, X floor poses, E sit, F fly, `=` and `-` size, Q and R take, T talk, P friends only, O stop effects, Escape start screen.
 
 ## 1. Alone at the desk
+
+Wait with this part: #381 lets a session check most of it by itself.
 
 Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corpus/local/unity-ref/key.pub --world --show-keys` (the corner lists what is pressed and when, for videos; they go into `scratch/videos/`).
 
@@ -47,14 +50,10 @@ Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corp
 - [ ] **Emotes (#151),** once #367 (the next emote is ignored for 8 s) and #369 (clapping hands) are fixed, with Cokoro: several in a row, clap, die and getting up; seated also drum, laugh,
   disbelief, disapprove, shake fist. Should "disapprove" stretch out the index finger? (Wave, point, cheer, dance, sad kick and backflip are fine, 2026-12-30.)
 - [ ] **Floor poses,** once #370 is fixed, with Blackbird: X, sitting and lying touch the floor, neither above it nor sunk in. (The keys and the menu's buttons work, 2026-12-30.)
-- [ ] **Mirror (#206):** V, then M: your avatar with its head, 3 m ahead. Walk through it, M again.
-- [ ] **Reset avatar (#319)** on the Locomotion page undoes toggles.
-- [ ] **Gestures (#278):** change them quickly and watch the hands. Toggles that fade show both parts during the fade (#272).
-- [ ] **Standing and walking (#270):** Inuinu and Blackbird move with their own locomotion.
-- [ ] **Blackbird's wings (#107):** when they are open, the feathers sag and the forearms stay up.
-- [ ] **Glass (#110):** an avatar with a visor or glasses shows one layer of glass, and nothing behind it is missing.
-- [ ] **Dark avatars (#110):** a brightness dial or emission toggle turned down also darkens visor, rim and outline, and the emission goes off and on.
-- [ ] **Moving materials (#94):** Ostgaroa's emission gradient has the direction and speed of Unity's play mode.
+- [ ] **Mirror (#206),** once #375 (its image is blocky) is fixed: V, then M: the reflection is about as sharp as an avatar at that distance. (It appears, with the head, and one walks through it, 2026-12-30.)
+- [ ] **Fading toggles (#272),** none of the avatars in `out/checks/` has one: toggles that fade show both parts during the fade.
+- [ ] **Crouching,** once #378 is fixed, with Blackbird: C while standing still, the feet stay on the floor. (Walking, running, jumping and the wings are fine, 2026-12-30.)
+- [ ] **Small and big avatars,** once #379 is fixed: `-` many times, then close by: the outline is as thin as at normal size.
 - [ ] **Avatar sounds (#226):** KohzieBoi makes one sound as it appears; `--copies 4` several; `--avatar-sounds 0` none.
 - [ ] **Eyes (#178):** add `--copies 4`: they blink at different times, and from within 4 m in front of one its eyes follow you.
 - [ ] **Minimise (#247):** the CPU load falls, and restoring shows the picture at once. Resize quickly and minimise in the middle of it: the client stays open.

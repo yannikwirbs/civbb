@@ -8,12 +8,16 @@ recheck (#174) only.
 
 ## Next
 
-**First ask the owner whether they go on with the checks by hand** (`docs/owner-checks.md`, part 1, from "Mirror (#206)" on): one item at a time, the session starts the window in the background with
-`--show-keys > scratch/checks/<item>.log 2>&1` and reads the keys there; videos come into `scratch/videos/` (or the main folder), `ffmpeg` cuts them into sheets of frames (10 a second for a change of pose), and
-they are deleted once evaluated. The viewer starts in orbit view: say V. Taro and Blackbird have floor poses, Cokoro and Inuinu their own Action layer. A release build of client, node, hub and pipeline is there; `cargo xtask pack`
-(part 2's zip) is not done. What came out of the checks so far, for a sprint: #195 (read the pad's HID reports directly; its comment has the measurements), #367 (emotes ignored for 8 s), #368, #369, #370 with #374 (floor poses), #371 with #373 (one view yaw and eye per posture), #372.
+**The next sprint implements #381** (the owner's wish, 2026-12-31): `civbb-client play <scenario>`, scripted runs inside the client with cameras, pictures, a state log and expectations, so that sessions check
+by themselves. Its four parts are in the issue under "Order". Part 1 (runner, simulated clock, movement, screenshots, state log, the eyes as first scenario, the ADR for both formats) comes first and alone, since the others build on it;
+then part 2 (expectations, `cargo xtask play`) and part 3 (cameras, differences, object mask, video) can run at once; part 4 (the other scenarios) last. Beside part 1 there is room for #366 and #351 part 3b (below): neither touches the runner.
+Start from `view::run_watched`, not from input sent to a window: that was tried on 2026-12-31 and needs the focus.
 
-**Otherwise #366, a real bug in the node** (two connections can get the same id; a player then joins 11 s late): `scratch/366/brief.md`, small. Then, each with a brief that is checked against the code:
+**The owner's checks at the desk** (`docs/owner-checks.md`, part 1) wait for #381; don't ask the owner to go on with them by hand. The bugs they found so far, for after it: #195 (read the pad's HID reports directly; its comment has the
+measurements), #367 (emotes ignored for 8 s), #368, #369, #370 with #374 (floor poses), #371 with #373 (one view yaw and eye per posture), #372, #375 to #380. If a check by hand is needed all the same: `view --show-keys`, with
+`--data scratch/checks/data`, because the owner's own `settings.json` has the avatar at its smallest size (#380). `cargo xtask pack` (part 2's zip) is not done.
+
+**#366, a real bug in the node** (two connections can get the same id; a player then joins 11 s late): `scratch/366/brief.md`, small. Then, each with a brief that is checked against the code:
 the rest of #349 (`scratch/349/brief-hold-share.md` from §2 on: a remote control in the test world, the exporter's lines, left-over tests); the rest of #363 (a world whose only script is an unsynced lift isn't named to the node: its last
 comment, `scratch/363/unshared-module.patch`, ADR 0312 is free); #351 part 3b, the client's half of material values (ADR 0311, `scratch/351/brief-materials-b.md`). After those: #337 part 2 (`scratch/337/outline.md`; part 1 is built, ADR 0307) and #362
 (`VRCObjectSync`: without it others see a held thing move only if a script syncs it; needs its design). #366, #351 3b and the rest of #349 can run at once.
@@ -81,7 +85,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 ## Blockers and needs-user
 
 **What the owner checks by hand is in `docs/owner-checks.md`,** with commands and a box each. New checks go there, not here; what is ticked goes out, and
-notes under a box become issues. Begun on 2026-12-30, up to the mirror.
+notes under a box become issues. Begun on 2026-12-30; part 1 waits for #381.
 
 - #202 (first meeting), #174 with #196, #197, #199 (headset) and #195 (PS5 pad) wait for those checks.
 - #97 is blocked until the owner has a project with Modular Avatar or VRCFury (ask from 2026-12-29); ADR 0155 rules out our own SDK project. #207 waits for worn avatars.
@@ -90,6 +94,6 @@ notes under a box become issues. Begun on 2026-12-30, up to the mirror.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-29 (100): forty-first sprint, the first by ADR 0304 (planners read, brief and review), three workers at once, ended by the usage limit. Closed: #353, #356, #359 (compiler: array casts, `FixedUpdate`, string comparison without case, ADR 0308), #357 (a call brings its script's owner and state, ADR 0310), #358, #360, #361, #365 (owners and states of shared scripts), #364 (the raised arm no longer lags). Built in part: #349 (hands take, hold, use and drop a world's pickups, over the node too, ADR 0306; the test world and the exporter are missing), #337 part 1 (seats go with moved nodes, ADR 0307), #363 (lifts, ADR 0309), #351 part 3a (names of material values, ADR 0311). Reviews found a defect in five of nine branches before the merge, among them a search that could stop a world's scripts for good and an array the collector would have followed into nothing. One handoff (#349, context full), no failed try, no parity run: nothing that avatars draw changed. A flaky gate led to #366: the node gives two connections the same id now and then. Next: #366.
-- 2026-12-29 (101): no issue; the owner's games drive was full of old build output. `tools/clean.py` deletes it at the start and end of every sprint (885 GB down to 120, dependencies kept).
 - 2026-12-30 (102): the owner's checks, one after the other, with videos. Passed: the turning bar (#341), the button at the desk (#349), seats (#248), flying (#161), the world's edge (#248), the menu's Locomotion page. Failed and filed: the PS5 pad gives nothing (#195, cause found), #367 to #369 (emotes), #370 and #374 (floor poses), #371 to #373 (camera and looking round). Built: `view --show-keys` (what is pressed and when, in the corner and in the log) and `tools/clean.py --scratch` with the rule for `scratch/` in CLAUDE.md (397 old entries, 721 MB deleted with the owner's yes). Next: the checks from the mirror on, else #366.
+- 2026-12-30 (103): the owner's checks went on. Passed: Reset avatar (#319), gestures (#278), Inuinu's and Blackbird's walking (#270), the wings (#107), glass and Cokoro's glow (#110). Filed: #375 (mirror blocky), #376 (menu labels covered), #377 (idle too faint), #378 (Blackbird's feet in the floor when crouching), #379 (outlines don't shrink with the avatar), #380 (no way back to the own size). Built, not gated and not committed: the orbit view's height by dragging with the right button, and its menu moved aside with the arrow keys. Stopped because the owner wanted the PC for a game.
+- 2026-12-31 (104): the owner had the session do the desk checks itself, with scripted mouse and keyboard and a recording. Passed: the orbit view's height and the menu moved aside, Cokoro's brightness dial (#110), Ostgaroa's glow (#94, against its gradient texture). Eyes (#178): no result. The owner stopped it as too clumsy and asked for a proper way: #381, for the next sprint. Committed: the orbit view's changes of session 103.

@@ -637,7 +637,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Desktop player (#141, #142; ADRs 0106, 0107): `player.rs`, `Runtime::add_player` (`Input`, `Player`, `Camera`
   resources; a system in `PosesIn` moves the player's island through the `WorldMesh` resource, the viewer's first
   copy). WASD, Shift runs (walk 2, run 4, strafe 2 m/s), Space jumps (3 m/s, gravity 9.81), mouse look, V
-  cycles orbit/first/third person (own head hidden in first person), C/Z toggle crouch/prone (`Upright` 0.55/0.25,
+  cycles orbit/first/third person (own head hidden in first person; in orbit the left button turns, the right one moves the view up and down: `Orbit::drag`), C/Z toggle crouch/prone (`Upright` 0.55/0.25,
   half/quarter speed), Shift+F1..F8 gestures, AFK while unfocused; it sets the island's platform values each frame
   (`Island::set_platform`). Gamepads (#148, ADR 0115): `gamepad.rs`, `Pad` (all pads merged; `button`, `axis`,
   `reset`, `apply` adds the sticks to the keys' `Input` each frame), `Turning::Smooth(rad/s)`/`Snap(rad)`; the
@@ -648,6 +648,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   through `Island::set_param` (coerced to the type the entry holds; `Island::params` reads), draws into `Overlay` (atlas
   `Arc` and the island key for icons), which `extract_system` copies into `Snapshot::overlay`. The viewer starts
   `ExpressionMenu::load_fonts` (a thread) at start; opening frees the cursor, closing recaptures outside orbit view.
+  The arrow keys move it left, middle, right (`ExpressionMenu::shift`, `Ring::beside`), in orbit view.
   Sticks (#158): `ExpressionMenu::stick`
   (x right, y up) replaces the mouse position by `Ring::stick` (full deflection at the outer radius, under 0.3 the
   centre disc, puppets read the deflection); the viewer sets it from the pad's right stick from its first move until
