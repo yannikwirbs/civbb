@@ -1,14 +1,21 @@
-# Crouching: one avatar stands, stands on, then crouches and walks to its side. `posture` says that it crouches;
-# `lean` has no animator and keeps its pose, so the pictures see it move, not bend.
+# Crouching and lying down: one avatar stands, stands on, crouches and then lies prone. `posture` and the state of its
+# built-in locomotion layer say which it does, and the pictures see it bend.
 avatars = ["lean"]
 size = [320, 180]
 rate = 30
+cameras = [{ name = "side", at = [2, 1.2, 0.5], to = [0, 1, 0] }]
 steps = [
     { picture = "standing" }, { wait = 0.5 }, { picture = "still" },
-    "crouch", { walk = { by = [1, 0], for = 0.5 } }, { wait = 1 }, { picture = "crouched" }, { mark = "end" },
+    "crouch", { wait = 1 }, { picture = "crouched" }, { mark = "crouched" },
+    "prone", { wait = 1 }, { picture = "prone" }, { mark = "prone" },
 ]
 expect = [
-    { who = "player", key = "posture", at = "end", is = "crouching" },
-    { pictures = ["standing", "still"], stays = 0.035 },
-    { pictures = ["standing", "crouched"], changes = 0.035 },
+    { who = "player", key = "posture", at = "crouched", is = "crouching" },
+    { who = "player", key = "posture", at = "prone", is = "prone" },
+    { who = "avatar 1", key = "state civbb/locomotion", at = "crouched", is = "Crouching" },
+    { who = "avatar 1", key = "state civbb/locomotion", at = "prone", is = "Prone" },
+    { pictures = ["standing-side", "still-side"], stays = 0.01 },
+    { pictures = ["standing-side", "crouched-side"], changes = 0.03 },
+    { pictures = ["crouched-side", "prone-side"], changes = 0.03 },
+    { pictures = ["standing-side", "prone-side"], changes = 0.03 },
 ]

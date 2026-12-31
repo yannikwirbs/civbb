@@ -215,7 +215,7 @@ fn config(scenario: &Scenario) -> Result<Config, String> {
     let mut packages = Vec::new();
     for avatar in &scenario.avatars {
         packages.push(match GENERATED.contains(&avatar.as_str()) {
-            true => generated(avatar.clone()),
+            true => generated(avatar.clone(), desk.is_none()),
             false => {
                 let (path, key) = (PathBuf::from(avatar), key()?.to_owned());
                 package::spawn(move || package::load_avatar(&path, &key, lod, None))
@@ -256,8 +256,10 @@ fn config(scenario: &Scenario) -> Result<Config, String> {
     })
 }
 
-/// An avatar that needs no file: `lean`, `bloated`, or `eyes`, the lean one with eyes that blink.
-fn generated(name: String) -> Task<Result<Handle, String>> {
+/// An avatar that needs no file: `lean`, `bloated`, or `eyes`, the lean one with eyes that blink. With `animated` it
+/// has the built-in animations, so it crouches and lies down to the eye. Not in a replay of a desk session: that
+/// session showed it without them (ADR 0108), and the replay has to show the same.
+fn generated(name: String, animated: bool) -> Task<Result<Handle, String>> {
     package::spawn(move || {
         let mut avatar = civbb_corpus::generate(&match name.as_str() {
             "bloated" => civbb_corpus::bloated(),
@@ -265,11 +267,16 @@ fn generated(name: String) -> Task<Result<Handle, String>> {
         });
         if name == "eyes" {
             civbb_corpus::eyes::add(&mut avatar, true);
-            // As importers derive them; the eyes turn by them.
+        }
+        if name == "eyes" || animated {
+            // As importers derive them; the eyes and the built-in animations turn bones by them.
             let hierarchy = avatar.hierarchy.clone();
             let humanoid = avatar.avatar_mut().and_then(|a| a.humanoid.as_mut());
             let humanoid = humanoid.ok_or("a generated avatar is a humanoid")?;
             humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
+        }
+        if animated && !civbb_anim::defaults::apply(&mut avatar) {
+            return Err(format!("`{name}` can't have the built-in animations"));
         }
         let id = package::generated_id(&avatar);
         Ok(Package::named(avatar, Vec::new(), Some(id)))
