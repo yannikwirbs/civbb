@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::prelude::*;
@@ -46,8 +46,11 @@ use wire::Wire;
 const LOG_LINES: usize = 100;
 /// How long the module has to say what of the world can be pressed.
 const ASKING: Duration = Duration::from_secs(1);
-/// How long a driven run waits for an answer.
-const ANSWER: Duration = Duration::from_secs(30);
+/// How long a driven run waits for an answer at most; the first one includes compiling the module.
+const ANSWER: Duration = Duration::from_secs(120);
+/// The host's time limits on a driven run, out of reach: the wall clock would stop a script on a slow PC that
+/// runs through on a quick one. Fuel bounds them, and the wait for their answer has the only clock.
+const UNTIMED: Duration = Duration::from_secs(3600);
 /// Events that wait for the next frame at most, but for those that end what one of them began.
 const PRESSES: usize = 16;
 
@@ -102,8 +105,10 @@ pub struct Scripts {
     ready: bool,
     /// An answer is outstanding: of the loading, then of a frame.
     waiting: bool,
-    /// On a driven run's clock: an outstanding answer is waited for.
-    driven: bool,
+    /// On a driven run's clock: how long an outstanding answer is waited for. In ordinary play none is.
+    wait: Option<Duration>,
+    /// An answer did not come in that time.
+    late: bool,
     /// Seconds not given to the scripts yet.
     pending: f32,
     since_load: f32,
@@ -253,7 +258,10 @@ impl Scripts {
         fresh.extend(holding.loose());
         let (frames, taken) = channel();
         let (given, answers) = channel();
-        let (wasm, cache, limits) = (module.bytes.clone(), module.cache.clone(), module.limits);
+        let (wasm, cache, mut limits) = (module.bytes.clone(), module.cache.clone(), module.limits);
+        if fixed.is_some() {
+            (limits.update_time, limits.start_time) = (UNTIMED, UNTIMED);
+        }
         let spawned = std::thread::Builder::new()
             .name("civbb scripts".into())
             .spawn(move || run(wasm, cache, limits, objects, start, fixed, (taken, given)));
@@ -263,7 +271,8 @@ impl Scripts {
             answers: Mutex::new(answers),
             ready: false,
             waiting: true,
-            driven: fixed.is_some(),
+            wait: fixed.map(|_| ANSWER),
+            late: false,
             pending: 0.0,
             number: None,
             since_load: 0.0,
@@ -375,6 +384,18 @@ impl Scripts {
         self.trouble.as_ref().map(|(_, why)| why.as_str())
     }
 
+    /// Why they do not run, if an answer of theirs did not come in time: how far such a run gets depends on the PC.
+    pub fn late(&self) -> Option<&str> {
+        self.trouble().filter(|_| self.late)
+    }
+
+    /// How long a driven run waits for an answer from now on; nothing in ordinary play.
+    pub fn wait_for(&mut self, most: Duration) {
+        if let Some(wait) = &mut self.wait {
+            *wait = most;
+        }
+    }
+
     /// What the player is told of it, without words of the module's.
     pub fn note(&self) -> Option<&'static str> {
         self.trouble.as_ref().map(|&(note, _)| note)
@@ -419,11 +440,23 @@ impl Scripts {
         haptics: Option<&mut Haptics>,
         net: Option<&mut Network>,
     ) {
+        if self.late {
+            return;
+        }
+        let wait = self.wait.filter(|_| self.waiting);
         let message = match self.answers.get_mut() {
-            Ok(answers) if self.driven && self.waiting => {
-                answers.recv_timeout(ANSWER).map_err(|_| TryRecvError::Disconnected)
-            }
-            Ok(answers) => answers.try_recv(),
+            Ok(answers) => match wait {
+                Some(most) => match answers.recv_timeout(most) {
+                    Ok(message) => Ok(message),
+                    Err(RecvTimeoutError::Disconnected) => Err(TryRecvError::Disconnected),
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.late = true;
+                        let why = format!("no answer within {} s", most.as_secs_f32());
+                        return self.fail("scripts stopped", &why);
+                    }
+                },
+                None => answers.try_recv(),
+            },
             Err(_) => Err(TryRecvError::Disconnected),
         };
         match message {

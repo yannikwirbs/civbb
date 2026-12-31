@@ -403,7 +403,8 @@ What exists, by area. Read the section for the area you touch; update it when th
 ## Renderer and viewer
 
 - Driven runs (ADR 0312, `client/src/view/drive.rs`): `view::drive` runs the viewer on `frame::Fixed { step, seed }`, offscreen or in a window that ignores input; `each` gets a `Stage`
-  (runtime, walk, view, `Happened`, offscreen picture) before the first frame and after every one. Loads are shown in the order asked, scripts are waited for, no gamepad; network, voice and hub stay on the wall clock.
+  (runtime, walk, view, `Happened`, offscreen picture) before the first frame and after every one. Loads are shown in the order asked, no gamepad; network, voice and hub stay on the wall clock.
+  Scripts are waited for, 120 s at most, or what is left of a scenario's `real_limit`: the host's time limits don't count there (fuel does), and a missed answer ends the run with an error.
   `Stage::shoot` draws the last frame's snapshot again from other cameras (`gpu/shoot.rs`), with a mask of island, mesh and
   material per pixel if asked; those cameras see the player with its head and no UI or effects, so a driven run always extracts
   the entries a mirror needs.

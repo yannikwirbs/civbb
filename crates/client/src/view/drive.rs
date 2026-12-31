@@ -17,9 +17,16 @@ use crate::menu::ExpressionMenu;
 use crate::net::Link;
 use crate::player::{Player, View};
 use crate::render_thread::Own;
+use crate::scripts::Scripts;
 
 /// How long loading may take.
 const LOADS: Duration = Duration::from_secs(120);
+
+/// Why a run ends whose world's scripts did not answer in time.
+fn late(viewer: &Viewer) -> Option<String> {
+    let scripts = viewer.runtime.world.get_resource::<Scripts>()?;
+    scripts.late().map(|why| format!("the world's scripts: {why}"))
+}
 
 /// The viewer between two frames of a driven run.
 pub struct Stage<'a> {
@@ -155,6 +162,9 @@ fn offscreen(
     let mut frame = 0;
     while each(&mut Stage { viewer, frame }) && viewer.error.is_none() {
         viewer.frame()?;
+        if let Some(why) = late(viewer) {
+            return Err(Error::Target(why));
+        }
         frame += 1;
         // An offscreen target skips a frame only after one failed, whose error a picture may have taken.
         if viewer.timing.skipped > 0 {
@@ -220,6 +230,9 @@ impl ApplicationHandler for Shown<'_> {
                 let Some(start) = self.start else { return };
                 if let Err(e) = self.viewer.frame() {
                     return self.viewer.fail(event_loop, e);
+                }
+                if let Some(why) = late(self.viewer) {
+                    return self.viewer.fail(event_loop, why);
                 }
                 self.frame += 1;
                 self.after(event_loop);

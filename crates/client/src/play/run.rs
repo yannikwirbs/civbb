@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy_tasks::Task;
 
@@ -111,6 +111,10 @@ impl Run<'_> {
             self.fails("client", format!("scripts: {why}"));
         }
         if frame == 0 {
+            if let Some(mut scripts) = stage.runtime().world.get_resource_mut::<Scripts>() {
+                let limit = Duration::try_from_secs_f32(self.scenario.real_limit).unwrap_or(Duration::MAX);
+                scripts.wait_for(limit.saturating_sub(self.started.elapsed()));
+            }
             stage.view(self.scenario.view);
         }
         if let Err(why) = self.pictures.due(stage, &mut self.log) {

@@ -8,7 +8,7 @@ use civbb_client::frame::Fixed;
 use civbb_client::menu::ExpressionMenu;
 use civbb_client::package::{self, Handle, Package};
 use civbb_client::player::{Input, Player, View};
-use civbb_client::scripts::test_world;
+use civbb_client::scripts::{Scripts, test_world};
 use civbb_client::view::{Config, Happened, Stage, drive};
 use civbb_script_host::Limits;
 use winit::event::MouseButton;
@@ -137,31 +137,40 @@ fn turntable(slow: bool) -> Option<Vec<[f32; 16]>> {
     ran.then_some(at)
 }
 
-/// Lines logged after every frame up to 20 by a script that logs one in each and takes longer than the viewer does.
-fn slow_script() -> Option<Vec<usize>> {
+/// A world whose script logs a line in each frame. One call of `wants` or `update` takes longer than the host's 20 ms
+/// for it, on a quick PC too: a driven run must not stop it for that, as it would on a slow PC with any script.
+fn slow_world() -> Handle {
     let body = r#"(data (i32.const 0) "h\00i\00")
-        (func (export "update") (local $n i32)
-          (local.set $n (i32.const 20000000))
-          (loop $on (br_if $on (local.tee $n (i32.sub (local.get $n) (i32.const 1)))))
-          (call $log (i32.const 0) (i32.const 2)))"#;
+        (func $busy (local $n i32)
+          (local.set $n (i32.const 150000000))
+          (loop $on (br_if $on (local.tee $n (i32.sub (local.get $n) (i32.const 1))))))
+        (func (export "wants") (param i32) (result i32) (call $busy) (i32.const 0))
+        (func (export "update") (call $busy) (call $log (i32.const 0) (i32.const 2)))"#;
     let limits = Limits {
         update_fuel: 1 << 30,
-        update_time: Duration::from_secs(10),
         ..Limits::default()
     };
-    let world = world_of(Vec::new(), module(&["log"], body), limits);
+    world_of(Vec::new(), module(&["log"], body), limits)
+}
+
+/// Lines logged after every frame up to 8 in [`slow_world`], and why its scripts stopped.
+fn slow_script() -> Option<(Vec<usize>, Option<String>)> {
     let mut lines = Vec::new();
-    let ran = driven(config(1, Some(world)), |stage| {
-        lines.push(scripts(stage.runtime()).lines().len());
-        stage.frame() < 20
+    let mut trouble = None;
+    let ran = driven(config(1, Some(slow_world())), |stage| {
+        let scripts = scripts(stage.runtime());
+        lines.push(scripts.lines().len());
+        trouble = scripts.trouble().map(str::to_owned);
+        stage.frame() < 8
     });
-    ran.then_some(lines)
+    ran.then_some((lines, trouble))
 }
 
 #[test]
 fn scripts_keep_step_with_a_driven_run() {
     // Waited for in every frame; a quick script is in time without.
-    let Some(lines) = slow_script() else { return };
+    let Some((lines, trouble)) = slow_script() else { return };
+    assert_eq!(trouble, None);
     let started = lines.iter().position(|&n| n > 0).expect("the script ran");
     assert!(started <= 3, "{lines:?}");
     assert!(lines[started..].windows(2).all(|w| w[1] == w[0] + 1), "{lines:?}");
@@ -169,6 +178,29 @@ fn scripts_keep_step_with_a_driven_run() {
     let second = turntable(true).expect("a device");
     assert_ne!(first[0], first[59], "the turntable stood");
     assert_eq!(first, second);
+}
+
+#[test]
+fn a_missed_answer_ends_the_run() {
+    let mut calls = 0;
+    let ran = drive(config(1, Some(slow_world())), FIXED, SIZE, false, |stage| {
+        calls += 1;
+        if stage.frame() == 0 {
+            let mut scripts = stage.runtime().world.resource_mut::<Scripts>();
+            scripts.wait_for(Duration::from_millis(1));
+        }
+        stage.frame() < 8
+    });
+    match ran {
+        Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => eprintln!("skipped: {e}"),
+        Err(civbb_render::Error::Target(why)) => {
+            assert!(why.contains("no answer within"), "{why}");
+            // The first frame waits for the module, if that is not there yet; else the second for the first answer.
+            assert!(calls <= 2, "{calls} calls");
+        }
+        Err(e) => panic!("{e}"),
+        Ok(_) => panic!("the run went on"),
+    }
 }
 
 #[test]
