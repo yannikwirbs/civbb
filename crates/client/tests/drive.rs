@@ -118,8 +118,8 @@ fn a_driven_run_is_the_same_twice() {
 /// Where the turntable stands at every frame up to 60; the second run is slow.
 fn turntable(slow: bool) -> Option<Vec<[f32; 16]>> {
     let world = test_world(None);
-    // The button and its cap come after it.
-    let node = world.avatar.hierarchy.nodes.len() as u32 - 3;
+    // Nodes keep their numbers; new ones go at the end.
+    let node = 3;
     let mut at = Vec::new();
     let ran = driven(config(1, Some(world)), |stage| {
         if slow {

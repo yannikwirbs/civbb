@@ -82,3 +82,6 @@ Read before working in `civbb-client` or `civbb-xr`.
 - Whoever adds a thread whose answer matters, a clock or randomness to the client asks for `frame::Fixed`, or two driven runs differ (#381).
 - `IslandSnapshot` entries go by position and are reused: next frame one may show another island, even of the same package. Whatever an entry keeps from the last frame (`painted`) is thrown away when key or package differ; a count alone is not enough (#351).
 - Play's log: a key that stops applying is written as null, not left at its last value: whoever reads the log takes the last line as still true (#381).
+- `watching` in `tests/pickups.rs` reads properties 23 and 24 of every object it hears of: an event on a node that is no pickup stops the whole module, and the test only sees an event that was never logged. Use a module that logs the event's number alone there, and look at `Scripts::trouble()` when an event is missing (#349).
+- Tests name the test world's nodes by their fixed numbers (turntable 3, button 4, cap 5, remote 6, stand 7), never by `nodes.len() - n`: new nodes go at the end, and a branch beside it breaks without a merge conflict (#349, #381).
+- A tool that clears its output folder deletes only names it writes itself, never by `*.png`: `--out` may point at somebody's pictures (#381).
