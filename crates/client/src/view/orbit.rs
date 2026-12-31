@@ -16,6 +16,15 @@ pub struct Orbit {
     pub distance: f32,
 }
 
+/// What a mouse drag does to an [`Orbit`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drag {
+    /// Turns it around its target (left button).
+    Turn,
+    /// Moves its target up and down (right button).
+    Lift,
+}
+
 impl Orbit {
     /// The camera position.
     pub fn eye(&self) -> Vec3 {
@@ -26,10 +35,16 @@ impl Orbit {
         [t[0] + d * cp * sy, t[1] + d * sp, t[2] + d * cp * cy]
     }
 
-    /// Turns by a mouse drag of `dx`, `dy` pixels.
-    pub fn drag(&mut self, dx: f32, dy: f32) {
-        self.yaw -= dx * 0.005;
-        self.pitch = (self.pitch + dy * 0.005).clamp(-1.5, 1.5);
+    /// Follows a mouse drag of `dx`, `dy` pixels.
+    pub fn drag(&mut self, drag: Drag, dx: f32, dy: f32) {
+        match drag {
+            Drag::Turn => {
+                self.yaw -= dx * 0.005;
+                self.pitch = (self.pitch + dy * 0.005).clamp(-1.5, 1.5);
+            }
+            // What is looked at goes about as far as the mouse, at any distance.
+            Drag::Lift => self.target[1] += dy * 0.0015 * self.distance,
+        }
     }
 
     /// Zooms by `notches` wheel steps (positive moves closer).

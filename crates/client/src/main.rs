@@ -60,7 +60,7 @@ packages, one per line in hex.
 view shows N copies (default 1) of each runtime package, signed by a trusted key (`civbb build`
 makes one from glTF or VRM), or of a corpus avatar (default bloated), with animator and dynamics running. Packages
 load in the background and appear as they are ready. Drag to
-orbit, scroll to zoom; CPU and GPU frame times are in the title. With --frames it exits after W + F frames
+orbit, with the right button to move the view up and down, scroll to zoom; CPU and GPU frame times are in the title. With --frames it exits after W + F frames
 (default W 60; the first creates the swapchain) and prints a summary of the last F. --lod draws every mesh at level L of its LOD chain (0 is full, default; past a mesh's last level, its
 last). --offscreen draws the --frames to a target of that size, without a window and unpaced: 4128x2208 has the
 pixels of both Quest 3 eyes. --world shows the generated test world (ground, stairs, ramps, a platform, a wall) and the player walks
@@ -81,7 +81,7 @@ the keys do), then hands back to the keys. --tone plays a two-second test tone (
 smooth, the default, or snap in 30-degree steps), jumps (A), crouches (B), lies prone (Y), uses the bench (X),
 cycles floor poses (D-pad down), flies (D-pad up) and
 cycles the camera (View/Back) alongside keyboard and mouse (ADR 0115). Tab or the pad's Start opens and closes the
-avatar's expression menu; the mouse picks, right click or Escape goes back (ADR 0117); on a pad the right stick
+avatar's expression menu; the mouse picks, right click or Escape goes back (ADR 0117), the left and right arrow keys move it aside in the orbit view; on a pad the right stick
 points, A picks and B goes back (#158). --msaa draws with N samples
 per pixel (default 4, 1 is off; as far as the GPU supports them, ADR 0120). --xr shows the same in the headset of
 the active OpenXR runtime, both eyes by multiview at the display rate, seen from the player's avatar, until the

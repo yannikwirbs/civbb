@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use civbb_client::view::{Orbit, Texels, grid, skin_matrices, transcode_ktx2};
+use civbb_client::view::{Drag, Orbit, Texels, grid, skin_matrices, transcode_ktx2};
 use civbb_client::{Island, Model};
 use civbb_core::Counters;
 use civbb_core::math::{Pose, qnormalize, transform_point};
@@ -108,13 +108,30 @@ fn orbit_keeps_distance_and_clamps_pitch() {
         distance: 3.0,
     };
     assert_eq!(o.eye(), [0.0, 1.0, 3.0]);
-    o.drag(300.0, 10_000.0);
+    o.drag(Drag::Turn, 300.0, 10_000.0);
     assert_eq!(o.pitch, 1.5);
     let e = o.eye();
     let d = ((e[0]).powi(2) + (e[1] - 1.0).powi(2) + e[2].powi(2)).sqrt();
     assert!((d - 3.0).abs() < 1e-5);
     o.zoom(1.0);
     assert!((o.distance - 2.7).abs() < 1e-5);
+}
+
+#[test]
+fn a_lifted_orbit_looks_higher_from_the_same_side() {
+    let was = Orbit {
+        target: [0.5, 1.0, 2.0],
+        yaw: 0.7,
+        pitch: 0.2,
+        distance: 3.0,
+    };
+    let mut o = was;
+    // Down with the mouse: what is looked at goes down in the picture, so the camera goes up.
+    o.drag(Drag::Lift, 50.0, 100.0);
+    assert!((o.target[1] - 1.45).abs() < 1e-5);
+    assert_eq!([o.target[0], o.target[2]], [0.5, 2.0]);
+    assert_eq!((o.yaw, o.pitch, o.distance), (was.yaw, was.pitch, was.distance));
+    assert!((o.eye()[1] - was.eye()[1] - 0.45).abs() < 1e-5);
 }
 
 #[test]

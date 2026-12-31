@@ -44,6 +44,13 @@ impl Ring {
         }
     }
 
+    /// As [`Ring::new`], at the left edge (`side` -1), in the middle (0) or at the right edge (1).
+    pub fn beside(screen: [f32; 2], side: i8) -> Self {
+        let mut ring = Self::new(screen);
+        ring.center[0] += f32::from(side) * (screen[0] / 2.0 - 1.1 * ring.outer);
+        ring
+    }
+
     /// The angle of sector `i` of `n`'s middle, radians clockwise from the top.
     pub fn middle(n: usize, i: usize) -> f32 {
         (i as f32 + 0.5) * TAU / n as f32
@@ -83,6 +90,8 @@ pub struct Radial {
     /// A puppet of the open page taking the pointer.
     puppet: Option<usize>,
     pointer: [f32; 2],
+    /// Where in the window it is, as [`Ring::beside`] has it.
+    pub side: i8,
 }
 
 /// Parameter writes the menu asks for, in order.
@@ -140,7 +149,7 @@ impl Radial {
             (self.path, self.held, self.puppet) = (Vec::new(), None, None);
         }
         self.pointer = pointer.pos;
-        let ring = Ring::new(screen);
+        let ring = Ring::beside(screen, self.side);
         let (dx, dy) = (pointer.pos[0] - ring.center[0], pointer.pos[1] - ring.center[1]);
         let controls = &page(menu, &self.path).expect("checked above").controls;
         if let Some(c) = self.puppet.and_then(|i| controls.get(i)) {
@@ -228,7 +237,7 @@ impl Radial {
         let Some(page) = page(menu, &self.path).filter(|_| self.open) else {
             return;
         };
-        let ring = Ring::new(screen);
+        let ring = Ring::beside(screen, self.side);
         let size = (ring.outer * 0.07).max(12.0);
         let width = (ring.outer - ring.inner) * 1.1;
         let mid = (ring.outer + ring.inner) / 2.0;

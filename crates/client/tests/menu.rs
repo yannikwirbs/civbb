@@ -7,7 +7,7 @@ use civbb_client::extract::Snapshot;
 use civbb_client::frame::Runtime;
 use civbb_client::menu::ExpressionMenu;
 use civbb_client::package::Package;
-use civbb_client::player::Player;
+use civbb_client::player::{Player, View};
 use civbb_core::math::Pose;
 use civbb_format::expressions::ControlKind;
 use civbb_ui::draw::Texture;
@@ -43,6 +43,45 @@ fn point(runtime: &mut Runtime, stick: [f32; 2], press: bool) {
     };
     m.stick = Some(stick);
     runtime.step(DT);
+}
+
+#[test]
+fn in_orbit_view_the_menu_moves_aside_and_is_pressed_there() {
+    let package = Package::new(civbb_corpus::generate(&civbb_corpus::lean()), Vec::new());
+    let mut runtime = Runtime::default();
+    runtime.add_player();
+    runtime.add_menu();
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    runtime.world.resource_mut::<ExpressionMenu>().screen = SCREEN;
+    runtime.step(DT);
+    let shift = |runtime: &mut Runtime| runtime.world.resource_mut::<ExpressionMenu>().shift(1);
+    assert!(closes(&mut runtime, View::Orbit, 0), "in the middle at first");
+    shift(&mut runtime);
+    shift(&mut runtime);
+    let ring = Ring::beside(SCREEN, 1);
+    assert!(ring.center[0] - ring.outer > SCREEN[0] / 2.0 && ring.center[0] + ring.outer < SCREEN[0]);
+    assert!(closes(&mut runtime, View::Orbit, 1), "at the right edge");
+    assert!(!closes(&mut runtime, View::Orbit, 0), "no longer in the middle");
+    assert!(
+        closes(&mut runtime, View::Third, 0),
+        "other views keep it in the middle"
+    );
+}
+
+/// Whether a press in the middle of the ring at `side` meets the centre disc, which closes the menu just opened.
+fn closes(runtime: &mut Runtime, view: View, side: i8) -> bool {
+    runtime.world.resource_mut::<Player>().view = view;
+    let mut m = runtime.world.resource_mut::<ExpressionMenu>();
+    m.radial = Default::default();
+    m.toggle = true;
+    m.pointer = Pointer {
+        pos: Ring::beside(SCREEN, side).center,
+        press: true,
+        ..Default::default()
+    };
+    runtime.step(DT);
+    !runtime.world.resource::<ExpressionMenu>().radial.is_open()
 }
 
 #[test]

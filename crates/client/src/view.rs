@@ -52,7 +52,7 @@ use crate::voice::{Talk, Voice};
 use crate::vr::{Haptics, HeadsetPoses, Steer, Vr};
 
 pub(crate) use orbit::bounds;
-pub use orbit::{Orbit, grid};
+pub use orbit::{Drag, Orbit, grid};
 
 /// The viewer's samples per pixel unless asked otherwise (ADR 0120).
 pub const MSAA: u32 = 4;
@@ -258,7 +258,7 @@ pub(crate) struct Viewer {
     /// Warm-up frames still to present.
     warmup: u32,
     camera: Orbit,
-    dragging: bool,
+    dragging: Option<Drag>,
     cursor: Option<(f64, f64)>,
     /// Keys held down, for the player's input (ADR 0106).
     held: HashSet<KeyCode>,
@@ -371,7 +371,7 @@ impl Viewer {
                 pitch: 0.15,
                 distance: 3.0,
             },
-            dragging: false,
+            dragging: None,
             cursor: None,
             held: HashSet::new(),
             walk: cfg.walk,
@@ -665,7 +665,7 @@ impl Viewer {
         let (open, covered) = (m.radial.is_open() || m.covered, m.covered);
         if covered {
             self.held.clear();
-            self.dragging = false;
+            self.dragging = None;
             self.runtime.world.resource_mut::<Controls>().let_go(..controls::PAD);
         }
         if open != was_open {
@@ -827,18 +827,25 @@ impl ApplicationHandler for Viewer {
                     // Both may come in one frame.
                     menu.pointer.press |= pressed;
                     menu.pointer.release |= !pressed;
-                    self.dragging = false;
+                    self.dragging = None;
                 } else if self.runtime.world.resource::<Player>().view == View::Orbit {
-                    self.dragging = pressed;
+                    self.dragging = pressed.then_some(Drag::Turn);
                 } else if pressed {
                     self.capture(true);
                 }
             }
             WindowEvent::MouseInput {
-                state: ElementState::Pressed,
+                state,
                 button: MouseButton::Right,
                 ..
-            } => self.runtime.world.resource_mut::<ExpressionMenu>().pointer.back = true,
+            } => {
+                let pressed = state == ElementState::Pressed;
+                let orbit = self.runtime.world.resource::<Player>().view == View::Orbit;
+                let mut menu = self.runtime.world.resource_mut::<ExpressionMenu>();
+                menu.pointer.back |= pressed;
+                let lift = pressed && orbit && !menu.radial.is_open();
+                self.dragging = lift.then_some(Drag::Lift);
+            }
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
@@ -862,6 +869,8 @@ impl ApplicationHandler for Viewer {
                         self.capture(false);
                     }
                     KeyCode::Tab => self.runtime.world.resource_mut::<ExpressionMenu>().toggle = true,
+                    KeyCode::ArrowLeft => self.runtime.world.resource_mut::<ExpressionMenu>().shift(-1),
+                    KeyCode::ArrowRight => self.runtime.world.resource_mut::<ExpressionMenu>().shift(1),
                     KeyCode::KeyM => {
                         if let Some(mut mirror) = self.runtime.world.get_resource_mut::<Mirror>() {
                             mirror.toggle();
@@ -910,8 +919,8 @@ impl ApplicationHandler for Viewer {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                if let (true, Some((x, y))) = (self.dragging, self.cursor) {
-                    self.camera.drag((position.x - x) as f32, (position.y - y) as f32);
+                if let (Some(drag), Some((x, y))) = (self.dragging, self.cursor) {
+                    self.camera.drag(drag, (position.x - x) as f32, (position.y - y) as f32);
                 }
                 self.cursor = Some((position.x, position.y));
                 let mut menu = self.runtime.world.resource_mut::<ExpressionMenu>();

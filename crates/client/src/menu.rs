@@ -34,7 +34,7 @@ use crate::island::Island;
 use crate::mirror::Mirror;
 use crate::nameplates::{Nameplates, Plate};
 use crate::net::remote::RemotePlayer;
-use crate::player::{FloorPose, Player, RESIZE, WorldRules};
+use crate::player::{FloorPose, Player, RESIZE, View, WorldRules};
 use crate::safety::Safety;
 use crate::talking::Talker;
 use crate::toys::marks::Mark;
@@ -72,6 +72,8 @@ pub struct ExpressionMenu {
     pub stick: Option<[f32; 2]>,
     /// The window's size in pixels.
     pub screen: [f32; 2],
+    /// Where the menu is in orbit view, so that it doesn't cover the avatar: left (-1), middle (0), right (1).
+    side: i8,
     /// Open or close at the next frame (Tab, a pad's Start).
     pub toggle: bool,
     /// The start screen is shown, so the menu neither opens nor hears anything (ADR 0229).
@@ -102,6 +104,11 @@ impl ExpressionMenu {
     /// Scans the system's fonts on a thread of its own (over a second, ADR 0116); labels show once it is done.
     pub fn load_fonts(&mut self) {
         self.fonts = Some(std::thread::spawn(Text::new));
+    }
+
+    /// Moves the menu of the orbit view one place to the right (`by` 1) or left (-1).
+    pub fn shift(&mut self, by: i8) {
+        self.side = (self.side + by).clamp(-1, 1);
     }
 
     /// The avatar's menu with the client's pages, as last built.
@@ -344,8 +351,10 @@ pub(crate) fn menu_system(
         pos: pointer.pos,
         ..Default::default()
     };
+    let orbit = player.view == View::Orbit && headset.is_none();
+    let side = if orbit { m.side } else { 0 };
     if let Some(s) = m.stick {
-        pointer.pos = Ring::new(m.screen).stick(s);
+        pointer.pos = Ring::beside(m.screen, side).stick(s);
     }
     let mut toggle = std::mem::take(&mut m.toggle) && !m.covered;
     let mut screen = m.screen;
@@ -431,6 +440,7 @@ pub(crate) fn menu_system(
         m.radial.toggle(page, &mut m.writes);
     }
     let open = m.radial.is_open();
+    m.radial.side = side;
     m.radial.update(page, &m.params, &pointer, screen, &mut m.writes);
     if let Some(mut haptics) = haptics.filter(|_| headset.is_some()) {
         let hover = m.radial.hover();

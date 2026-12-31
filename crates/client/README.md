@@ -21,7 +21,7 @@ it.
 - `view` and `main.rs`: `civbb-client view [<package.civpkg> --key <public-key-file> | --avatar lean|bloated]
   [--copies N] [--frames F] [--warmup W]` opens a window with N copies of a verified runtime package (make one from glTF or VRM
   with `civbb build`) or a corpus avatar in a grid, animator and dynamics running, skinned and drawn by
-  `civbb-render`. Drag to orbit, scroll to zoom. The title shows CPU time per frame (without waiting for vsync and
+  `civbb-render`. Drag to orbit, with the right button to move the view up and down, scroll to zoom. The title shows CPU time per frame (without waiting for vsync and
   the GPU), the avatar systems' share and GPU time; `--frames` exits after W + F frames (default W 60), prints
   those numbers for the last F and fails on validation errors. PNG and JPEG textures are decoded with `image`; KTX2 is checked, then transcoded to BC7 by the pure-Rust
   `basisu` crate, in `civbb-texture` (ADR 0029).
