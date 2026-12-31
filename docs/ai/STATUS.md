@@ -8,7 +8,12 @@ recheck (#174) only.
 
 ## Next
 
-**#174 first: fix body, elbows and tracked hands on the owner's recording.** The owner did all quests; `scratch/174/first-quests.jsonl` holds them, `scratch/174/replay.toml` shows
+**#390 first (the owner, 2026-12-31):** record a desk session and play it again, so that nobody has to film the window. Begin with the ADR: which clock a replay runs on, chosen by measured drift.
+Found already: all desk input goes through `Viewer::happens(Happened)`, called from the window at `view.rs:841` and for raw mouse movement at `view.rs:872`; a driven run feeds the same door with
+`Stage::happens` (`view/drive.rs:77`). `Recorder` and the replay of a headset session are in `recording.rs`, a scenario's `headset` key in `play/scenario.rs`, and `main.rs:501` refuses `--record` without `--xr`.
+Near 1,000 lines, so new code goes into files of its own: `play/expect.rs` (922), `main.rs` (899), `view.rs` (875).
+
+**#174 next: fix body, elbows and tracked hands on the owner's recording.** The owner did all quests; `scratch/174/first-quests.jsonl` holds them, `scratch/174/replay.toml` shows
 them from front and side in 4 s, and the last comment of #174 says what is sure (why the right hand doesn't grab, why nothing can be pressed) and what is a guess (the body
 stands too far ahead). Compare before and after in the same replay; only then the owner goes in again with `scratch/174/quests.cmd` (build the release client first). The rest of the
 recording, from 117 s on, is only looked at for the bench (`replay-late.toml`: seated, Taro stands through it). The owner's wish: the headset's own view in a replay, with menu, ray and dot (last comment
@@ -24,7 +29,7 @@ shots of the same moment from several cameras with an object mask (ADR 0314), a 
 **GitHub CI was red on `38fc76ae`:** `scripts::a_held_key_moves_a_node` passed and its process then died with SIGABRT, on Linux only. Seen once; look whether the next code push repeats it (#334 has other
 crashes on lavapipe).
 
-**#390** (record a desk session and play it again) saves the owner from filming and sessions from pictures: before the owner's next checks at the desk. After the next sprint look at what ADR 0321
+After the next sprint look at what ADR 0321
 brought: `python tools/session-stats.py --since <day>`, planners and reviewers together under $2.60 per issue, no planner over 150 k tokens.
 
 **The owner's checks at the desk** (`docs/owner-checks.md`, part 1) wait for #381; don't ask the owner to go on with them by hand. The bugs they found, still open: #195 (read the pad's HID reports directly; its comment has the
