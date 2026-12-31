@@ -84,10 +84,11 @@ fn one_that_is_late_in_every_call_is_stopped_once_its_slack_is_used() {
         ..Limits::default()
     })
     .unwrap();
-    let filling = wasm(
-        r#"(module (memory (export "memory") 256)
-             (func (export "update") i32.const 0 i32.const 7 i32.const 16777216 memory.fill))"#,
-    );
+    // The epoch is looked at before a fill, not after it: an update has to outlast a tick between the first and the last.
+    let fills = "i32.const 0 i32.const 7 i32.const 16777216 memory.fill ".repeat(16);
+    let filling = wasm(&format!(
+        r#"(module (memory (export "memory") 256) (func (export "update") {fills}))"#
+    ));
     let mut actor = actor(&host, &filling, vec![]);
     let since = Instant::now();
     let mut updates = 0;
