@@ -195,3 +195,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0313 supersedes one point of 0309 and builds on 0298: a client whose scripts share nothing names 32 zero bytes instead of its module's hash; the node never shares those, but counts that player, and one whose module was refused, as running scripts; protocol stays 10.
 - 0314 builds on 0312: other cameras draw a driven run's last frame again, and which avatar, mesh and material a pixel shows comes from a pass of its own over the same draws; ordinary frames stay as they were.
 - 0315 supersedes point 3 of 0235: "Reset avatar" also forgets the chosen eye height.
+- 0318 supersedes point 2 of 0056 for an exit time of exactly 1, which recurs every cycle; states that pass through a standing or sitting clip get a short still one.

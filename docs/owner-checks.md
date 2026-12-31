@@ -47,8 +47,7 @@ Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corp
 - [ ] **PS5 pad (#195):** switch the pad on, click into the window, press every button, move both sticks. Copy what the terminal says about "gamepad"; nothing at all is an answer too.
   - 2026-12-30: nothing reacts, by cable or over Bluetooth; cause and what to do are in #195. Try again once that is built.
 - [ ] With a pad that works: menu, Locomotion, "Snap turning", restart: still on (#155).
-- [ ] **Emotes (#151),** once #367 (the next emote is ignored for 8 s) and #369 (clapping hands) are fixed, with Cokoro: several in a row, clap, die and getting up; seated also drum, laugh,
-  disbelief, disapprove, shake fist. Should "disapprove" stretch out the index finger? (Wave, point, cheer, dance, sad kick and backflip are fine, 2026-12-30.)
+- [ ] **Emotes (#151),** with Cokoro: several in a row, standing and seated: the next one should start about half a second after the last has ended (#367). Die and getting up; seated also drum, laugh, disbelief, disapprove, shake fist. Should "disapprove" stretch out the index finger? Clap only once #369 (clapping hands) is fixed. (Wave, point, cheer, dance, sad kick and backflip are fine, 2026-12-30.)
 - [ ] **Floor poses,** once #370 is fixed, with Blackbird: X, sitting and lying touch the floor, neither above it nor sunk in. (The keys and the menu's buttons work, 2026-12-30.)
 - [ ] **Mirror (#206),** once #375 (its image is blocky) is fixed: V, then M: the reflection is about as sharp as an avatar at that distance. (It appears, with the head, and one walks through it, 2026-12-30.)
 - [ ] **Fading toggles (#272),** none of the avatars in `out/checks/` has one: toggles that fade show both parts during the fade.

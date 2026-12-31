@@ -145,3 +145,4 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
 - "Looks the same in Unity's old and new images" is a claim to count, not to see: a pixel difference per state showed at once where PhysBones had run (#107).
   Then remove the suspected chains from the GLB's `X_dynamics` and score that too: it tells a wrong pose from a wrong chain.
 - The generated `lean` avatar has no muscle frames, so no sit pose: derive the frames and call `defaults::apply` in tests that need one (#156).
+- An exit time up to and including 1 is asked every cycle, one above 1 only once: if it is reached during the fade into the state, the state is never left (recorded, ADR 0318).
