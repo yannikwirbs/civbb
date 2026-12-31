@@ -107,7 +107,8 @@ pub fn judged(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result
         diffs: Vec::new(),
         ..scenario.clone()
     };
-    run::play(&scenario, name, &again, false)?;
+    // What the pictures or differences of the first run kept going is in its log.
+    run::play_to(&scenario, name, &again, false, frames)?;
     if !without_pictures(&log).eq(without_pictures(&read(&again)?)) {
         judged.verdict.failed.push(Failure {
             text: "played again it went differently".into(),

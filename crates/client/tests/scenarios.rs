@@ -621,3 +621,28 @@ fn diffs_take_pictures_by_name() {
     assert_eq!(found[1]["camera"], "face");
     assert!(found[0]["share"].as_f64() > Some(0.0), "{}", found[0]);
 }
+
+#[test]
+fn a_run_played_again_lasts_as_long_as_the_first() {
+    if !device() {
+        return;
+    }
+    // Something late keeps the first run going past its last step, a blink of `eyes` in between.
+    let mut found = Vec::new();
+    for (test, late) in [
+        ("late-diff", "diffs = [{ name = \"late\", between = [5.5, 6.0] }]"),
+        ("late-picture", "pictures = [6.0]"),
+    ] {
+        let text = format!(
+            "avatars = [\"eyes\"]\nsize = [64, 64]\nrate = 30\nsteps = [{{ wait = 0.5 }}]\n{late}\n\
+             expect = [{{ who = \"avatars\", event = \"blink\", to = 0.1 }}]"
+        );
+        let scenario = Scenario::read(&text).expect("a scenario");
+        let run = judged(&scenario, "test", &folder(test), false).expect("set up");
+        assert_eq!(run.played.frames, 180, "{test}");
+        assert!(run.around.is_some(), "{test}");
+        found.extend(run.verdict.failed.iter().map(|f| format!("{test}: {}", f.text)));
+    }
+    let only = "expect 1: expected at least 1 blink, found none by avatar 1, 0 s to 0.1 s";
+    assert_eq!(found, [format!("late-diff: {only}"), format!("late-picture: {only}")]);
+}

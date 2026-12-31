@@ -3,6 +3,7 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
+use std::rc::Rc;
 
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
@@ -407,7 +408,8 @@ pub(super) struct Waiting {
     /// The frames of the moments that are times.
     at: [Option<u32>; 2],
     taken: [bool; 2],
-    first: Option<Seen>,
+    /// Shared with the others that compare from the same view and frame.
+    first: Option<Rc<Seen>>,
 }
 
 impl Waiting {
@@ -460,7 +462,7 @@ impl Waiting {
     }
 
     /// What the picture of a moment showed: at the second one the line and the heat image.
-    pub fn seen(&mut self, seen: Seen) -> Result<Option<(Line, RgbaImage)>, String> {
+    pub fn seen(&mut self, seen: Rc<Seen>) -> Result<Option<(Line, RgbaImage)>, String> {
         let Some(first) = self.first.take() else {
             self.first = Some(seen);
             return Ok(None);

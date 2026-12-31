@@ -2,6 +2,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use image::RgbaImage;
 
@@ -121,9 +122,14 @@ impl Pictures {
             }
             return Ok(());
         };
-        // Parts are named in the frame they are seen in.
-        let seen = (of.iter()).map(|&view| Seen::new(frame, &taken[view], stage.runtime()));
-        let seen: Vec<Seen> = seen.collect::<Result<_, _>>()?;
+        // Parts are named in the frame they are seen in. One of each view, however many differences look through it.
+        let mut by_view: Vec<Option<Rc<Seen>>> = vec![None; views.len()];
+        for &view in &of {
+            if by_view[view].is_none() {
+                by_view[view] = Some(Rc::new(Seen::new(frame, &taken[view], stage.runtime())?));
+            }
+        }
+        let seen: Vec<Rc<Seen>> = of.iter().filter_map(|&view| by_view[view].clone()).collect();
         if let Some(name) = saved {
             let ends = std::iter::once(String::new()).chain(self.cameras.iter().map(|c| format!("-{}", c.name)));
             let files: Vec<String> = ends.map(|end| format!("{frame}-{name}{end}.png")).collect();

@@ -40,6 +40,11 @@ pub struct Played {
 /// Plays `scenario`, named `name`, into the folder `out`: offscreen, or in a window with `show`. `Err` where the run
 /// could not be set up or its log not written.
 pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<Played, String> {
+    play_to(scenario, name, out, show, 0)
+}
+
+/// [`play`], but a run of steps lasts to frame `until` at least: one played again is to be as long as the first.
+pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, until: u32) -> Result<Played, String> {
     let started = Instant::now();
     let cfg = config(scenario)?;
     let headset = scenario.headset.as_deref().map(|path| {
@@ -73,6 +78,7 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
         steps: Steps::new(scenario.steps.clone(), scenario.rate),
         pictures: Pictures::new(out, scenario),
         started,
+        until,
         troubled: false,
         played: Played::default(),
     };
@@ -106,6 +112,7 @@ struct Run<'a> {
     steps: Steps,
     pictures: Pictures,
     started: Instant,
+    until: u32,
     troubled: bool,
     played: Played,
 }
@@ -154,7 +161,7 @@ impl Run<'_> {
                 return false;
             }
         };
-        if done && !self.pictures.pending() {
+        if done && !self.pictures.pending() && frame >= self.until {
             return false;
         }
         let limit = self.scenario.limit;
