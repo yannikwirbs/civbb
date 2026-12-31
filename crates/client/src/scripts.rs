@@ -451,8 +451,7 @@ impl Scripts {
                     Err(RecvTimeoutError::Disconnected) => Err(TryRecvError::Disconnected),
                     Err(RecvTimeoutError::Timeout) => {
                         self.late = true;
-                        let why = format!("no answer within {} s", most.as_secs_f32());
-                        return self.fail("scripts stopped", &why);
+                        return self.fail("scripts stopped", "no answer in time");
                     }
                 },
                 None => answers.try_recv(),

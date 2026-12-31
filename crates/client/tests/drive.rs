@@ -182,9 +182,10 @@ fn scripts_keep_step_with_a_driven_run() {
 
 #[test]
 fn a_missed_answer_ends_the_run() {
-    let mut calls = 0;
     let ran = drive(config(1, Some(slow_world())), FIXED, SIZE, false, |stage| {
-        calls += 1;
+        // Which answer is the first to miss depends on the PC; after it nobody is asked again.
+        let late = stage.runtime().world.resource::<Scripts>().late().map(str::to_owned);
+        assert_eq!(late, None, "the run went on");
         if stage.frame() == 0 {
             let mut scripts = stage.runtime().world.resource_mut::<Scripts>();
             scripts.wait_for(Duration::from_millis(1));
@@ -194,9 +195,7 @@ fn a_missed_answer_ends_the_run() {
     match ran {
         Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => eprintln!("skipped: {e}"),
         Err(civbb_render::Error::Target(why)) => {
-            assert!(why.contains("no answer within"), "{why}");
-            // The first frame waits for the module, if that is not there yet; else the second for the first answer.
-            assert!(calls <= 2, "{calls} calls");
+            assert!(why.contains("no answer in time"), "{why}");
         }
         Err(e) => panic!("{e}"),
         Ok(_) => panic!("the run went on"),
