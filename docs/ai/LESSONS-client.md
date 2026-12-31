@@ -87,3 +87,4 @@ Read before working in `civbb-client` or `civbb-xr`.
 - A tool that clears its output folder deletes only names it writes itself, never by `*.png`: `--out` may point at somebody's pictures (#381).
 - An island that `sync` spawns gets its flags in the next frame: a test that waits for it steps once more before it looks (#352).
 - The settings' writer takes null as "no change": a setting that can be taken back needs a written value for none (`eye_height: 0`, #380).
+- Platform parameters are in play's log by their document names (`param platform/gesture_left`, not `GestureLeft`): take `Platform::name()` in tests, the full key in scenarios (#381).
