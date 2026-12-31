@@ -111,3 +111,5 @@ Read by the coordinator of a sprint.
 - Planners write new ADRs into `scratch/<issue>/`, not into `docs/adr/`: a file that appears there while a merge gate runs on `main` turns it red (code map stale). A brief names the ADR list's line and an owner check per issue
   (session 110).
 - `civbb build` of a big avatar took 17 GB of the owner's RAM (#395): a brief that packs avatars says how many, one at a time, and with a guard on free memory (`scratch/s110/guard.ps1`).
+- A guard's start limit that the PC never reaches means no measurement: 20 GB free never came, 13 GB with a stop under 4 did. Report a run the guard stopped as "at least", never as a peak (#395, session 110).
+- A tool that writes and clears a folder the user names: the brief asks what happens to a user's own file under the same name; the reviewer found `play` deleting one (#381, session 110).

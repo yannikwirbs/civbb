@@ -177,3 +177,4 @@ run that takes minutes.
 - Which run of a test died with `0xc0000005`: count the sets of `pCreateInfos[8..11]` warnings in its log, one per run (#385).
 - A wasmtime epoch deadline is seen only at function entry, loop back-edges and before bulk operations: a test of a time limit needs a check after the slow part, and has to be late by a wide factor on a fast, idle PC.
   Run it about 30 times and look at the spread, not at one pass (#386).
+- A test of a waiting primitive covers "the next one that fits starts at once" too, not only order and limit (#395).
