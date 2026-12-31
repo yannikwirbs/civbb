@@ -600,7 +600,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   Never seen in a headset.
 - Scenarios (#381, ADR 0312, `civbb_client::play`): `scenario` reads the TOML and checks all that needs no file, `log` writes
   the JSON lines (a value when it is beyond its tolerance, events always), `watch` fills the log from a `Runtime` after each
-  frame (`island/seen.rs` gives the eyes and animator), `query` answers about a log. Nothing plays a scenario yet.
+  frame (`island/seen.rs` gives the eyes and animator), `query` answers about a log.
+  `civbb-client play <scenario.toml> [--out <dir>] [--show]` plays one (`run`; `steps` sets each frame's input, `pictures`
+  saves `<frame>-<name>.png`) into `target/play/<name>`; `play query <run folder> [filters]` asks its log. Not run yet:
+  `--show`, and no scenario file is in the repo.
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 

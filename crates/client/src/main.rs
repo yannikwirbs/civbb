@@ -10,7 +10,7 @@ use civbb_audio::device::Output;
 use civbb_audio::{RATE, mixer};
 use civbb_client::bench::{self, Config};
 use civbb_client::gamepad::{self, Turning};
-use civbb_client::mirror::{Faced, Mirror};
+use civbb_client::mirror::{Faced, test_mirror};
 use civbb_client::net::{Connect, fetch, ticket};
 use civbb_client::package::{self, Handle, Package, load_avatar, read as load_package};
 use civbb_client::settings::{Flags, Kept};
@@ -19,17 +19,18 @@ use civbb_client::toys::Folder;
 use civbb_client::tracking::Scripted;
 use civbb_client::voice::Talk;
 use civbb_client::vr::Steer;
-use civbb_client::{data, parity, scripts, view};
+use civbb_client::{data, parity, play, scripts, view};
 use civbb_format::cost::{CpuTimes, GpuTimes, Measured};
 use civbb_hub_client::{Hub, device_key};
 use civbb_protocol::InstanceId;
-use civbb_render::Surface;
 
 /// The offscreen target `measure` draws to: the viewer window's default size.
 const MEASURE_SIZE: (u32, u32) = (1280, 720);
 
 const USAGE: &str = "usage:
   civbb-client [--xr] [--data <dir>]
+  civbb-client play <scenario.toml> [--out <dir>] [--show]
+  civbb-client play query <run folder> [filters]
   civbb-client bench [--avatars N] [--threads T[,T...]] [--frames F] [--warmup W]
                      [--avatar lean|bloated | --package <package.civpkg> --key <public-key-file>]
   civbb-client view [<package.civpkg>... --key <public-key-file> | --avatar lean|bloated] [--copies N] [--frames F]
@@ -154,6 +155,7 @@ fn main() -> ExitCode {
         Some("measure") => return run_measure(&args[1..]),
         Some("parity") => return run_parity(&args[1..]),
         Some("rig") => return run_rig(&args[1..]),
+        Some("play") => return play::command(&args[1..]),
         _ => {}
     }
     let Some((mut cfg, package)) = parse(&args) else {
@@ -633,16 +635,6 @@ fn test_tone() -> Option<Output> {
     Output::start(mixer, |line| eprintln!("civbb-client: audio: {line}"))
         .inspect_err(|e| eprintln!("civbb-client: audio thread not started: {e}"))
         .ok()
-}
-
-/// The test world's mirror (ADR 0174), as `--mirror` asks for it.
-fn test_mirror(asked: Option<(bool, Faced)>) -> Mirror {
-    let [center, right, up] = civbb_corpus::world::MIRROR;
-    Mirror {
-        surface: Surface { center, right, up },
-        on: asked.is_some_and(|(on, _)| on),
-        faced: asked.map(|(_, from)| from),
-    }
 }
 
 fn run_measure(args: &[String]) -> ExitCode {

@@ -1,0 +1,227 @@
+//! Plays a scenario through the assembled viewer and fills the run folder (ADR 0312).
+
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use bevy_tasks::Task;
+
+use super::log::{Header, Log};
+use super::pictures::Pictures;
+use super::scenario::{GENERATED, Scenario};
+use super::steps::Steps;
+use super::watch::Watch;
+use crate::frame::Fixed;
+use crate::mirror::test_mirror;
+use crate::package::{self, Handle, Package};
+use crate::scripts::{self, Scripts};
+use crate::view::{Config, Stage, drive};
+
+/// The log's name in the run folder.
+pub const LOG: &str = "log.jsonl";
+
+/// What a run came to.
+#[derive(Clone, Debug, Default)]
+pub struct Played {
+    /// Frames made.
+    pub frames: u32,
+    /// Pictures saved.
+    pub pictures: u32,
+    /// Why the run failed, one line each; empty when it didn't.
+    pub failed: Vec<String>,
+}
+
+/// Plays `scenario`, named `name`, into the folder `out`: offscreen, or in a window with `show`. `Err` where the run
+/// could not be set up or its log not written.
+pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<Played, String> {
+    let started = Instant::now();
+    let cfg = config(scenario)?;
+    clear(out)?;
+    let path = out.join(LOG);
+    let at = |e: std::io::Error| format!("{}: {e}", path.display());
+    let mut log = Log::new(BufWriter::new(File::create(&path).map_err(at)?));
+    let names = scenario.avatars.iter().flat_map(|a| {
+        // No paths in the log.
+        let file = Path::new(a).file_stem().unwrap_or_default();
+        let name = file.to_string_lossy().into_owned();
+        std::iter::repeat_n(name, scenario.copies as usize)
+    });
+    log.begin(&Header {
+        scenario: name.into(),
+        rate: scenario.rate,
+        seed: scenario.seed,
+        avatars: names.collect(),
+    });
+    let mut run = Run {
+        scenario,
+        watch: Watch::default(),
+        log,
+        steps: Steps::new(scenario.steps.clone(), scenario.rate),
+        pictures: Pictures::new(out, &scenario.pictures, scenario.rate),
+        started,
+        troubled: false,
+        played: Played::default(),
+    };
+    let fixed = Fixed {
+        step: 1.0 / scenario.rate as f32,
+        seed: scenario.seed,
+    };
+    let ended = drive(cfg, fixed, scenario.size, show, |stage| run.after(stage));
+    match ended {
+        Ok(s) if s.validation_errors > 0 => {
+            run.fails("client", format!("{} validation errors", s.validation_errors));
+        }
+        Ok(_) => {}
+        Err(e) => run.fails("client", e.to_string()),
+    }
+    run.log.finish().map_err(at)?;
+    run.played.pictures = run.pictures.saved();
+    Ok(run.played)
+}
+
+/// A run between two frames.
+struct Run<'a> {
+    scenario: &'a Scenario,
+    watch: Watch,
+    log: Log<BufWriter<File>>,
+    steps: Steps,
+    pictures: Pictures,
+    started: Instant,
+    troubled: bool,
+    played: Played,
+}
+
+impl Run<'_> {
+    /// Looks at the frame just made and sets up the next; false ends the run.
+    fn after(&mut self, stage: &mut Stage) -> bool {
+        // The run is failing already, and `drive` says why.
+        if stage.error().is_some() {
+            return false;
+        }
+        let frame = stage.frame();
+        self.played.frames = frame;
+        self.log.at(frame, self.scenario.rate);
+        self.watch.look(stage.runtime(), &mut self.log);
+        let trouble = (stage.runtime().world.get_resource::<Scripts>()).and_then(Scripts::trouble);
+        if let Some(why) = trouble.filter(|_| !self.troubled).map(str::to_owned) {
+            self.troubled = true;
+            self.fails("client", format!("scripts: {why}"));
+        }
+        if frame == 0 {
+            stage.view(self.scenario.view);
+        }
+        if let Err(why) = self.pictures.due(stage, &mut self.log) {
+            self.fails("client", why);
+            return false;
+        }
+        let done = match self.steps.advance(stage, &mut self.log, &mut self.pictures) {
+            Ok(done) => done,
+            Err(why) => {
+                self.played.failed.push(why);
+                return false;
+            }
+        };
+        if done && !self.pictures.pending() {
+            return false;
+        }
+        let limit = self.scenario.limit;
+        let over = if f64::from(frame) / f64::from(self.scenario.rate) >= f64::from(limit) {
+            format!("not done within the limit of {limit} s")
+        } else if self.started.elapsed().as_secs_f32() > self.scenario.real_limit {
+            format!("not done within {} s of wall time", self.scenario.real_limit)
+        } else {
+            return true;
+        };
+        let why = self.steps.stop(&mut self.log, over);
+        self.played.failed.push(why);
+        false
+    }
+
+    /// `who` failed the run.
+    fn fails(&mut self, who: &str, why: String) {
+        self.log.event(who, "error", &[("why", why.as_str().into())]);
+        self.played.failed.push(format!("{who}: {why}"));
+    }
+}
+
+fn config(scenario: &Scenario) -> Result<Config, String> {
+    let key = || {
+        scenario
+            .key
+            .as_deref()
+            .ok_or_else(|| "`key` is missing, which a file needs".to_owned())
+    };
+    let mut packages = Vec::new();
+    for avatar in &scenario.avatars {
+        packages.push(match GENERATED.contains(&avatar.as_str()) {
+            true => generated(avatar.clone()),
+            false => {
+                let (path, key) = (PathBuf::from(avatar), key()?.to_owned());
+                package::spawn(move || package::load_avatar(&path, &key, 0, None))
+            }
+        });
+    }
+    let (world, mirror) = match scenario.world.as_deref() {
+        None => (None, None),
+        Some("test") => (Some(scripts::test_world(None)), Some(test_mirror(None))),
+        Some(path) => (Some(package::load_world(Path::new(path), key()?, None)?), None),
+    };
+    Ok(Config {
+        packages,
+        copies: scenario.copies,
+        frames: None,
+        warmup: 0,
+        world,
+        mirror,
+        trackers: None,
+        walk: None,
+        turning: Default::default(),
+        steer: Default::default(),
+        vignette: 0.0,
+        seated: false,
+        one_handed: None,
+        msaa: 1,
+        keys: false,
+        connect: None,
+        talk: crate::voice::Talk::Off,
+        sounds: None,
+        find: None,
+        people: None,
+        items: None,
+        kept: None,
+    })
+}
+
+/// An avatar that needs no file: `lean`, `bloated`, or `eyes`, the lean one with eyes that blink.
+fn generated(name: String) -> Task<Result<Handle, String>> {
+    package::spawn(move || {
+        let mut avatar = civbb_corpus::generate(&match name.as_str() {
+            "bloated" => civbb_corpus::bloated(),
+            _ => civbb_corpus::lean(),
+        });
+        if name == "eyes" {
+            civbb_corpus::eyes::add(&mut avatar, true);
+            // As importers derive them; the eyes turn by them.
+            let hierarchy = avatar.hierarchy.clone();
+            let humanoid = avatar.avatar_mut().and_then(|a| a.humanoid.as_mut());
+            let humanoid = humanoid.ok_or("a generated avatar is a humanoid")?;
+            humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
+        }
+        let id = package::generated_id(&avatar);
+        Ok(Package::named(avatar, Vec::new(), Some(id)))
+    })
+}
+
+/// Makes `out` and takes away an earlier run's log and pictures.
+fn clear(out: &Path) -> Result<(), String> {
+    let at = |e: std::io::Error| format!("{}: {e}", out.display());
+    std::fs::create_dir_all(out).map_err(at)?;
+    for entry in std::fs::read_dir(out).map_err(at)? {
+        let path = entry.map_err(at)?.path();
+        if path.file_name().is_some_and(|n| n == LOG) || path.extension().is_some_and(|e| e == "png") {
+            std::fs::remove_file(&path).map_err(at)?;
+        }
+    }
+    Ok(())
+}

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use civbb_client::frame::{Runtime, Shows};
+use civbb_client::frame::{Fixed, Runtime, Shows};
 use civbb_client::package::{Handle, Package};
 use civbb_client::play::log::{Header, Log};
 use civbb_client::play::query::query;
@@ -10,8 +10,11 @@ use civbb_client::play::scenario::{Action, Button, Goal, Heading, Mouse, Scenari
 use civbb_client::play::watch::Watch;
 use civbb_client::player::{Player, View};
 use civbb_core::math::Pose;
+use civbb_format::state::{Entry, EntryKind};
 use serde_json::Value;
 use winit::keyboard::KeyCode;
+
+use crate::scripts::{module, scripts, until, world_of};
 
 const RATE: u32 = 30;
 
@@ -133,6 +136,8 @@ fn what_is_wrong_with_a_scenario_is_said() {
     wrong("steps = [{ walk = { to = [0, 1], speed = 2 } }]", "speed");
     wrong(r#"steps = [{ picture = "a/b" }]"#, "step 1");
     wrong(r#"steps = [{ key = { press = "Meta" } }]"#, "Meta");
+    wrong("steps = [{ walk = { by = [0, 2], for = 1 } }]", "`by`");
+    wrong("steps = [{ turn = { up = 90 } }]", "`up`");
     let error = Scenario::read(r#"avatars = ["a.civpkg"]"#).expect_err("no key");
     assert!(error.contains("`key`"), "{error}");
     let error = Scenario::read(r#"avatars = ["leen"]"#).expect_err("no such avatar");
@@ -345,4 +350,66 @@ fn a_log_answers_questions() {
     let error = query(&format!("{log}nonsense\n"), &[]).expect_err("not JSON");
     let n = log.lines().count() + 1;
     assert!(error.starts_with(&format!("line {n}:")), "{error}");
+}
+
+#[test]
+fn eyes_that_are_not_their_own_are_taken_back() {
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::bloated());
+    civbb_corpus::eyes::add(&mut avatar, true);
+    let mut entry = Entry::new("EyeTrackingActive", EntryKind::Bool, 0.0);
+    entry.external = true;
+    let k = avatar.state.entries.len() as u32;
+    avatar.state.entries.push(entry);
+    let package = package(avatar);
+    let mut runtime = Runtime::default();
+    runtime.add_eyes();
+    runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    let mut log = Log::new(Vec::new());
+    let mut watch = Watch::default();
+    for frame in 1..=RATE {
+        if frame == RATE / 2 {
+            runtime.island_mut(0).set_param(k, 1.0);
+        }
+        runtime.step(1.0 / RATE as f32);
+        log.at(frame, RATE);
+        watch.look(&mut runtime, &mut log);
+    }
+    let lines = parsed(&text(log));
+    for key in ["lids", "look"] {
+        let values: Vec<&Value> = of(&lines, "avatar 1", key).map(|l| &l["value"]).collect();
+        assert!(values.len() >= 2 && !values[0].is_null(), "{key}: {values:?}");
+        assert!(values.last().is_some_and(|v| v.is_null()), "{key}: {values:?}");
+    }
+    let eyes: Vec<&Value> = of(&lines, "avatar 1", "eyes").map(|l| &l["value"]).collect();
+    assert_eq!(eyes, ["own", "animated"]);
+}
+
+#[test]
+fn what_scripts_say_is_in_the_log() {
+    // "hi" in the first frame, a trap in the second.
+    let body = r#"(data (i32.const 0) "h\00i\00") (global $said (mut i32) (i32.const 0))
+        (func (export "update")
+          (if (global.get $said) (then unreachable))
+          (global.set $said (i32.const 1))
+          (call $log (i32.const 0) (i32.const 2)))"#;
+    let world = world_of(Vec::new(), module(&["log"], body), Default::default());
+    let mut runtime = Runtime::default();
+    // With it the scripts are waited for.
+    runtime.world.insert_resource(Fixed {
+        step: 1.0 / RATE as f32,
+        seed: 1,
+    });
+    runtime.add_player();
+    runtime.add_world(&world);
+    let mut log = Log::new(Vec::new());
+    let mut watch = Watch::default();
+    until(&mut runtime, 1.0 / RATE as f32, |r| scripts(r).trouble().is_some());
+    watch.look(&mut runtime, &mut log);
+    runtime.step(1.0 / RATE as f32);
+    watch.look(&mut runtime, &mut log);
+    let lines = parsed(&text(log));
+    let said: Vec<&Value> = of(&lines, "scripts", "line").map(|l| &l["text"]).collect();
+    assert_eq!(said.len(), 1, "{lines:?}");
+    assert!(said[0].as_str().is_some_and(|s| s.contains("hi")), "{said:?}");
+    assert_eq!(of(&lines, "scripts", "trouble").count(), 1, "{lines:?}");
 }

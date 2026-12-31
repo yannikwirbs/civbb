@@ -31,6 +31,7 @@ mod press;
 mod reconnect;
 mod remote;
 mod safety;
+mod scenarios;
 mod scripts;
 mod settings;
 mod shared;

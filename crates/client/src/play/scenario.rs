@@ -376,6 +376,10 @@ impl Raw {
                     None => {}
                 }
                 finite(t.up.as_slice(), "up")?;
+                // The view stops there, and the turn would never end.
+                if t.up.is_some_and(|u| u.abs() > 89.0) {
+                    return Err("`up` is -89 to 89".into());
+                }
                 Step::Turn(Turn { heading, up: t.up })
             }
             Raw::Gesture(RawGesture { left, right }) => {
@@ -462,6 +466,9 @@ impl RawWalk {
         } else {
             let by = self.by.unwrap_or_default();
             finite(&by, "by")?;
+            if by.iter().any(|v| v.abs() > 1.0) {
+                return Err("`by` is -1 to 1, as keys give".into());
+            }
             let seconds = self.r#for.ok_or("`by` needs `for`")?;
             positive(seconds, "for")?;
             Goal::By { by, seconds }

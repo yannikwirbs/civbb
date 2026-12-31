@@ -26,6 +26,16 @@ pub struct Mirror {
     pub faced: Option<Faced>,
 }
 
+/// The test world's mirror (ADR 0174), as `--mirror` asks for it.
+pub fn test_mirror(asked: Option<(bool, Faced)>) -> Mirror {
+    let [center, right, up] = civbb_corpus::world::MIRROR;
+    Mirror {
+        surface: Surface { center, right, up },
+        on: asked.is_some_and(|(on, _)| on),
+        faced: asked.map(|(_, from)| from),
+    }
+}
+
 impl Mirror {
     /// Switches it on or off.
     pub fn toggle(&mut self) {

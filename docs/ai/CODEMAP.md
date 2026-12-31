@@ -151,8 +151,11 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/pickups.rs`: The world's pickups in the player's hands (ADRs 0303, 0306): which one each hand means, takes, uses, carries and lets
 - `src/play/log.rs`: The log of a run (ADR 0312): JSON lines of values, written when they change, and of events.
+- `src/play/pictures.rs`: The pictures of a run (ADR 0312): which are due, taking them and saving them into the run folder.
 - `src/play/query.rs`: Questions to a run's log (ADR 0312): a summary, the lines a filter keeps, or what changed in a span.
+- `src/play/run.rs`: Plays a scenario through the assembled viewer and fills the run folder (ADR 0312).
 - `src/play/scenario.rs`: The scenario file (ADR 0312): reading it and checking all that needs no other file.
+- `src/play/steps.rs`: Does a scenario's steps, one after the other: each sets the input of the frames after it (ADR 0312).
 - `src/play/watch.rs`: Fills the log from a runtime after each frame (ADR 0312): the player, the avatars, the scripts and the menu.
 - `src/play.rs`: Scripted scenarios (ADR 0312): what a scenario is, the log of what happened, and questions to that log.
 - `src/player/speeds.rs`: How fast the player walks and how high it jumps: our own values, or what a world's scripts set (ADR 0299).
@@ -244,6 +247,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/reconnect.rs`: A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
+- `tests/scenarios.rs`: Scenarios played through the assembled viewer (`play::run`, ADR 0312). Skips without a graphics device.
 - `tests/scripts.rs`: A world's scripts in the client (ADR 0281).
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what
 - `tests/shared.rs`: What a world's scripts share between two clients on a real node (ADR 0298).

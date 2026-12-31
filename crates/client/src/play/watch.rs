@@ -39,6 +39,8 @@ struct Avatar {
     model: usize,
     who: String,
     lids: f32,
+    /// Whether lids and look were written, and so have to be taken back.
+    had: bool,
     /// Per layer its key, and what was last written of it.
     layers: Vec<(String, Option<Plays>)>,
     /// Per state entry its key and tolerance.
@@ -64,6 +66,7 @@ impl Avatar {
             model: std::ptr::from_ref(model) as usize,
             who: format!("avatar {number}"),
             lids: 0.0,
+            had: false,
             layers: controller.map_or_else(Vec::new, |c| {
                 let layers = c.animator.layers.iter();
                 layers.map(|l| (key("state", &l.name), None)).collect()
@@ -114,7 +117,7 @@ impl Watch {
             let avatar = &mut self.avatars[k];
             let who = avatar.who.as_str();
             log.value(who, "at", &island.origin.pos[..], 0.02);
-            eyes(island, &islands, who, &mut avatar.lids, log);
+            eyes(island, &islands, who, (&mut avatar.lids, &mut avatar.had), log);
             states(island, who, &mut avatar.layers, log);
             for ((key, tolerance), &v) in avatar.params.iter().zip(island.params()) {
                 log.value(who, key, v, *tolerance);
@@ -130,7 +133,13 @@ impl Watch {
     }
 }
 
-fn eyes<W: Write>(island: &Island, islands: &[&Island], who: &str, last: &mut f32, log: &mut Log<W>) {
+fn eyes<W: Write>(
+    island: &Island,
+    islands: &[&Island],
+    who: &str,
+    (last, had): (&mut f32, &mut bool),
+    log: &mut Log<W>,
+) {
     let eyes = island.eyes();
     let kind = island
         .has_eyes()
@@ -141,8 +150,15 @@ fn eyes<W: Write>(island: &Island, islands: &[&Island], who: &str, last: &mut f3
     let looked = looked.map_or(Seen::Null, |k| format!("avatar {}", k + 1).into());
     log.value(who, "looks_at", looked, 0.0);
     let Some(eyes) = eyes else {
+        // A value holds until its next line, so what the eyes did last is taken back.
+        if *had || island.has_eyes() {
+            log.value(who, "lids", Seen::Null, 0.0);
+            log.value(who, "look", Seen::Null, 0.0);
+        }
+        *last = 0.0;
         return;
     };
+    *had = true;
     let lids = eyes.closed();
     // Open and shut are always written, however near the last value was.
     let tolerance = if lids == 0.0 || lids == 1.0 { 0.0 } else { 0.1 };
