@@ -205,3 +205,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0323 supersedes "straight above its origin" in 0144 point 1, what 0125 point 2 keeps above the origin and that the body turns only past 45 degrees, and 0111's bend towards the animated joint for arms; bare hands pinch to press; adds to 0126, 0129, 0293 and 0306.
 - 0326 adds to 0209: the hidden process that keeps the PC awake also opts builds and tests out of Windows' power throttling and runs them below normal priority, behind the owner's programs.
 - 0327 supersedes the update time in 0278 point 5: a script's 20 ms hold on average, with 1 s of slack that quick calls give back; only then is a module stopped.
+- 0325 supersedes "Width" in 0034 and point 7 of 0174: outlines are as wide as the avatar is large, and the mirror is drawn at the view's full resolution.

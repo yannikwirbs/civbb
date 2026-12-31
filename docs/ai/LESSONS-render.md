@@ -145,3 +145,5 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
 - A rebuilt `.spv` needs no parity run if its old entries are unchanged: compare `spirv-dis --raw-id` of both per entry, ids normalised (#381).
 - A margin on a perspective camera's distance is no margin in the picture for what is near it: fit into a narrower field of view instead (#381).
 - An access violation in a GPU test under load with no panic printed: NVIDIA's driver can crash or hang while a device is destroyed, about 1 in 110 with 14 copies at once (#385). Windows logs nothing for programs started from Git Bash.
+- `view --offscreen` with packages it refuses prints "0 frames ... 0 draws" and exits 0: look at the draws before believing a measurement (#397). For noisy GPU times give the difference within each run and
+  how many runs are over the limit, not only medians. An image over 128 MB can get an allocator block of its own, so a pass that comes and goes allocates video memory in the middle of a frame (#398).

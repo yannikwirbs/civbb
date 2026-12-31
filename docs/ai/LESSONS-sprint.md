@@ -108,3 +108,6 @@ Read by the coordinator of a sprint.
 - Builds or tests many times slower than usual with idle disks: look at the load per core. Windows keeps processes without a visible window on the four efficiency cores (power throttling); a gate took 28 minutes
   and four tests timed out. `python scratch/s110/fast.py <hours>` in the background opts our processes out: compilers went from 3 to 11.7 cores (#393, session 110).
 - `slot.sh` can fail with "robocopy 9" while a build in `main` holds files open: run the same robocopy again (31 of 21,710 files were missing), then the worktree is good (session 110).
+- Planners write new ADRs into `scratch/<issue>/`, not into `docs/adr/`: a file that appears there while a merge gate runs on `main` turns it red (code map stale). A brief names the ADR list's line and an owner check per issue
+  (session 110).
+- `civbb build` of a big avatar took 17 GB of the owner's RAM (#395): a brief that packs avatars says how many, one at a time, and with a guard on free memory (`scratch/s110/guard.ps1`).
