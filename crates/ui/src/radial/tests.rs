@@ -188,3 +188,37 @@ fn the_page_draws_a_sector_per_control_and_icons() {
         "the second of three sectors is at the bottom"
     );
 }
+
+#[test]
+fn a_toggle_that_is_on_looks_so_under_the_pointer() {
+    let (m, mut r) = (menu(), Radial::default());
+    r.open();
+    let ring = Ring::new(SCREEN);
+    let over = press_on(3, 0).pos;
+    let mut text = Text::without_fonts();
+    let mut colors = Vec::new();
+    for pointer in [over, ring.center] {
+        for value in [0.0, 1.0] {
+            let mut params = [0.0; 12];
+            params[0] = value;
+            step(
+                &mut r,
+                &m,
+                &params,
+                Pointer {
+                    pos: pointer,
+                    ..Default::default()
+                },
+            );
+            let mut list = DrawList::default();
+            r.draw(&m, &params, &mut text, &mut list, SCREEN);
+            // The disc behind comes first, then the first sector.
+            let behind = list.vertices[0].color;
+            let sector = list.vertices.iter().find(|v| v.color != behind);
+            colors.push(sector.expect("a sector").color);
+        }
+    }
+    for (i, color) in colors.iter().enumerate() {
+        assert!(!colors[..i].contains(color), "{colors:?}");
+    }
+}

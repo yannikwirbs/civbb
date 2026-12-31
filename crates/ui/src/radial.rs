@@ -101,6 +101,7 @@ pub(crate) const BACKGROUND: [f32; 4] = [0.01, 0.012, 0.016, 0.85];
 pub(crate) const SECTOR: [f32; 4] = [0.03, 0.035, 0.05, 0.93];
 pub(crate) const HOVERED: [f32; 4] = [0.1, 0.13, 0.2, 0.95];
 pub(crate) const ON: [f32; 4] = [0.03, 0.2, 0.3, 0.95];
+pub(crate) const ON_HOVERED: [f32; 4] = [0.08, 0.32, 0.46, 0.95];
 pub(crate) const ACCENT: [f32; 4] = [0.1, 0.5, 0.8, 1.0];
 pub(crate) const LABEL: [f32; 4] = [0.9, 0.9, 0.9, 1.0];
 /// Radians left empty between sectors.
@@ -277,7 +278,8 @@ impl Radial {
                 && c.value != 0.0
                 && value(c.parameter) == c.value;
             let color = match (self.hover == Some(Hover::Control(i)), on) {
-                (true, _) => HOVERED,
+                (true, true) => ON_HOVERED,
+                (true, false) => HOVERED,
                 (false, true) => ON,
                 (false, false) => SECTOR,
             };
