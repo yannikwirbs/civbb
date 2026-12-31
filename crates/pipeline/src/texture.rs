@@ -175,6 +175,27 @@ fn encoded_texels(source: &[u8], format: ImageFormat, cap: u32) -> u64 {
     u64::from(w) * u64::from(h)
 }
 
+/// Decodes `source`, halves it to within `cap` and encodes it within its own size, holding its `texels` of
+/// `budget` from before the decode until the KTX2 is there. Returns also whether it was capped.
+fn encode_taking(
+    budget: &Budget,
+    texels: u64,
+    source: &[u8],
+    format: ImageFormat,
+    srgb: bool,
+    cap: u32,
+) -> Result<(Vec<u8>, Codec, bool), String> {
+    let _taken = budget.take(texels);
+    let mut image = decode(source, format)?;
+    let capped = image.width().max(image.height()) > cap;
+    while image.width().max(image.height()) > cap {
+        let (w, h) = ((image.width() / 2).max(1), (image.height() / 2).max(1));
+        image = image::imageops::resize(&image, w, h, FilterType::Triangle);
+    }
+    let (ktx2, codec) = encode_within(&image, srgb, source.len(), texels > MAX_TEXELS / 2)?;
+    Ok((ktx2, codec, capped))
+}
+
 /// The dependencies whose versions decide encoded bytes besides this file and the mip function, as in
 /// `Cargo.lock` (a test checks): part of every cache key (ADR 0097).
 pub const ENCODING_DEPENDENCIES: [(&str, &str); 4] = [
@@ -275,15 +296,7 @@ pub fn compress_cached(
                         if let Some((ktx2, codec, capped)) = entry.as_deref().and_then(read_cached) {
                             return Ok((ktx2, codec, capped, true));
                         }
-                        // Held from before the decode until the KTX2 is there.
-                        let _taken = budget.take(texels);
-                        let mut image = decode(bytes, t.format)?;
-                        let capped = image.width().max(image.height()) > cap;
-                        while image.width().max(image.height()) > cap {
-                            let (w, h) = ((image.width() / 2).max(1), (image.height() / 2).max(1));
-                            image = image::imageops::resize(&image, w, h, FilterType::Triangle);
-                        }
-                        let (ktx2, codec) = encode_within(&image, srgb, bytes.len(), texels > MAX_TEXELS / 2)?;
+                        let (ktx2, codec, capped) = encode_taking(&budget, texels, bytes, t.format, srgb, cap)?;
                         if let Some(entry) = &entry {
                             write_cached(entry, &ktx2, codec, capped)?;
                         }
@@ -317,4 +330,53 @@ pub fn compress_cached(
     imported.blobs.retain(|id, _| used.contains(id));
     c.bytes_after = imported.blobs.values().map(Vec::len).sum();
     Ok(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn encoded(w: u32, h: u32, format: image::ImageFormat) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image::RgbImage::new(w, h)
+            .write_to(&mut out, format)
+            .expect("writes to memory");
+        out.into_inner()
+    }
+
+    #[test]
+    fn the_weight_is_the_texels_that_are_encoded() {
+        for (w, h) in [(16, 16), (64, 3), (65, 40), (301, 5), (7, 1000)] {
+            for (format, as_read) in [
+                (ImageFormat::Png, image::ImageFormat::Png),
+                (ImageFormat::Jpeg, image::ImageFormat::Jpeg),
+            ] {
+                let source = encoded(w, h, as_read);
+                let budget = Budget::new(MAX_TEXELS);
+                let (ktx2, ..) = encode_taking(&budget, 0, &source, format, true, 64).expect("encodes");
+                // A KTX2 header holds the width at byte 20 and the height at byte 24.
+                let side = |at: usize| u32::from_le_bytes(ktx2[at..at + 4].try_into().expect("4 bytes"));
+                let texels = u64::from(side(20)) * u64::from(side(24));
+                assert_eq!(encoded_texels(&source, format, 64), texels, "{w}x{h} {format:?}");
+            }
+        }
+        assert_eq!(encoded_texels(b"no image", ImageFormat::Png, 64), 0);
+    }
+
+    #[test]
+    fn an_encode_waits_for_its_share_of_the_budget() {
+        let source = encoded(16, 16, image::ImageFormat::Png);
+        let texels = encoded_texels(&source, ImageFormat::Png, 64);
+        let budget = Budget::new(1000);
+        let held = budget.take(999);
+        std::thread::scope(|s| {
+            let encode = s.spawn(|| encode_taking(&budget, texels, &source, ImageFormat::Png, true, 64));
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(!encode.is_finished(), "encoded beside a full budget");
+            drop(held);
+            encode.join().expect("no panic").expect("encodes");
+        });
+    }
 }

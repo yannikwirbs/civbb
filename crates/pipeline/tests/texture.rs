@@ -708,11 +708,25 @@ fn peak_private_bytes() -> usize {
 }
 
 /// The budget lets 4096 x 4096 texels be encoded at once, so the bytes per texel are what `civbb build` peaks at
-/// (ADR 0328): noise, the worst case, takes about 520. The peak is the whole process's: nextest runs every test in
-/// its own.
+/// (ADR 0328): noise, the worst case, takes about 520. The peak is the whole process's, so it measures in a child
+/// process that runs this test alone: `cargo test` runs tests side by side.
 #[cfg(windows)]
 #[test]
 fn an_encode_takes_no_more_than_its_weight() {
+    const CHILD: &str = "CIVBB_TEST_ENCODE_WEIGHT";
+    if std::env::var_os(CHILD).is_none() {
+        let name = "texture::an_encode_takes_no_more_than_its_weight";
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        println!("{said}{}", String::from_utf8_lossy(&out.stderr));
+        // The text shows that the name still matched a test.
+        assert!(out.status.success() && said.contains("bytes per texel"));
+        return;
+    }
     let image = pattern(1024, 1024, 5);
     // The encoder's fixed tables come with its first encode.
     encode_ktx2_on(&pattern(16, 16, 1), true, Codec::Xuastc(75), true).unwrap();

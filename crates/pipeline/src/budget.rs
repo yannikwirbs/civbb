@@ -1,11 +1,20 @@
 //! A budget that threads take shares of and give back, waiting while it is spent (ADR 0328).
 
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, MutexGuard};
 
 pub(crate) struct Budget {
     limit: u64,
-    used: Mutex<u64>,
-    freed: Condvar,
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    used: u64,
+    /// The ticket the next [`Budget::take`] draws.
+    next: u64,
+    /// The ticket served now.
+    serving: u64,
 }
 
 /// A share of a [`Budget`], given back when dropped.
@@ -18,28 +27,40 @@ impl Budget {
     pub(crate) fn new(limit: u64) -> Self {
         Self {
             limit,
-            used: Mutex::new(0),
-            freed: Condvar::new(),
+            state: Mutex::default(),
+            changed: Condvar::new(),
         }
     }
 
     /// Takes `amount`, waiting while others hold so much that it would pass the limit. One larger than the limit is
-    /// taken when nothing else is held, so it runs alone.
+    /// taken when nothing else is held, so it runs alone. First come, first served: a small one does not overtake a
+    /// large one that waits.
     pub(crate) fn take(&self, amount: u64) -> Taken<'_> {
-        let used = self.used.lock().expect("no holder of the lock panics");
-        let mut used = self
-            .freed
-            .wait_while(used, |used| *used > 0 && used.saturating_add(amount) > self.limit)
+        let mut state = self.state();
+        let ticket = state.next;
+        state.next += 1;
+        let mut state = self
+            .changed
+            .wait_while(state, |s| {
+                s.serving != ticket || (s.used > 0 && s.used.saturating_add(amount) > self.limit)
+            })
             .expect("no holder of the lock panics");
-        *used += amount;
+        state.used += amount;
+        state.serving += 1;
+        // The next ticket may fit beside this one.
+        self.changed.notify_all();
         Taken { budget: self, amount }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().expect("no holder of the lock panics")
     }
 }
 
 impl Drop for Taken<'_> {
     fn drop(&mut self) {
-        *self.budget.used.lock().expect("no holder of the lock panics") -= self.amount;
-        self.budget.freed.notify_all();
+        self.budget.state().used -= self.amount;
+        self.budget.changed.notify_all();
     }
 }
 
@@ -72,6 +93,35 @@ mod tests {
         });
         assert!(highest.into_inner() <= 16);
         assert_eq!(finished.into_inner(), 8);
+    }
+
+    #[test]
+    fn served_in_the_order_of_asking() {
+        let budget = Budget::new(16);
+        let order = Mutex::new(Vec::new());
+        let queued = |tickets| {
+            while budget.state().next < tickets {
+                std::thread::yield_now();
+            }
+        };
+        let held = budget.take(1);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let _large = budget.take(16);
+                order.lock().unwrap().push("large");
+            });
+            queued(2);
+            // Would fit beside what is held, but the large one asked first.
+            s.spawn(|| {
+                let _small = budget.take(1);
+                order.lock().unwrap().push("small");
+            });
+            queued(3);
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(order.lock().unwrap().is_empty(), "the small one overtook");
+            drop(held);
+        });
+        assert_eq!(order.into_inner().unwrap(), ["large", "small"]);
     }
 
     #[test]

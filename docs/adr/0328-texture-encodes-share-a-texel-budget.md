@@ -20,11 +20,22 @@ halved to 2048, 383 for generated noise at 2048 (520 counted from the start of t
 
 ## Consequences
 
-- The peak is that of one 4096 texture. Extrapolated from the figures above: about 5 to 6 GB for avatar textures, under 9 GB for noise. No runtime
-  texture is larger, so it holds for every source. A 4096 encode and whole builds were not measured: the PC never had the 20 GB free that the
-  guard for such runs asks for.
+- The peak of the encode is that of one 4096 texture: about 4 to 7 GB for avatar textures, under 9 GB for noise. It bounds the encode of every
+  source, not what comes before it: decoding and resizing an image above the cap, and the atlas's sources, are outside the budget (#400).
+- Whole builds (release, this commit's encoder settings, one at a time; peak private memory, `compress` seconds, the old build in brackets). The old
+  runs were beside other builds on throttled cores, so the times don't compare exactly.
+
+  | avatar | peak | compress | package |
+  |---|---|---|---|
+  | Tessakuchan | 0.73 GiB (0.8 GB) | 5.8 s (8.1 s) | same bytes |
+  | Inuinu | 4.32 GiB | 17.6 s (41.7 s) | same bytes |
+  | Taro | at least 6.17 GiB, stopped after 130 s (17.2 GB) | not finished (324 s) | not compared |
+  | Ostgaroa | at least 4.11 GiB, stopped after 25 s | not finished (101 s) | not compared |
+
+  Taro and Ostgaroa were stopped by the memory guard because other programs held the rest of the PC's memory. Finished numbers: TODO (#395).
+- Taro's 6.17 GiB is one encode: by the budget no second texture is encoded or decoded beside a 4096 (a waiting worker has not decoded yet), and of
+  earlier textures only the KTX2 bytes remain. There is nothing to release earlier.
 - Time of one 2048x2048 encode, one thread against all 16: UASTC 13.2 to 4.5 s, XUASTC 90 24.5 to 8.5 s, XUASTC 75 22.4 to 6.6 s. Memory is the
-  same. An avatar with several 4096 textures now encodes them one after another, about 3x faster each, instead of four side by side: its
-  `compress` time may grow by about a third (not measured).
+  same. An avatar with several 4096 textures encodes them one after another, about 3x faster each, instead of four side by side.
 - Packages are byte for byte the same; the texture cache is emptied once, because its key has the text of `texture.rs` (ADR 0097).
 - Going below needs an encoder that keeps fewer candidates, which changes the bytes.
