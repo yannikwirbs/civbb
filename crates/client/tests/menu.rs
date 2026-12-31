@@ -550,6 +550,13 @@ fn in_vr_one_handed_the_hands_click_opens_the_menu_whose_page_sets_the_comfort_m
     assert_eq!(runtime.world.resource::<Vr>().height, None);
     press(&mut runtime, sector(9, 6));
     assert_eq!(runtime.world.resource::<Vr>().height, Some(1.6));
+    // Resetting the avatar, which asks again, forgets a chosen size too (ADR 0315).
+    press(&mut runtime, sector(9, 4));
+    assert!(runtime.world.resource::<Player>().eye_height.is_some());
+    press(&mut runtime, sector(9, 8));
+    press(&mut runtime, sector(1, 0));
+    assert_eq!(runtime.world.resource::<Player>().eye_height, None);
+    press(&mut runtime, ring.center);
     press(&mut runtime, sector(9, 3));
     assert_eq!(runtime.world.resource::<Vr>().one_handed, Some(1));
     // Now the right hand points: the left one's presses do nothing.

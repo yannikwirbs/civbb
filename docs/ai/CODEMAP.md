@@ -1022,6 +1022,7 @@ Internal deps: none
 - `docs/adr/0312-scripted-scenarios-and-their-log.md`: 0312: Scripted scenarios: a fixed clock, and the formats of scenario and log
 - `docs/adr/0313-scripts-that-share-nothing-name-no-module.md`: 0313: Scripts that share nothing name no module
 - `docs/adr/0314-other-cameras-and-the-object-mask.md`: 0314: Other cameras and the object mask of a driven run
+- `docs/adr/0315-reset-avatar-resets-the-size.md`: 0315: "Reset avatar" gives the avatar its own size back
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

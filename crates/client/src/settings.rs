@@ -65,7 +65,7 @@ pub struct Settings {
     pub automatic_gain: Option<bool>,
     /// The avatar chosen on the start screen, by content id in hex, or `plain`.
     pub avatar: Option<String>,
-    /// The avatar's eye height in metres, whichever is worn.
+    /// The avatar's eye height in metres, whichever is worn. 0 is each avatar's own: a change cannot take a key away.
     pub eye_height: Option<f32>,
     /// The vignette's strength on the desktop, 0 to 1.
     pub vignette: Option<f32>,
@@ -422,7 +422,7 @@ impl Kept {
         }
         let eye_height = live.player.eye_height;
         if changed(&mut self.seen.eye_height, Some(eye_height)) {
-            self.set(|s| s.eye_height = eye_height);
+            self.set(|s| s.eye_height = Some(eye_height.unwrap_or(0.0)));
         }
         let vr = live.vr.as_deref();
         let vignette = live.comfort.vignette;

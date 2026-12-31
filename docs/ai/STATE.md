@@ -684,7 +684,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `settings/file.rs`: the thread that merges changes into the file under a lock, atomically; keys it doesn't know stay. `data::folder()` is
   the client's folder. Headset menu: Locomotion, Sticks (snap turning, steer by hand). On the
   desktop snap turning is on Locomotion itself (`Player::turning`, kept apart from the headset's). Last on that page, "Reset
-  avatar" > "Yes, reset" puts every `external` parameter but triggers back to its default. Tests: `tests/settings.rs`, `tests/alloc.rs`.
+  avatar" > "Yes, reset" puts every `external` parameter but triggers back to its default and forgets the chosen eye height
+  (ADR 0315). The writer takes a null for "no change", so the file then holds `eye_height: 0`, which reads as none. Tests: `tests/settings.rs`, `tests/alloc.rs`.
 - Lip sync (ADR 0172): `civbb_anim::mouth` fades the face's viseme shapes, at rest until `Island::speak`, so parity is
   unchanged; it stays out while the animator has the `Mouth` part or the avatar's mouth is tracked. Menu page "Voice":
   `menu/voice.rs`, entries after the locomotion page's; only there when the `Hearing` resource is.

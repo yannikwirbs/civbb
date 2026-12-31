@@ -791,12 +791,17 @@ fn a_reset_avatar_and_the_gamepads_turning_are_there_at_the_next_start() {
     let (folder, package) = (Folder::new(), hat_and_hue("Mia", 1));
     let avatar = json!({ "name": "Mia", "used": 1, "parameters": { "Hat": 1.0, "Hue": 0.4 } });
     folder.put(
-        json!({ "version": 1, "avatars": { "01".repeat(32): avatar } })
+        json!({ "version": 1, "eye_height": 0.2, "avatars": { "01".repeat(32): avatar } })
             .to_string()
             .as_bytes(),
     );
+    let size = |runtime: &Runtime| {
+        let player = runtime.world.resource::<Player>();
+        (player.eye_height, player.scale)
+    };
     let mut runtime = client(folder.open(), &package);
     assert_eq!(value(&runtime, 0, &package, "Hat"), 1.0);
+    assert_eq!(size(&runtime).0, Some(0.2));
     let menu = &package.avatar.avatar().expect("an avatar").expressions.as_ref();
     let pages = menu.expect("a menu").menu.controls.len() + 1;
     let screen = [1280.0, 720.0];
@@ -818,8 +823,10 @@ fn a_reset_avatar_and_the_gamepads_turning_are_there_at_the_next_start() {
     press(&mut runtime, 3, 2);
     press(&mut runtime, 1, 0);
     assert_eq!(value(&runtime, 0, &package, "Hat"), 0.0);
+    assert_eq!(size(&runtime), (None, 1.0));
     drop(runtime);
     let runtime = client(folder.open(), &package);
+    assert_eq!(size(&runtime), (None, 1.0));
     assert_eq!(
         ["Hat", "Hue"].map(|name| value(&runtime, 0, &package, name)),
         [0.0, 0.0]
