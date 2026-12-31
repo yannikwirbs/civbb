@@ -23,6 +23,8 @@ pub(crate) struct Pace {
 enum Message {
     Frame(Box<Snapshot>, Option<Pace>),
     Resize(u32, u32),
+    /// Asks for the last frame's pixels; in order with the frames, so it is the one handed over last.
+    Picture(Sender<Result<Vec<u8>>>),
 }
 
 /// Where the render thread's frames go: the renderer's own target (a window, or offscreen) or a headset.
@@ -145,6 +147,16 @@ impl RenderThread {
         panic!("the render thread ended early");
     }
 
+    /// The last frame's pixels as the target has them. Only for an offscreen renderer, after a frame.
+    pub(crate) fn picture(&self) -> Result<Vec<u8>> {
+        let (to, pixels) = channel();
+        if let Some(thread) = &self.to {
+            let _ = thread.send(Message::Picture(to));
+        }
+        let gone = |_| Err(civbb_render::Error::Target("the render thread is gone".into()));
+        pixels.recv().unwrap_or_else(gone)
+    }
+
     /// Ends the thread after the snapshots already handed over; returns the validation errors reported, or the
     /// error one of those snapshots failed with.
     pub(crate) fn end(mut self) -> Result<u32> {
@@ -181,6 +193,8 @@ fn run(
     while let Ok(m) = inbox.recv() {
         match m {
             Message::Resize(width, height) => renderer.resize(width, height),
+            // Nobody may be waiting any more.
+            Message::Picture(to) => _ = to.send(renderer.read_last()),
             Message::Frame(snapshot, pace) => {
                 let start = Instant::now();
                 let zone = civbb_core::profile::zone("render");

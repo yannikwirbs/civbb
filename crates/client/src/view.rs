@@ -2,6 +2,8 @@
 //! window with an orbit camera, CPU and GPU frame times in the title (design doc §21 Phase 0 deliverable 4, ADRs 0024,
 //! 0025 and 0104).
 
+mod drive;
+mod input;
 mod orbit;
 pub mod start;
 
@@ -19,16 +21,16 @@ pub use civbb_texture::{Texels, TextureImage, decode_textures, transcode_ktx2};
 use civbb_ui::radial::Pointer;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::KeyCode;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{CursorGrabMode, WindowId};
 
 use crate::comfort::Comfort;
 use crate::controls::{self, Controls};
 use crate::extract::{Camera, Snapshot};
-use crate::frame::Runtime;
+use crate::frame::{Fixed, Runtime};
 use crate::gamepad::{self, Pad, Turning};
 use crate::gpu::Gpu;
 use crate::hearing::{Devices, Hearing};
@@ -39,9 +41,9 @@ use crate::mirror::Mirror;
 use crate::net::remote::{Library, Loader};
 use crate::net::{Connect, INTERVAL, Link, Network};
 use crate::package::{Handle, Package};
-use crate::player::{Input, Player, RESIZE, View};
+use crate::player::{Input, Player, View};
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
-use crate::safety::{self, People};
+use crate::safety::People;
 use crate::scripts::Scripts;
 use crate::settings::Kept;
 use crate::sounds::AvatarSounds;
@@ -51,6 +53,8 @@ use crate::tracking::Scripted;
 use crate::voice::{Talk, Voice};
 use crate::vr::{Haptics, HeadsetPoses, Steer, Vr};
 
+pub use drive::{Stage, drive};
+pub use input::Happened;
 pub(crate) use orbit::bounds;
 pub use orbit::{Drag, Orbit, grid};
 
@@ -264,6 +268,10 @@ pub(crate) struct Viewer {
     held: HashSet<KeyCode>,
     /// What is left of [`Config::walk`].
     walk: Option<([f32; 2], f32)>,
+    /// A driven run asks to run.
+    running: bool,
+    /// Of a driven run ([`drive`]): the size of its target or window. Its window leaves the cursor alone.
+    size: Option<[u32; 2]>,
     /// Gamepad events, if the platform has them (ADR 0115).
     pads: Option<gilrs::Gilrs>,
     /// The gamepads' sticks and settings.
@@ -285,12 +293,15 @@ pub(crate) struct Viewer {
 impl Viewer {
     pub(crate) fn new(mut cfg: Config) -> Self {
         let link = cfg.connect.take().map(Link::connect);
-        Self::linked(cfg, link)
+        Self::linked(cfg, link, None)
     }
 
-    /// [`Viewer::new`] with the connection `link` in place of [`Config::connect`].
-    fn linked(cfg: Config, link: Option<std::io::Result<Link>>) -> Self {
+    /// [`Viewer::new`] with the connection `link` in place of [`Config::connect`], on the clock `fixed` if any.
+    fn linked(cfg: Config, link: Option<std::io::Result<Link>>, fixed: Option<Fixed>) -> Self {
         let mut runtime = Runtime::default();
+        if let Some(fixed) = fixed {
+            runtime.world.insert_resource(fixed);
+        }
         if let Some(world) = &cfg.world {
             runtime.add_world(world);
         }
@@ -375,7 +386,9 @@ impl Viewer {
             cursor: None,
             held: HashSet::new(),
             walk: cfg.walk,
-            pads: gamepad::open(),
+            running: false,
+            size: None,
+            pads: if fixed.is_some() { None } else { gamepad::open() },
             pad: Pad::new(cfg.turning),
             msaa: cfg.msaa,
             captured: false,
@@ -448,7 +461,9 @@ impl Viewer {
     /// Confines and hides the cursor so mouse motion turns the player, or frees it.
     fn capture(&mut self, on: bool) {
         self.captured = on;
-        let Some(window) = &self.window else { return };
+        let Some(window) = self.window.as_ref().filter(|_| self.size.is_none()) else {
+            return;
+        };
         let grab = if on {
             // Windows confines but cannot lock; other platforms may only lock.
             window
@@ -579,10 +594,13 @@ impl Viewer {
         self.arrive();
         self.dress();
         let start = Instant::now();
-        let dt = self
-            .last
-            .map_or(0.0, |l| start.duration_since(l).as_secs_f32())
-            .min(0.1);
+        let since = || {
+            self.last
+                .map_or(0.0, |l| start.duration_since(l).as_secs_f32())
+                .min(0.1)
+        };
+        let fixed = self.runtime.world.get_resource::<Fixed>();
+        let dt = fixed.map_or_else(since, |f| f.step);
         self.last = Some(start);
         self.runtime.world.insert_resource(Camera {
             eye: self.camera.eye(),
@@ -603,7 +621,7 @@ impl Viewer {
             }
             _ => (forward, right),
         };
-        let run = self.held.contains(&KeyCode::ShiftLeft) || self.held.contains(&KeyCode::ShiftRight);
+        let run = self.running || self.held.contains(&KeyCode::ShiftLeft) || self.held.contains(&KeyCode::ShiftRight);
         let open = self.runtime.world.resource::<ExpressionMenu>().radial.is_open();
         self.pad.turning = self.runtime.world.resource::<Player>().turning;
         // Out of the world while the pads are read, which writes the input too.
@@ -642,11 +660,12 @@ impl Viewer {
         if cycle {
             self.cycle_view();
         }
-        let size = self.window.as_ref().map(|w| w.inner_size()).unwrap_or_default();
+        let size = self.window.as_ref().map(|w| w.inner_size().into());
+        let [width, height]: [u32; 2] = size.or(self.size).unwrap_or_default();
         let right = self.pad.right();
         let mut m = self.runtime.world.resource_mut::<ExpressionMenu>();
         m.toggle |= menu;
-        m.screen = [size.width as f32, size.height as f32];
+        m.screen = [width as f32, height as f32];
         // The right stick points from its first move until the mouse moves.
         if stick || m.stick.is_some() {
             m.stick = Some(right);
@@ -777,7 +796,7 @@ impl ApplicationHandler for Viewer {
         };
         let attrs = winit::window::Window::default_attributes()
             .with_title(title)
-            .with_inner_size(PhysicalSize::new(1280, 720));
+            .with_inner_size(PhysicalSize::<u32>::from(self.size.unwrap_or([1280, 720])));
         let window = match event_loop.create_window(attrs) {
             Ok(w) => w,
             Err(e) => return self.fail(event_loop, e),
@@ -805,9 +824,8 @@ impl ApplicationHandler for Viewer {
         if self.start_takes(&event) {
             return;
         }
-        self.runtime.world.resource_mut::<Controls>().window(&event);
-        if let Some(mut keys) = self.runtime.world.get_resource_mut::<Keys>() {
-            keys.window(&event);
+        if let Some(happened) = Happened::of(&event) {
+            self.happens(happened);
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
@@ -816,121 +834,6 @@ impl ApplicationHandler for Viewer {
                     r.resize(size.width, size.height);
                 }
             }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
-                let pressed = state == ElementState::Pressed;
-                let mut menu = self.runtime.world.resource_mut::<ExpressionMenu>();
-                if menu.radial.is_open() {
-                    // Both may come in one frame.
-                    menu.pointer.press |= pressed;
-                    menu.pointer.release |= !pressed;
-                    self.dragging = None;
-                } else if self.runtime.world.resource::<Player>().view == View::Orbit {
-                    self.dragging = pressed.then_some(Drag::Turn);
-                } else if pressed {
-                    self.capture(true);
-                }
-            }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Right,
-                ..
-            } => {
-                let pressed = state == ElementState::Pressed;
-                let orbit = self.runtime.world.resource::<Player>().view == View::Orbit;
-                let mut menu = self.runtime.world.resource_mut::<ExpressionMenu>();
-                menu.pointer.back |= pressed;
-                let lift = pressed && orbit && !menu.radial.is_open();
-                self.dragging = lift.then_some(Drag::Lift);
-            }
-            WindowEvent::KeyboardInput {
-                event:
-                    KeyEvent {
-                        physical_key: PhysicalKey::Code(code),
-                        state,
-                        repeat: false,
-                        ..
-                    },
-                ..
-            } => {
-                if state == ElementState::Released {
-                    self.held.remove(&code);
-                    return;
-                }
-                self.held.insert(code);
-                match code {
-                    KeyCode::Space => self.runtime.world.resource_mut::<Input>().jump = true,
-                    KeyCode::KeyV => self.cycle_view(),
-                    KeyCode::Escape => {
-                        self.runtime.world.resource_mut::<ExpressionMenu>().pointer.back = true;
-                        self.capture(false);
-                    }
-                    KeyCode::Tab => self.runtime.world.resource_mut::<ExpressionMenu>().toggle = true,
-                    KeyCode::ArrowLeft => self.runtime.world.resource_mut::<ExpressionMenu>().shift(-1),
-                    KeyCode::ArrowRight => self.runtime.world.resource_mut::<ExpressionMenu>().shift(1),
-                    KeyCode::KeyM => {
-                        if let Some(mut mirror) = self.runtime.world.get_resource_mut::<Mirror>() {
-                            mirror.toggle();
-                        }
-                    }
-                    KeyCode::KeyP => safety::panic_button(&mut self.runtime.world),
-                    KeyCode::KeyO => toys::effects::stop_effects(&mut self.runtime.world),
-                    KeyCode::KeyC => self.runtime.world.resource_mut::<Input>().crouch = true,
-                    KeyCode::KeyZ => self.runtime.world.resource_mut::<Input>().prone = true,
-                    KeyCode::KeyE => self.runtime.world.resource_mut::<Input>().interact = true,
-                    KeyCode::KeyQ => self.runtime.world.resource_mut::<Input>().take[0] = true,
-                    KeyCode::KeyR => self.runtime.world.resource_mut::<Input>().take[1] = true,
-                    KeyCode::KeyX => self.runtime.world.resource_mut::<Input>().pose = true,
-                    KeyCode::KeyF => self.runtime.world.resource_mut::<Input>().fly = true,
-                    KeyCode::Equal => self.runtime.world.resource_mut::<Input>().resize = Some(RESIZE),
-                    KeyCode::Minus => self.runtime.world.resource_mut::<Input>().resize = Some(1.0 / RESIZE),
-                    _ => {
-                        // Left or right Shift with F1 to F8: that hand's gesture 0 to 7.
-                        let f = [
-                            KeyCode::F1,
-                            KeyCode::F2,
-                            KeyCode::F3,
-                            KeyCode::F4,
-                            KeyCode::F5,
-                            KeyCode::F6,
-                            KeyCode::F7,
-                            KeyCode::F8,
-                        ];
-                        let hands = [KeyCode::ShiftLeft, KeyCode::ShiftRight].map(|k| self.held.contains(&k));
-                        if let Some(g) = f.iter().position(|&k| k == code) {
-                            let gestures = &mut self.runtime.world.resource_mut::<Input>().gestures;
-                            for (hand, _) in hands.iter().enumerate().filter(|(_, held)| **held) {
-                                gestures[hand] = g as u8;
-                            }
-                        }
-                    }
-                }
-            }
-            WindowEvent::Focused(focused) => {
-                self.runtime.world.resource_mut::<Input>().afk = !focused;
-                if !focused {
-                    self.held.clear();
-                    self.pad.reset();
-                    self.runtime.world.resource_mut::<Controls>().let_go(..);
-                    self.capture(false);
-                }
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                if let (Some(drag), Some((x, y))) = (self.dragging, self.cursor) {
-                    self.camera.drag(drag, (position.x - x) as f32, (position.y - y) as f32);
-                }
-                self.cursor = Some((position.x, position.y));
-                let mut menu = self.runtime.world.resource_mut::<ExpressionMenu>();
-                menu.pointer.pos = [position.x as f32, position.y as f32];
-                menu.stick = None;
-            }
-            WindowEvent::MouseWheel { delta, .. } => self.camera.zoom(match delta {
-                MouseScrollDelta::LineDelta(_, y) => y,
-                MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
-            }),
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.frame() {
                     return self.fail(event_loop, e);
@@ -951,15 +854,8 @@ impl ApplicationHandler for Viewer {
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
-        if let (true, DeviceEvent::MouseMotion { delta: (dx, dy) }) = (self.captured, event) {
-            let look = &mut self.runtime.world.resource_mut::<Input>().look;
-            look[0] -= dx as f32 * LOOK_PER_COUNT;
-            look[1] -= dy as f32 * LOOK_PER_COUNT;
-            let mut controls = self.runtime.world.resource_mut::<Controls>();
-            controls.moved(dx as f32, -dy as f32);
+        if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
+            self.happens(Happened::Motion([dx, dy]));
         }
     }
 }
-
-/// Radians the player turns per raw mouse count.
-const LOOK_PER_COUNT: f32 = 0.0025;

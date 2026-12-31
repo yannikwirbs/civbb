@@ -195,6 +195,8 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/toys.rs`: The toy box in the world (ADRs 0217, 0222, 0225): an island for every thing, at the place where it lies, in the hand of its holder or
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
 - `src/unpacked.rs`: A package's textures unpacked, several at once, and those that had to be transcoded kept on disk (ADR 0252): an avatar seen
+- `src/view/drive.rs`: Runs the viewer on a fixed clock, driven from outside: offscreen, or in a window that takes no input (ADR 0312).
+- `src/view/input.rs`: What the keyboard, the mouse and the focus do in the viewer, from the window or from a driven run.
 - `src/view/orbit.rs`: The viewer's orbit camera, and where it starts: the grid of copies and an avatar's bounds.
 - `src/view/start.rs`: The viewer with the start screen in front (ADR 0229): it changes the world for the one of the instance that the player goes into,
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
@@ -208,6 +210,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/crowd.rs`: What a world's scripts see of players and do to the local one (ADR 0299).
 - `tests/cull.rs`: Frustum culling of mesh instances (ADR 0077): the bounds hold every skinned vertex in every parity state, and
 - `tests/decode.rs`: Decoding a stranger's package root takes no more memory than its limit, whatever the root holds, and real avatars stay far
+- `tests/drive.rs`: The viewer on a fixed clock, driven from outside (`view::drive`, ADR 0312). Skips without a graphics device.
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
 - `tests/frame.rs`: Islands and frames (ADR 0020): animator toggles reach node activity, contact values reach parameters one frame
 - `tests/grabs.rs`: Hands grab and pose bones (ADR 0266): in VR and at a desktop, one's own and others', who is let, and who wins.

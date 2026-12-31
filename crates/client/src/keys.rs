@@ -7,10 +7,9 @@ use std::time::Instant;
 use bevy_ecs::prelude::*;
 use civbb_ui::draw::Texture;
 use gilrs::EventType;
-use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
-use winit::keyboard::PhysicalKey;
 
 use crate::menu::{ExpressionMenu, Overlay};
+use crate::view::Happened;
 
 /// Presses shown at once.
 const SHOWN: usize = 10;
@@ -50,34 +49,17 @@ impl Keys {
     }
 
     /// Keys, mouse buttons and the wheel; a window that loses the focus lets go of everything.
-    pub fn window(&mut self, event: &WindowEvent) {
+    pub fn window(&mut self, happened: &Happened) {
         let now = self.now();
-        match event {
-            WindowEvent::KeyboardInput {
-                event:
-                    KeyEvent {
-                        physical_key: PhysicalKey::Code(key),
-                        state,
-                        repeat: false,
-                        ..
-                    },
-                ..
-            } => {
+        match *happened {
+            Happened::Key(key, pressed) => {
                 let name = format!("{key:?}");
                 let short = name.strip_prefix("Key").or(name.strip_prefix("Digit"));
-                self.set(short.unwrap_or(&name), *state == ElementState::Pressed, now);
+                self.set(short.unwrap_or(&name), pressed, now);
             }
-            WindowEvent::MouseInput { state, button, .. } => {
-                self.set(&format!("Mouse {button:?}"), *state == ElementState::Pressed, now);
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let up = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => *y > 0.0,
-                    MouseScrollDelta::PixelDelta(p) => p.y > 0.0,
-                };
-                self.wheel(if up { "Wheel up" } else { "Wheel down" }, now);
-            }
-            WindowEvent::Focused(false) => self.let_go(now),
+            Happened::Button(button, pressed) => self.set(&format!("Mouse {button:?}"), pressed, now),
+            Happened::Wheel(notches) => self.wheel(if notches > 0.0 { "Wheel up" } else { "Wheel down" }, now),
+            Happened::Focused(false) => self.let_go(now),
             _ => {}
         }
     }

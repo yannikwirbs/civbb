@@ -84,7 +84,7 @@ impl Viewer {
         }
         cfg.kept = screen.kept.take();
         let vr = (self.runtime.world.contains_resource::<Vr>()).then(|| headset(&cfg));
-        let mut next = Viewer::linked(cfg, link);
+        let mut next = Viewer::linked(cfg, link, None);
         // The grid of an instance is the player alone, whose avatar [`Viewer::dress`] puts there.
         next.slots = next.copies;
         // Nodes take flying for cheating unless their host allows it, and nothing says whether.

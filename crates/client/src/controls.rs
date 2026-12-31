@@ -6,10 +6,11 @@ use std::ops::RangeBounds;
 use bevy_ecs::prelude::*;
 use civbb_script_host::Input;
 use gilrs::{Button, EventType};
-use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
 
 use crate::gamepad::DEAD_ZONE;
+use crate::view::Happened;
 
 /// The bits of a key's or button's state as the scripts read them.
 const HELD: u8 = 1;
@@ -139,35 +140,23 @@ impl Controls {
     }
 
     /// The window's keys, mouse buttons and wheel.
-    pub fn window(&mut self, event: &WindowEvent) {
-        match *event {
-            WindowEvent::KeyboardInput {
-                event:
-                    KeyEvent {
-                        physical_key: PhysicalKey::Code(key),
-                        state,
-                        repeat: false,
-                        ..
-                    },
-                ..
-            } => {
+    pub fn window(&mut self, happened: &Happened) {
+        match *happened {
+            Happened::Key(key, pressed) => {
                 if let Some(code) = code(key) {
-                    self.set(code, state == ElementState::Pressed);
+                    self.set(code, pressed);
                 }
             }
-            WindowEvent::MouseInput { state, button, .. } => {
+            Happened::Button(button, pressed) => {
                 let code = match button {
                     MouseButton::Left => 323,
                     MouseButton::Right => 324,
                     MouseButton::Middle => 325,
                     _ => return,
                 };
-                self.set(code, state == ElementState::Pressed);
+                self.set(code, pressed);
             }
-            WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
-                MouseScrollDelta::LineDelta(_, y) => y,
-                MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
-            }),
+            Happened::Wheel(notches) => self.wheel(notches),
             _ => {}
         }
     }

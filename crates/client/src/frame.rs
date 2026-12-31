@@ -121,6 +121,16 @@ pub(crate) fn recycle<T, U>(mut v: Vec<T>) -> Vec<U> {
     v.into_iter().map(|_| unreachable!("the vector is empty")).collect()
 }
 
+/// The clock of a driven run (ADR 0312), in the world before all else: every frame lasts `step` seconds, and `seed` is
+/// the world's scripts'.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Fixed {
+    /// Seconds a frame lasts.
+    pub step: f32,
+    /// What the world's scripts get for randomness.
+    pub seed: u64,
+}
+
 /// Whose contacts may affect whose avatar: `(receiving owner, sending owner) -> allowed`. Everyone by default; what the
 /// player set ([`Safety`]) refuses on top of it.
 #[derive(Resource)]
@@ -465,7 +475,8 @@ impl Runtime {
         self.world.insert_resource(WorldRules::of(&world.avatar));
         self.world.spawn_batch(Station::with_nodes(&world.avatar));
         if let Some(module) = &world.scripts {
-            (self.world).insert_resource(Scripts::new(island, &world.avatar, module));
+            let fixed = self.world.get_resource::<Fixed>().copied();
+            (self.world).insert_resource(Scripts::new(island, &world.avatar, module, fixed));
             self.schedule.add_systems(scripts_system.in_set(Step::Scripts));
             // Seats go with what they move (ADR 0307).
             self.schedule.add_systems(follow_system.in_set(Step::CommandApply));

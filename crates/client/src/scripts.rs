@@ -16,6 +16,7 @@ use civbb_script_host::{
 
 use crate::controls::Controls;
 use crate::extract::Camera;
+use crate::frame::Fixed;
 use crate::frame::Shows;
 use crate::island::{Change, Island};
 use crate::menu::ExpressionMenu;
@@ -44,6 +45,8 @@ use wire::Wire;
 const LOG_LINES: usize = 100;
 /// How long the module has to say what of the world can be pressed.
 const ASKING: Duration = Duration::from_secs(1);
+/// How long a driven run waits for an answer.
+const ANSWER: Duration = Duration::from_secs(30);
 /// Events that wait for the next frame at most, but for those that end what one of them began.
 const PRESSES: usize = 16;
 
@@ -98,6 +101,8 @@ pub struct Scripts {
     ready: bool,
     /// An answer is outstanding: of the loading, then of a frame.
     waiting: bool,
+    /// On a driven run's clock: an outstanding answer is waited for.
+    driven: bool,
     /// Seconds not given to the scripts yet.
     pending: f32,
     since_load: f32,
@@ -149,12 +154,15 @@ fn run(
     limits: Limits,
     objects: Vec<Object>,
     start: Option<Start>,
-    turns: Receiver<Turn>,
-    answers: Sender<Message>,
+    fixed: Option<Fixed>,
+    (turns, answers): (Receiver<Turn>, Sender<Message>),
 ) {
-    let seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |t| t.as_nanos() as u64);
+    let clock = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |t| t.as_nanos() as u64)
+    };
+    let seed = fixed.map_or_else(clock, |f| f.seed);
     // The host stays: its clock holds the module to its time.
     let loaded = Host::new(limits).and_then(|host| {
         let loaded = host.load(&wasm, cache.as_deref())?;
@@ -176,7 +184,8 @@ fn run(
     let asked = Instant::now();
     let count = actor.scene().len() as u32;
     let pressable = (0..count)
-        .take_while(|_| asked.elapsed() < ASKING)
+        // A driven run asks them all: a slow PC would get other answers.
+        .take_while(|_| fixed.is_some() || asked.elapsed() < ASKING)
         .filter(|&i| actor.wants(i) & (1 << Event::Interact as u32) != 0)
         .collect();
     if let Some(stop) = actor.stopped() {
@@ -217,7 +226,7 @@ fn run(
 
 impl Scripts {
     /// Starts to load `module` for `world`, whose island is `island`.
-    pub(crate) fn new(island: Entity, world: &Document, module: &Module) -> Self {
+    pub(crate) fn new(island: Entity, world: &Document, module: &Module, fixed: Option<Fixed>) -> Self {
         let objects = (world.hierarchy.nodes.iter())
             .map(|n| Object {
                 parent: n.parent,
@@ -246,13 +255,14 @@ impl Scripts {
         let (wasm, cache, limits) = (module.bytes.clone(), module.cache.clone(), module.limits);
         let spawned = std::thread::Builder::new()
             .name("civbb scripts".into())
-            .spawn(move || run(wasm, cache, limits, objects, start, taken, given));
+            .spawn(move || run(wasm, cache, limits, objects, start, fixed, (taken, given)));
         let mut scripts = Self {
             island,
             frames: Some(frames),
             answers: Mutex::new(answers),
             ready: false,
             waiting: true,
+            driven: fixed.is_some(),
             pending: 0.0,
             number: None,
             since_load: 0.0,
@@ -403,6 +413,9 @@ impl Scripts {
         net: Option<&mut Network>,
     ) {
         let message = match self.answers.get_mut() {
+            Ok(answers) if self.driven && self.waiting => {
+                answers.recv_timeout(ANSWER).map_err(|_| TryRecvError::Disconnected)
+            }
             Ok(answers) => answers.try_recv(),
             Err(_) => Err(TryRecvError::Disconnected),
         };

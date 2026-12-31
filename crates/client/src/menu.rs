@@ -106,6 +106,11 @@ impl ExpressionMenu {
         self.fonts = Some(std::thread::spawn(Text::new));
     }
 
+    /// Whether no scan is still running.
+    pub(crate) fn fonts_loaded(&self) -> bool {
+        self.fonts.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// Moves the menu of the orbit view one place to the right (`by` 1) or left (-1).
     pub fn shift(&mut self, by: i8) {
         self.side = (self.side + by).clamp(-1, 1);
