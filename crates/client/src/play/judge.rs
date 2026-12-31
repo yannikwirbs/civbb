@@ -89,8 +89,8 @@ pub fn judged(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result
     let log = read(out)?;
     let folder = (!show).then_some(out);
     let frames = judged.played.frames;
-    judged.verdict = judge(&scenario.expect, &log, frames, scenario.rate, folder)?;
-    let end = f64::from(frames) / f64::from(scenario.rate);
+    judged.verdict = judge(&scenario.expect, &log, frames, scenario.clock(), folder)?;
+    let end = scenario.clock().time(frames);
     let pictures = around(&judged.verdict.failed, end);
     if show || pictures.is_empty() {
         return Ok(judged);

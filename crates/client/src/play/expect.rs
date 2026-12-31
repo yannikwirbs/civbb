@@ -7,6 +7,7 @@ use image::RgbaImage;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::clock::Clock;
 use super::log::EVENTS;
 use super::measure::{brightness, share};
 use super::query::{Line, parse};
@@ -396,7 +397,7 @@ fn short(seconds: f64) -> f64 {
 
 /// A run's log, ready to be asked.
 struct Run<'a> {
-    rate: u32,
+    clock: Clock,
     frames: u32,
     lines: Vec<Line<'a>>,
     folder: Option<&'a Path>,
@@ -411,7 +412,7 @@ struct Frames {
 
 impl Run<'_> {
     fn seconds(&self, frame: u32) -> f64 {
-        f64::from(frame) / f64::from(self.rate)
+        self.clock.time(frame)
     }
 
     /// Start, middle and end of a span, for what never came.
@@ -425,7 +426,7 @@ impl Run<'_> {
     /// The frame of a moment, as [`Pictures`](super::pictures) finds it for a time.
     fn frame(&self, moment: &Moment) -> Result<u32, String> {
         match moment {
-            Moment::Time(t) => Ok((t * f64::from(self.rate) - 1e-3).ceil().max(0.0) as u32),
+            Moment::Time(t) => Ok(self.clock.frame(*t)),
             Moment::Mark(name) => {
                 let mark = |l: &&Line<'_>| {
                     l.who == "client"
@@ -856,12 +857,18 @@ fn there(seen: &[(u32, &Value)]) -> String {
     words.join(", ")
 }
 
-/// Judges a run of `frames` frames at `rate` a second by its `log` and the pictures in `folder`; a run without one, in
+/// Judges a run of `frames` frames on `clock` by its `log` and the pictures in `folder`; a run without one, in
 /// a window, has its picture expectations counted as unchecked.
-pub fn judge(expect: &[Expect], log: &str, frames: u32, rate: u32, folder: Option<&Path>) -> Result<Verdict, String> {
+pub fn judge(
+    expect: &[Expect],
+    log: &str,
+    frames: u32,
+    clock: impl Into<Clock>,
+    folder: Option<&Path>,
+) -> Result<Verdict, String> {
     let (_, lines) = parse(log)?;
     let run = Run {
-        rate,
+        clock: clock.into(),
         frames,
         lines,
         folder,

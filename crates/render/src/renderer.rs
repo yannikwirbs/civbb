@@ -7,7 +7,7 @@ use ash::vk;
 use crate::graph::{Graph, ImageId, Transients, Use};
 use crate::memory::Image;
 use crate::swapchain::{Swapchain, choose_format};
-use crate::{Context, Result, Window};
+use crate::{Context, Error, Result, Window};
 
 /// The format headless frames are drawn in: the one swapchains usually get (`choose_format`).
 pub const HEADLESS_FORMAT: vk::Format = vk::Format::B8G8R8A8_SRGB;
@@ -86,6 +86,18 @@ impl Renderer {
     /// left in `TransferSrc` and never shown. Timestamps and CPU timing work as for a window.
     pub fn headless(validation: bool, width: u32, height: u32) -> Result<Self> {
         let mut r = Self::with_context(Context::headless(validation)?, width, height)?;
+        r.make_offscreen()?;
+        Ok(r)
+    }
+
+    /// The images of a headless renderer, anew if there are some.
+    fn make_offscreen(&mut self) -> Result<()> {
+        self.wait()?;
+        let vk::Extent2D { width, height } = self.extent;
+        for image in self.offscreen.drain(..) {
+            // SAFETY: after the wait no frame uses it.
+            unsafe { self.ctx.destroy_image(image) };
+        }
         for i in 0..FRAMES_IN_FLIGHT {
             let info = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
@@ -99,12 +111,13 @@ impl Renderer {
                 .array_layers(1)
                 .samples(vk::SampleCountFlags::TYPE_1)
                 .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC);
-            let image = r
+            let image = self
                 .ctx
                 .create_image(&format!("offscreen {i}"), &info, vk::ImageAspectFlags::COLOR)?;
-            r.offscreen.push(image);
+            self.offscreen.push(image);
         }
-        Ok(r)
+        self.stale = false;
+        Ok(())
     }
 
     /// A renderer on `ctx` whose frames draw into images owned elsewhere (an OpenXR swapchain's), handed to each
@@ -221,17 +234,18 @@ impl Renderer {
         unsafe { Ok(self.ctx.device().wait_for_fences(&fences, true, u64::MAX)?) }
     }
 
-    /// The window's new size in pixels; the swapchain follows on the next frame. External renderers keep theirs, and
-    /// so do headless ones, but as a window does they skip frames while the size has no area.
+    /// The window's or a headless renderer's new size in pixels; the images follow on the next frame, and the last one can't
+    /// be read before it. Frames are skipped while the size has no area. External renderers keep theirs.
     pub fn resize(&mut self, width: u32, height: u32) {
         if self.external.is_some() {
             return;
         }
         self.minimised = width == 0 || height == 0;
-        if !self.offscreen.is_empty() {
+        let extent = vk::Extent2D { width, height };
+        if !self.offscreen.is_empty() && (self.minimised || extent == self.extent) {
             return;
         }
-        self.extent = vk::Extent2D { width, height };
+        self.extent = extent;
         self.stale = true;
     }
 
@@ -300,6 +314,9 @@ impl Renderer {
             if !self.recreate()? {
                 return Ok(FrameStatus::Skipped);
             }
+        }
+        if headless && self.stale {
+            self.make_offscreen()?;
         }
         let frame = &self.frames[self.current];
         let device = self.ctx.device();
@@ -420,6 +437,9 @@ impl Renderer {
     /// sRGB-encoded), rows tightly packed from the top. Call after at least one [`Renderer::frame`].
     pub fn read_last(&self) -> Result<Vec<u8>> {
         assert!(!self.offscreen.is_empty(), "read_last needs a headless renderer");
+        if self.stale {
+            return Err(Error::Target("no frame since the size changed".into()));
+        }
         let last = &self.offscreen[(self.current + FRAMES_IN_FLIGHT - 1) % FRAMES_IN_FLIGHT];
         // The image is in `TransferSrc` after every headless frame.
         self.ctx

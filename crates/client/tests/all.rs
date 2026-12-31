@@ -5,6 +5,7 @@ mod bench;
 mod controller;
 mod crowd;
 mod cull;
+mod desk;
 mod drive;
 mod expect;
 mod face;

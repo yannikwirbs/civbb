@@ -1,6 +1,8 @@
 //! Scripted scenarios (ADR 0312): what a scenario is, the log of what happened, and questions to that log.
 
 mod cameras;
+pub mod clock;
+mod desk;
 pub mod expect;
 pub mod judge;
 pub mod log;
@@ -84,7 +86,7 @@ pub fn command(args: &[String]) -> ExitCode {
             if failed.is_empty() {
                 println!(
                     "{name}: {:.1} s, {} expectations, {} pictures, {}",
-                    f64::from(judged.played.frames) / f64::from(scenario.rate),
+                    scenario.clock().time(judged.played.frames),
                     scenario.expect.len(),
                     judged.played.pictures,
                     out.join(run::LOG).display()

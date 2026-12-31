@@ -3,11 +3,13 @@
 
 use bevy_ecs::prelude::*;
 use civbb_render::Surface;
+use serde::{Deserialize, Serialize};
 
 use crate::view::Orbit;
 
 /// A camera looking into the mirror.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Faced {
     /// From 3 m up behind the avatars, over their heads: it sees everyone twice.
     Over,

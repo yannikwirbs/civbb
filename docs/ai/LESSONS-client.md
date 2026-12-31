@@ -92,3 +92,6 @@ Read before working in `civbb-client` or `civbb-xr`.
 - A menu button clicked in a scenario needs `hold`, a `wait` and `release`: `press` lasts one frame, and an emote layer that first goes to a "Prepare" state then finds the parameter back at 0 and waits there. Cokoro's seated emotes need about 0.6 s (#387).
 - ALVR tells hand joints with controllers in the hands too, and a right controller at rest (all zero) with tracked hands: neither joints nor `fingers` alone says what the player holds (#174).
 - OpenXR on the owner's PC needs `openxr_loader.dll` beside the client; `target/release` has a copy from the zip, which a clean takes away (#174).
+- A driven run whose menu has to be the one of a window needs `Config::sounds`: without it there is no Voice page and the sectors shift (#390).
+- To try the real window without the owner's keyboard: `PostMessageW` with `WM_KEYDOWN`, `WM_KEYUP` (scan code in bits 16 to 23) and `WM_CLOSE` to the viewer's own window reaches winit without the focus; raw mouse
+  movement does not work that way. `subprocess.Popen` needs the exe's absolute path (#390).

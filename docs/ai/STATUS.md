@@ -8,10 +8,9 @@ recheck (#174) only.
 
 ## Next
 
-**#390 first (the owner, 2026-12-31):** record a desk session and play it again, so that nobody has to film the window. Begin with the ADR: which clock a replay runs on, chosen by measured drift.
-Found already: all desk input goes through `Viewer::happens(Happened)`, called from the window at `view.rs:841` and for raw mouse movement at `view.rs:872`; a driven run feeds the same door with
-`Stage::happens` (`view/drive.rs:77`). `Recorder` and the replay of a headset session are in `recording.rs`, a scenario's `headset` key in `play/scenario.rs`, and `main.rs:501` refuses `--record` without `--xr`.
-Near 1,000 lines, so new code goes into files of its own: `play/expect.rs` (922), `main.rs` (899), `view.rs` (875).
+**#390 is built** (ADR 0322): `view --record <dir>` records a desk session, a scenario's `desk = "<file>"` plays it again. It stays open for the owner's real session (Blockers). When there is one in `scratch/desk/`:
+write a scenario with `desk`, play it, `play query <run folder> mark` gives the times, then `pictures` around them and one contact sheet, no video; close #390 with what that showed, and look again
+at whether a local vision model is worth trying (ADR 0321).
 
 **#174 next: fix body, elbows and tracked hands on the owner's recording.** The owner did all quests; `scratch/174/first-quests.jsonl` holds them, `scratch/174/replay.toml` shows
 them from front and side in 4 s, and the last comment of #174 says what is sure (why the right hand doesn't grab, why nothing can be pressed) and what is a guess (the body
@@ -105,6 +104,7 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 **What the owner checks by hand is in `docs/owner-checks.md`,** with commands and a box each. New checks go there, not here; what is ticked goes out, and
 notes under a box become issues. Begun on 2026-12-30; part 1 waits for #381.
 
+- **#390:** one real desk session of a few minutes with F9 at something wrong; the command is at the top of part 1 of `docs/owner-checks.md`.
 - #202 (first meeting), #174 with #196, #197, #199 (headset) and #195 (PS5 pad) wait for those checks.
 - #97 is blocked until the owner has a project with Modular Avatar or VRCFury (ask from 2026-12-29); ADR 0155 rules out our own SDK project. #207 waits for worn avatars.
 
@@ -112,6 +112,6 @@ notes under a box become issues. Begun on 2026-12-30; part 1 waits for #381.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-31 (106): the owner asked for the checks again; done with scenarios on the real avatars, windows without mouse or keyboard, and Windows' level meter. Passed and taken out of `docs/owner-checks.md`: standing emotes but Clap (#151, #367), avatar sounds (#226), minimise (#247), loading (#205: 3.9 s cold, 1 to 2 s warm for seven avatars), VRM avatars (#251, #253). Four viewers joined a local node, one stayed in while minimised. Filed: #387 (avatars with an Action layer of their own stand in a seat). The friends' zip of d41d544 is in `target/pack/`. Not done: what needs the headset, the pad, a microphone, a friend, Unity or clicks in several windows.
 - 2026-12-31 (107): with the owner, headset checks (#174): controllers and grabbing fine; body, elbows and tracked hands not. Built for finding out why: recorded headset sessions that scenarios play again, a board of quests in the headset (ADR 0319), and a window on the desktop beside the headset (ADR 0320). The owner did all 31 quests and is recorded; the causes for the hands are found, nothing is fixed yet. The OpenXR loader was missing beside `target/release`: copied from the zip. Filed: #389.
 - 2026-12-31 (108): no issue; what filled the owner's usage limit, measured: not pictures (1.6 % since 12-28), but the sprints' planners (63 % of the last two sprints' cost), which read too much and lost their cache while they waited for their workers. ADR 0321: agents `sprint-reviewer` and `picture-reader`, smaller planners; `session-stats.py` had cache reads at twice their price. #390 filed (record a desk session).
+- 2026-12-31 (109): #390 but for the owner's own session: desk sessions are recorded and played again with the recorded frame lengths (ADR 0322; drift 0 against up to 37 m on a fixed clock), F9 sets marks, offscreen targets can change their size. Tried on a real window with posted keys: 12 s played again in 1.2 s, under 1 mm off.

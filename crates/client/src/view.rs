@@ -5,6 +5,7 @@
 mod drive;
 mod input;
 mod orbit;
+mod record;
 mod shot;
 pub mod start;
 
@@ -44,6 +45,7 @@ use crate::net::{Connect, INTERVAL, Link, Network};
 use crate::package::{Handle, Package};
 use crate::player::{Input, Player, View};
 use crate::quests::Quests;
+use crate::recording::desk::Recorder;
 use crate::render_thread::{Drawn, Own, Pace, Present, RenderThread};
 use crate::safety::People;
 use crate::scripts::Scripts;
@@ -145,9 +147,14 @@ pub struct Summary {
     pub latency_ms: Option<(f32, f32)>,
 }
 
-/// Opens the window and runs until it closes or the frame limit is reached.
-pub fn run(cfg: Config) -> Result<Summary, String> {
-    show(Viewer::new(cfg))
+/// Opens the window and runs until it closes or the frame limit is reached. With `recorder` everything is loaded before the
+/// first frame, and all that is done at the desk is written there (ADR 0322).
+pub fn run(cfg: Config, recorder: Option<Recorder>) -> Result<Summary, String> {
+    let mut viewer = Viewer::new(cfg);
+    if let Some(recorder) = recorder {
+        viewer.record(recorder);
+    }
+    show(viewer)
 }
 
 /// Opens the window for `viewer` and runs until it closes.
@@ -292,6 +299,8 @@ pub(crate) struct Viewer {
     pub(crate) pace: Option<Pace>,
     /// Frames the render thread skipped since the last it drew.
     skipped: u32,
+    /// Where a desk session is written.
+    recorder: Option<Recorder>,
 }
 
 impl Viewer {
@@ -325,15 +334,21 @@ impl Viewer {
             runtime.add_trackers(Some(scripted));
         }
         let (control, mixer) = mixer();
-        let output = (cfg.sounds.is_some() || link.is_some()).then(|| {
+        let output = ((cfg.sounds.is_some() && fixed.is_none()) || link.is_some()).then(|| {
             Output::start(mixer, |line| eprintln!("civbb-client: audio: {line}"))
                 .inspect_err(|e| eprintln!("civbb-client: audio thread not started: {e}"))
         });
         let output = output.and_then(Result::ok);
-        let plays = output.is_some();
+        // A driven run has the settings, so that the menu is the same, but nothing sounds.
+        let mute = fixed.is_some() && cfg.sounds.is_some();
+        let plays = output.is_some() || mute;
         if plays {
             runtime.world.insert_resource(Hearing::new(control.clone()));
-            runtime.world.insert_resource(Devices::new(output));
+            let devices = match mute {
+                true => Devices::listed(None, Default::default),
+                false => Devices::new(output),
+            };
+            runtime.world.insert_resource(devices);
         }
         if let Some(volume) = cfg.sounds.filter(|_| plays) {
             match AvatarSounds::start(control.clone(), volume) {
@@ -402,6 +417,7 @@ impl Viewer {
             error: None,
             pace: None,
             skipped: 0,
+            recorder: None,
         }
     }
 
@@ -615,6 +631,7 @@ impl Viewer {
         };
         let fixed = self.runtime.world.get_resource::<Fixed>();
         let dt = fixed.map_or_else(since, |f| f.step);
+        self.note_frame(dt);
         self.last = Some(start);
         self.runtime.world.insert_resource(Camera {
             eye: self.camera.eye(),
@@ -832,6 +849,12 @@ impl ApplicationHandler for Viewer {
         self.start_on(renderer, 1, Box::new(Own));
         window.request_redraw();
         self.window = Some(window);
+        // A replay begins when all is there.
+        if self.recorder.is_some()
+            && let Err(e) = drive::load(self)
+        {
+            self.fail(event_loop, e);
+        }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
@@ -843,11 +866,6 @@ impl ApplicationHandler for Viewer {
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => {
-                if let Some(r) = &mut self.render {
-                    r.resize(size.width, size.height);
-                }
-            }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.frame() {
                     return self.fail(event_loop, e);

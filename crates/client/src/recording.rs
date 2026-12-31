@@ -1,6 +1,9 @@
 //! What a headset session tells, frame by frame, in a file (ADR 0319): `view --xr --record` writes it, a scenario's
-//! `headset` plays it again. One line of JSON per frame: the seconds since the first, the poses in the play space as
+//! `headset` plays it again; [`desk`] does the same for a session at the desk. One line of JSON per frame: the seconds since the first, the poses in the play space as
 //! `[x, y, z, qx, qy, qz, qw]` and the controls; a line with `done` names a quest ticked off. Gaze and face are left out.
+
+pub mod desk;
+pub(crate) mod label;
 
 use std::fs::File;
 use std::io::{BufWriter, Write as _};
@@ -99,17 +102,15 @@ impl Line {
     }
 }
 
-/// Writes a recording.
-pub struct Recorder {
+/// Lines of JSON on their way into a file.
+struct Lines {
     file: BufWriter<File>,
     path: PathBuf,
-    start: Option<Instant>,
-    lines: u32,
 }
 
-impl Recorder {
+impl Lines {
     /// A new file in `folder`, named by the time, so that none is written over.
-    pub fn new(folder: &Path) -> Result<Self, String> {
+    fn new(folder: &Path) -> Result<Self, String> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let path = folder.join(format!("{}.jsonl", now.as_secs()));
         let file = std::fs::create_dir_all(folder).and_then(|()| File::create_new(&path));
@@ -117,33 +118,7 @@ impl Recorder {
         Ok(Self {
             file: BufWriter::new(file),
             path,
-            start: None,
-            lines: 0,
         })
-    }
-
-    /// Where it is written.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Writes a frame's `poses`, `sampled` then.
-    pub fn frame(&mut self, sampled: Instant, poses: &Poses) -> Result<(), String> {
-        let start = *self.start.get_or_insert(sampled);
-        self.line(&Line::new(sampled.duration_since(start).as_secs_f64(), poses))?;
-        // Kept up to a second ago however the session ends.
-        self.lines += 1;
-        if self.lines.is_multiple_of(60) {
-            self.file.flush().map_err(|e| self.failed(e))?;
-        }
-        Ok(())
-    }
-
-    /// Notes that the quest `name` was ticked off.
-    pub fn done(&mut self, name: &str) -> Result<(), String> {
-        let t = self.start.map_or(0.0, |s| s.elapsed().as_secs_f64());
-        self.line(&Done { t, done: name })?;
-        self.file.flush().map_err(|e| self.failed(e))
     }
 
     fn line(&mut self, line: &impl Serialize) -> Result<(), String> {
@@ -153,8 +128,55 @@ impl Recorder {
             .map_err(|e: std::io::Error| self.failed(e))
     }
 
+    fn flush(&mut self) -> Result<(), String> {
+        self.file.flush().map_err(|e| self.failed(e))
+    }
+
     fn failed(&self, e: std::io::Error) -> String {
         format!("{}: {e}", self.path.display())
+    }
+}
+
+/// Writes a recording.
+pub struct Recorder {
+    to: Lines,
+    start: Option<Instant>,
+    lines: u32,
+}
+
+impl Recorder {
+    /// A new file in `folder`.
+    pub fn new(folder: &Path) -> Result<Self, String> {
+        Ok(Self {
+            to: Lines::new(folder)?,
+            start: None,
+            lines: 0,
+        })
+    }
+
+    /// Where it is written.
+    pub fn path(&self) -> &Path {
+        &self.to.path
+    }
+
+    /// Writes a frame's `poses`, `sampled` then.
+    pub fn frame(&mut self, sampled: Instant, poses: &Poses) -> Result<(), String> {
+        let start = *self.start.get_or_insert(sampled);
+        self.to
+            .line(&Line::new(sampled.duration_since(start).as_secs_f64(), poses))?;
+        // Kept up to a second ago however the session ends.
+        self.lines += 1;
+        if self.lines.is_multiple_of(60) {
+            self.to.flush()?;
+        }
+        Ok(())
+    }
+
+    /// Notes that the quest `name` was ticked off.
+    pub fn done(&mut self, name: &str) -> Result<(), String> {
+        let t = self.start.map_or(0.0, |s| s.elapsed().as_secs_f64());
+        self.to.line(&Done { t, done: name })?;
+        self.to.flush()
     }
 }
 

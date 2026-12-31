@@ -2,21 +2,28 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::Deserialize;
 use winit::keyboard::KeyCode;
 
 use super::cameras::{CAMERAS, Camera, RawCamera};
-
-use crate::player::View;
-
+use super::clock::Clock;
 use super::expect::{Expect, RawExpect};
+use crate::player::View;
+use crate::recording::desk::Recording;
 
 /// What the pictures taken at the scenario's times are called.
 pub(super) const TIMED: &str = "at";
 
 /// The avatars that need no file.
 pub const GENERATED: [&str; 3] = ["lean", "bloated", "eyes"];
+/// Simulated seconds, unless the scenario says otherwise.
+const LIMIT: f32 = 60.0;
+/// What a recorded desk session decides.
+const RECORDED: [&str; 9] = [
+    "avatars", "key", "copies", "world", "headset", "size", "rate", "view", "steps",
+];
 /// The most avatars in the grid.
 const AVATARS: usize = 100;
 /// The most steps.
@@ -35,6 +42,8 @@ pub struct Scenario {
     pub world: Option<String>,
     /// A recorded headset session that moves the player (ADR 0319).
     pub headset: Option<PathBuf>,
+    /// A recorded desk session, which is all that is done (ADR 0322); avatars, world and size are then its own.
+    pub desk: Option<Arc<Recording>>,
     /// The picture's pixels.
     pub size: [u32; 2],
     /// Frames a second.
@@ -60,20 +69,21 @@ pub struct Scenario {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
+    #[serde(default)]
     avatars: Vec<String>,
     key: Option<PathBuf>,
     #[serde(default = "one")]
     copies: u32,
     world: Option<String>,
     headset: Option<PathBuf>,
+    desk: Option<PathBuf>,
     #[serde(default = "size")]
     size: [u32; 2],
     #[serde(default = "rate")]
     rate: u32,
     #[serde(default)]
     seed: u64,
-    #[serde(default = "limit")]
-    limit: f32,
+    limit: Option<f32>,
     #[serde(default = "real_limit")]
     real_limit: f32,
     #[serde(default)]
@@ -96,9 +106,6 @@ fn size() -> [u32; 2] {
 }
 fn rate() -> u32 {
     60
-}
-fn limit() -> f32 {
-    60.0
 }
 fn real_limit() -> f32 {
     300.0
@@ -354,7 +361,7 @@ pub(super) fn positive(value: f32, name: &str) -> Result<(), String> {
 }
 
 /// Every key the viewer knows.
-fn key_code(name: &str) -> Result<KeyCode, String> {
+pub(crate) fn key_code(name: &str) -> Result<KeyCode, String> {
     use KeyCode::*;
     #[rustfmt::skip]
     const KEYS: &[KeyCode] = &[
@@ -511,7 +518,25 @@ impl RawWalk {
 impl Scenario {
     /// The scenario in `text`, or what is wrong with it.
     pub fn read(text: &str) -> Result<Scenario, String> {
-        let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
+        let mut file: File = toml::from_str(text).map_err(|e| e.to_string())?;
+        let desk = file.desk.take().map(|path| {
+            let given: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+            if let Some(key) = RECORDED.iter().find(|k| given.contains_key(**k)) {
+                return Err(format!("`{key}` beside `desk`, whose recording says it"));
+            }
+            Recording::open(&path).map(Arc::new)
+        });
+        let desk = desk.transpose()?;
+        if let Some(desk) = &desk {
+            let start = &desk.start;
+            file.avatars = start.avatars.iter().map(|a| a.path.clone()).collect();
+            (file.key, file.copies) = (start.key.clone(), start.copies);
+            file.world = start.world.as_ref().map(|w| w.path.clone());
+            // Of a window, which may be larger than a scenario's pictures.
+            file.size = desk.size.map(|s| s.clamp(16, 4096));
+        }
+        // A recording ends by itself.
+        let limit = file.limit.unwrap_or(if desk.is_some() { f32::MAX } else { LIMIT });
         if file.avatars.is_empty() {
             return Err("`avatars` is empty".into());
         }
@@ -541,7 +566,7 @@ impl Scenario {
         if !(1..=1000).contains(&file.rate) {
             return Err("`rate` is 1 to 1000".into());
         }
-        positive(file.limit, "limit")?;
+        positive(limit, "limit")?;
         positive(file.real_limit, "real_limit")?;
         finite(&file.pictures, "pictures")?;
         if file.pictures.iter().any(|&t| t < 0.0) {
@@ -568,7 +593,8 @@ impl Scenario {
         });
         let steps: Vec<Step> = steps.collect::<Result<_, _>>()?;
         check_names(&file.pictures, &steps, &cameras)?;
-        let mut marks = Vec::new();
+        let recorded = desk.as_ref().map_or(Vec::new(), |d| d.marks());
+        let mut marks: Vec<&str> = recorded.iter().map(String::as_str).collect();
         for (k, step) in steps.iter().enumerate() {
             if let Step::Mark(name) = step {
                 if marks.contains(&name.as_str()) {
@@ -594,14 +620,25 @@ impl Scenario {
             copies: file.copies,
             world: file.world,
             headset: file.headset,
-            size: file.size,
+            size: desk.as_ref().map_or(file.size, |d| d.size),
+            desk,
             rate: file.rate,
             seed: file.seed,
-            limit: file.limit,
+            limit,
             real_limit: file.real_limit,
             view: file.view.into(),
             pictures: file.pictures,
         })
+    }
+}
+
+impl Scenario {
+    /// When its frames are.
+    pub(super) fn clock(&self) -> Clock {
+        match &self.desk {
+            Some(desk) => Clock::Times(Arc::clone(&desk.times)),
+            None => Clock::Rate(self.rate),
+        }
     }
 }
 

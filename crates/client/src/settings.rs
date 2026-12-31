@@ -282,7 +282,8 @@ pub struct Kept {
     now: Settings,
     seen: Seen,
     worn: Option<Worn>,
-    writer: Writer,
+    /// `None`: changes are gone with the run.
+    writer: Option<Writer>,
 }
 
 impl Kept {
@@ -293,7 +294,17 @@ impl Kept {
             now: settings.checked(),
             seen: Seen::default(),
             worn: None,
-            writer,
+            writer: Some(writer),
+        }
+    }
+
+    /// `settings` as if a folder kept them, for a run that leaves nothing behind.
+    pub(crate) fn given(settings: Settings) -> Kept {
+        Kept {
+            now: settings.checked(),
+            seen: Seen::default(),
+            worn: None,
+            writer: None,
         }
     }
 
@@ -326,7 +337,9 @@ impl Kept {
 
     fn set(&mut self, change: impl Fn(&mut Settings)) {
         change(&mut self.now);
-        self.writer.change(change);
+        if let Some(writer) = &mut self.writer {
+            writer.change(change);
+        }
     }
 
     /// Gives what appeared since the last frame its values, but for those `view::Config` has ([`Flags::over`]).

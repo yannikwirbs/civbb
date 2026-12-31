@@ -6,9 +6,11 @@ use std::io::{self, Write};
 
 use serde_json::Value;
 
+use super::clock::Clock;
+
 /// The events an expectation can ask for, beside those of the steps; who writes a new one adds it here.
-pub(super) const EVENTS: [&str; 11] = [
-    "blink", "line", "trouble", "picture", "error", "key", "cursor", "motion", "wheel", "button", "focus",
+pub(super) const EVENTS: [&str; 12] = [
+    "blink", "line", "trouble", "picture", "error", "key", "cursor", "motion", "wheel", "button", "focus", "size",
 ];
 
 /// What the first line says was played.
@@ -16,7 +18,7 @@ pub(super) const EVENTS: [&str; 11] = [
 pub struct Header {
     /// The scenario's name.
     pub scenario: String,
-    /// Frames a second.
+    /// Frames a second; 0 where a recording says how long each lasts.
     pub rate: u32,
     /// The run's seed.
     pub seed: u64,
@@ -161,8 +163,13 @@ impl<W: Write> Log<W> {
 
     /// What follows happened in `frame` of `rate` a second.
     pub fn at(&mut self, frame: u32, rate: u32) {
+        self.at_time(frame, Clock::Rate(rate).time(frame));
+    }
+
+    /// What follows happened in `frame`, `seconds` after the start.
+    pub fn at_time(&mut self, frame: u32, seconds: f64) {
         self.frame = frame;
-        self.time = (f64::from(frame) / f64::from(rate.max(1)) * 1e4).round() / 1e4;
+        self.time = (seconds * 1e4).round() / 1e4;
     }
 
     /// Writes `who`'s value of `key` if it is further than `tolerance` from the one written last, or there is none.

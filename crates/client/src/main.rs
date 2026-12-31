@@ -14,7 +14,7 @@ use civbb_client::mirror::{Faced, test_mirror};
 use civbb_client::net::{Connect, fetch, ticket};
 use civbb_client::package::{self, Handle, Package, load_avatar, read as load_package};
 use civbb_client::quests::Quests;
-use civbb_client::recording::Recorder;
+use civbb_client::recording::{Recorder, desk};
 use civbb_client::settings::{Flags, Kept};
 use civbb_client::start::screen::Screen;
 use civbb_client::toys::Folder;
@@ -41,7 +41,7 @@ const USAGE: &str = "usage:
                     [--tone] [--avatar-sounds 0..1] [--show-keys]
                     [--turn smooth|snap]
                     [--msaa N] [--vignette 0..1] [--offscreen WxH] [--xr [--steer head|hand] [--seated] [--one-handed left|right]
-                    [--record <dir>] [--quests <quests.toml>]]
+                    [--quests <quests.toml>]] [--record <dir>]
                     [(--connect <host:port> --cert <node.der> [--instance <id>] | --ticket <file>)
                      [--cache <dir> [--hub <https://...> --account <key-file> [--cache-limit <GiB>]]] [--voice push|open]]
                     [--items <dir>] [--data <dir>]
@@ -102,7 +102,10 @@ that strength (default 1 in the headset, 0 on the desktop); --seated lifts you t
 puts moving, turning (sideways), running (a full push) and the menu (the stick's click) on that hand's stick
 (ADR 0131). The menu's Locomotion page sets all three. --record writes what the headset and controllers tell each frame into a
 new file in that folder, about 0.5 MB a second, which a scenario's `headset` plays again; --quests hangs a list of things to do beside
-the player, ticked off by doing them, by their time or by a click of the right stick (ADR 0319). --connect joins instance --instance (default 1) of the node
+the player, ticked off by doing them, by their time or by a click of the right stick (ADR 0319). Without --xr --record writes what
+keyboard, mouse and window do, which a scenario's `desk` plays again: F9 marks a moment to look at later. It needs the window alone,
+without a node, --items, --trackers and --walk, and takes no gamepad; nothing typed on the start screen, no voice and nothing that a
+world's scripts decide is in it (ADR 0322). --connect joins instance --instance (default 1) of the node
 at that address, trusting only the certificate `civbb-node serve --cert` wrote, and sends the player's pose at 30
 Hz; the title shows the connection. A lost one is tried again until it is there or the node refuses, while the player
 keeps running (ADRs 0140, 0190). --ticket joins an instance of a hub instead, with what the hub answers to
@@ -498,10 +501,18 @@ fn run_view(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if (record.is_some() || quests.is_some()) && !xr {
-        eprintln!("civbb-client: --record and --quests need --xr\n{USAGE}");
+    if quests.is_some() && !xr {
+        eprintln!("civbb-client: --quests needs --xr\n{USAGE}");
         return ExitCode::from(2);
     }
+    let scripted = trackers.is_some() || walk.is_some() || offscreen.is_some();
+    if record.is_some() && !xr && (scripted || items.is_some() || connect.is_some() || hub.is_some()) {
+        eprintln!(
+            "civbb-client: --record at the desk can't be played again with a node, --items, --trackers, --walk or --offscreen\n{USAGE}"
+        );
+        return ExitCode::from(2);
+    }
+    let at_desk = record.take_if(|_| !xr);
     let quests = quests.map(|path| {
         let text = std::fs::read_to_string(&path).map_err(|e| e.to_string());
         (text.and_then(|t| Quests::read(&t))).map_err(|e| format!("{}: {e}", path.display()))
@@ -534,6 +545,11 @@ fn run_view(args: &[String]) -> ExitCode {
         }
         (None, _) => world.then(|| scripts::test_world(scripts)),
     };
+    let named = match packages.is_empty() {
+        true => vec![corpus.clone().unwrap_or_else(|| "bloated".into())],
+        false => packages.clone(),
+    };
+    let signed = key.clone().map(PathBuf::from);
     let loads = match (packages.is_empty(), key, corpus) {
         (false, Some(key), None) => (packages.into_iter())
             .map(|p| {
@@ -584,6 +600,34 @@ fn run_view(args: &[String]) -> ExitCode {
     };
     let mut kept = data.map(Kept::open);
     let set = flags.over(kept.as_mut(), xr);
+    let at_desk = at_desk.map(|folder| {
+        let shown = match &world_file {
+            Some(file) => Some(desk::Pinned::file(&file.to_string_lossy())?),
+            None => world.then(|| desk::Pinned::generated("test")),
+        };
+        let start = desk::Start {
+            avatars: desk::avatars(&named)?,
+            key: signed,
+            copies,
+            lod,
+            world: shown,
+            mirror,
+            turning: set.turning.unwrap_or_default().into(),
+            vignette: set.vignette.unwrap_or(0.0),
+            settings: kept.as_ref().map(|k| k.settings().clone()),
+        };
+        desk::Recorder::new(&folder, start)
+    });
+    let at_desk = match at_desk.transpose() {
+        Ok(recorder) => recorder,
+        Err(e) => {
+            eprintln!("civbb-client: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(recorder) = &at_desk {
+        println!("recording to {}, F9 sets a mark", recorder.path().display());
+    }
     let cfg = view::Config {
         packages: loads,
         copies,
@@ -613,7 +657,7 @@ fn run_view(args: &[String]) -> ExitCode {
     let ran = match offscreen {
         _ if xr => civbb_client::xr::run(cfg, recorder, quests).map(|(s, pacing)| (s, Some(pacing))),
         Some((w, h)) => view::run_headless(cfg, w, h).map_or_else(|e| Err(e.to_string()), |(s, _)| Ok((s, None))),
-        None => view::run(cfg).map(|s| (s, None)),
+        None => view::run(cfg, at_desk).map(|s| (s, None)),
     };
     match ran {
         Ok((s, pacing)) => {

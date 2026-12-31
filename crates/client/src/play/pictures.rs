@@ -16,7 +16,6 @@ pub(super) struct Pictures {
     /// The frames a picture is due at, the next one last.
     due: Vec<u32>,
     cameras: Vec<Camera>,
-    size: [u32; 2],
     saved: u32,
     /// Said that a window has none.
     said: bool,
@@ -25,9 +24,9 @@ pub(super) struct Pictures {
 impl Pictures {
     /// The pictures of `scenario` into `folder`.
     pub fn new(folder: &Path, scenario: &Scenario) -> Self {
-        let rate = scenario.rate;
+        let clock = scenario.clock();
         // Frame 0 draws nothing.
-        let frame = |&t: &f32| ((f64::from(t) * f64::from(rate) - 1e-3).ceil() as u32).max(1);
+        let frame = |&t: &f32| clock.frame(f64::from(t)).max(1);
         let mut due: Vec<u32> = scenario.pictures.iter().map(frame).collect();
         due.sort_unstable_by(|a, b| b.cmp(a));
         due.dedup();
@@ -35,7 +34,6 @@ impl Pictures {
             folder: folder.into(),
             due,
             cameras: scenario.cameras.clone(),
-            size: scenario.size,
             saved: 0,
             said: false,
         }
@@ -87,7 +85,7 @@ impl Pictures {
         if stage.frame() == 0 {
             return Ok(Vec::new());
         }
-        let [width, height] = self.size;
+        let [width, height] = stage.size();
         let aspect = width as f32 / height as f32;
         let shot = |c: &Camera| {
             let camera = c.camera(stage.runtime(), aspect);

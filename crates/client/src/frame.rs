@@ -37,6 +37,7 @@ use crate::player::{Input, Player, WorldRules, player_system};
 use crate::press::{Press, press_marks_system, press_system};
 use crate::quests::{Quests, quests_system};
 use crate::reaching::Reaching;
+use crate::recording::label::{Marks, label_system};
 use crate::safety::{self, Safety, safety_system, space_system};
 use crate::scripts::{Scripts, scripts_system};
 use crate::settings::{Kept, give_system, notice_system};
@@ -283,6 +284,13 @@ impl Runtime {
         self.world.init_resource::<Keys>();
         let keys = keys_system.before(extract_system);
         self.schedule.add_systems(keys.in_set(Step::Extract));
+    }
+
+    /// Says when a moment of a recorded session is marked (ADR 0322, after [`Self::add_menu`]).
+    pub(crate) fn add_marks(&mut self) {
+        self.world.init_resource::<Marks>();
+        let marks = label_system.after(keys_system).before(extract_system);
+        self.schedule.add_systems(marks.in_set(Step::Extract));
     }
 
     /// Puts the start screen in front of the player (ADR 0229, after [`Self::add_menu`]).

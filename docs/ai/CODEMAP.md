@@ -153,6 +153,8 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/pickups.rs`: The world's pickups in the player's hands (ADRs 0303, 0306): which one each hand means, takes, uses, carries and lets
 - `src/play/cameras.rs`: A scenario's cameras (ADR 0317): what the file says of one, and where it stands in a frame.
+- `src/play/clock.rs`: When the frames of a run are: evenly spaced, or as a recorded desk session had them (ADR 0322).
+- `src/play/desk.rs`: Plays a recorded desk session again (ADR 0322): gives each frame its length and what was done before it, and says how far
 - `src/play/expect.rs`: What a scenario expects (ADR 0316): reading `expect`, and judging a run's log and pictures by it.
 - `src/play/judge.rs`: A scenario played and judged (ADR 0316), with pictures around what failed.
 - `src/play/log.rs`: The log of a run (ADR 0312): JSON lines of values, written when they change, and of events.
@@ -169,6 +171,8 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/press.rs`: What of a world a script can be pressed (ADR 0293): what the player means by looking or pointing at it, the press
 - `src/quests.rs`: Things to do in the headset, on a board beside the player (ADR 0319): each is ticked off by doing it, by its time running
 - `src/reaching.rs`: Hands on other avatars' bones: after the contact pass, each island's hands go to the chains of the others that let
+- `src/recording/desk.rs`: What happens at the desk, frame by frame, in a file (ADR 0322): `view --record` writes it, a scenario's `desk` plays it
+- `src/recording/label.rs`: Says on the screen that a moment was marked while a desk session is recorded (ADR 0322).
 - `src/recording.rs`: What a headset session tells, frame by frame, in a file (ADR 0319): `view --xr --record` writes it, a scenario's
 - `src/render_thread.rs`: The render thread: owns the renderer and the GPU resources of what is shown, draws each snapshot it is handed
 - `src/safety.rs`: What a player does alone against others (ADR 0246): hiding one avatar, "Friends only", who may touch the contacts of
@@ -214,8 +218,9 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/tracking.rs`: Tracker input for the player (ADRs 0113, 0144): the [`Trackers`] resource that sources fill, the system that turns
 - `src/unpacked.rs`: A package's textures unpacked, several at once, and those that had to be transcoded kept on disk (ADR 0252): an avatar seen
 - `src/view/drive.rs`: Runs the viewer on a fixed clock, driven from outside: offscreen, or in a window that takes no input (ADR 0312).
-- `src/view/input.rs`: What the keyboard, the mouse and the focus do in the viewer, from the window or from a driven run.
+- `src/view/input.rs`: What the keyboard, the mouse and the window's focus and size do in the viewer, from the window or from a driven run.
 - `src/view/orbit.rs`: The viewer's orbit camera, and where it starts: the grid of copies and an avatar's bounds.
+- `src/view/record.rs`: The viewer's side of recording a desk session (ADR 0322): what it tells the [`Recorder`].
 - `src/view/shot.rs`: What a driven run can ask of its last frame (ADR 0314): pictures from several cameras, and which island, mesh and
 - `src/view/start.rs`: The viewer with the start screen in front (ADR 0229): it changes the world for the one of the instance that the player goes into,
 - `src/view.rs`: Desktop viewer: N copies of each of several packages in a grid with animator and dynamics running, drawn in a
@@ -231,6 +236,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/crowd.rs`: What a world's scripts see of players and do to the local one (ADR 0299).
 - `tests/cull.rs`: Frustum culling of mesh instances (ADR 0077): the bounds hold every skinned vertex in every parity state, and
 - `tests/decode.rs`: Decoding a stranger's package root takes no more memory than its limit, whatever the root holds, and real avatars stay far
+- `tests/desk.rs`: A desk session written and played again (ADR 0322). What needs a picture skips without a graphics device.
 - `tests/drive.rs`: The viewer on a fixed clock, driven from outside (`view::drive`, ADR 0312). Skips without a graphics device.
 - `tests/expect.rs`: Expectations of scenarios (ADR 0316): reading them, and judging logs and pictures written here.
 - `tests/face.rs`: Face and eye tracking (ADR 0132): recorded XR_FB_face_tracking2 and XR_HTC_facial_tracking frames map to the
@@ -1041,6 +1047,7 @@ Internal deps: none
 - `docs/adr/0319-recorded-headset-sessions-and-quests.md`: 0319: Recorded headset sessions, played again as scenarios, and quests in the headset
 - `docs/adr/0320-a-window-beside-the-headset.md`: 0320: A window on the desktop beside the headset
 - `docs/adr/0321-fresh-reviewers-and-pictures-as-text.md`: 0321: Fresh reviewers, smaller planners, and pictures read by an agent
+- `docs/adr/0322-recorded-desk-sessions.md`: 0322: Recorded desk sessions, played again with the recording's own frame lengths
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks

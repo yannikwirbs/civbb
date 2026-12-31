@@ -55,7 +55,7 @@ fn headset(cfg: &Config) -> Vr {
 }
 
 impl Viewer {
-    fn starting(mut screen: Screen) -> Viewer {
+    pub(super) fn starting(mut screen: Screen) -> Viewer {
         let mut cfg = screen.nowhere();
         cfg.kept = screen.kept.take();
         let mut viewer = Viewer::new(cfg);

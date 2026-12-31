@@ -16,6 +16,7 @@ use crate::frame::{Fixed, Runtime};
 use crate::menu::ExpressionMenu;
 use crate::net::Link;
 use crate::player::{Player, View};
+use crate::recording::desk::Recorder;
 use crate::render_thread::Own;
 use crate::scripts::Scripts;
 use crate::vr::Vr;
@@ -73,7 +74,22 @@ impl Stage<'_> {
         self.viewer.capture(view != View::Orbit);
     }
 
-    /// As the window would: a key, the mouse or the focus.
+    /// Writes all that happens from now on, as [`super::run`] does.
+    pub fn record(&mut self, recorder: Recorder) {
+        self.viewer.record(recorder);
+    }
+
+    /// The next frames last `dt` seconds each.
+    pub fn lasts(&mut self, dt: f32) {
+        self.viewer.runtime.world.resource_mut::<Fixed>().step = dt;
+    }
+
+    /// The size of the target or window, in pixels.
+    pub fn size(&self) -> [u32; 2] {
+        self.viewer.size.expect("a driven run has one")
+    }
+
+    /// As the window would: a key, the mouse, the focus or the size.
     pub fn happens(&mut self, happened: Happened) {
         self.viewer.happens(happened);
     }
@@ -118,7 +134,7 @@ impl Stage<'_> {
 }
 
 /// Waits for every package, shown in the order asked, and for the menu's fonts: the wall clock decides neither.
-fn load(viewer: &mut Viewer) -> Result<(), String> {
+pub(super) fn load(viewer: &mut Viewer) -> Result<(), String> {
     let start = Instant::now();
     let wait = || match start.elapsed() < LOADS {
         true => {
@@ -154,7 +170,7 @@ pub fn drive(
     let mut viewer = Viewer::linked(cfg, link, Some(fixed));
     viewer.size = Some(size);
     let result = match show {
-        true => windowed(&mut viewer, Duration::from_secs_f32(fixed.step), &mut each),
+        true => windowed(&mut viewer, &mut each),
         false => offscreen(&mut viewer, size, &mut each),
     };
     let ended = viewer.shutdown();
@@ -189,10 +205,9 @@ fn offscreen(
 struct Shown<'a> {
     viewer: &'a mut Viewer,
     each: &'a mut dyn FnMut(&mut Stage) -> bool,
-    step: Duration,
     frame: u32,
-    /// When time 0 was, while the run goes on.
-    start: Option<Instant>,
+    /// When the last frame is over, while the run goes on.
+    until: Option<Instant>,
 }
 
 impl Shown<'_> {
@@ -203,7 +218,7 @@ impl Shown<'_> {
             frame: self.frame,
         });
         if !more || self.viewer.error.is_some() {
-            self.start = None;
+            self.until = None;
             return event_loop.exit();
         }
         if let Some(window) = &self.viewer.window {
@@ -225,7 +240,7 @@ impl ApplicationHandler for Shown<'_> {
             return self.viewer.fail(event_loop, e);
         }
         // Before `each`, which may end the run and so take it away again.
-        self.start = Some(Instant::now());
+        self.until = Some(Instant::now());
         self.after(event_loop);
     }
 
@@ -238,7 +253,10 @@ impl ApplicationHandler for Shown<'_> {
                 }
             }
             WindowEvent::RedrawRequested => {
-                let Some(start) = self.start else { return };
+                let Some(until) = self.until else { return };
+                let step = self.viewer.runtime.world.resource::<Fixed>().step;
+                let until = until + Duration::from_secs_f32(step);
+                self.until = Some(until);
                 if let Err(e) = self.viewer.frame() {
                     return self.viewer.fail(event_loop, e);
                 }
@@ -247,22 +265,21 @@ impl ApplicationHandler for Shown<'_> {
                 }
                 self.frame += 1;
                 self.after(event_loop);
-                std::thread::sleep((start + self.step * self.frame).saturating_duration_since(Instant::now()));
+                std::thread::sleep(until.saturating_duration_since(Instant::now()));
             }
             _ => {}
         }
     }
 }
 
-fn windowed(viewer: &mut Viewer, step: Duration, each: &mut dyn FnMut(&mut Stage) -> bool) -> civbb_render::Result<()> {
+fn windowed(viewer: &mut Viewer, each: &mut dyn FnMut(&mut Stage) -> bool) -> civbb_render::Result<()> {
     let target = |e: winit::error::EventLoopError| Error::Target(e.to_string());
     let event_loop = EventLoop::new().map_err(target)?;
     let mut shown = Shown {
         viewer,
         each,
-        step,
         frame: 0,
-        start: None,
+        until: None,
     };
     event_loop.run_app(&mut shown).map_err(target)
 }

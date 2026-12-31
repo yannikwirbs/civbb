@@ -103,3 +103,4 @@ Add a line to the matching file whenever something costs more than one attempt.
 - The 1,000-line rule covers test files too, and the gate says so only at its end: `wc -l` before the last gate; split a test file as
   `tests/<file>/<part>.rs` with `use super::*` (#299).
 - `localhost` resolves to `::1` first on Windows, where a node listening on `0.0.0.0` isn't: tests that take an address use the IPv4 one (#194).
+- `head -c 900 $f` with an empty `$f` reads stdin and hangs the Bash call until its timeout: quote it and check `[ -n "$f" ]` first (#390).

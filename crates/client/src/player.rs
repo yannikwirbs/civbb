@@ -11,6 +11,7 @@ use civbb_core::schedule::Dt;
 use civbb_format::Document;
 use civbb_format::math::{Quat, Vec3};
 use civbb_format::state::Platform;
+use serde::{Deserialize, Serialize};
 
 use crate::controller::{Body, HEIGHT, RADIUS, WorldMesh};
 use crate::extract::Camera;
@@ -114,7 +115,8 @@ impl WorldRules {
 }
 
 /// How upright the player is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Posture {
     /// On their feet.
     #[default]

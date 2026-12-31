@@ -1,5 +1,6 @@
-//! What the keyboard, the mouse and the focus do in the viewer, from the window or from a driven run.
+//! What the keyboard, the mouse and the window's focus and size do in the viewer, from the window or from a driven run.
 
+use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -14,7 +15,7 @@ use crate::{safety, toys};
 /// Radians the player turns per raw mouse count.
 const LOOK_PER_COUNT: f32 = 0.0025;
 
-/// One thing a keyboard, a mouse or the focus did. winit's key events can't be made outside winit (ADR 0312).
+/// One thing a keyboard, a mouse or the window did. winit's key events can't be made outside winit (ADR 0312).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Happened {
     /// A physical key went down (`true`) or up; repeats are not told.
@@ -29,6 +30,8 @@ pub enum Happened {
     Motion([f64; 2]),
     /// The window got (`true`) or lost the focus.
     Focused(bool),
+    /// The window has this size, in pixels; none while it is minimised.
+    Resized([u32; 2]),
 }
 
 impl Happened {
@@ -52,6 +55,7 @@ impl Happened {
                 MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
             }),
             WindowEvent::Focused(focused) => Self::Focused(focused),
+            WindowEvent::Resized(size) => Self::Resized(size.into()),
             _ => return None,
         })
     }
@@ -60,6 +64,7 @@ impl Happened {
 impl Viewer {
     /// Does what `happened` asks for.
     pub(crate) fn happens(&mut self, happened: Happened) {
+        self.note(&happened);
         self.runtime.world.resource_mut::<Controls>().window(&happened);
         if let Some(mut keys) = self.runtime.world.get_resource_mut::<Keys>() {
             keys.window(&happened);
@@ -106,6 +111,7 @@ impl Viewer {
                 menu.stick = None;
             }
             Happened::Wheel(notches) => self.camera.zoom(notches),
+            Happened::Resized(size) => self.resized(size),
             Happened::Motion([dx, dy]) => {
                 if self.captured {
                     let look = &mut self.runtime.world.resource_mut::<Input>().look;
@@ -115,6 +121,24 @@ impl Viewer {
                     controls.moved(dx as f32, -dy as f32);
                 }
             }
+        }
+    }
+
+    fn resized(&mut self, [width, height]: [u32; 2]) {
+        if let Some(size) = &mut self.size {
+            // A driven run draws every frame.
+            if width == 0 || height == 0 {
+                return;
+            }
+            *size = [width, height];
+            if let Some(window) = &self.window {
+                // Its answer resizes what is drawn.
+                _ = window.request_inner_size(PhysicalSize::new(width, height));
+                return;
+            }
+        }
+        if let Some(render) = &mut self.render {
+            render.resize(width, height);
         }
     }
 
@@ -214,6 +238,10 @@ mod tests {
                 Some(Happened::Wheel(2.0)),
             ),
             (WindowEvent::Focused(false), Some(Happened::Focused(false))),
+            (
+                WindowEvent::Resized(PhysicalSize::new(3, 4)),
+                Some(Happened::Resized([3, 4])),
+            ),
             (WindowEvent::CloseRequested, None),
         ] {
             assert_eq!(Happened::of(&event), told, "{event:?}");

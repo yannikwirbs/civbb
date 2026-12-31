@@ -42,7 +42,12 @@ Keys: Tab menu, V view, M mirror, X floor poses, E sit, F fly, `=` and `-` size,
 
 Wait with this part: #381 lets a session check most of it by itself.
 
-Start with `target/release/civbb-client view out/checks/Cokoro.civpkg --key corpus/local/unity-ref/key.pub --world --show-keys` (the corner lists what is pressed and when, for videos; they go into `scratch/videos/`).
+**Record instead of filming (#390):** `target/release/civbb-client view out/checks/Cokoro.civpkg --key corpus/local/unity-ref/key.pub --world --record scratch/desk`
+writes what you press and do with the mouse; a session plays it again and looks at it from any side. When something looks wrong press **F9**: "mark-1" shows at the top for two
+seconds. Afterwards write which mark was what, for example "mark-2: the feet sink in". Close the window to end. Not in it: gamepad, voice, other players, things to hold; for those
+film with `--show-keys` as before (videos go into `scratch/videos/`).
+
+- [ ] **The first recording (#390):** a few minutes with the command above, and F9 at something that looks wrong. Tell a session the marks.
 
 - [ ] **PS5 pad (#195):** switch the pad on, click into the window, press every button, move both sticks. Copy what the terminal says about "gamepad"; nothing at all is an answer too.
   - 2026-12-30: nothing reacts, by cable or over Bluetooth; cause and what to do are in #195. Try again once that is built.

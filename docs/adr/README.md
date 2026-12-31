@@ -201,3 +201,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0319 builds on 0312: `view --xr --record` writes a headset session that a scenario's `headset` plays again, seen from its cameras; `--quests` hangs a list of things to do in the headset.
 - 0320 builds on 0122 and 0123: in the headset a window opens on the desktop too and shows the left eye; closing it ends the session.
 - 0321 supersedes 0304 for who reviews: a new `sprint-reviewer` from brief and diff, no waiting planner, planners under 150 k tokens; videos and more than two pictures go to the agent `picture-reader`, which answers in text.
+- 0322 builds on 0312 and 0319: `view --record` without `--xr` writes a desk session that a scenario's `desk` plays again with the recorded frame lengths as its clock, not at a fixed rate; F9 sets a mark.

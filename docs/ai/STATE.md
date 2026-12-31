@@ -543,6 +543,11 @@ What exists, by area. Read the section for the area you touch; update it when th
 - Recorded sessions (ADR 0319, #174): `view --xr --record <dir>` (`recording.rs`, `Recorder` in `xr::frame_loop`) writes each frame's `Poses` as a line
   of JSON; a scenario's `headset = "<file>"` plays it again (`Replay::at`, `Stage::wear` and `headset`). `--quests <toml>` (`quests.rs`, `Runtime::add_quests`)
   hangs things to do beside the player, `Overlay::quests`; the owner's are in `crates/client/quests/headset.toml`, started by `scratch/174/quests.cmd`.
+- Recorded desk sessions (ADR 0322, #390): `view --record <dir>` without `--xr`. `recording/desk.rs` has the format (`Start`, `Recorder`, `Recording`), `view/record.rs`
+  what the viewer tells it (from `Viewer::happens` and `frame`), `recording/label.rs` the mark on the screen (F9). A scenario's `desk = "<file>"` plays it
+  (`play/desk.rs`): `Stage::lasts` gives each frame its recorded length, `play/clock.rs` turns frames into seconds for log, pictures and `expect`. What the menu or
+  the player depends on and the file lacks is refused in `main.rs`: a new option of `view` that changes either belongs into `Start` or into that refusal.
+  A window's size goes through `Happened::Resized`, which offscreen renderers follow (`Renderer::resize`).
 - Late latching (#167, ADR 0127): `Headset::present` begins, acquires (not when `should_render` is false), then
   locates the eyes, culls, records, releases and ends with the views drawn with; the simulation's head pose only
   poses the avatar, `Camera::stage` places the play space. `Headset<S: Swapchain>` (trait over `Frames`' begin,

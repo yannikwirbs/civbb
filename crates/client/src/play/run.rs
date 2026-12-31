@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use bevy_tasks::Task;
 
+use super::clock::Clock;
+use super::desk::Desk;
 use super::log::{Header, Log};
 use super::pictures::Pictures;
 use super::scenario::{GENERATED, Scenario};
@@ -17,6 +19,7 @@ use crate::mirror::test_mirror;
 use crate::package::{self, Handle, Package};
 use crate::recording::Replay;
 use crate::scripts::{self, Scripts};
+use crate::settings::Kept;
 use crate::view::{Config, Stage, drive};
 
 /// The log's name in the run folder.
@@ -55,13 +58,15 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
     });
     log.begin(&Header {
         scenario: name.into(),
-        rate: scenario.rate,
+        rate: if scenario.desk.is_some() { 0 } else { scenario.rate },
         seed: scenario.seed,
         avatars: names.collect(),
     });
     let mut run = Run {
         scenario,
         headset,
+        desk: scenario.desk.clone().map(Desk::new),
+        clock: scenario.clock(),
         watch: Watch::default(),
         log,
         steps: Steps::new(scenario.steps.clone(), scenario.rate),
@@ -93,6 +98,8 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
 struct Run<'a> {
     scenario: &'a Scenario,
     headset: Option<Replay>,
+    desk: Option<Desk>,
+    clock: Clock,
     watch: Watch,
     log: Log<BufWriter<File>>,
     steps: Steps,
@@ -111,7 +118,8 @@ impl Run<'_> {
         }
         let frame = stage.frame();
         self.played.frames = frame;
-        self.log.at(frame, self.scenario.rate);
+        let now = self.clock.time(frame);
+        self.log.at_time(frame, now);
         self.watch.look(stage.runtime(), &mut self.log);
         let trouble = (stage.runtime().world.get_resource::<Scripts>()).and_then(Scripts::trouble);
         if let Some(why) = trouble.filter(|_| !self.troubled).map(str::to_owned) {
@@ -129,11 +137,14 @@ impl Run<'_> {
             }
         }
         if let Some(headset) = &mut self.headset {
-            stage.headset(headset.at(f64::from(frame) / f64::from(self.scenario.rate)));
+            stage.headset(headset.at(now));
         }
         if let Err(why) = self.pictures.due(stage, &mut self.log) {
             self.fails("client", why);
             return false;
+        }
+        if self.desk.is_some() {
+            return self.replay(stage, now);
         }
         let done = match self.steps.advance(stage, &mut self.log, &mut self.pictures) {
             Ok(done) => done,
@@ -146,7 +157,7 @@ impl Run<'_> {
             return false;
         }
         let limit = self.scenario.limit;
-        let over = if f64::from(frame) / f64::from(self.scenario.rate) >= f64::from(limit) {
+        let over = if now >= f64::from(limit) {
             format!("not done within the limit of {limit} s")
         } else if self.started.elapsed().as_secs_f32() > self.scenario.real_limit {
             format!("not done within {} s of wall time", self.scenario.real_limit)
@@ -158,6 +169,29 @@ impl Run<'_> {
         false
     }
 
+    /// Goes on with the recording at `now`; false at its end or the scenario's limit.
+    fn replay(&mut self, stage: &mut Stage, now: f64) -> bool {
+        let wall = self.started.elapsed().as_secs_f32();
+        if wall > self.scenario.real_limit {
+            self.fails(
+                "client",
+                format!("not done within {} s of wall time", self.scenario.real_limit),
+            );
+            return false;
+        }
+        let desk = self.desk.as_mut().expect("asked by the caller");
+        if now < f64::from(self.scenario.limit) && desk.next(stage, &mut self.log) {
+            return true;
+        }
+        if let Some(why) = desk.strayed() {
+            eprintln!("civbb-client: {why}");
+        }
+        if self.pictures.pending() {
+            self.fails("client", format!("it ends at {now:.2} s, before the last picture"));
+        }
+        false
+    }
+
     /// `who` failed the run.
     fn fails(&mut self, who: &str, why: String) {
         self.log.event(who, "error", &[("why", why.as_str().into())]);
@@ -166,6 +200,12 @@ impl Run<'_> {
 }
 
 fn config(scenario: &Scenario) -> Result<Config, String> {
+    let desk = scenario.desk.as_deref();
+    let start = desk.map(|d| &d.start);
+    for file in start.iter().flat_map(|s| s.avatars.iter().chain(&s.world)) {
+        file.check()?;
+    }
+    let lod = start.map_or(0, |s| s.lod);
     let key = || {
         scenario
             .key
@@ -178,13 +218,16 @@ fn config(scenario: &Scenario) -> Result<Config, String> {
             true => generated(avatar.clone()),
             false => {
                 let (path, key) = (PathBuf::from(avatar), key()?.to_owned());
-                package::spawn(move || package::load_avatar(&path, &key, 0, None))
+                package::spawn(move || package::load_avatar(&path, &key, lod, None))
             }
         });
     }
     let (world, mirror) = match scenario.world.as_deref() {
         None => (None, None),
-        Some("test") => (Some(scripts::test_world(None)), Some(test_mirror(None))),
+        Some("test") => (
+            Some(scripts::test_world(None)),
+            Some(test_mirror(start.and_then(|s| s.mirror))),
+        ),
         Some(path) => (Some(package::load_world(Path::new(path), key()?, None)?), None),
     };
     Ok(Config {
@@ -196,20 +239,20 @@ fn config(scenario: &Scenario) -> Result<Config, String> {
         mirror,
         trackers: None,
         walk: None,
-        turning: Default::default(),
+        turning: start.map_or_else(Default::default, |s| s.turning.into()),
         steer: Default::default(),
-        vignette: 0.0,
+        vignette: start.map_or(0.0, |s| s.vignette),
         seated: false,
         one_handed: None,
         msaa: 1,
         keys: false,
         connect: None,
         talk: crate::voice::Talk::Off,
-        sounds: None,
+        sounds: desk.and_then(|d| d.sounds),
         find: None,
         people: None,
         items: None,
-        kept: None,
+        kept: start.and_then(|s| s.settings.clone()).map(Kept::given),
     })
 }
 
