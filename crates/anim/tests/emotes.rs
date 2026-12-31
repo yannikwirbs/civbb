@@ -524,3 +524,112 @@ fn an_emote_state_hands_over_without_a_jump() {
     }
     assert_eq!(r.i.layer(action).unwrap().current, 0, "back to idle");
 }
+
+fn transition(dest: u32, conditions: Vec<Condition>, exit: Option<f32>) -> Transition {
+    Transition {
+        dest: TransitionDest::State { state: dest },
+        conditions,
+        has_exit_time: exit.is_some(),
+        exit_time: exit.unwrap_or(0.0),
+        fixed_duration: true,
+        duration: 0.25,
+        offset: 0.0,
+        interruption: InterruptionSource::None,
+        ordered_interruption: true,
+        can_transition_to_self: false,
+    }
+}
+
+/// A bool parameter called `name` and the condition that it is set.
+fn switch(doc: &mut Document, name: &str) -> Condition {
+    let param = doc.state.entries.len() as u32;
+    doc.state.entries.push(Entry::new(name, EntryKind::Bool, 0.0));
+    Condition {
+        param,
+        mode: ConditionMode::If,
+        threshold: 0.0,
+    }
+}
+
+/// The SDK's emote layer passes through two states on its way back to the waiting one (#367).
+#[test]
+fn the_next_emote_starts_soon_after_the_last() {
+    let standing = ["proxy_stand_still", "proxy_stand_wave", "proxy_stand_point"];
+    let seated = ["proxy_sit", "proxy_seated_point", "proxy_seated_laugh"];
+    // The last at 20 frames a second: a slow frame must not hold the layer up either.
+    for ([still, first, second], dt) in [(standing, DT), (seated, DT), (standing, 0.05)] {
+        let mut doc = humanoid();
+        let (a, b) = (switch(&mut doc, "a"), switch(&mut doc, "b"));
+        let (pa, pb) = (a.param as usize, b.param as usize);
+        let waits = vec![transition(1, vec![a], None), transition(2, vec![b], None)];
+        let states = vec![
+            state(&mut doc, still, waits),
+            state(&mut doc, first, vec![transition(3, Vec::new(), Some(0.8))]),
+            state(&mut doc, second, vec![transition(3, Vec::new(), Some(0.8))]),
+            state(&mut doc, still, vec![transition(4, Vec::new(), Some(1.0))]),
+            state(&mut doc, still, vec![transition(0, Vec::new(), Some(1.0))]),
+        ];
+        let mut r = run(doc, states);
+        let layers = &r.doc.animator.as_ref().unwrap().layers;
+        let layer = layers.iter().position(|l| l.name == "emotes").unwrap();
+        let current = |r: &Run| r.i.layer(layer).unwrap().current;
+        let wait = |r: &mut Run, seconds: f32| (0..(seconds / dt).round() as usize).for_each(|_| r.step_by(dt));
+        wait(&mut r, 0.2);
+        r.i.params[pa] = 1.0;
+        wait(&mut r, 0.5);
+        r.i.params[pa] = 0.0;
+        assert_eq!(current(&r), 1, "{first}");
+        let mut frames = 0;
+        while current(&r) == 1 {
+            r.step_by(dt);
+            frames += 1;
+            assert!(frames < 600, "{first} does not end");
+        }
+        r.i.params[pb] = 1.0;
+        let mut frames = 0;
+        while current(&r) != 2 {
+            r.step_by(dt);
+            frames += 1;
+            assert!(frames < 900, "{second} does not start");
+        }
+        let waited = frames as f32 * dt;
+        assert!(waited < 1.0, "{second}: {waited} s after {first}, {dt} s a frame");
+    }
+}
+
+#[test]
+fn a_standing_state_that_waits_keeps_breathing() {
+    let mut doc = humanoid();
+    let go = switch(&mut doc, "go");
+    let waits = vec![transition(1, vec![go], Some(1.0))];
+    let states = vec![
+        state(&mut doc, "proxy_stand_still", waits),
+        state(&mut doc, "proxy_stand_wave", vec![transition(0, Vec::new(), Some(0.8))]),
+    ];
+    assert_eq!(first_length(&run(doc, states)), 4.0);
+}
+
+/// The length of the clip the emote layer's first state plays.
+fn first_length(r: &Run) -> f32 {
+    let layers = &r.doc.animator.as_ref().unwrap().layers;
+    let layer = layers.iter().find(|l| l.name == "emotes").unwrap();
+    let Some(Motion::Clip { clip }) = layer.state_machine.states[0].motion else {
+        panic!("the state plays a clip");
+    };
+    r.doc.clips[clip as usize].length
+}
+
+/// An exit time above 1 is asked once: a short clip would reach it during the fade in and never leave (ADR 0318).
+#[test]
+fn a_state_left_after_more_than_a_cycle_keeps_the_long_clip() {
+    let mut doc = humanoid();
+    let states = vec![
+        state(
+            &mut doc,
+            "proxy_stand_still",
+            vec![transition(1, Vec::new(), Some(1.5))],
+        ),
+        state(&mut doc, "proxy_stand_wave", Vec::new()),
+    ];
+    assert_eq!(first_length(&run(doc, states)), 4.0);
+}

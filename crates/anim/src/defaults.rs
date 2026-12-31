@@ -125,12 +125,18 @@ pub fn apply(doc: &mut Document) -> bool {
         return false;
     };
     let mut changed = false;
-    for clip in &mut doc.clips {
+    // The clips filled here with standing or sitting still, and whether seated.
+    let mut stills = Vec::new();
+    for (i, clip) in doc.clips.iter_mut().enumerate() {
         if let Some(kind) = proxy(&clip.name).filter(|_| clip.curves.is_empty()) {
             *clip = poser.clip(&clip.name, kind);
             changed = true;
+            if matches!(kind, Kind::Idle | Kind::Sit) {
+                stills.push((i as u32, kind == Kind::Sit));
+            }
         }
     }
+    pass_through(doc, &poser, &stills);
     let animator = doc.animator.take().unwrap_or_default();
     let mut m = Merge {
         doc,
@@ -159,6 +165,33 @@ pub fn apply(doc: &mut Document) -> bool {
     let Merge { doc, animator, .. } = m;
     doc.animator = Some(animator);
     changed
+}
+
+/// Gives a state that only passes through a standing or sitting clip (an exit time and no condition) a short still
+/// one: the SDK's emote layer waits out such states on its way back, and the breathing clip is long (ADR 0318). An
+/// exit time above 1 is asked only once, and a short clip would reach it during the fade into the state.
+fn pass_through(doc: &mut Document, poser: &Poser, stills: &[(u32, bool)]) {
+    let Some(animator) = &mut doc.animator else {
+        return;
+    };
+    // Standing and seated, each added with the first state that needs it.
+    let mut short = [None; 2];
+    for state in (animator.layers.iter_mut()).flat_map(|l| &mut l.state_machine.states) {
+        let Some(Motion::Clip { clip }) = &mut state.motion else {
+            continue;
+        };
+        let leaves = |t: &Transition| t.has_exit_time && t.conditions.is_empty() && t.exit_time <= 1.0;
+        let Some(&(_, seated)) = stills.iter().find(|s| s.0 == *clip) else {
+            continue;
+        };
+        if state.transitions.iter().any(leaves) {
+            *clip = *short[usize::from(seated)].get_or_insert_with(|| {
+                let name = if seated { "civbb/still_sit" } else { "civbb/still" };
+                doc.clips.push(poser.clip(name, Kind::Still { seated }));
+                (doc.clips.len() - 1) as u32
+            });
+        }
+    }
 }
 
 /// The desktop player's speeds the blend trees place their gaits at, in m/s (ADR 0106): walk, run, strafe.

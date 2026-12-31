@@ -18,6 +18,11 @@ use crate::muscle::{COUNT, MUSCLES, Rig, find, property};
 pub enum Kind {
     /// Standing still, breathing.
     Idle,
+    /// Holding the standing or sitting pose for a moment, for a state that only passes through (#367).
+    Still {
+        /// Sitting.
+        seated: bool,
+    },
     /// A gait cycle: `forward` and `right` the direction of travel (unit length or zero).
     Gait {
         /// How it moves.
@@ -208,6 +213,7 @@ impl Style {
 pub(super) fn pose(kind: Kind, t: f32) -> P {
     let s = (TAU * t).sin();
     match kind {
+        Kind::Still { seated } => pose(if seated { Kind::Sit } else { Kind::Idle }, 0.0),
         Kind::Idle => {
             let mut p = stand();
             p.set("Chest Front-Back", 0.03 * s);
@@ -353,6 +359,7 @@ impl Kind {
     fn timing(self) -> (f32, bool) {
         match self {
             Kind::Idle => (4.0, true),
+            Kind::Still { .. } => (0.1, true),
             Kind::Gait { style, .. } => (style.sizes().0, true),
             Kind::Fall => (1.0, true),
             Kind::Land { deep } => (if deep { 0.6 } else { 0.35 }, false),
@@ -366,7 +373,7 @@ impl Kind {
         match self {
             Kind::Gait { forward, right, .. } => forward != 0.0 || right != 0.0,
             Kind::Idle | Kind::Fall | Kind::Land { .. } | Kind::Emote(_) => true,
-            Kind::Afk | Kind::Sit | Kind::FloorSit | Kind::Lie | Kind::Hands(_) => false,
+            Kind::Still { .. } | Kind::Afk | Kind::Sit | Kind::FloorSit | Kind::Lie | Kind::Hands(_) => false,
         }
     }
 }
