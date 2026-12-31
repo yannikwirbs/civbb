@@ -30,8 +30,8 @@ public static class WorldScriptsCase
         "]}\n";
 
     /// The GLB's `X_scripts`: the assets of the door's fields first, then what the objects have; the mesh that nothing
-    /// shows is node 9, its plain material is 1, and the cube's mesh is the one on the door.
-    const string Scene3d = "{\"assets\":[{\"material\":0},{\"mesh\":9},{\"texture\":0,\"srgb\":true},{\"clip\":1},{\"material\":2}," +
+    /// shows is node 11, its plain material is 1, and the cube's mesh is the one on the door.
+    const string Scene3d = "{\"assets\":[{\"material\":0},{\"mesh\":11},{\"texture\":0,\"srgb\":true},{\"clip\":1},{\"material\":2}," +
         "{\"mesh\":2},{\"clip\":0}],\"objects\":[" +
         "{\"node\":2,\"kinds\":13,\"values\":[[15,{\"asset\":0}],[16,{\"asset\":5}]]}," +
         "{\"node\":3,\"kinds\":13,\"values\":[[15,{\"asset\":0}],[16,{\"asset\":5}]]}," +
@@ -40,7 +40,10 @@ public static class WorldScriptsCase
         "[5,{\"number\":2}],[6,{\"number\":1}],[13,{\"vector\":[0,1,0]}],[14,{\"vector\":[2,1,1]}],[15,{\"asset\":0}]," +
         "[16,{\"asset\":5}],[17,{\"asset\":6}]]}," +
         "{\"node\":7,\"kinds\":384}," +
-        "{\"node\":8,\"kinds\":528,\"values\":[[7,{\"number\":1}],[8,{\"number\":2}],[9,{\"number\":2}],[10,{\"number\":2}]]}" +
+        "{\"node\":8,\"kinds\":528,\"values\":[[7,{\"number\":1}],[8,{\"number\":2}],[9,{\"number\":2}],[10,{\"number\":2}]]}," +
+        "{\"node\":9,\"kinds\":2048,\"values\":[[19,{\"number\":0}],[20,{\"number\":1}],[21,{\"text\":\"take\"}]," +
+        "[22,{\"text\":\"press\"}]]}," +
+        "{\"node\":10,\"kinds\":2048}" +
         "]}";
 
     static void Check(bool ok, string what)
@@ -85,6 +88,11 @@ public static class WorldScriptsCase
         reflection.mode = ReflectionProbeMode.Realtime;
         reflection.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
         reflection.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+        // one of the derived type with no value at its default, and one of the base type with a null text
+        var remote = new GameObject("Remote").AddComponent<VRC.SDK3.Components.VRCPickup>();
+        (remote.pickupable, remote.DisallowTheft) = (false, true);
+        (remote.InteractionText, remote.UseText) = ("take", "press");
+        new GameObject("Plain pickup").AddComponent<VRC.SDKBase.VRC_Pickup>().UseText = null;
     }
 
     /// Assets that nothing in the scene shows or plays, but the door's fields name.
@@ -263,8 +271,9 @@ public static class WorldScriptsCase
             var without = Export(scene, null);
             Check(without.module == null && !without.toml.Contains("scripts")
                 && Left(without.dropped).Contains("script (no compiler beside the civbb program) 3")
+                && Left(without.dropped).Contains("VRCPickup 2")
                 && !Chunk(without.glb).Contains("X_scripts"), "without a compiler scripts are left out");
-            var nodes = Nodes(Chunk(without.glb)).Replace("\"children\":[1,2,3,4,5,6,7,8]", "\"children\":[1,2,3,4,5,6,7,8,9]") +
+            var nodes = Nodes(Chunk(without.glb)).Replace("\"children\":[1,2,3,4,5,6,7,8,9,10]", "\"children\":[1,2,3,4,5,6,7,8,9,10,11]") +
                 ",{\"name\":\"Unseen mesh\",\"mesh\":4,\"extras\":{\"active\":false,\"hidden\":true}}";
             Check(Nodes(json3d) == nodes, $"the unseen mesh is on a node after all others:\n{Nodes(json3d)}");
 

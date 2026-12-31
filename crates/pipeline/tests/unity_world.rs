@@ -161,10 +161,22 @@ fn a_unity_scene_brings_its_scripts() {
         ("Things", 397),
         ("Plain", 384),
         ("Probe", 528),
+        ("Remote", 2048),
+        ("Plain pickup", 2048),
     ];
     assert_eq!(objects, expected);
     assert_eq!(
         named.objects[0].values,
         [(15, StartValue::Asset(0)), (16, StartValue::Asset(5))]
+    );
+    let text = |s: &str| StartValue::Text(s.into());
+    assert_eq!(
+        named.objects[6].values,
+        [
+            (19, StartValue::Number(0.0)),
+            (20, StartValue::Number(1.0)),
+            (21, text("take")),
+            (22, text("press"))
+        ]
     );
 }

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using UnityEngine;
 using static Civbb.Exporter.Json;
 using Object = UnityEngine.Object;
@@ -16,16 +17,18 @@ namespace Civbb.Exporter
 
         const int LongestText = 16384;
 
-        /// The component types by their bit (ADR 0291). The last is `Text`, looked for by its name, as the UI package
-        /// need not be there.
+        /// The component types by their bit (ADR 0291). After them come `Text` and the pickup, both looked for by name, as
+        /// neither the UI package nor the SDK need be there.
         static readonly Type[] Kinds = { typeof(MeshRenderer), typeof(SkinnedMeshRenderer), typeof(MeshFilter), typeof(BoxCollider),
             typeof(SphereCollider), typeof(CapsuleCollider), typeof(MeshCollider), typeof(Rigidbody), typeof(AudioSource),
-            typeof(ReflectionProbe), null };
+            typeof(ReflectionProbe) };
 
-        const string TextType = "UnityEngine.UI.Text";
+        const int TextKind = 10, PickupKind = 11;
+
+        const string TextType = "UnityEngine.UI.Text", PickupType = "VRC.SDKBase.VRC_Pickup";
 
         const int Renderers = 1 << 0 | 1 << 1, Filter = 1 << 2, Box = 1 << 3, Sphere = 1 << 4, Colliders = 0b1111 << 3,
-            Body = 1 << 7, Source = 1 << 8, Probe = 1 << 9, Text = 1 << 10;
+            Body = 1 << 7, Source = 1 << 8, Probe = 1 << 9, Text = 1 << TextKind, Pickup = 1 << PickupKind;
 
         /// ADR 0291's properties by number, without those that are zero at the start whatever the scene says: the kinds
         /// that have each, its value and its default.
@@ -48,7 +51,33 @@ namespace Civbb.Exporter
             (16, Filter, c => ((MeshFilter)c).sharedMesh, null),
             (17, Source, c => ((AudioSource)c).clip, null),
             (18, Text, c => (string)c.GetType().GetProperty("text").GetValue(c), ""),
+            (19, Pickup, c => Member(c, "pickupable", true), true),
+            (20, Pickup, c => Member(c, "DisallowTheft", false), false),
+            (21, Pickup, c => Member(c, "InteractionText", ""), ""),
+            (22, Pickup, c => Member(c, "UseText", ""), ""),
         };
+
+        /// Whether a type is a pickup or derives from one, known by its name.
+        internal static bool IsPickup(Type type)
+        {
+            for (; type != null; type = type.BaseType)
+            {
+                if (VrcExport.TypeName(type) == PickupType)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// A public field or property of that name, or `normal` where there is none or it is null or of another type.
+        static object Member(Component c, string name, object normal)
+        {
+            const BindingFlags Public = BindingFlags.Instance | BindingFlags.Public;
+            var type = c.GetType();
+            var value = type.GetField(name, Public)?.GetValue(c) ?? type.GetProperty(name, Public)?.GetValue(c);
+            return value?.GetType() == normal.GetType() ? value : normal;
+        }
 
         readonly Glb.Writer writer;
         readonly AudioExport audio;
@@ -122,7 +151,7 @@ namespace Civbb.Exporter
                     continue;
                 }
                 var type = c.GetType();
-                int kind = type.FullName == TextType ? Kinds.Length - 1 : Array.IndexOf(Kinds, type);
+                int kind = type.FullName == TextType ? TextKind : IsPickup(type) ? PickupKind : Array.IndexOf(Kinds, type);
                 if (kind >= 0 && (kinds & 1 << kind) == 0)
                 {
                     kinds |= 1 << kind;

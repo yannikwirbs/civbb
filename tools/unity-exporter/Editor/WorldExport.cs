@@ -51,6 +51,7 @@ namespace Civbb.Exporter
             var stations = new List<(int seat, int exit, bool seated)>();
             WorldRules rules = null;
             int? spawn = null;
+            int pickups = 0;
             foreach (var t in exported)
             {
                 // UdonSharp has beside each script an `UdonBehaviour` that only runs it
@@ -88,6 +89,10 @@ namespace Civbb.Exporter
                     else if (ScriptExport.IsScript(c) || type.Name == "UdonBehaviour" && runners-- > 0)
                     {
                     }
+                    else if (ScriptScene.IsPickup(type))
+                    {
+                        pickups++;
+                    }
                     else if (!(c is Collider) && !Known.Contains(type.Name))
                     {
                         Skip(type.Name);
@@ -123,6 +128,11 @@ namespace Civbb.Exporter
                 {
                     Skip(why, scripts.Count);
                 }
+            }
+            // without scripts nothing can be held
+            if (module == null)
+            {
+                Skip("VRCPickup", pickups);
             }
             // scripts can name clips that no source plays
             var sounds = audio.Extension();
