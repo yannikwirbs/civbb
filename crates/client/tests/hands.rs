@@ -14,7 +14,7 @@ use civbb_core::math::{from_to, mul, rotate};
 use civbb_format::hierarchy::{BoneNode, HumanBone, Node};
 use civbb_format::math::{Quat, Transform};
 use civbb_format::state::{Entry, Platform};
-use civbb_xr::{Joints, Poses, xr};
+use civbb_xr::{Fingers, Joints, Poses, xr};
 
 /// A hand's joint angles in degrees: the thumb metacarpal across the palm and out of it, the thumb's two bends, then
 /// per finger (index to little) the bend of each of its three joints and the first joint's sideways angle away from
@@ -273,4 +273,71 @@ fn tracked_fingers_replace_the_gesture_layers_on_the_finger_bones() {
             );
         }
     }
+}
+
+fn fist() -> Shape {
+    shape(FIST_THUMB, [CURLED; 4])
+}
+
+fn open() -> Shape {
+    shape([45.0, 20.0, 0.0, 0.0], [OPEN; 4])
+}
+
+/// The right hand's frame: its controller and its joints; returns whether it is closed and its trigger as a script
+/// reads it.
+fn right(runtime: &mut Runtime, fingers: Option<Fingers>, joints: Option<Joints>) -> (bool, f32) {
+    let poses = Poses {
+        head: Some(posef([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0])),
+        hands: [None, joints],
+        fingers: [None, fingers],
+        ..Poses::default()
+    };
+    runtime.world.insert_resource(HeadsetPoses(poses));
+    runtime.step(1.0 / 60.0);
+    let input = runtime.world.resource::<Input>();
+    let closed = input.grips.expect("a headset")[1];
+    (closed, input.weights.expect("a headset")[1])
+}
+
+#[test]
+fn a_silent_controller_beside_tracked_joints_gives_way() {
+    let mut runtime = player();
+    let silent = Some(Fingers::default());
+    let at = |s: &Shape| Some(joints(s, true, [0.3, 1.2, -0.2]));
+    assert!(!right(&mut runtime, silent, at(&open())).0);
+    let (closed, weight) = right(&mut runtime, silent, at(&fist()));
+    assert!(closed && weight > 0.8, "{closed} {weight}");
+    // Lost joints leave it as it was.
+    assert!(right(&mut runtime, silent, None).0);
+    assert!(!right(&mut runtime, silent, at(&open())).0);
+}
+
+#[test]
+fn an_index_controllers_curled_joints_close_nothing() {
+    let mut runtime = player();
+    let silent = Some(Fingers::default());
+    let curled = Some(joints(&fist(), true, [0.3, 1.2, -0.2]));
+    for _ in 0..3 {
+        assert!(!right(&mut runtime, silent, curled).0);
+    }
+    let squeeze = Some(Fingers {
+        squeeze: 1.0,
+        ..Fingers::default()
+    });
+    assert!(right(&mut runtime, squeeze, curled).0);
+    assert!(!right(&mut runtime, silent, curled).0);
+}
+
+#[test]
+fn a_controller_that_speaks_is_believed_at_once() {
+    let mut runtime = player();
+    let silent = Some(Fingers::default());
+    let at = |s: &Shape| Some(joints(s, true, [0.3, 1.2, -0.2]));
+    right(&mut runtime, silent, at(&open()));
+    assert!(right(&mut runtime, silent, at(&fist())).0);
+    let touch = Some(Fingers {
+        thumb: true,
+        ..Fingers::default()
+    });
+    assert!(!right(&mut runtime, touch, at(&fist())).0);
 }

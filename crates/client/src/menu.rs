@@ -30,6 +30,7 @@ use civbb_xr::Pulse;
 use crate::comfort::Comfort;
 use crate::frame::Shows;
 use crate::gamepad::{SMOOTH, SNAP, Turning};
+use crate::hands::Headset;
 use crate::island::Island;
 use crate::mirror::Mirror;
 use crate::nameplates::{Nameplates, Plate};
@@ -39,7 +40,7 @@ use crate::safety::Safety;
 use crate::talking::Talker;
 use crate::toys::marks::Mark;
 use crate::toys::{Picture, Toys};
-use crate::vr::{CURLED, Haptics, HeadsetPoses, Steer, Vr};
+use crate::vr::{CURLED, Haptics, Steer, Vr};
 
 /// The VR panel's side in pixels: the size of the window the menu is laid out for (ADR 0130).
 pub const PANEL: f32 = 1024.0;
@@ -341,13 +342,14 @@ pub struct Overlay {
 pub(crate) fn menu_system(
     mut menu: ResMut<ExpressionMenu>,
     (mut player, mut comfort, haptics): (ResMut<Player>, ResMut<Comfort>, Option<ResMut<Haptics>>),
-    (rules, headset, mut vr): (Res<WorldRules>, Option<Res<HeadsetPoses>>, Option<ResMut<Vr>>),
+    (rules, headset, mut vr): (Res<WorldRules>, Headset, Option<ResMut<Vr>>),
     mut q: Query<(&Shows, &mut Island, Option<&RemotePlayer>)>,
     mut controls: voice::Controls,
     (mut overlay, mut toys): (ResMut<Overlay>, Option<ResMut<Toys>>),
     (mut mirror, mut plates): (Option<ResMut<Mirror>>, Option<ResMut<Nameplates>>),
 ) {
     let m = &mut *menu;
+    let headset = headset.felt();
     if m.fonts.as_ref().is_some_and(JoinHandle::is_finished) {
         m.text = m.fonts.take().and_then(|f| f.join().ok());
     }

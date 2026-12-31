@@ -18,6 +18,7 @@ use crate::controls::Controls;
 use crate::extract::Camera;
 use crate::frame::Fixed;
 use crate::frame::Shows;
+use crate::hands::Headset;
 use crate::island::{Change, Island};
 use crate::menu::ExpressionMenu;
 use crate::net::Network;
@@ -25,7 +26,7 @@ use crate::net::names::Names;
 use crate::net::remote::RemotePlayer;
 use crate::package::{Handle, Module, Package};
 use crate::player::{Input, Player, Speeds};
-use crate::vr::{Haptics, HeadsetPoses};
+use crate::vr::Haptics;
 
 mod holding;
 mod outbox;
@@ -640,13 +641,14 @@ pub(crate) fn scripts_system(
     mut islands: Query<(Entity, &mut Island, Option<&Shows>, Option<&RemotePlayer>)>,
     dt: Res<Dt>,
     mut controls: Option<ResMut<Controls>>,
-    (input, poses): (Option<Res<Input>>, Option<Res<HeadsetPoses>>),
+    (input, headset): (Option<Res<Input>>, Headset),
     mut around: Around,
     mut was: Local<bool>,
 ) {
     if scripts.frames.is_none() {
         return;
     }
+    let poses = headset.felt();
     let shut = around.menu.as_ref().is_some_and(|m| m.radial.is_open() || m.covered);
     let had = std::mem::replace(&mut *was, shut);
     if let Some(controls) = controls.as_deref_mut() {
@@ -689,7 +691,7 @@ pub(crate) fn scripts_system(
             let places = match who {
                 None => local.and_then(|(player, island)| {
                     let (_, island, shows, _) = islands.get(island).ok()?;
-                    let stance = Stance::local(player, around.camera.as_deref(), poses.as_deref());
+                    let stance = Stance::local(player, around.camera.as_deref(), poses.as_ref());
                     Some(stance.places(island, shows?))
                 }),
                 Some(who) => (islands.iter())

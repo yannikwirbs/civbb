@@ -9,6 +9,7 @@ use civbb_format::math::Vec3;
 use crate::controller::WorldMesh;
 use crate::extract::Camera;
 use crate::frame::Shows;
+use crate::hands::Headset;
 use crate::island::Island;
 use crate::menu::{ExpressionMenu, Overlay};
 use crate::pickups::Pickups;
@@ -70,17 +71,18 @@ pub(crate) fn rays(
     (REACH * (eyes / TALL).max(1.0), rays)
 }
 
-/// The system of `PosesIn` before the player's: E on the desktop and the triggers in a headset press what is meant.
+/// The system of `PosesIn` before the player's: E on the desktop and the triggers or pinches in a headset press what is meant.
 pub(crate) fn press_system(
     mut press: ResMut<Press>,
     mut input: Option<ResMut<Input>>,
     mut scripts: ResMut<Scripts>,
     world: Res<WorldMesh>,
     (player, camera): (Option<Res<Player>>, Option<Res<Camera>>),
-    (poses, mut haptics): (Option<Res<HeadsetPoses>>, Option<ResMut<Haptics>>),
+    (headset, mut haptics): (Headset, Option<ResMut<Haptics>>),
     (menu, islands): (Option<Res<ExpressionMenu>>, Query<&Shows>),
 ) {
     let shut = menu.is_some_and(|m| m.radial.is_open() || m.covered);
+    let poses = headset.felt();
     // Followed while the menu is open too: a trigger held as it closes is no pull.
     let pulls: [bool; 2] = std::array::from_fn(|h| {
         let fingers = poses.as_ref().and_then(|p| p.0.fingers[h]);
@@ -98,7 +100,7 @@ pub(crate) fn press_system(
         return;
     }
     let own = player.island.and_then(|e| islands.get(e).ok());
-    let (reach, rays) = rays(&player, camera.as_deref(), poses.as_deref(), own);
+    let (reach, rays) = rays(&player, camera.as_deref(), poses.as_ref(), own);
     let meant = |(from, along): (Vec3, Vec3)| {
         // What a hand holds is not in the way.
         let (_, node) = world.hit(from, along, reach, |n| scripts.in_hand(n))?;

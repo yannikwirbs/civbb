@@ -1,10 +1,15 @@
-//! Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
-//! the wrist of a hand holding a controller (ADR 0144).
+//! Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, the
+//! wrist of a hand holding a controller (ADR 0144), and what a hand does that holds none (ADR 0323).
 
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use civbb_anim::muscle::{HAND, HANDS, MUSCLES};
-use civbb_core::math::{conj, mul, rotate};
+use civbb_core::math::{conj, length, mul, rotate, sub};
 use civbb_format::math::{Quat, Vec3};
-use civbb_xr::{Joints, xr};
+use civbb_xr::{Fingers, Joints, xr};
+
+use crate::press::PULL;
+use crate::vr::{self, HeadsetPoses};
 
 /// `xr::HandJoint` indices: the wrist, the IK's hand device (ADR 0144), and the thumb's metacarpal (its proximal and
 /// distal follow).
@@ -12,6 +17,11 @@ pub const WRIST: usize = 1;
 const THUMB: usize = 2;
 /// Each finger's metacarpal (index, middle, ring, little); its proximal, intermediate and distal follow.
 const FINGERS: [usize; 4] = [6, 11, 16, 21];
+/// The tips of the thumb and the index finger.
+const TIPS: [usize; 2] = [5, 10];
+
+/// A bare hand pinches with its tips this close, metres, and lets go past the second.
+const PINCH: [f32; 2] = [0.02, 0.035];
 
 /// The thumb metacarpal's angle from the wrist's forward towards the thumb side at `Thumb.1 Stretched` 0, degrees;
 /// each unit is half the muscle's span. A first guess until a headset check (#174).
@@ -108,5 +118,157 @@ pub fn wrist(grip: &xr::Posef, right: bool) -> xr::Posef {
             y: p.y + py,
             z: p.z + pz,
         },
+    }
+}
+
+/// One hand's state across frames.
+#[derive(Clone, Copy, Debug, Default)]
+struct Hand {
+    /// What its trigger and grip say: the controller's, or for a bare hand the pinch as the trigger.
+    fingers: Option<Fingers>,
+    /// Closed as around something ([`vr::closed`]).
+    closed: bool,
+    /// The holding fingers were all seen open since the controller fell silent.
+    seen_open: bool,
+    /// No controller is in it: the joints say what it does.
+    bare: bool,
+    pinched: bool,
+    /// While bare and closed: the index finger was straight since it closed, and is bent again.
+    straight: bool,
+    bent: bool,
+}
+
+impl Hand {
+    /// Weighs the controller against the joints. A controller that tells nothing is none once the joints were seen
+    /// open (an Index controller's are curled round its grip from the start), until it tells something.
+    fn feel(&mut self, fingers: Option<Fingers>, joints: Option<&Joints>, right: bool) {
+        let tracked = joints.map(|j| muscles(j, right));
+        let silent = fingers.is_none_or(|f| f.trigger <= 0.0 && f.squeeze <= 0.0 && !f.trigger_touch && !f.thumb);
+        let open = tracked.is_some_and(|m| !curled(&m)[2..].contains(&true));
+        self.seen_open = silent && (self.seen_open || open);
+        // Lost joints leave a bare hand bare.
+        self.bare = self.seen_open && (tracked.is_some() || self.bare);
+        let controller = fingers.filter(|_| !self.bare);
+        self.closed = vr::closed(self.closed, controller.as_ref(), tracked.as_ref());
+        let apart = joints.map(|j| {
+            let [a, b] = TIPS.map(|t| j[t].position);
+            length(sub([a.x, a.y, a.z], [b.x, b.y, b.z]))
+        });
+        let near = PINCH[usize::from(self.pinched)];
+        self.pinched = self.bare && !self.closed && apart.is_some_and(|d| d < near);
+        self.fingers = if self.bare {
+            Some(Fingers {
+                trigger: f32::from(u8::from(self.pinched)),
+                ..Fingers::default()
+            })
+        } else {
+            fingers
+        };
+        if !(self.bare && self.closed) {
+            (self.straight, self.bent) = (false, false);
+        } else if let Some(m) = tracked {
+            // The fist has its index finger bent already: it counts once it was straight.
+            let pull = pull(&m);
+            self.straight |= pull < PULL[1];
+            self.bent = self.straight && pull >= PULL[usize::from(self.bent)];
+        }
+    }
+}
+
+/// What each hand does this frame, for all that reads triggers and grips; the headset's poses stay as told.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct Felt([Hand; 2]);
+
+impl Felt {
+    pub(crate) fn closed(&self) -> [bool; 2] {
+        self.0.map(|h| h.closed)
+    }
+
+    pub(crate) fn bare(&self, hand: usize) -> bool {
+        self.0[hand].bare
+    }
+}
+
+/// The system of `PosesIn` before all that reads the hands.
+pub(crate) fn hands_system(poses: Res<HeadsetPoses>, mut felt: ResMut<Felt>) {
+    for (h, hand) in felt.0.iter_mut().enumerate() {
+        hand.feel(poses.0.fingers[h], poses.0.hands[h].as_ref(), h == 1);
+    }
+}
+
+/// The headset as what reads its triggers is to see it.
+#[derive(SystemParam)]
+pub(crate) struct Headset<'w> {
+    poses: Option<Res<'w, HeadsetPoses>>,
+    felt: Option<Res<'w, Felt>>,
+}
+
+impl Headset<'_> {
+    /// The poses with each hand's fingers as it uses them.
+    pub(crate) fn felt(&self) -> Option<HeadsetPoses> {
+        let mut out = self.poses.as_ref()?.0;
+        if let Some(felt) = &self.felt {
+            out.fingers = felt.0.map(|h| h.fingers);
+        }
+        Some(HeadsetPoses(out))
+    }
+
+    /// For a bare closed hand: whether its index finger uses what it holds.
+    pub(crate) fn used(&self, hand: usize) -> Option<bool> {
+        let hand = self.felt.as_ref()?.0[hand];
+        (hand.bare && hand.closed).then_some(hand.bent)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A right hand open or with all fingers bent, the tips of thumb and index finger `apart` metres from each other.
+    fn joints(fist: bool, apart: f32) -> Joints {
+        let at = |x| xr::Posef {
+            orientation: xr::Quaternionf {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                w: 1.0,
+            },
+            position: xr::Vector3f { x, y: 0.0, z: 0.0 },
+        };
+        let mut out = [at(0.0); 26];
+        out[TIPS[1]] = at(apart);
+        if fist {
+            for base in FINGERS {
+                for (k, joint) in out[base + 1..base + 4].iter_mut().enumerate() {
+                    // Each joint bends by 80 degrees towards the palm (about -X).
+                    let (s, c) = (-40f32.to_radians() * (k + 1) as f32).sin_cos();
+                    (joint.orientation.x, joint.orientation.w) = (s, c);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_pinch_is_a_pull_and_a_fist_is_none() {
+        let mut hand = Hand::default();
+        let mut pulls = |fist, apart| {
+            hand.feel(Some(Fingers::default()), Some(&joints(fist, apart)), true);
+            hand.fingers.is_some_and(|f| f.trigger >= 1.0)
+        };
+        for (apart, pulled) in [
+            (0.1, false),
+            (0.03, false),
+            (0.01, true),
+            (0.03, true),
+            (0.04, false),
+            (0.03, false),
+        ] {
+            assert_eq!(pulls(false, apart), pulled, "{apart}");
+        }
+        // Three fingers closed with the tips together, and a pinch that they close on.
+        assert!(!pulls(true, 0.01));
+        assert!(pulls(false, 0.01));
+        assert!(!pulls(true, 0.01));
     }
 }

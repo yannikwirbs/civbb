@@ -119,7 +119,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/gpu/upload.rs`: What one package and one island have on the GPU, and how they get there and go (ADRs 0104, 0163).
 - `src/gpu.rs`: The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
 - `src/grabs.rs`: What hands do with bones (ADR 0266): which bone each own hand takes, holds and lets go of, and pulling every held bone to the
-- `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
+- `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, the
 - `src/hearing.rs`: What the player wants to hear (design doc §13, ADR 0172): the volume of everything, each other player's volume and mute,
 - `src/island/scripted.rs`: What a world's scripts change on the renderers of an island (ADR 0296).
 - `src/island/seen.rs`: What a scenario's log reads of an island and nothing else needs (ADR 0312).

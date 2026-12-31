@@ -14,6 +14,7 @@ use crate::controls::Controls;
 use crate::extract::Camera;
 use crate::frame::Shows;
 use crate::grabs::{Grabs, size_of};
+use crate::hands::Headset;
 use crate::island::{Island, within};
 use crate::menu::ExpressionMenu;
 use crate::player::{Input, Player};
@@ -22,7 +23,7 @@ use crate::scripts::Scripts;
 use crate::toys::Toys;
 use crate::toys::reach::GOT;
 use crate::toys::shape;
-use crate::vr::{Haptics, HeadsetPoses};
+use crate::vr::Haptics;
 
 /// How near to the palm a thing is touched, in metres, times the player's size.
 const TOUCH: f32 = 0.1;
@@ -104,18 +105,22 @@ pub(crate) fn pickups_system(
     (mut pickups, mut scripts, world): (ResMut<Pickups>, ResMut<Scripts>, Res<WorldMesh>),
     mut input: Option<ResMut<Input>>,
     (player, camera): (Option<Res<Player>>, Option<Res<Camera>>),
-    (poses, mut haptics): (Option<Res<HeadsetPoses>>, Option<ResMut<Haptics>>),
+    (headset, mut haptics): (Headset, Option<ResMut<Haptics>>),
     (menu, controls): (Option<Res<ExpressionMenu>>, Option<Res<Controls>>),
     (toys, grabs): (Option<Res<Toys>>, Option<Res<Grabs>>),
     islands: Query<(&Island, &Shows)>,
 ) {
     let shut = menu.is_some_and(|m| m.radial.is_open() || m.covered);
+    let poses = headset.felt();
     // Followed while the menu is open too: a trigger held as it closes is no new pull.
     let mouse = controls.is_some_and(|c| USE.iter().any(|&code| c.pressed(code)));
     let pulls: [(bool, bool); 2] = std::array::from_fn(|h| {
         let was = pickups.pulled[h];
         let is = match &poses {
-            Some(p) => p.0.fingers[h].is_some_and(|f| f.trigger >= PULL[usize::from(was)]),
+            // A bare hand that is closed uses with its index finger (ADR 0323).
+            Some(p) => {
+                (headset.used(h)).unwrap_or_else(|| p.0.fingers[h].is_some_and(|f| f.trigger >= PULL[usize::from(was)]))
+            }
             None => mouse,
         };
         pickups.pulled[h] = is;
@@ -136,7 +141,7 @@ pub(crate) fn pickups_system(
     let document: &Document = &shows.0.avatar;
     let own = player.island.and_then(|e| islands.get(e).ok());
     let own = own.filter(|(own, _)| !own.world().is_empty());
-    let (reach, rays) = rays(&player, camera.as_deref(), poses.as_deref(), own.map(|o| o.1));
+    let (reach, rays) = rays(&player, camera.as_deref(), poses.as_ref(), own.map(|o| o.1));
     for h in 0..2 {
         let (takes, opens) = match input.grips {
             Some(closed) => {

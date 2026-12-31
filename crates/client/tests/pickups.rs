@@ -643,6 +643,47 @@ fn a_chair_in_the_own_hand_is_no_seat() {
     assert!(seated(&runtime));
 }
 
+#[test]
+fn a_bare_hand_takes_carries_and_uses() {
+    let mut runtime = desk("");
+    runtime.add_headset(Vr::default());
+    let grips = [[-0.25, 1.4, -0.35], [0.0, 1.4, -0.35]];
+    // Both controllers silent beside the right hand's joints: each finger's joints turned about -X by these degrees.
+    let mut hand = |index: f32, others: f32| {
+        let mut joints = [posef([0.0; 3]); 26];
+        for (base, bend) in [(6, index), (11, others), (16, others), (21, others)] {
+            for k in 1..4 {
+                let (s, c) = (-bend.to_radians() * k as f32 / 2.0).sin_cos();
+                let o = &mut joints[base + k].orientation;
+                (o.x, o.w) = (s, c);
+            }
+        }
+        // The wrist where the grips put it, and the thumb's tip away from the index finger's.
+        joints[1] = civbb_client::hands::wrist(&posef(grips[1]), true);
+        joints[5] = posef([0.1, 0.0, 0.0]);
+        runtime.world.insert_resource(HeadsetPoses(Poses {
+            head: Some(posef([0.0, 1.6, 0.0])),
+            grips: grips.map(|g| Some(posef(g))),
+            aims: grips.map(|g| Some(posef(g))),
+            hands: [None, Some(joints)],
+            fingers: [None, Some(Fingers::default())],
+            ..Poses::default()
+        }));
+        settle(&mut runtime);
+        (holds(&runtime, 1), kinds(&runtime))
+    };
+    assert_eq!(hand(0.0, 0.0), (None, String::new()));
+    // The fist takes; its own bent index finger uses nothing.
+    assert_eq!(hand(80.0, 80.0), (Some(2), "1".into()));
+    assert_eq!(hand(80.0, 80.0), (Some(2), "1".into()));
+    assert_eq!(hand(0.0, 80.0), (Some(2), "1".into()));
+    let used = hand(80.0, 80.0).1;
+    assert_eq!(used, "13");
+    assert_eq!(hand(80.0, 80.0).1, used);
+    assert_eq!(hand(0.0, 80.0).1, "134");
+    assert_eq!(hand(0.0, 0.0), (None, "1342".into()));
+}
+
 /// The fingers of hand `h` as they are, with the trigger at `trigger`.
 fn pull(runtime: &mut Runtime, h: usize, trigger: f32) {
     let mut poses = runtime.world.resource::<HeadsetPoses>().0;

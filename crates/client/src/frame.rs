@@ -20,6 +20,7 @@ use crate::effects::Effects;
 use crate::extract::{Camera, Snapshot, extract_system};
 use crate::face::{FaceTracking, face_system};
 use crate::grabs::{Grabs, grab_system, hold_system};
+use crate::hands::{Felt, hands_system};
 use crate::hearing::Hearing;
 use crate::island::Island;
 use crate::keys::{Keys, keys_system};
@@ -331,6 +332,11 @@ impl Runtime {
         self.world.init_resource::<Trackers>();
         self.world.init_resource::<FaceTracking>();
         self.world.insert_resource(vr);
+        self.world.init_resource::<Felt>();
+        // What a hand does, before all that asks.
+        let hands = hands_system.before(vr_system).before(menu_system);
+        let hands = hands.before(screen_system).before(press_system).before(pickups_system);
+        self.schedule.add_systems(hands.in_set(Step::PosesIn));
         self.schedule.add_systems(
             (vr_system, face_system)
                 .chain()

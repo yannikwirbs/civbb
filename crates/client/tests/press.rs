@@ -296,6 +296,34 @@ fn a_hand_presses_with_its_trigger() {
 }
 
 #[test]
+fn a_bare_hand_presses_by_pinching() {
+    let mut runtime = button("");
+    runtime.add_headset(Vr::default());
+    // A right hand with open fingers, its thumb's tip `apart` metres from the index finger's, and no controller.
+    let mut pinch = |apart: f32, aside: bool| {
+        let mut joints = [posef([0.0; 3]); 26];
+        joints[10] = posef([apart, 0.0, 0.0]);
+        let mut poses = Poses {
+            head: Some(posef([0.0, 1.6, 0.0])),
+            ..Poses::default()
+        };
+        poses.aims[1] = Some(posef([if aside { 3.0 } else { 0.0 }, 1.2, -0.3]));
+        poses.hands[1] = Some(joints);
+        runtime.world.insert_resource(HeadsetPoses(poses));
+        runtime.step(DT);
+        settle(&mut runtime);
+        got(&runtime)[0]
+    };
+    assert_eq!(pinch(0.1, false), 0.0);
+    for (apart, presses) in [(0.01, 1.0), (0.01, 1.0), (0.03, 1.0), (0.1, 1.0), (0.01, 2.0)] {
+        assert_eq!(pinch(apart, false), presses, "{apart}");
+    }
+    // At what it points at only.
+    pinch(0.1, true);
+    assert_eq!(pinch(0.01, true), 2.0);
+}
+
+#[test]
 fn a_menu_keeps_presses() {
     let mut runtime = button("");
     let cover = |runtime: &mut Runtime, covered| {

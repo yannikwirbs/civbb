@@ -810,6 +810,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`Xr::hands`), `Poses::hands` (26 joints); `hands::muscles` to Unity's 20 finger muscles per hand (default ranges;
   thumb base zeros are guesses), `hands::curled`/`pull` make the gesture and weight when joints exist (the trigger
   still the weight when a controller reports one), the wrist joint places a hand (ADR 0144).
+  Bare hands (ADR 0323): `hands::hands_system` says once a frame what each hand does (`hands::Felt`): a controller that
+  tells nothing beside joints seen open is none, until it tells something; a bare hand closes by its three holding
+  fingers, its pinch is the trigger (2 cm, let go at 3.5 cm, never while closed) for all that reads one through
+  `hands::Headset` (press, pickups, menu, start screen, scripts), its index bend the weight; `HeadsetPoses` stays as
+  told. Opening the menu with bare hands is not built (#392).
   `Trackers::fingers` -> `ik::Targets::fingers` (every frame, no calibration) -> `Island::step` writes them over the
   animated fingers with `Rig::write_fingers` where `LeftFingers`/`RightFingers` are tracked. The viewer rewrites `Input::forward/right` each frame and `vr_system` adds onto
   them: runtime tests reset them per frame. Seated and one-handed modes (#171, ADR 0131): `Vr::seated` lifts
@@ -1097,11 +1102,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   `client/src/controls.rs`, resource `Controls`, Unity's key numbers, button and axis names. Collision follows
   what they move and hide (ADR 0285, `collision_system`); what is off at rest blocks once a script shows it (#347). That they
   do not run is said once before the player's eyes (`nameplates::note_system`, #344). Pressing (ADR 0293, `press.rs`): the
-  scripts' thread asks `wants` once at load; E (desktop) or a hand's trigger on what `WorldMesh::hit` meets (3 m) rings it
+  scripts' thread asks `wants` once at load; E (desktop) or a hand's trigger or pinch on what `WorldMesh::hit` meets (3 m) rings it
   (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable, and so does its remote (`Remote.cs`, a pickup on node 6, its
   stand node 7) from the hand. Not there:
   input events. Pickups are held (ADRs 0303, 0306; `pickups.rs` what each hand means, takes, uses and carries,
-  `scripts/holding.rs` what is held and what the scripts hear, `Island::carry` in `island/scripted.rs` the placing): at or
+  `scripts/holding.rs` what is held and what the scripts hear, `Island::carry` in `island/scripted.rs` the placing; a bare
+  closed hand uses by bending its index finger after it was straight): at or
   below a pickup only rays meet it (`controller::Meets`); a skinned pickup can't be taken, by ray or touch (`Ringed` leaves
   skinned meshes out, other than ADR 0306 says). Over the node, taking owns (`Wire::took`); a hand lets go when a script gives
   the object away (the script's place for it then counts), or when 1 s after the take the node says it is another's. Others see nothing move by the hands alone. Players (ADR 0299, `scripts/players.rs`): who is there with number, master,

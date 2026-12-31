@@ -15,13 +15,14 @@ use civbb_ui::text::Text;
 
 use super::work::{Ready, Worker};
 use super::{Order, Start, files};
+use crate::hands::Headset;
 use crate::menu::{ExpressionMenu, HOVER_PULSE, Overlay, PANEL, PRESS_PULSE, Panel};
 use crate::net::{Link, Network, fetch, names, names::Names, ticket};
 use crate::package::{self, Handle};
 use crate::safety::{self, People};
 use crate::settings::Kept;
 use crate::view::Config;
-use crate::vr::{CURLED, Haptics, HeadsetPoses, Vr};
+use crate::vr::{CURLED, Haptics, Vr};
 
 /// Where the player goes next.
 pub(crate) enum Way {
@@ -249,11 +250,12 @@ pub(crate) fn screen_system(
     mut screen: ResMut<Screen>,
     (mut menu, mut overlay): (ResMut<ExpressionMenu>, ResMut<Overlay>),
     (net, names): (Option<Res<Network>>, Option<Res<Names>>),
-    (headset, vr): (Option<Res<HeadsetPoses>>, Option<Res<Vr>>),
+    (headset, vr): (Headset, Option<Res<Vr>>),
     haptics: Option<ResMut<Haptics>>,
     mut kept: Option<ResMut<Kept>>,
 ) {
     let s = &mut *screen;
+    let headset = headset.felt();
     let now = Instant::now();
     s.start
         .wait(now.duration_since(std::mem::replace(&mut s.last, now)).as_secs_f32());
@@ -331,6 +333,7 @@ mod tests {
     use crate::net::{Connect, Status};
     use crate::package::Package;
     use crate::voice::Talk;
+    use crate::vr::HeadsetPoses;
 
     fn place(_: Option<&mut Kept>) -> Config {
         Config {

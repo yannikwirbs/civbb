@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::extract::Camera;
 use crate::frame::Shows;
 use crate::gamepad::{Pad, Turning};
-use crate::hands;
+use crate::hands::{self, Felt};
 use crate::player::{Input, Player, View};
 use crate::tracking::Trackers;
 
@@ -172,7 +172,7 @@ const OPENED: f32 = 0.3;
 
 /// Whether a hand is closed as around something, by the controller's grip or the three fingers that hold: all of them close it, and
 /// all have to open again. As it was where neither is known, as when tracking is lost.
-fn closed(was: bool, fingers: Option<&Fingers>, tracked: Option<&[f32; civbb_anim::muscle::HAND]>) -> bool {
+pub(crate) fn closed(was: bool, fingers: Option<&Fingers>, tracked: Option<&[f32; civbb_anim::muscle::HAND]>) -> bool {
     match (fingers, tracked) {
         (Some(f), _) => f.squeeze >= if was { OPENED } else { CURLED },
         (None, Some(muscles)) => {
@@ -238,7 +238,7 @@ pub fn tracking_type(calibration: &Calibration) -> f32 {
 /// into the [`Trackers`], asking to calibrate the body trackers on the button.
 pub(crate) fn vr_system(
     dt: Res<Dt>,
-    poses: Res<HeadsetPoses>,
+    (poses, felt): (Res<HeadsetPoses>, Res<Felt>),
     mut vr: ResMut<Vr>,
     mut trackers: ResMut<Trackers>,
     (mut input, mut player): (ResMut<Input>, ResMut<Player>),
@@ -324,15 +324,15 @@ pub(crate) fn vr_system(
     input.jump |= poses.jump;
     input.talk |= poses.talk;
     // Tracked joints make the gesture where the runtime has them (ADR 0129), else the controller's touches; the
-    // trigger's pull closes the fist (ADR 0109), else the tracked index finger's bend. A hand with neither is neutral.
+    // trigger's pull closes the fist (ADR 0109), else, and for a bare hand, the tracked index finger's bend. A hand
+    // with neither is neutral.
     let tracked = [0, 1].map(|h| poses.hands[h].as_ref().map(|j| hands::muscles(j, h == 1)));
-    let hands = [0, 1].map(|h| match (&tracked[h], poses.fingers[h]) {
+    let hands = [0, 1].map(|h| match (&tracked[h], poses.fingers[h].filter(|_| !felt.bare(h))) {
         (Some(m), f) => (gesture(hands::curled(m)), f.map_or(hands::pull(m), |f| f.trigger)),
         (None, Some(f)) => (gesture(curled(&f)), f.trigger),
         (None, None) => (0, 0.0),
     });
-    let was = input.grips.unwrap_or_default();
-    input.grips = Some([0, 1].map(|h| closed(was[h], poses.fingers[h].as_ref(), tracked[h].as_ref())));
+    input.grips = Some(felt.closed());
     input.gestures = hands.map(|h| h.0);
     input.weights = Some(hands.map(|h| h.1));
     vr.pad.apply(&mut input, dt.0, true);
