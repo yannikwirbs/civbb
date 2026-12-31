@@ -783,7 +783,7 @@ impl Viewer {
 }
 
 /// The viewer's vertical field of view in radians.
-const FOV_Y: f32 = 0.9;
+pub(crate) const FOV_Y: f32 = 0.9;
 
 /// The viewer's background, linear.
 pub(crate) const BACKGROUND: [f32; 4] = [0.08, 0.09, 0.11, 1.0];

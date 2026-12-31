@@ -518,6 +518,12 @@ impl Runtime {
         self.order.iter().position(|&o| o == e)
     }
 
+    /// What the island at `place` in [`Runtime::islands`] shows.
+    pub(crate) fn package_at(&self, place: usize) -> Option<&Handle> {
+        let shows = self.world.get::<Shows>(*self.order.get(place)?);
+        shows.map(|s| &s.0)
+    }
+
     /// Removes the island `e`; the others keep their order. Returns whether it was there.
     pub fn despawn(&mut self, e: Entity) -> bool {
         let Some(k) = self.order.iter().position(|&o| o == e) else {

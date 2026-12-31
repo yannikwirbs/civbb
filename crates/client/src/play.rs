@@ -1,5 +1,6 @@
 //! Scripted scenarios (ADR 0312): what a scenario is, the log of what happened, and questions to that log.
 
+mod cameras;
 pub mod expect;
 pub mod judge;
 pub mod log;

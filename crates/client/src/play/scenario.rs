@@ -6,9 +6,14 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use winit::keyboard::KeyCode;
 
+use super::cameras::{CAMERAS, Camera, RawCamera};
+
 use crate::player::View;
 
 use super::expect::{Expect, RawExpect};
+
+/// What the pictures taken at the scenario's times are called.
+pub(super) const TIMED: &str = "at";
 
 /// The avatars that need no file.
 pub const GENERATED: [&str; 3] = ["lean", "bloated", "eyes"];
@@ -42,6 +47,8 @@ pub struct Scenario {
     pub view: View,
     /// Simulated times at which a picture is taken.
     pub pictures: Vec<f32>,
+    /// Who takes every picture besides the run's own view (ADR 0317).
+    pub cameras: Vec<Camera>,
     /// What is done, one after the other.
     pub steps: Vec<Step>,
     /// What has to hold of the run.
@@ -70,6 +77,8 @@ struct File {
     view: ViewName,
     #[serde(default)]
     pictures: Vec<f32>,
+    #[serde(default)]
+    cameras: Vec<toml::Value>,
     #[serde(default)]
     steps: Vec<toml::Value>,
     #[serde(default)]
@@ -335,7 +344,7 @@ fn plain_name(name: &str, of: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn positive(value: f32, name: &str) -> Result<(), String> {
+pub(super) fn positive(value: f32, name: &str) -> Result<(), String> {
     let good = value.is_finite() && value > 0.0;
     good.then_some(())
         .ok_or_else(|| format!("`{name}` must be more than 0"))
@@ -535,6 +544,18 @@ impl Scenario {
         if file.pictures.iter().any(|&t| t < 0.0) {
             return Err("`pictures` has a time before 0".into());
         }
+        if file.cameras.len() > CAMERAS {
+            return Err(format!("`cameras` has more than {CAMERAS}"));
+        }
+        let mut cameras: Vec<Camera> = Vec::new();
+        for (k, value) in file.cameras.into_iter().enumerate() {
+            let raw = RawCamera::deserialize(value).map_err(|e| e.to_string());
+            let camera = raw.and_then(|r| r.checked(count)).and_then(|c| {
+                let new = cameras.iter().all(|o| o.name != c.name);
+                new.then_some(c).ok_or_else(|| "a second camera of this name".into())
+            });
+            cameras.push(camera.map_err(|e| format!("camera {}: {}", k + 1, e.trim_end()))?);
+        }
         if file.steps.len() > STEPS {
             return Err(format!("`steps` has more than {STEPS}"));
         }
@@ -542,7 +563,8 @@ impl Scenario {
             let raw = Raw::deserialize(value).map_err(|e| e.to_string());
             (raw.and_then(|r| r.checked(count))).map_err(|e| format!("step {}: {}", k + 1, e.trim_end()))
         });
-        let steps = steps.collect::<Result<Vec<_>, _>>()?;
+        let steps: Vec<Step> = steps.collect::<Result<_, _>>()?;
+        check_names(&file.pictures, &steps, &cameras)?;
         let mut marks = Vec::new();
         for (k, step) in steps.iter().enumerate() {
             if let Step::Mark(name) = step {
@@ -563,6 +585,7 @@ impl Scenario {
         Ok(Scenario {
             steps,
             expect,
+            cameras,
             avatars: file.avatars,
             key: file.key,
             copies: file.copies,
@@ -576,6 +599,31 @@ impl Scenario {
             pictures: file.pictures,
         })
     }
+}
+
+/// That no picture's file is another's: `<frame>-<picture>-<camera>.png` and, of differences, `<frame>-diff-<name>.png`.
+fn check_names(times: &[f32], steps: &[Step], cameras: &[Camera]) -> Result<(), String> {
+    let timed = (!times.is_empty()).then_some(TIMED);
+    let taken = steps.iter().filter_map(|s| match s {
+        Step::Picture(name) => Some(name.as_str()),
+        _ => None,
+    });
+    let names: Vec<&str> = timed.into_iter().chain(taken).collect();
+    for name in &names {
+        if *name == "diff" || name.starts_with("diff-") {
+            return Err(format!("picture {name}: names of differences begin with `diff-`"));
+        }
+        for camera in cameras {
+            let with = format!("{name}-{}", camera.name);
+            if names.contains(&with.as_str()) {
+                let camera = &camera.name;
+                return Err(format!(
+                    "picture {with}: its file is that of picture {name} from camera {camera}"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl fmt::Display for Step {

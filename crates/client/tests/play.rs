@@ -413,3 +413,51 @@ fn what_scripts_say_is_in_the_log() {
     assert!(said[0].as_str().is_some_and(|s| s.contains("hi")), "{said:?}");
     assert_eq!(of(&lines, "scripts", "trouble").count(), 1, "{lines:?}");
 }
+
+#[test]
+fn cameras_are_read() {
+    let text = |rest: &str| format!("avatars = [\"eyes\"]\ncopies = 2\n{rest}");
+    // The ADR's.
+    let examples = r#"cameras = [
+    { name = "eyes2", frame = "eyes", of = 2 },
+    { name = "side", frame = "whole", of = 1, yaw = 90, up = 10 },
+    { name = "round", frame = "whole", of = 1, yaw = 30, away = 4 },
+    { name = "gate", at = [0, 2, 6], to = [0, 1, 0], fov = 40 },
+    { name = "behind", view = "third" },
+]"#;
+    let read = Scenario::read(&text(examples)).expect("the examples");
+    let names: Vec<&str> = read.cameras.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["eyes2", "side", "round", "gate", "behind"]);
+
+    let second = |camera: &str| {
+        let list = format!("cameras = [{{ name = \"a\", view = \"third\" }}, {{ {camera} }}]");
+        Scenario::read(&text(&list)).expect_err(camera)
+    };
+    for (camera, named) in [
+        (r#"name = "b""#, "exactly one"),
+        (r#"name = "b", frame = "head", of = 1, view = "third""#, "exactly one"),
+        (r#"name = "b", frame = "head""#, "`of`"),
+        (r#"name = "b", frame = "head", of = 3"#, "no avatar 3"),
+        (r#"name = "b", at = [0, 1, 0], to = [1, 1, 0], yaw = 3"#, "`yaw`"),
+        (r#"name = "b", view = "first""#, "view = \"first\""),
+        (r#"name = "b", view = "third", fov = 4"#, "`fov`"),
+        (r#"name = "b", view = "third", fov = 121"#, "`fov`"),
+        (r#"name = "b", frame = "head", of = 1, up = 89.5"#, "`up`"),
+        (r#"name = "b", at = [0, 1, 0], to = [0, 1, 0]"#, "`to`"),
+        (r#"name = "b", at = [0, 1, 0], to = [0, 4, 0]"#, "`to`"),
+        (r#"name = "b-c", view = "third""#, "name"),
+        (r#"name = "a", view = "third""#, "second camera"),
+    ] {
+        let why = second(camera);
+        assert!(why.starts_with("camera 2: ") && why.contains(named), "{camera}: {why}");
+    }
+    let many: Vec<String> = (0..17)
+        .map(|k| format!("{{ name = \"c{k}\", view = \"third\" }}"))
+        .collect();
+    let why = Scenario::read(&text(&format!("cameras = [{}]", many.join(", ")))).expect_err("17");
+    assert!(why.contains("more than 16"), "{why}");
+    let taken = r#"cameras = [{ name = "eyes2", view = "third" }]
+steps = [{ picture = "near" }, { picture = "near-eyes2" }]"#;
+    let why = Scenario::read(&text(taken)).expect_err("one file twice");
+    assert!(why.contains("near-eyes2"), "{why}");
+}

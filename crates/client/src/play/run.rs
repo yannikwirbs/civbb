@@ -58,7 +58,7 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
         watch: Watch::default(),
         log,
         steps: Steps::new(scenario.steps.clone(), scenario.rate),
-        pictures: Pictures::new(out, &scenario.pictures, scenario.rate),
+        pictures: Pictures::new(out, scenario),
         started,
         troubled: false,
         played: Played::default(),

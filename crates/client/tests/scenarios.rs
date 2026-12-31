@@ -454,3 +454,40 @@ fn a_run_clears_only_its_own_files() {
     assert!(out.join("mine.png").exists(), "the user's picture is gone");
     assert!(log.starts_with("{\"format\":1"), "{log}");
 }
+
+#[test]
+fn a_picture_is_taken_by_every_camera() {
+    let start = "avatars = [\"eyes\"]\ncopies = 2\nsize = [160, 120]\nrate = 30\npictures = [0.2]\n\
+                 steps = [{ wait = 0.5 }, { picture = \"near\" }]\n";
+    let cameras = "cameras = [{ name = \"face\", frame = \"head\", of = 2 }, { name = \"behind\", view = \"third\" }]";
+    let Some((run, _, lines, out)) = played("cameras", &format!("{start}{cameras}")) else {
+        return;
+    };
+    let (plain, plain_log, _, plain_out) = played("cameras-without", start).expect("a device");
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    assert!(plain.failed.is_empty(), "{:?}", plain.failed);
+    let logged = |lines: &[Value]| -> Vec<String> {
+        let files = lines.iter().filter(|l| l["event"] == "picture");
+        files.map(|l| l["file"].as_str().expect("a file").to_owned()).collect()
+    };
+    let near = done(&lines, 2);
+    let own = ["6-at".to_owned(), format!("{near}-near")];
+    let all: Vec<String> = (own.iter())
+        .flat_map(|n| ["", "-face", "-behind"].map(|c| format!("{n}{c}.png")))
+        .collect();
+    assert_eq!(logged(&lines), all);
+    assert_eq!(run.pictures, 6);
+    let pixels = |folder: &PathBuf, file: &str| image::open(folder.join(file)).expect(file).to_rgba8();
+    for name in &own {
+        let file = format!("{name}.png");
+        assert_eq!(pixels(&out, &file), pixels(&plain_out, &file), "{file}");
+        for camera in ["face", "behind"] {
+            let other = pixels(&out, &format!("{name}-{camera}.png"));
+            assert!(other != pixels(&out, &file), "{camera}");
+        }
+    }
+    let parsed: Vec<Value> = (plain_log.lines())
+        .map(|l| serde_json::from_str(l).expect("a JSON line"))
+        .collect();
+    assert_eq!(logged(&parsed), own.map(|n| format!("{n}.png")));
+}

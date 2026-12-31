@@ -152,6 +152,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/pickups.rs`: The world's pickups in the player's hands (ADRs 0303, 0306): which one each hand means, takes, uses, carries and lets
+- `src/play/cameras.rs`: A scenario's cameras (ADR 0317): what the file says of one, and where it stands in a frame.
 - `src/play/expect.rs`: What a scenario expects (ADR 0316): reading `expect`, and judging a run's log and pictures by it.
 - `src/play/judge.rs`: A scenario played and judged (ADR 0316), with pictures around what failed.
 - `src/play/log.rs`: The log of a run (ADR 0312): JSON lines of values, written when they change, and of events.
@@ -693,7 +694,7 @@ Deterministic generator of synthetic test avatars (lean control and deliberately
 Internal deps: civbb-format
 
 - `examples/items.rs`: Writes the example items' models and settings files into the folder given, for `civbb build --item`.
-- `src/eyes.rs`: Eyes for a generated avatar: eye bones, lids that blink and an eye look by bones or by shapes, as VRM and legacy avatars
+- `src/eyes.rs`: Eyes for a generated avatar: whites and pupils on eye bones, lids that blink and an eye look by bones or by shapes, as VRM
 - `src/gltf.rs`: Exports an avatar's node, mesh, skin and morph subset as GLB, the importer's test input.
 - `src/heads.rs`: Avatars of any size with a head of any size (ADR 0225): the lean one with a ball for a head, for what has to fit both.
 - `src/items.rs`: The example items of the toy box (ADR 0217), CC0: plain models of a duck, a hammer, a flag, a hat, glasses that
@@ -1029,6 +1030,7 @@ Internal deps: none
 - `docs/adr/0314-other-cameras-and-the-object-mask.md`: 0314: Other cameras and the object mask of a driven run
 - `docs/adr/0315-reset-avatar-resets-the-size.md`: 0315: "Reset avatar" gives the avatar its own size back
 - `docs/adr/0316-expectations-of-scenarios.md`: 0316: What a scenario expects, bugs that are known, and `cargo xtask play`
+- `docs/adr/0317-cameras-differences-and-films.md`: 0317: Cameras of a scenario, differences of two moments, contact sheets, videos and curves
 - `docs/adr/0318-an-exit-time-of-one-recurs.md`: 0318: An exit time of exactly 1 recurs, and states that pass through a still pose are short
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
