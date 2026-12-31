@@ -115,6 +115,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/gamepad.rs`: Gamepad input for the desktop player (design doc §18, ADR 0115): gilrs buttons and sticks onto the player's
 - `src/gpu/draw.rs`: Draws a snapshot with what is on the GPU: culls its meshes, packs the changed materials, records skinning, the mirror,
 - `src/gpu/effects.rs`: The view effects' pass (ADR 0253), made for the target's size while the snapshots have a look, and gone with it.
+- `src/gpu/upload.rs`: What one package and one island have on the GPU, and how they get there and go (ADRs 0104, 0163).
 - `src/gpu.rs`: The render thread's GPU resources, kept in step with each snapshot: one upload per package shown and one skinned
 - `src/grabs.rs`: What hands do with bones (ADR 0266): which bone each own hand takes, holds and lets go of, and pulling every held bone to the
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and

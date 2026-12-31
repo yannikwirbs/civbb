@@ -489,7 +489,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   results, no texture slot); what returns it has taken nothing. `Gpu::sync` then leaves the island out (`Built::refused`:
   `Package` or `Island`, while the snapshots have it), and `Scene::trim` gives the grown room back (`Built::slack` retries it).
   `Context::limit_memory` simulates a full card, `Context::memory` counts bytes. Still fatal: memory the frame itself needs
-  (#228). Residency is in `gpu.rs`, drawing in `gpu/draw.rs`. A load that panics is an `Err` (`package::spawn`).
+  (#228). Residency is in `gpu.rs`, uploads and instances in `gpu/upload.rs`, drawing in `gpu/draw.rs`. A load that panics is an `Err` (`package::spawn`).
 - Errors on the render thread (#247): the failing frame's snapshot comes back with the error, later frames are skipped, and the
   thread ends only with `RenderThread::end` or drop, so an XR session goes before the device. `Gpu::new` cannot fail; pipelines
   are made with the first snapshot. `Renderer::external` is made before the session and told its targets by `retarget`.
