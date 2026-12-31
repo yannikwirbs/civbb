@@ -141,3 +141,5 @@ Read before working on `civbb-render`, the viewer, parity renders, shaders or wi
 - Parity over all exports takes a minute when split: build the release binaries once, then four `tools/parity.sh <same out> '<regex>'` at once; the scores are the same (#110).
 - A colour that is right at full light says nothing about a dimmed avatar: look at a state with the light limit low before calling a toon feature done (#110).
 - Glass that is too bright from one side: count its layers before looking at its colours. `_ZWrite` 1 (lilToon, Poiyomi) hides the ones behind (#110).
+- `Island::head()` is the head bone, where the neck ends: a camera or test that wants the head aims 0.12 m above it at a generated avatar (#381).
+- A rebuilt `.spv` needs no parity run if its old entries are unchanged: compare `spirv-dis --raw-id` of both per entry, ids normalised (#381).

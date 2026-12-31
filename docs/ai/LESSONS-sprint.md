@@ -100,3 +100,6 @@ Read by the coordinator of a sprint.
 - A question to the worker about a deviation that sounds harmless costs a few lines: an exempted array creation would have made the collector follow handles as addresses (#340, session 100).
 - A branch whose first commits are on `main` under other hashes: `git rebase --onto main <last of those>`. `REBASE_HEAD` stays after a rebase, so don't wait for it to go; look for `rebase-merge` in the git directory (session 100).
 - Seven briefs, nine branches and all merges fitted into one coordinator that opened no code; the usage limit ended the sprint, at three workers and two planners after two hours (session 100).
+- A branch built on another sprint branch: `git rebase --onto main <that branch's last commit>` before merging, or its changes conflict with themselves (#381).
+- A finished branch is kept with `git branch sprint/<issue> <commit>`: `merge.sh <issue>` takes it from there, and its worktree serves the next worker at once (session 105).
+- A flaky test that turns two gates red costs more than its fix: a planner found the cause of #352 by reading in 7 minutes. Don't run the gate again, take the fix onto `main` first (session 105).
