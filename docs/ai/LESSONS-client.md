@@ -97,3 +97,6 @@ Read before working in `civbb-client` or `civbb-xr`.
   movement does not work that way. `subprocess.Popen` needs the exe's absolute path (#390).
 - Copy a resource into the snapshot by taking it apart with a full pattern without `..`: two fields of `Overlay` (the note, a moderator's mute) were lost without a word in a copy field by field (#389).
 - A test that reads `Overlay` doesn't show that something is drawn: read `Snapshot.overlay` (after `extract_to_snapshot()`) or compare pictures (#389).
+- VR tests that put things at world positions: the body stands the viewpoint's z behind the headset, so put the head that far forward (`lean`: 8.3 cm in user metres). Moving the play space's origin
+  also invalidates saved tracker offsets (#174).
+- ALVR's switch from controllers to bare hands is about 0.1 s of nothing, then curled joints: a flag like "seen open" must not survive a gap (#174).

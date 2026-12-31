@@ -172,3 +172,5 @@ run that takes minutes.
 - The script compiler's tests run .NET with `InvariantGlobalization`: `CurrentCulture...` comparisons there are ordinal and `ToLower` is the invariant one, so they show nothing about what culture does in Unity (#359).
 - A test that waits for another thread's answer needs that thread to be slow, not the main loop: with a quick script and a slowed viewer the answer is always there in time, and the test stayed green without the wait (#381).
 - "Same run, same result" needs the limits checked too: a limit by wall time inside a library (the script host's 20 ms) decides differently on a slow PC, fuel does not. CI logs say it: look for "not loaded" or "out of time" before suspecting threads (#381).
+- Targets from a prototype that lacks one of the rules are measured again with all rules on before they become acceptance. "Elbow over the line from shoulder to hand" misleads for low hands: ask also whether
+  the elbow is above the shoulder (#174).
