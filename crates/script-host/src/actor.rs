@@ -374,11 +374,14 @@ impl Actor {
     }
 
     /// Runs `call` between frames: within the limits of an update, and the fuel there was is put back, so that what
-    /// is asked before `start` leaves the start's as it was.
+    /// is asked before `start` leaves the start's as it was. A late one uses up slack, a quick one gives none back:
+    /// many of them in a row would refill it, and a module late in every update would never be stopped.
     pub(crate) fn aside<T>(&mut self, call: impl FnOnce(&mut Self) -> T) -> Option<T> {
         let left = self.store.get_fuel().ok()?;
         self.store.set_fuel(self.limits.update_fuel).ok()?;
+        let before = self.late;
         let result = self.timed(call);
+        self.late = self.late.max(before);
         // Cannot fail: the fuel could be set above.
         let _ = self.store.set_fuel(left);
         Some(result)

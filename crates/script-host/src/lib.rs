@@ -47,7 +47,7 @@ pub struct Limits {
     /// instructions, host calls).
     pub update_time: Duration,
     /// What updates, and what is asked between frames, may be late altogether, as on a loaded PC: a call that takes
-    /// longer than `update_time` uses it up by the difference, a quicker one gives back what it left (ADR 0327).
+    /// longer than `update_time` uses it up by the difference, a quicker update gives back what it left (ADR 0327).
     pub slack: Duration,
     /// Wall time for instantiation, and again for `start`.
     pub start_time: Duration,

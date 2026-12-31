@@ -102,6 +102,31 @@ fn one_that_is_late_in_every_call_is_stopped_once_its_slack_is_used() {
 }
 
 #[test]
+fn quick_calls_between_its_late_updates_give_it_no_time_back() {
+    let host = Host::new(Limits {
+        update_fuel: u64::MAX / 2,
+        update_time: Duration::from_millis(5),
+        ..Limits::default()
+    })
+    .unwrap();
+    let fills = "i32.const 0 i32.const 7 i32.const 16777216 memory.fill ".repeat(16);
+    let filling = wasm(&format!(
+        r#"(module (memory (export "memory") 256) (func (export "update") {fills})
+             (func (export "wants") (param i32) (result i32) i32.const 0))"#
+    ));
+    let mut actor = actor(&host, &filling, vec![at(None, [0.0; 3])]);
+    let since = Instant::now();
+    while actor.stopped().is_none() && since.elapsed() < Duration::from_secs(20) {
+        actor.update(Frame::default());
+        // Were each to give back its 5 ms, these would refill the whole slack.
+        for _ in 0..500 {
+            actor.wants(0);
+        }
+    }
+    assert_eq!(actor.stopped(), Some(&Stop::Time));
+}
+
+#[test]
 fn one_that_asks_for_too_much_memory_is_stopped() {
     let host = Host::new(patient()).unwrap();
     let refused = |text: &str| host.load(&wasm(text), None).unwrap_err().to_string();
