@@ -23,8 +23,12 @@ use crate::hands;
 use crate::player::{Input, Player, View};
 use crate::tracking::Trackers;
 
-/// The head turns this far from the body before the body turns after it.
+/// The head turns this far from the body before the body turns after it at once.
 pub const FOLLOW: f32 = FRAC_PI_4;
+/// The body also turns after a head that stays turned by more than this (ADR 0323): nearer is looking aside.
+pub const SETTLED: f32 = FRAC_PI_4 / 3.0;
+/// The time constant, seconds, of that turn.
+pub const SETTLE: f32 = 2.0;
 /// One-handed, the stick pushed this far forward runs until it is centred (ADR 0131).
 pub const RUN_AT: f32 = 0.9;
 /// The time constant, seconds, of the standing eye height estimate rising after a higher head (ADR 0144): standing
@@ -242,7 +246,11 @@ pub(crate) fn vr_system(
 ) {
     let (poses, vr) = (&poses.0, &mut *vr);
     let shows = player.island.and_then(|e| shows.get(e).ok());
-    let calibration = shows.and_then(|s| trackers.calibrations.get(&s.0.id)).copied();
+    // Made here rather than by the trackers' system later in the frame: room scale needs the head's offset at once.
+    let calibration = shows.map(|s| {
+        let made = trackers.calibrations.entry(s.0.id);
+        *made.or_insert_with(|| Calibration::new(&s.0.avatar))
+    });
     // The user's standing eye height: the setting, else the estimate, which only rises (ADR 0144).
     if let Some(y) = poses.head.map(|h| h.position.y) {
         let e = vr.estimate.get_or_insert(y);
@@ -264,17 +272,24 @@ pub(crate) fn vr_system(
     // Seated, posed or about to be, the body holds still and the head moves freely in the play space.
     let free = player.station.is_none() && player.floor_pose.is_none() && !input.interact && !input.pose;
     if let Some(head) = poses.head.filter(|_| free) {
-        // The body turns after the head past FOLLOW; the play space turns back, so the room stays where it was.
+        // The body turns after the head past FOLLOW at once, after one that stays past SETTLED slowly; the play space
+        // turns back, so the room stays where it was.
         let yaw = facing(from_play_space(&vr.play, &head).rot);
-        let follow = yaw - yaw.clamp(-FOLLOW, FOLLOW);
+        let over = yaw - yaw.clamp(-FOLLOW, FOLLOW);
+        let rest = yaw - over;
+        let follow = over + (rest - rest.clamp(-SETTLED, SETTLED)) * (1.0 - (-dt.0 / SETTLE).exp());
         let back = about_y(-follow);
         (vr.play.pos, vr.play.rot) = (rotate(back, vr.play.pos), mul(back, vr.play.rot));
         input.look[0] += follow;
-        // Room scale: the body goes where the head went, and the play space shifts back to keep the head above it.
-        let h = from_play_space(&vr.play, &head).pos;
-        let across = [h[0], 0.0, h[2]];
-        vr.play.pos = sub(vr.play.pos, across);
-        input.step = rotate(about_y(player.yaw + follow), scale(across, ratio * player.scale));
+        // Room scale: the body goes where the head's bone went, and the play space shifts back to keep it where it
+        // rests over the body; without that bone, the headset.
+        let device = from_play_space(&vr.play, &head);
+        let bone = shows
+            .zip(calibration)
+            .and_then(|(s, c)| c.astray(&s.0.avatar, &device, ratio));
+        let across = bone.unwrap_or_else(|| scale([device.pos[0], 0.0, device.pos[2]], ratio));
+        vr.play.pos = sub(vr.play.pos, scale(across, 1.0 / ratio));
+        input.step = rotate(about_y(player.yaw + follow), scale(across, player.scale));
     }
     input.height = match (eyes, poses.head) {
         (Some(eyes), Some(head)) => {

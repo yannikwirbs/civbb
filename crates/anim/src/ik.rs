@@ -64,7 +64,8 @@ struct Limb {
     upper: NodeIndex,
     lower: NodeIndex,
     end: NodeIndex,
-    /// The bend direction for a straight limb, in the frame of `upper`'s parent.
+    /// The bend direction for a straight limb, in the frame of `upper`'s parent; an arm without a tracker also bends
+    /// towards it ([`Solver::elbow`]).
     pole: Vec3,
 }
 
@@ -82,6 +83,9 @@ pub struct Solver {
     look: Vec<(NodeIndex, f32)>,
     /// Left, right.
     arms: [Limb; 2],
+    /// Per arm, the unit direction from the hand to the elbow at rest, in the hand bone's frame: where a hand turned
+    /// some way has its forearm.
+    forearms: [Vec3; 2],
     /// Left, right.
     legs: [Limb; 2],
 }
@@ -105,8 +109,14 @@ impl Solver {
                 pole: rotate(conj(parent), pole),
             })
         };
-        // Avatars face +Z with +Y up: elbows bend down and back, knees forward.
-        let elbow = [0.0, -1.0, -1.0];
+        // Avatars face +Z with +Y up, their left +X: elbows bend down, somewhat out and back (ADR 0323), knees forward.
+        let elbow = |out: f32| unit([out * 0.6, -1.0, -0.4]).unwrap_or([0.0, -1.0, 0.0]);
+        let forearm = |lower, end| -> Option<Vec3> {
+            let (lower, end) = (node(lower)?, node(end)?);
+            let (lower, hand) = (place(&parents, &rest, ROOT, lower), place(&parents, &rest, ROOT, end));
+            // No direction: only the pole counts.
+            Some(unit(sub(lower.pos, hand.pos)).map_or([0.0; 3], |d| rotate(conj(hand.rot), d)))
+        };
         let knee = [0.0, 0.0, 1.0];
         let spine: Vec<NodeIndex> = [H::Spine, H::Chest, H::UpperChest, H::Neck]
             .into_iter()
@@ -122,15 +132,20 @@ impl Solver {
         let chest = node(H::UpperChest)
             .or(node(H::Chest))
             .and_then(|c| spine.iter().position(|&s| s == c));
+        let forearms = [
+            forearm(H::LeftLowerArm, H::LeftHand)?,
+            forearm(H::RightLowerArm, H::RightHand)?,
+        ];
         Some(Self {
+            forearms,
             hips: node(H::Hips)?,
             chest,
             spine: (!spine.is_empty()).then_some(spine)?,
             head,
             look,
             arms: [
-                limb(H::LeftUpperArm, H::LeftLowerArm, H::LeftHand, elbow)?,
-                limb(H::RightUpperArm, H::RightLowerArm, H::RightHand, elbow)?,
+                limb(H::LeftUpperArm, H::LeftLowerArm, H::LeftHand, elbow(1.0))?,
+                limb(H::RightUpperArm, H::RightLowerArm, H::RightHand, elbow(-1.0))?,
             ],
             legs: [
                 limb(H::LeftUpperLeg, H::LeftLowerLeg, H::LeftFoot, knee)?,
@@ -195,9 +210,23 @@ impl Solver {
         }
         for (k, part) in [P::LeftHand, P::RightHand].into_iter().enumerate() {
             if let Some(goal) = targets.hands[k].filter(|_| tracked(part)) {
-                self.limb(locals, &self.arms[k], goal.pos, goal.rot, targets.elbows[k]);
+                let hint = targets.elbows[k].or_else(|| self.elbow(locals, k, goal));
+                self.limb(locals, &self.arms[k], goal.pos, goal.rot, hint);
             }
         }
+    }
+
+    /// The point arm `k`'s elbow bends towards without a tracker (ADR 0323): off the shoulder by the pole and by where
+    /// the hand at `goal` has its forearm, each without its part along the arm, so that either fades out as it lines up
+    /// with it instead of jumping. `None` where both vanish, which leaves the animated elbow.
+    fn elbow(&self, locals: &[Transform], k: usize, goal: Goal) -> Option<Vec3> {
+        let arm = &self.arms[k];
+        let at = self.anchor(locals, arm.upper);
+        let shoulder = self.place(locals, at, arm.upper).pos;
+        let dir = unit(sub(goal.pos, shoulder))?;
+        let pole = across(rotate(at.1.rot, arm.pole), dir);
+        let towards = add(pole, across(rotate(goal.rot, self.forearms[k]), dir));
+        (length(towards) > STRAIGHT).then(|| add(shoulder, towards))
     }
 
     /// Bends `bones` (a chain from the root up, at most four) so that `tip`, a node below the last, moves towards

@@ -369,7 +369,8 @@ fn vr(runtime: &mut Runtime, grips: [Vec3; 2], closed: [bool; 2], trigger: f32) 
         })
     };
     runtime.world.insert_resource(HeadsetPoses(Poses {
-        head: Some(posef([0.0, 1.6, 0.0])),
+        // The eyes ahead of the play space's centre as the avatar's are of its head bone: the body stays at the origin.
+        head: Some(posef([0.0, 1.6, -0.083])),
         grips: grips.map(|g| Some(posef(g))),
         aims: grips.map(|g| Some(posef(g))),
         fingers: closed.map(fingers),

@@ -760,14 +760,16 @@ What exists, by area. Read the section for the area you touch; update it when th
   arms and legs are mapped) runs in `Island::step` between constraints and dynamics on `Island::targets`
   (`ik::Targets`: head and hand `Goal`s in avatar space, `look` = view pitch; the default changes nothing, so parity
   is untouched). Head goal: hips follow its height, the spine bends towards it, hips take the rest, legs
-  keep their animated feet. Limbs: two-bone, bend towards the animated middle joint, else a rest pole (elbows down
-  and back, knees forward); unreachable stretches straight. Pose sources `Animation` (tracking control) skip a part.
+  keep their animated feet. Limbs: two-bone, unreachable stretches straight. Knees bend towards the animated middle
+  joint, else a rest pole (forward). An elbow without a tracker (ADR 0323) bends towards a pole (down, out, back) plus
+  where the goal hand's rest skeleton has the forearm, each without its part along the shoulder-hand line. Pose sources `Animation` (tracking control) skip a part.
   The desktop player sets `look` (chest 0.2, neck 0.3, head the rest). 6- and 10-point (#146, ADR 0112): `hips`,
   `chest`, `feet` goals and `elbows`/`knees` hint points; the spine is FABRIK (up to 40 passes, fixed arrays; CCD
   stalled with pinned hips); 3.5 to 4.4 µs per solve for 3, 6 and 10 points (lean, release). Trackers (#146, ADR
   0113): `civbb_anim::tracking` (`Role`, `Devices` = an optional pose per role in tracking space, `rest(avatar)`,
-  `Calibration { offsets }`, ADR 0144: `new(avatar)` = fixed head and hand offsets, the head on a headset at eye
-  height above the origin looking `AHEAD`, each hand on its wrist in OpenXR hand joint axes (`hand_axes` from the
+  `Calibration { offsets }`, ADR 0144: `new(avatar)` = fixed head and hand offsets, the head on a headset at the
+  viewpoint (forward too) looking `AHEAD`, `astray(avatar, head, ratio)` = how far the head's bone is over ground from
+  its rest place, each hand on its wrist in OpenXR hand joint axes (`hand_axes` from the
   rest skeleton: middle finger, index/little across, else along the arm and palms down); `wear(avatar, devices,
   ratio)` = the rest-pose calibration of body tracker roles only; `targets(&devices, ratio)` allocates nothing;
   `wearing(bones, ratio)` the inverse, for scripts and tests). Client `tracking.rs`: the `Trackers` resource
@@ -787,9 +789,11 @@ What exists, by area. Read the section for the area you touch; update it when th
   from the play space (starts as the half turn about +Y; user metres); `vr::stage(player, play, ratio)` = the
   avatar origin carrying it at `Trackers::ratio` times the player's scale, written to `Camera::stage`
   (the render thread's `Headset::present` uses it, else `xr::stage(camera)`). Each free frame (not seated, posed,
-  interacting or posing): the body turns after the head past `FOLLOW` 45° (`play` turned back), then the head's
-  horizontal offset becomes `Input::step` (world metres, moved through `WorldMesh` like walking) and is taken off
-  `play`, so the head stays above the origin and walls push the view back. Sticks feed `Vr::pad` (a `Pad`: dead
+  interacting or posing): the body turns after the head past `FOLLOW` 45° at once, and after what stays past
+  `SETTLED` 15° with a time constant of `SETTLE` 2 s (`play` turned back); then `astray` of the head's bone
+  (`vr_system` makes the calibration) becomes `Input::step` (world metres, moved through `WorldMesh` like walking)
+  and is taken off `play`, so turning about the neck moves no body, the eyes are the viewpoint ahead of the capsule's
+  axis, and walls push the view back. Stick turns are about that axis. Sticks feed `Vr::pad` (a `Pad`: dead
   zones, `Turning`, click to run); the left stick turned from the steering yaw (`Steer::Head` or `Hand` = left aim,
   `view --xr --steer hand`) into body forward and right. While flying the
   view pitch is the steering pose's (#199). User height (ADR 0144): `Vr::height` (menu: My height) else an

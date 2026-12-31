@@ -392,16 +392,18 @@ fn the_head_and_hands_need_no_calibration_and_trackers_reach_their_bones_once_ca
 }
 
 #[test]
-fn the_fixed_offsets_put_the_headset_above_the_origin_and_the_wrists_along_the_arms() {
+fn the_fixed_offsets_put_the_headset_at_the_viewpoint_and_the_wrists_along_the_arms() {
     let a = avatar();
     let calibration = Calibration::new(&a.doc);
     let rest = a.world(&a.rest);
     let worn = devices(&a, &rest, &calibration);
     let close = |x: [f32; 3], y: [f32; 3]| length(sub(x, y)) < 1e-5;
-    // The headset at the user's eye height straight above the origin, looking ahead (OpenXR's -Z along +Z).
+    // The headset at the user's size times the viewpoint, ahead of the origin too, looking ahead (OpenXR's -Z along
+    // +Z).
     let head = worn[Role::Head as usize].expect("a head");
-    let eyes = a.doc.avatar().expect("an avatar").viewpoint[1];
-    assert!(close(head.pos, [0.0, eyes * USER, 0.0]), "{:?}", head.pos);
+    let eyes = a.doc.avatar().expect("an avatar").viewpoint;
+    assert!(eyes[2] > 0.0, "{eyes:?}");
+    assert!(close(head.pos, scale(eyes, USER)), "{:?}", head.pos);
     assert!(close(rotate(head.rot, [0.0, 0.0, -1.0]), [0.0, 0.0, 1.0]));
     // In the T-pose each wrist looks along its arm (the left one +X, the avatar's left) with the back of the hand up,
     // at its hand bone.
@@ -487,5 +489,102 @@ fn a_root_with_uneven_scales_reaches_targets_where_it_is_drawn() {
         let m = &drawn[a.node(bone)];
         let got = [m[12], m[13], m[14]];
         assert!(distance(got, want) < 1e-3, "{bone:?} at {got:?} for {want:?}");
+    }
+}
+
+/// The upper arm, lower arm and hand bones, left then right.
+const ARMS: [[HumanBone; 3]; 2] = [
+    [HumanBone::LeftUpperArm, HumanBone::LeftLowerArm, HumanBone::LeftHand],
+    [HumanBone::RightUpperArm, HumanBone::RightLowerArm, HumanBone::RightHand],
+];
+
+/// Both hands at shoulder height, 0.7 of the reach ahead, palms down, the fingers turned `inwards` radians from
+/// ahead towards the other hand (which points the forearms outwards).
+fn ahead(a: &Avatar, inwards: f32) -> Targets {
+    let rest = a.world(&a.rest);
+    let hands = std::array::from_fn(|k| {
+        let [upper, lower, hand] = ARMS[k].map(|b| rest[a.node(b)]);
+        let reach = distance(upper.pos, lower.pos) + distance(lower.pos, hand.pos);
+        // In the T-pose the fingers point outwards, the left ones along +X.
+        let side = if k == 0 { 1.0 } else { -1.0 };
+        let turn = euler_to_quat([0.0, -side * (90.0 + inwards.to_degrees()), 0.0]);
+        Some(Goal {
+            pos: [upper.pos[0], upper.pos[1], upper.pos[2] + 0.7 * reach],
+            rot: mul(turn, hand.rot),
+        })
+    });
+    Targets {
+        hands,
+        ..Targets::default()
+    }
+}
+
+/// How far each elbow is off its shoulder-hand line: outwards from the body, and up.
+fn elbows(a: &Avatar, world: &[Pose]) -> [[f32; 2]; 2] {
+    std::array::from_fn(|k| {
+        let [u, l, h] = ARMS[k].map(|b| world[a.node(b)].pos);
+        let line = sub(h, u);
+        let t = dot(sub(l, u), line) / dot(line, line);
+        let off = sub(sub(l, u), scale(line, t));
+        [off[0] * if k == 0 { 1.0 } else { -1.0 }, off[1]]
+    })
+}
+
+#[test]
+fn an_arm_ahead_bends_its_elbow_down() {
+    let a = avatar();
+    let targets = ahead(&a, 0.0);
+    let (_, world) = a.solve(&targets, &TRACKED);
+    let [left, right] = elbows(&a, &world);
+    for [out, up] in [left, right] {
+        assert!(up < -0.05 && out > 0.0 && out < -up, "out {out}, up {up}");
+    }
+    assert!(
+        (left[0] - right[0]).abs() < 1e-3 && (left[1] - right[1]).abs() < 1e-3,
+        "{left:?} {right:?}"
+    );
+    for (k, goal) in targets.hands.iter().enumerate() {
+        let (hand, goal) = (world[a.node(ARMS[k][2])].pos, goal.expect("set").pos);
+        assert!(distance(hand, goal) < 1e-3, "{hand:?} at {goal:?}");
+    }
+    // An elbow tracker still says where the elbow goes.
+    let above = [0, 1].map(|k| {
+        let p = world[a.node(ARMS[k][0])].pos;
+        Some([p[0], p[1] + 1.0, p[2]])
+    });
+    let (_, world) = a.solve(
+        &Targets {
+            elbows: above,
+            ..targets
+        },
+        &TRACKED,
+    );
+    for [out, up] in elbows(&a, &world) {
+        assert!(up > 0.05 && out.abs() < 1e-3, "out {out}, up {up}");
+    }
+}
+
+#[test]
+fn the_elbow_follows_the_turned_hand() {
+    let a = avatar();
+    let at = |degrees: u8| {
+        let targets = ahead(&a, f32::from(degrees).to_radians());
+        let (_, world) = a.solve(&targets, &TRACKED);
+        elbows(&a, &world)
+    };
+    let mut before = at(0);
+    for degrees in 1..=90 {
+        let now = at(degrees);
+        for (b, n) in before.iter().zip(now) {
+            assert!(n[0] >= b[0] - 1e-4, "{degrees}: further in, {b:?} to {n:?}");
+            assert!(
+                (b[0] - n[0]).hypot(b[1] - n[1]) < 0.01,
+                "{degrees}: a jump, {b:?} to {n:?}"
+            );
+        }
+        before = now;
+    }
+    for [out, up] in before {
+        assert!(out > -up && up < 0.0, "out {out}, up {up}");
     }
 }

@@ -8,6 +8,7 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, TAU};
 
+use civbb_anim::tracking::{self, Role};
 use civbb_client::comfort::Comfort;
 use civbb_client::controller::{RADIUS, WorldMesh};
 use civbb_client::extract::Camera;
@@ -105,6 +106,8 @@ fn eye(runtime: &Runtime, poses: &Poses) -> [f32; 3] {
 
 /// The player's position after a second of the left stick fully forward.
 fn walk(runtime: &mut Runtime, poses: Poses) -> [f32; 3] {
+    // What a head that moved since the last frame carries the body is not the stick's.
+    frame(runtime, poses);
     let start = runtime.world.resource::<Player>().pos;
     for _ in 0..60 {
         frame(
@@ -130,7 +133,9 @@ fn the_left_stick_walks_where_the_head_looks_or_the_hand_points() {
     let went = walk(&mut runtime, poses);
     let (s, c) = FRAC_PI_6.sin_cos();
     assert!(close(went, [WALK * s, 0.0, WALK * c], 1e-3), "{went:?}");
-    assert_eq!(runtime.world.resource::<Player>().yaw, 0.0);
+    // Only the slow turn after a head that stays turned: less than what is past SETTLED.
+    let yaw = runtime.world.resource::<Player>().yaw;
+    assert!(yaw > 0.0 && yaw < FRAC_PI_6 - vr::SETTLED, "{yaw}");
     // Steering by the hand: the left controller points 30° right while the head looks ahead.
     runtime.world.resource_mut::<Vr>().steer = Steer::Hand;
     let mut poses = standing();
@@ -148,9 +153,95 @@ fn the_body_turns_after_the_head_past_45_degrees_and_the_room_stays() {
     let before = eye(&runtime, &poses);
     frame(&mut runtime, poses);
     let yaw = runtime.world.resource::<Player>().yaw;
-    assert!((yaw - FRAC_PI_2 / 2.0).abs() < 1e-4, "{yaw}");
+    // At once to 45 degrees of the head, and the first frame of the slow turn after it.
+    let want = FRAC_PI_4 + slowly(FRAC_PI_4);
+    assert!((yaw - want).abs() < 1e-4, "{yaw} {want}");
     // The same head pose is seen from the same place: the play space turned back by what the body turned.
     assert!(close(eye(&runtime, &poses), before, 1e-4));
+}
+
+/// What one frame of the slow turn takes of a head `off` radians from the body.
+fn slowly(off: f32) -> f32 {
+    (off - vr::SETTLED) * (1.0 - (-DT / vr::SETTLE).exp())
+}
+
+/// The lean avatar's head bone and viewpoint, avatar space.
+fn head_and_eyes(runtime: &Runtime) -> ([f32; 3], [f32; 3]) {
+    let island = runtime.world.resource::<Player>().island.expect("a player");
+    let avatar = &runtime.world.get::<Shows>(island).expect("shown").0.avatar;
+    let head = tracking::rest(avatar).expect("a humanoid")[Role::Head as usize].expect("a head");
+    (head.pos, avatar.avatar().expect("an avatar").viewpoint)
+}
+
+/// How far the eyes are ahead of the head's bone, which is what the capsule is under.
+fn eyes_ahead(runtime: &Runtime) -> f32 {
+    let (head, eyes) = head_and_eyes(runtime);
+    eyes[2] - head[2]
+}
+
+#[test]
+fn turning_or_nodding_the_head_moves_no_body() {
+    let mut vr = Vr::default();
+    vr.height = Some(EYES);
+    let (mut runtime, _) = vr_player(WorldMesh::plane(), vr);
+    frame(&mut runtime, standing());
+    let start = runtime.world.resource::<Player>().pos;
+    // The head bone in the play space (+Z behind), by the headset looking ahead.
+    let (head, eyes) = head_and_eyes(&runtime);
+    let ratio = eyes[1] / EYES;
+    let arm = [0.0, (head[1] - eyes[1]) / ratio, (eyes[2] - head[2]) / ratio];
+    let neck = [arm[0], EYES + arm[1], arm[2]];
+    let about_neck = |axis: usize, degrees: f32, neck: [f32; 3]| {
+        let (s, c) = (degrees.to_radians() / 2.0).sin_cos();
+        let mut q = [0.0, 0.0, 0.0, c];
+        q[axis] = s;
+        let mut head = pose(sub(neck, rotate(q, arm)), 0.0);
+        head.orientation = xr::Quaternionf {
+            x: q[0],
+            y: q[1],
+            z: q[2],
+            w: q[3],
+        };
+        Poses {
+            head: Some(head),
+            ..standing()
+        }
+    };
+    for (axis, degrees) in [(1, 30.0), (1, -30.0), (0, 40.0), (0, -60.0), (2, 25.0), (1, 0.0)] {
+        frame(&mut runtime, about_neck(axis, degrees, neck));
+        let pos = runtime.world.resource::<Player>().pos;
+        assert!(
+            close(pos, start, 1e-3),
+            "axis {axis}, {degrees}: {pos:?} from {start:?}"
+        );
+    }
+    // A step still moves it.
+    frame(&mut runtime, about_neck(1, 0.0, [neck[0], neck[1], neck[2] - 0.1]));
+    let went = sub(runtime.world.resource::<Player>().pos, start);
+    assert!(close(went, [0.0, 0.0, 0.1 * ratio], 1e-3), "{went:?}");
+}
+
+#[test]
+fn the_body_turns_after_a_head_that_stays_turned() {
+    for (degrees, least, most) in [(30.0_f32, 14.0, 15.0), (-30.0, -15.0, -14.0), (10.0, 0.0, 0.0)] {
+        let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
+        frame(&mut runtime, standing());
+        let stage = runtime.world.resource::<Camera>().stage.expect("placed");
+        let mut poses = standing();
+        poses.head = Some(pose([0.0, EYES, 0.0], degrees.to_radians()));
+        for _ in 0..600 {
+            frame(&mut runtime, poses);
+        }
+        let mut yaw = runtime.world.resource::<Player>().yaw.to_degrees();
+        if yaw > 180.0 {
+            yaw -= 360.0;
+        }
+        assert!(yaw >= least && yaw <= most, "{yaw} after {degrees}");
+        let now = runtime.world.resource::<Camera>().stage.expect("placed");
+        assert!(close(now.pos, stage.pos, 1e-3), "{:?} {:?}", now.pos, stage.pos);
+        let ahead = |p: Pose| rotate(p.rot, [0.0, 0.0, -1.0]);
+        assert!(close(ahead(now), ahead(stage), 1e-4));
+    }
 }
 
 #[test]
@@ -170,8 +261,10 @@ fn snap_turns_step_30_degrees_per_push_about_the_head() {
     }
     let yaw = runtime.world.resource::<Player>().yaw;
     assert!((yaw - (TAU - SNAP)).abs() < 1e-4, "one step right while held: {yaw}");
-    // The view turned about the head: it stays where it was, looking 30° right.
-    assert!(close(eye(&runtime, &poses), at, 1e-4));
+    // The view turned about the head's bone, which is over the capsule: the eyes, ahead of it, swing with the body.
+    let lead = eyes_ahead(&runtime);
+    let swung = [at[0] - lead * SNAP.sin(), at[1], at[2] - lead * (1.0 - SNAP.cos())];
+    assert!(close(eye(&runtime, &poses), swung, 1e-4));
     let stage = runtime.world.resource::<Camera>().stage.expect("placed");
     let ahead = rotate(stage.rot, [0.0, 0.0, -1.0]);
     assert!(close(ahead, [-SNAP.sin(), 0.0, SNAP.cos()], 1e-4), "{ahead:?}");
@@ -191,6 +284,8 @@ fn the_head_walks_into_a_wall_and_stops_with_the_view_on_the_capsule() {
     let (a, b, c, d) = ([-5.0, 0.0, 1.0], [5.0, 0.0, 1.0], [5.0, 3.0, 1.0], [-5.0, 3.0, 1.0]);
     world.add([[a, b, c], [a, c, d]]);
     let (mut runtime, _) = vr_player(world, Vr::default());
+    // The capsule is under the head bone; the eyes are ahead of it as the avatar's viewpoint is.
+    let ahead = eyes_ahead(&runtime);
     // The user walks 2 m forward in the room (-Z in the play space), 1 cm a frame.
     let mut poses = standing();
     let mut nearest = f32::MAX;
@@ -199,14 +294,17 @@ fn the_head_walks_into_a_wall_and_stops_with_the_view_on_the_capsule() {
         frame(&mut runtime, poses);
         let (eye, pos) = (eye(&runtime, &poses), runtime.world.resource::<Player>().pos);
         assert!(
-            close([eye[0], 0.0, eye[2]], pos, 1e-4),
+            close([eye[0], 0.0, eye[2] - ahead], pos, 1e-4),
             "frame {i}: the eye {eye:?} over the capsule {pos:?}"
         );
         nearest = nearest.min(1.0 - eye[2]);
     }
     let pos = runtime.world.resource::<Player>().pos;
     assert!((pos[2] - (1.0 - RADIUS)).abs() < 0.02, "stopped at the wall: {pos:?}");
-    assert!(nearest > RADIUS - 0.02, "the view never passed the capsule: {nearest}");
+    assert!(
+        nearest > RADIUS - ahead - 0.02,
+        "the view never passed the wall: {nearest}"
+    );
 }
 
 #[test]
@@ -359,6 +457,8 @@ fn one_handed_the_one_stick_walks_turns_and_runs() {
         sticks: [[1.0, 1.0], [0.0, 0.5]],
         ..standing()
     };
+    // The first frame puts the body under the head.
+    frame(&mut runtime, standing());
     let start = runtime.world.resource::<Player>().pos;
     for _ in 0..60 {
         frame(&mut runtime, half);
@@ -536,16 +636,21 @@ fn looking(up: f32, roll: f32) -> Poses {
 }
 
 /// Lying down, bending down far or looking behind oneself over the head turns nobody round (#248), and the stick still
-/// walks ahead. The head faces a quarter to the left, so the body stands 45 degrees to the left of where it began.
+/// walks ahead. The head faces a quarter to the left, and the body has turned after it.
 #[test]
 fn looking_past_straight_up_or_down_does_not_turn_the_body() {
     for roll in [0.0, 10.0] {
         for sign in [1.0, -1.0] {
             let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
             let yaw = |runtime: &Runtime| runtime.world.resource::<Player>().yaw;
+            // Turned after the head, which stays where it is.
+            for _ in 0..600 {
+                frame(&mut runtime, looking(0.0, 0.0));
+            }
+            let settled = yaw(&runtime);
             for up in 0..=135 {
                 frame(&mut runtime, looking(sign * up as f32, roll));
-                let off = (yaw(&runtime) - FRAC_PI_4).abs().to_degrees();
+                let off = (yaw(&runtime) - settled).abs().to_degrees();
                 assert!(
                     off < 1.0 + 2.0 * roll,
                     "{off} degrees off at {up} up, sign {sign}, roll {roll}"
@@ -568,7 +673,8 @@ fn looking_past_straight_up_or_down_does_not_turn_the_body() {
         let (mut runtime, _) = vr_player(WorldMesh::plane(), Vr::default());
         frame(&mut runtime, looking(0.0, roll));
         let yaw = runtime.world.resource::<Player>().yaw;
-        assert!((yaw - FRAC_PI_4).abs() < 1e-3, "{yaw} at {roll}");
+        let want = FRAC_PI_4 + slowly(FRAC_PI_4);
+        assert!((yaw - want).abs() < 1e-3, "{yaw} at {roll}");
     }
 }
 
@@ -586,10 +692,11 @@ fn setting_the_height_in_seated_mode_keeps_the_eyes() {
         // As the menu's button does.
         runtime.world.resource_mut::<Vr>().height = Some(height);
         frame(&mut runtime, sitting);
+        // Over the floor the view may move by a little: the room scales about the body, which the eyes are ahead of.
+        let now = eye(&runtime, &sitting);
         assert!(
-            close(eye(&runtime, &sitting), tall, 1e-4),
-            "{:?}",
-            eye(&runtime, &sitting)
+            (now[1] - tall[1]).abs() < 1e-4 && close(now, tall, eyes_ahead(&runtime)),
+            "{now:?} {tall:?}"
         );
     }
 }

@@ -7,7 +7,7 @@ use civbb_core::math::{
 };
 use civbb_format::Document;
 use civbb_format::hierarchy::HumanBone;
-use civbb_format::math::Quat;
+use civbb_format::math::{Quat, Vec3};
 
 use crate::body::basis;
 use crate::ik::{Goal, Targets};
@@ -124,8 +124,8 @@ pub struct Calibration {
 }
 
 impl Calibration {
-    /// The head and hands' offsets, no pose needed: the head's bone on a headset at the avatar's eye height straight
-    /// above its origin (room scale keeps the head there, ADR 0125), looking [`AHEAD`]; each hand's bone on its wrist,
+    /// The head and hands' offsets, no pose needed: the head's bone on a headset at the avatar's viewpoint, forward
+    /// too (ADR 0323), looking [`AHEAD`]; each hand's bone on its wrist,
     /// a device in OpenXR's hand joint axes (-Z from the wrist towards the fingers, +Y out of the back of the hand),
     /// the hand's own axes taken from the rest skeleton ([`hand_axes`]). No offsets without a humanoid.
     pub fn new(avatar: &Document) -> Self {
@@ -139,9 +139,8 @@ impl Calibration {
         let world = rest_world(avatar);
         let bone = |b: HumanBone| humanoid.node(b).map(|n| world[n as usize]);
         if let Some(head) = bone(HumanBone::Head) {
-            let eyes = [0.0, a.viewpoint[1], 0.0];
             offsets[Role::Head as usize] = Some(Goal {
-                pos: rotate(conj(AHEAD), sub(head.pos, eyes)),
+                pos: rotate(conj(AHEAD), sub(head.pos, a.viewpoint)),
                 rot: qnormalize(mul(conj(AHEAD), head.rot)),
             });
         }
@@ -153,6 +152,17 @@ impl Calibration {
             });
         }
         Self { offsets }
+    }
+
+    /// How far the head's bone by the headset `head`, scaled by `ratio`, is over ground from where it rests over the
+    /// avatar's origin, in avatar metres: what room scale moves the body by (ADR 0323), so that turning the head about
+    /// the neck moves none. `None` without a head offset.
+    pub fn astray(&self, avatar: &Document, head: &Goal, ratio: f32) -> Option<Vec3> {
+        let (offset, a) = (self.offsets[Role::Head as usize]?, avatar.avatar()?);
+        let bone = add(scale(head.pos, ratio), rotate(head.rot, offset.pos));
+        let rest = add(a.viewpoint, rotate(AHEAD, offset.pos));
+        let [x, _, z] = sub(bone, rest);
+        Some([x, 0.0, z])
     }
 
     /// The body trackers' calibration step (ADR 0128): `devices` are worn by a user standing in the avatar's [`rest`]
