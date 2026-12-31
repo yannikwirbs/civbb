@@ -35,6 +35,7 @@ use civbb_protocol::thing::Part;
 use crate::sounds::sources::{Emitter, Playing, Sources};
 
 mod scripted;
+mod seen;
 
 pub(crate) use scripted::{Change, within};
 

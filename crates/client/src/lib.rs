@@ -31,6 +31,7 @@ pub mod package;
 #[cfg(feature = "parity")]
 pub mod parity;
 pub mod pickups;
+pub mod play;
 pub mod player;
 pub mod press;
 mod reaching;

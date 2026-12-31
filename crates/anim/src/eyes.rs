@@ -251,6 +251,11 @@ impl State {
         (self.clock / close).min(1.0 - opening).clamp(0.0, 1.0)
     }
 
+    /// Whose head the eyes follow, as given to [`State::advance`].
+    pub fn target(&self) -> Option<u64> {
+        self.target
+    }
+
     /// Degrees to the left and up the eyes look from straight ahead.
     pub fn look(&self) -> [f32; 2] {
         self.look

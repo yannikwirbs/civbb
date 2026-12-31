@@ -598,6 +598,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   on|off|near`. No LOD bias (#63), one mirror, none in mirrors; marks above talkers don't show in it. Cost with
   39 avatars at 4128x2208: 0.35 ms of GPU, 0.03 ms of CPU (median of seven alternating runs, #206; single runs jump by 0.3 ms).
   Never seen in a headset.
+- Scenarios (#381, ADR 0312, `civbb_client::play`): `scenario` reads the TOML and checks all that needs no file, `log` writes
+  the JSON lines (a value when it is beyond its tolerance, events always), `watch` fills the log from a `Runtime` after each
+  frame (`island/seen.rs` gives the eyes and animator), `query` answers about a log. Nothing plays a scenario yet.
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 

@@ -120,6 +120,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, and
 - `src/hearing.rs`: What the player wants to hear (design doc §13, ADR 0172): the volume of everything, each other player's volume and mute,
 - `src/island/scripted.rs`: What a world's scripts change on the renderers of an island (ADR 0296).
+- `src/island/seen.rs`: What a scenario's log reads of an island and nothing else needs (ADR 0312).
 - `src/island.rs`: One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).
 - `src/keys.rs`: What was pressed and when, over the picture and in the log (`view --show-keys`): for videos of tests by hand.
 - `src/lib.rs`: Client: wires the avatar systems into per-avatar islands and runs simulation frames (design doc §5, ADR 0020),
@@ -149,6 +150,11 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/package.rs`: Packages as shared handles: a verified avatar, its compiled model and decoded textures, loaded on the I/O pool
 - `src/parity.rs`: FLIP parity: a test avatar and a reference rendered with the same camera rig, states and poses, compared per view
 - `src/pickups.rs`: The world's pickups in the player's hands (ADRs 0303, 0306): which one each hand means, takes, uses, carries and lets
+- `src/play/log.rs`: The log of a run (ADR 0312): JSON lines of values, written when they change, and of events.
+- `src/play/query.rs`: Questions to a run's log (ADR 0312): a summary, the lines a filter keeps, or what changed in a span.
+- `src/play/scenario.rs`: The scenario file (ADR 0312): reading it and checking all that needs no other file.
+- `src/play/watch.rs`: Fills the log from a runtime after each frame (ADR 0312): the player, the avatars, the scripts and the menu.
+- `src/play.rs`: Scripted scenarios (ADR 0312): what a scenario is, the log of what happened, and questions to that log.
 - `src/player/speeds.rs`: How fast the player walks and how high it jumps: our own values, or what a world's scripts set (ADR 0299).
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/press.rs`: What of a world a script can be pressed (ADR 0293): what the player means by looking or pointing at it, the press
@@ -230,6 +236,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/overload.rs`: Real-time tests on a loaded PC (#286): a priority for what stands in for devices, lines and other PCs, and a second and
 - `tests/parity.rs`: FLIP parity scoring without a device (ADR 0033): FLIP of an image against itself is 0, a known perturbation
 - `tests/pickups.rs`: Taking, holding, using and letting go of a world's pickups (ADRs 0303, 0306).
+- `tests/play.rs`: Scripted scenarios (ADR 0312): the scenario file, the log, what a runtime puts into it and the questions to it.
 - `tests/player.rs`: The desktop player on the frame schedule (ADRs 0106, 0107, 0114): input moves and turns only the player's island and sets
 - `tests/press.rs`: Pressing what a world's script can be pressed (ADR 0293).
 - `tests/reconnect.rs`: A lost connection is made again without a restart (#203, ADR 0190): after a line that was dead for a while, and after a node

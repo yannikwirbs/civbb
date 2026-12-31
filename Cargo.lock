@@ -880,6 +880,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "toml",
  "wat",
  "windows-sys 0.61.2",
  "winit",

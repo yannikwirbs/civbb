@@ -38,6 +38,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
+# Scenarios, which people write by hand (ADR 0312); the node reads its config with it.
+toml = "0.9"
 # The network thread's runtime (one thread, ADR 0140); already in the tree through the node.
 tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }
 winit = "0.30"
