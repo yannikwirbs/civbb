@@ -608,13 +608,13 @@ What exists, by area. Read the section for the area you touch; update it when th
   at a time; a turning or zooming one is sampled from a mip of at most 64 texels (`overlay::Vertex::level`), else held still.
   Cost and the caps in a headset not measured.
 - Mirror (#206, ADR 0174): `civbb_render::Surface::reflect(views)` gives a `Reflection` (views from behind with the mirror as
-  near plane, crop matrices for culling, area for the scissor), or `None` when unseen; `Mirror` holds the half-size image
-  (`SCALE`) and the surface's pipeline; `Forward::add(.., mirror)` draws a "mirror" pass, then the surface first in the forward
+  near plane, crop matrices for culling, area for the scissor), or `None` when unseen; `Mirror` holds the image at the
+  target's size (`SCALE` 1.0, ADR 0325) and the surface's pipeline; `Forward::add(.., mirror)` draws a "mirror" pass, then the surface first in the forward
   pass. `Use::Sampled`, `Pass::sampled`. Client: resource `mirror::Mirror { surface, on, faced }`, `Snapshot::mirror`,
   `IslandSnapshot::seen` (`Directly` and `InMirror` for a hidden head, the second under the key's complement); `Gpu` makes the
   image for the target's size and retires it when off. `world::MIRROR`; M or the Locomotion page; `view --world --mirror
   on|off|near`. No LOD bias (#63), one mirror, none in mirrors; marks above talkers don't show in it. Cost with
-  39 avatars at 4128x2208: 0.35 ms of GPU, 0.03 ms of CPU (median of seven alternating runs, #206; single runs jump by 0.3 ms).
+  36 avatars at 4128x2208: 0.7 to 1.3 ms of GPU, 0.1 ms of CPU (ADR 0325; single runs jump by 2 ms); 328 MB of images at 4x MSAA.
   Never seen in a headset.
 - Scenarios (#381, ADR 0312, `civbb_client::play`): `scenario` reads the TOML and checks all that needs no file, `log` writes
   the JSON lines (a value when it is beyond its tolerance, events always), `watch` fills the log from a `Runtime` after each

@@ -55,7 +55,7 @@ film with `--show-keys` as before (videos go into `scratch/videos/`).
 - [ ] **Emotes (#151),** with Cokoro: should "disapprove" in a seat stretch out the index finger? Now the hand is loosely closed. Clap only once #369 (clapping hands) is fixed, seated ones once #387 (it stands in
   the seat) is. (Standing: the other seven play and the next one can start 0.6 s after the last, 2026-12-31, from a scenario's log and pictures.)
 - [ ] **Floor poses,** once #370 is fixed, with Blackbird: X, sitting and lying touch the floor, neither above it nor sunk in. (The keys and the menu's buttons work, 2026-12-30.)
-- [ ] **Mirror (#206),** once #375 (its image is blocky) is fixed: V, then M: the reflection is about as sharp as an avatar at that distance. (It appears, with the head, and one walks through it, 2026-12-30.)
+- [ ] **Mirror (#206):** V, then M: the reflection is about as sharp as an avatar at that distance. (It appears, with the head, and one walks through it, 2026-12-30.)
 - [ ] **Fading toggles (#272),** none of the avatars in `out/checks/` has one: toggles that fade show both parts during the fade.
 - [ ] **Crouching,** once #378 is fixed, with Blackbird: C while standing still, the feet stay on the floor. (Walking, running, jumping and the wings are fine, 2026-12-30.)
 - [ ] **Small and big avatars:** `-` many times, then close by: the outline is as thin as at normal size.

@@ -15,8 +15,9 @@ const SPIRV: &[u8] = include_bytes!("../shaders/spv/mirror.spv");
 /// Push constants: the views' address, the target's texel size, the surface's centre and half axes.
 const PUSH_SIZE: u32 = 64;
 
-/// The image's size over the target's, along each axis.
-pub const SCALE: f32 = 0.5;
+/// The image's size over the target's, along each axis: the view's resolution, as less is seen at once (ADR 0325). What a
+/// headset or a weaker device lowers if the mirror costs too much there.
+pub const SCALE: f32 = 1.0;
 
 /// A mirror's reflecting rectangle in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -237,7 +237,7 @@ mod tests {
     }
 
     /// The median difference, of 255, over the blocks of 4 by 4 pixels that either image covers: blocks and the median,
-    /// as the edges in a mirror's image are softer.
+    /// so that edges count for little.
     fn apart(a: &[u8], b: &[u8]) -> f64 {
         let blocks = |image: &[u8]| {
             let side = SIZE as usize / 4;
@@ -323,6 +323,28 @@ mod tests {
             assert_eq!(all, once, "drawn and skinned for the mirror alone");
             rig.end();
         }
+    }
+
+    /// The mirror's image has the view's resolution (ADR 0325): pixel by pixel it is what the mirrored eye sees.
+    #[test]
+    fn the_mirror_is_as_sharp_as_the_view() {
+        let Some(mut rig) = Rig::new(4, AWAY.map(behind), Pose::IDENTITY) else {
+            return;
+        };
+        let reference = flipped(&rig.frame(None).0);
+        rig.look(AWAY);
+        let image = rig.frame(mirror(WHOLE)).0;
+        rig.end();
+        let (mut all, mut off) = (0, 0);
+        for (p, q) in image.as_chunks::<4>().0.iter().zip(reference.as_chunks::<4>().0) {
+            if p[..3].iter().chain(&q[..3]).all(|&c| c <= 8) {
+                continue;
+            }
+            all += 1;
+            off += usize::from((0..3).any(|k| p[k].abs_diff(q[k]) > 16));
+        }
+        assert!(all > 2000, "{all} covered");
+        assert!(off * 50 <= all, "{off} of {all} pixels differ");
     }
 
     /// From behind the mirror, past it or with it switched off, the frame is the one without it: the same pixels,
