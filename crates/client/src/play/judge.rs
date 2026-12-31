@@ -54,10 +54,11 @@ fn read(folder: &Path) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The log without the lines that say a picture was taken.
+/// The log without the lines that say a picture or a film was begun.
 fn without_pictures(log: &str) -> impl Iterator<Item = &str> {
+    let kept = |v: Value| v["event"] != "picture" && v["event"] != "film";
     log.lines()
-        .filter(|line| serde_json::from_str::<Value>(line).map_or(true, |v| v["event"] != "picture"))
+        .filter(move |line| serde_json::from_str::<Value>(line).map_or(true, kept))
 }
 
 /// The times of pictures around what failed, in a run of `end` seconds: at most [`PICTURES`]. The first time of every
@@ -105,6 +106,7 @@ pub fn judged(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result
     let scenario = Scenario {
         pictures,
         diffs: Vec::new(),
+        films: Vec::new(),
         ..scenario.clone()
     };
     // What the pictures or differences of the first run kept going is in its log.

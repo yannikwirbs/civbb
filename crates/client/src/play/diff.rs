@@ -46,10 +46,29 @@ pub struct Diff {
     camera: Option<usize>,
 }
 
+/// Whether `name` can be a difference's or a film's: 1 to 32 letters, digits, `-` or `_`.
+pub(super) fn plain_name(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    !name.is_empty() && name.len() <= 32 && name.chars().all(plain)
+}
+
+/// The place of the camera `name` in the scenario's.
+pub(super) fn camera_place(name: &str, cameras: &[Camera]) -> Result<usize, String> {
+    let place = cameras.iter().position(|c| c.name == name);
+    place.ok_or_else(|| {
+        let there: Vec<&str> = cameras.iter().map(|c| c.name.as_str()).collect();
+        let there = if there.is_empty() {
+            "none".into()
+        } else {
+            there.join(", ")
+        };
+        format!("there is no camera `{name}`; there are: {there}")
+    })
+}
+
 impl RawDiff {
     fn checked(self, cameras: &[Camera], steps: &[Step]) -> Result<Diff, String> {
-        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-        if self.name.is_empty() || self.name.len() > 32 || !self.name.chars().all(plain) {
+        if !plain_name(&self.name) {
             return Err("a difference's name is 1 to 32 letters, digits, `-` or `_`".into());
         }
         let moment = |value: &toml::Value| {
@@ -77,21 +96,7 @@ impl RawDiff {
         if between[0] == between[1] {
             return Err("`between` is the same moment twice".into());
         }
-        let camera = match self.camera {
-            None => None,
-            Some(name) => {
-                let place = cameras.iter().position(|c| c.name == name);
-                Some(place.ok_or_else(|| {
-                    let there: Vec<&str> = cameras.iter().map(|c| c.name.as_str()).collect();
-                    let there = if there.is_empty() {
-                        "none".into()
-                    } else {
-                        there.join(", ")
-                    };
-                    format!("there is no camera `{name}`; there are: {there}")
-                })?)
-            }
-        };
+        let camera = self.camera.map(|name| camera_place(&name, cameras)).transpose()?;
         Ok(Diff {
             name: self.name,
             between,

@@ -440,19 +440,40 @@ steps = [
 
 #[test]
 fn a_run_clears_only_its_own_files() {
-    let out = folder("clears");
+    let out = folder("clears/out");
     std::fs::create_dir_all(&out).expect("a directory");
-    for file in ["7-old.png", "mine.png", LOG] {
-        std::fs::write(out.join(file), "old").expect("written");
-    }
+    let kept = ["mine.png", "2024-party.png", "../out.png"];
+    let earlier = ["7-old.png", "walk.mp4"];
+    let write = |log: &str| {
+        for file in earlier.iter().chain(&kept) {
+            std::fs::write(out.join(file), "old").expect("written");
+        }
+        std::fs::write(out.join(LOG), log).expect("written");
+    };
+    let named: String = ["7-old.png", "walk.mp4", "../out.png"]
+        .iter()
+        .map(|f| format!("{{\"f\":1,\"who\":\"client\",\"event\":\"picture\",\"file\":\"{f}\"}}\nbroken\n"))
+        .collect();
     let text = "avatars = [\"lean\"]\nsize = [64, 64]\nrate = 30\nsteps = [{ wait = 0.03 }]";
-    let Some((run, log, ..)) = played("clears", text) else {
+    write(&format!("{{\"format\":1}}\n{named}"));
+    let Some((run, log, ..)) = played("clears/out", text) else {
         return;
     };
     assert!(run.failed.is_empty(), "{:?}", run.failed);
-    assert!(!out.join("7-old.png").exists(), "an earlier run's picture is left");
-    assert!(out.join("mine.png").exists(), "the user's picture is gone");
     assert!(log.starts_with("{\"format\":1"), "{log}");
+    for file in earlier {
+        assert!(!out.join(file).exists(), "{file} of an earlier run is left");
+    }
+    for file in kept {
+        assert!(out.join(file).exists(), "{file} is gone");
+    }
+    // A log that isn't ours names nothing.
+    write("old");
+    let (again, ..) = played("clears/out", text).expect("a device");
+    assert!(again.failed.is_empty(), "{:?}", again.failed);
+    for file in earlier.iter().chain(&kept) {
+        assert!(out.join(file).exists(), "{file} is gone");
+    }
 }
 
 #[test]

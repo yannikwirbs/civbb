@@ -9,8 +9,9 @@ use serde_json::Value;
 use super::clock::Clock;
 
 /// The events an expectation can ask for, beside those of the steps; who writes a new one adds it here.
-pub(super) const EVENTS: [&str; 12] = [
-    "blink", "line", "trouble", "picture", "error", "key", "cursor", "motion", "wheel", "button", "focus", "size",
+pub(super) const EVENTS: [&str; 13] = [
+    "blink", "line", "trouble", "picture", "film", "error", "key", "cursor", "motion", "wheel", "button", "focus",
+    "size",
 ];
 
 /// What the first line says was played.

@@ -11,6 +11,7 @@ use super::cameras::{CAMERAS, Camera, RawCamera};
 use super::clock::Clock;
 use super::diff::{self, Diff};
 use super::expect::{Expect, RawExpect};
+use super::films::{self, Film};
 use crate::player::View;
 use crate::recording::desk::Recording;
 
@@ -63,6 +64,8 @@ pub struct Scenario {
     pub cameras: Vec<Camera>,
     /// The moments that are compared (ADR 0317).
     pub diffs: Vec<Diff>,
+    /// Contact sheets of the run (ADR 0317).
+    pub films: Vec<Film>,
     /// What is done, one after the other.
     pub steps: Vec<Step>,
     /// What has to hold of the run.
@@ -97,6 +100,8 @@ struct File {
     cameras: Vec<toml::Value>,
     #[serde(default)]
     diffs: Vec<toml::Value>,
+    #[serde(default)]
+    sheets: Vec<toml::Value>,
     #[serde(default)]
     steps: Vec<toml::Value>,
     #[serde(default)]
@@ -599,6 +604,7 @@ impl Scenario {
         let steps: Vec<Step> = steps.collect::<Result<_, _>>()?;
         check_names(&file.pictures, &steps, &cameras)?;
         let diffs = diff::read(file.diffs, &cameras, &steps)?;
+        let films = films::read(file.sheets, &cameras)?;
         let recorded = desk.as_ref().map_or(Vec::new(), |d| d.marks());
         let mut marks: Vec<&str> = recorded.iter().map(String::as_str).collect();
         for (k, step) in steps.iter().enumerate() {
@@ -624,6 +630,7 @@ impl Scenario {
             expect,
             cameras,
             diffs,
+            films,
             avatars: file.avatars,
             key: file.key,
             copies: file.copies,

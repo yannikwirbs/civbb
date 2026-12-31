@@ -5,6 +5,7 @@ pub mod clock;
 mod desk;
 mod diff;
 pub mod expect;
+mod films;
 pub mod judge;
 pub mod log;
 mod measure;
@@ -12,6 +13,7 @@ mod pictures;
 pub mod query;
 pub mod run;
 pub mod scenario;
+mod sheet;
 mod steps;
 pub mod watch;
 

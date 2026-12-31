@@ -1,4 +1,4 @@
-//! The pictures of a run (ADR 0312): which are due, taking them and saving them into the run folder.
+//! The pictures of a run (ADR 0312): which frames are due, taking them and handing them on to what saves them.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -8,6 +8,7 @@ use image::RgbaImage;
 
 use super::cameras::Camera;
 use super::diff::{self, Seen, Waiting};
+use super::films::Rolling;
 use super::log::Log;
 use super::scenario::{Scenario, TIMED};
 use crate::view::{Shot, Stage};
@@ -19,6 +20,7 @@ pub(super) struct Pictures {
     due: Vec<u32>,
     cameras: Vec<Camera>,
     diffs: Vec<Waiting>,
+    films: Vec<Rolling>,
     saved: u32,
     /// Said that a window has none.
     said: bool,
@@ -40,6 +42,9 @@ impl Pictures {
             diffs: (scenario.diffs.iter())
                 .map(|d| Waiting::new(d, &scenario.cameras, frame))
                 .collect(),
+            films: (scenario.films.iter())
+                .map(|f| Rolling::new(f, clock.clone()))
+                .collect(),
             saved: 0,
             said: false,
         }
@@ -54,9 +59,15 @@ impl Pictures {
         self.shoot(stage, log, timed.then_some(TIMED), None)
     }
 
-    /// Whether the scenario's times have pictures still to come.
-    pub fn pending(&self) -> bool {
-        !self.due.is_empty() || self.diffs.iter().any(Waiting::pending)
+    /// Whether the scenario's times have pictures still to come after `frame`.
+    pub fn pending(&self, frame: u32) -> bool {
+        !self.due.is_empty() || self.diffs.iter().any(Waiting::pending) || self.films.iter().any(|f| f.pending(frame))
+    }
+
+    /// Closes the films that are still open, with what they have; returns why one couldn't be saved.
+    pub fn finish(&mut self) -> Vec<String> {
+        let folder = &self.folder;
+        self.films.iter_mut().filter_map(|f| f.close(folder).err()).collect()
     }
 
     /// Pictures saved so far.
@@ -70,8 +81,9 @@ impl Pictures {
         self.shoot(stage, log, Some(name), Some(name))
     }
 
-    /// Takes the pictures of the frame just made: those saved as `saved`, and those of the differences that have a
-    /// moment here, by its time or the step's picture `step`. Each view is taken once.
+    /// Takes the pictures of the frame just made: those saved as `saved`, those of the differences that have a moment
+    /// here, by its time or the step's picture `step`, and without a `step` those of the films. Each view is taken
+    /// once.
     fn shoot<W: Write>(
         &mut self,
         stage: &mut Stage,
@@ -90,6 +102,11 @@ impl Pictures {
                 wanted.push(k);
             }
         }
+        // A step's picture comes in a frame `due` has had: a film has each frame once.
+        let filmed: Vec<usize> = (self.films.iter().enumerate())
+            .filter(|(_, f)| step.is_none() && f.wants(frame))
+            .map(|(k, _)| k)
+            .collect();
         // The camera of each view, `None` the run's own, and whether it is to say what its pixels show.
         let mut views: Vec<(Option<usize>, bool)> = Vec::new();
         if saved.is_some() {
@@ -108,17 +125,31 @@ impl Pictures {
             views[view].1 = true;
             of.push(view);
         }
+        // Where each film's view is.
+        let mut shown = Vec::new();
+        for &k in &filmed {
+            let camera = self.films[k].camera();
+            let view = views.iter().position(|v| v.0 == camera).unwrap_or_else(|| {
+                views.push((camera, false));
+                views.len() - 1
+            });
+            shown.push(view);
+        }
         if views.is_empty() {
             return Ok(());
         }
-        let why = |e| match saved {
-            Some(name) => format!("picture {name}: {e}"),
-            None => format!("diff {}: {e}", self.diffs[wanted[0]].diff.name),
+        let why = |e| match (saved, wanted.first()) {
+            (Some(name), _) => format!("picture {name}: {e}"),
+            (None, Some(&k)) => format!("diff {}: {e}", self.diffs[k].diff.name),
+            (None, None) => format!("{}: {e}", self.films[filmed[0]].what()),
         };
         let shots = self.shots(stage, &views)?;
         let Some(taken) = stage.shoot(&shots).map_err(why)? else {
             if !std::mem::replace(&mut self.said, true) {
                 eprintln!("civbb-client: a window has no pictures");
+            }
+            for &k in &filmed {
+                self.films[k].drop_out();
             }
             return Ok(());
         };
@@ -135,6 +166,11 @@ impl Pictures {
             let files: Vec<String> = ends.map(|end| format!("{frame}-{name}{end}.png")).collect();
             for (file, taken) in files.into_iter().zip(&taken[..kept]) {
                 self.save(log, file, &taken.picture)?;
+            }
+        }
+        for (k, view) in filmed.into_iter().zip(shown) {
+            if let Some(file) = self.films[k].take(frame, &taken[view], &self.folder)? {
+                log.event("client", "film", &[("file", file.into())]);
             }
         }
         for (k, seen) in wanted.into_iter().zip(seen) {

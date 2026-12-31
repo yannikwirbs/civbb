@@ -627,11 +627,15 @@ What exists, by area. Read the section for the area you touch; update it when th
   following a part of an avatar), `<frame>-<name>-<camera>.png`). `diffs` compare two moments (a time, or a `picture`
   step's name) in the own view or one camera's (`diff`): a line of `diffs.jsonl` with the share and box of the changed pixels
   and, for every island's mesh and material either picture shows, its pixels and changed ones; the heat image is
-  `<second frame>-diff-<name>.png`. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
+  `<second frame>-diff-<name>.png`.
+  `sheets` (`films`, at most 20 films in all) are contact sheets `sheet-<name>.png`, from `from` to `to` (else the run's end) one
+  picture every `every` seconds, its time above it, at most 100 pictures and 1600 x 900 (`sheet`). Each film has one `film`
+  event with its `file`; nothing measured on a picture is in the log. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
   Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`), all played by `cargo xtask play [name]`. Their generated
   avatars have the built-in animations (they crouch and lie down to the eye), but not in a `desk` replay. A run ends when the steps are done and every time in `pictures` has
   its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;
-  closing the window fails the run with "closed". An earlier run's log, `diffs.jsonl` and `<digits>-<name>.png` in the folder are deleted first.
+  closing the window fails the run with "closed". Of the folder, `diffs.jsonl`, the log and the files an earlier run's own log names
+  (`picture`, `film`) are deleted first; every other file is the user's.
   Exit 0, 1 failed, 2 not readable, 3 a `corpus/local/` or `out/` file is missing. A failed expectation plays the run again
   (`judge`), pictures around the times into `around/`. A scenario gets into the gate by a test of its own in
   `tests/scenarios.rs` (generated avatars, at most 10 s).

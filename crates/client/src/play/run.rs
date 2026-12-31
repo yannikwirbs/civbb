@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bevy_tasks::Task;
+use serde_json::Value;
 
 use super::clock::Clock;
 use super::desk::Desk;
@@ -96,6 +97,10 @@ pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, u
         Err(civbb_render::Error::Target(why)) => run.fails("client", why),
         Err(e) => run.fails("client", e.to_string()),
     }
+    // Whatever ended the run, what is still open holds what there was.
+    for why in run.pictures.finish() {
+        run.fails("client", why);
+    }
     run.log.finish().map_err(at)?;
     run.played.pictures = run.pictures.saved();
     Ok(run.played)
@@ -161,7 +166,7 @@ impl Run<'_> {
                 return false;
             }
         };
-        if done && !self.pictures.pending() && frame >= self.until {
+        if done && !self.pictures.pending(frame) && frame >= self.until {
             return false;
         }
         let limit = self.scenario.limit;
@@ -194,7 +199,7 @@ impl Run<'_> {
         if let Some(why) = desk.strayed() {
             eprintln!("civbb-client: {why}");
         }
-        if self.pictures.pending() {
+        if self.pictures.pending(stage.frame()) {
             self.fails("client", format!("it ends at {now:.2} s, before the last picture"));
         }
         false
@@ -291,20 +296,36 @@ fn generated(name: String, animated: bool) -> Task<Result<Handle, String>> {
     })
 }
 
-/// Whether a run names its pictures like this: `<digits>-<name>.png`. Others in the folder are the user's.
-fn is_picture(file: &str) -> bool {
-    let parts = file.strip_suffix(".png").and_then(|f| f.split_once('-'));
-    parts.is_some_and(|(frame, _)| !frame.is_empty() && frame.bytes().all(|b| b.is_ascii_digit()))
+/// The files the log of an earlier run in `out` names: its pictures and films. None without a log of ours.
+fn written(out: &Path) -> Vec<String> {
+    let log = std::fs::read(out.join(LOG)).unwrap_or_default();
+    let line = |l: &[u8]| serde_json::from_slice::<Value>(l).ok();
+    let mut lines = log.split(|&b| b == b'\n');
+    if lines
+        .next()
+        .and_then(line)
+        .is_none_or(|first| first.get("format").is_none())
+    {
+        return Vec::new();
+    }
+    let named = |v: Value| {
+        let file = v.get("file").filter(|_| v["who"] == "client" && v["event"].is_string());
+        file.and_then(Value::as_str).map(str::to_owned)
+    };
+    // Plain names only: nothing outside the folder.
+    let plain = |f: &String| Path::new(f).file_name().is_some_and(|name| name == f.as_str());
+    lines.filter_map(line).filter_map(named).filter(plain).collect()
 }
 
-/// Makes `out` and takes away an earlier run's log and pictures.
+/// Makes `out` and takes away an earlier run's log, `diffs.jsonl` and what that log says it wrote. Every other file
+/// is the user's. What a killed run wrote and its log didn't yet say stays.
 pub(super) fn clear(out: &Path) -> Result<(), String> {
     let at = |e: std::io::Error| format!("{}: {e}", out.display());
     std::fs::create_dir_all(out).map_err(at)?;
-    for entry in std::fs::read_dir(out).map_err(at)? {
-        let path = entry.map_err(at)?.path();
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if name == LOG || name == diff::FILE || is_picture(&name) {
+    let own = [diff::FILE.to_owned(), LOG.to_owned()];
+    for file in written(out).into_iter().chain(own) {
+        let path = out.join(file);
+        if path.is_file() {
             std::fs::remove_file(&path).map_err(at)?;
         }
     }

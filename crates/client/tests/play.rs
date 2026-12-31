@@ -503,3 +503,46 @@ steps = [{ picture = "a" }, { picture = "b" }, { picture = "twice" }, { picture 
     let why = Scenario::read(&text(&format!("diffs = [{}]", many.join(", ")))).expect_err("101");
     assert!(why.contains("more than 100"), "{why}");
 }
+
+#[test]
+fn films_are_read() {
+    let text = |rest: &str| format!("avatars = [\"eyes\"]\ncopies = 2\n{rest}");
+    let cameras = r#"cameras = [{ name = "eyes2", frame = "eyes", of = 2 }]"#;
+    // The ADR's.
+    let examples = r#"sheets = [{ name = "blinks", camera = "eyes2", from = 14, to = 15, every = 0.1 }]"#;
+    Scenario::read(&text(&format!("{cameras}\n{examples}"))).expect("the examples");
+
+    let refused = |kind: &str, first: &str, film: &str, named: &str| {
+        let list = format!("{kind}s = [{{ {first} }}, {{ {film} }}]");
+        let why = Scenario::read(&text(&format!("{cameras}\n{list}"))).expect_err(film);
+        assert!(
+            why.starts_with(&format!("{kind} 2: ")) && why.contains(named),
+            "{film}: {why}"
+        );
+    };
+    let sheet = |film: &str, named: &str| refused("sheet", r#"name = "x", every = 1"#, film, named);
+    for (film, named) in [
+        (r#"name = "y", every = 1, camera = "eye""#, "there are: eyes2"),
+        (r#"name = "y", every = 1, from = 2, to = 1"#, "after `to`"),
+        (r#"name = "y", every = 1, from = nan"#, "seconds from 0"),
+        (r#"name = "y", every = 1, to = -0.1"#, "seconds from 0"),
+        (r#"name = "y""#, "`every`"),
+        (r#"name = "y", every = 0"#, "`every`"),
+        (r#"name = "y", every = nan"#, "`every`"),
+        (r#"name = "y", every = 0.1, from = 0, to = 10"#, "more than 100"),
+        (r#"name = "x", every = 1"#, "of this name"),
+        (r#"name = "X", every = 1"#, "of this name"),
+        (r#"name = "y z", every = 1"#, "name"),
+        (r#"name = "y", every = 1, size = 1"#, "size"),
+    ] {
+        sheet(film, named);
+    }
+    let many = |kind: &str, count: usize, rest: &str| {
+        let list: Vec<String> = (0..count)
+            .map(|k| format!("{{ name = \"{kind}{k}\"{rest} }}"))
+            .collect();
+        format!("{kind}s = [{}]\n", list.join(", "))
+    };
+    let why = Scenario::read(&text(&many("sheet", 21, ", every = 1"))).expect_err("21");
+    assert!(why.contains("more than 20"), "{why}");
+}
