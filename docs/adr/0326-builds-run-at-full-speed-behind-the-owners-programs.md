@@ -27,7 +27,8 @@ folder it
 
 1. opts out of the throttling;
 2. lowers the class from normal to below normal, so that the owner's game, headset runtime and client come first on every core.
-   Not for `cargo.exe` and our own programs (`civbb*.exe`): what they start inherits the class, and `cargo run` may be the owner's.
+   Not for `cargo.exe`, the client, the node and the hub (`civbb-client.exe`, `civbb-node.exe`, `civbb-hub.exe`): what cargo starts
+   inherits the class, and `cargo run` may be the owner's. Packing (`civbb.exe`) takes minutes on all cores and goes below normal.
    A process that chose another class itself keeps it (the node's tests do).
 
 That covers gates, plain `cargo` calls of workers and all worktrees, and nobody has to remember it. It ends as the holder does, 20 to 30

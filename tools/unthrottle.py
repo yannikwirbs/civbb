@@ -3,8 +3,8 @@
     python tools/unthrottle.py <seconds>   # what `context.py awake` does beside keeping the PC awake
 
 Five times a second it looks for new processes whose program lies in the repo, its `target`, cargo's, rustup's or MSVC's
-folder, opts them out of Windows' power throttling and lowers their priority class from normal to below normal. Cargo and
-our own programs keep theirs: what they start inherits it, and `cargo run` may be the owner's.
+folder, opts them out of Windows' power throttling and lowers their priority class from normal to below normal. Cargo,
+the client, the node and the hub keep theirs: what cargo starts inherits it, and `cargo run` may be the owner's.
 """
 import ctypes
 import os
@@ -16,7 +16,7 @@ from ctypes import wintypes as w
 SET_INFORMATION, QUERY_LIMITED = 0x0200, 0x1000
 POWER_THROTTLING = 4
 NORMAL, BELOW_NORMAL = 0x20, 0x4000
-KEEPS_CLASS = re.compile(r"^(cargo|civbb(-[a-z]+)*)\.exe$")
+KEEPS_CLASS = re.compile(r"^(cargo|civbb-(client|node|hub))\.exe$")
 
 
 class State(ctypes.Structure):
