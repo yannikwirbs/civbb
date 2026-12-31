@@ -11,6 +11,7 @@ use super::diff::{self, Seen, Waiting};
 use super::films::Rolling;
 use super::log::Log;
 use super::scenario::{Scenario, TIMED};
+use crate::frame::Runtime;
 use crate::view::{Shot, Stage};
 
 /// The pictures of a run.
@@ -48,6 +49,11 @@ impl Pictures {
             saved: 0,
             said: false,
         }
+    }
+
+    /// Checks, in frame 0, what the films name.
+    pub fn begin(&self, runtime: &Runtime) -> Result<(), String> {
+        self.films.iter().try_for_each(|f| f.check(runtime))
     }
 
     /// Takes the pictures of this frame that the scenario's times ask for.
@@ -133,6 +139,7 @@ impl Pictures {
                 views.push((camera, false));
                 views.len() - 1
             });
+            views[view].1 |= self.films[k].mask();
             shown.push(view);
         }
         if views.is_empty() {
@@ -169,7 +176,7 @@ impl Pictures {
             }
         }
         for (k, view) in filmed.into_iter().zip(shown) {
-            if let Some(file) = self.films[k].take(frame, &taken[view], &self.folder)? {
+            if let Some(file) = self.films[k].take(frame, &taken[view], stage.runtime(), &self.folder)? {
                 log.event("client", "film", &[("file", file.into())]);
             }
         }

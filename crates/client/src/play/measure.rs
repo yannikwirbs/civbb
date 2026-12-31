@@ -40,13 +40,18 @@ pub(super) fn share(a: &RgbaImage, b: &RgbaImage, area: Option<[u32; 4]>) -> Res
     Ok(f64::from(different) / f64::from(all))
 }
 
+/// How bright a pixel is, 0 to 255.
+pub(super) fn brightness_of(pixel: &Rgba<u8>) -> f64 {
+    let [r, g, b, _] = pixel.0;
+    0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)
+}
+
 /// The mean brightness of `area`, 0 to 1.
 pub(super) fn brightness(picture: &RgbaImage, area: Option<[u32; 4]>) -> Result<f64, String> {
     let (mut all, mut sum) = (0u32, 0.0);
     for (x, y) in pixels(picture, area)? {
-        let [r, g, b, _] = picture.get_pixel(x, y).0;
         all += 1;
-        sum += 0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b);
+        sum += brightness_of(picture.get_pixel(x, y));
     }
     Ok(sum / f64::from(all) / 255.0)
 }

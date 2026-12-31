@@ -2,6 +2,7 @@
 
 mod cameras;
 pub mod clock;
+mod curve;
 mod desk;
 mod diff;
 pub mod expect;

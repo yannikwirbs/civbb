@@ -509,7 +509,8 @@ fn films_are_read() {
     let text = |rest: &str| format!("avatars = [\"eyes\"]\ncopies = 2\n{rest}");
     let cameras = r#"cameras = [{ name = "eyes2", frame = "eyes", of = 2 }]"#;
     // The ADR's.
-    let examples = r#"sheets = [{ name = "blinks", camera = "eyes2", from = 14, to = 15, every = 0.1 }]"#;
+    let examples = r#"sheets = [{ name = "blinks", camera = "eyes2", from = 14, to = 15, every = 0.1 }]
+curves = [{ name = "lids", camera = "eyes2", who = "avatar 2", material = "EyeWhite" }]"#;
     Scenario::read(&text(&format!("{cameras}\n{examples}"))).expect("the examples");
 
     let refused = |kind: &str, first: &str, film: &str, named: &str| {
@@ -537,6 +538,25 @@ fn films_are_read() {
     ] {
         sheet(film, named);
     }
+    let curve = |film: &str, named: &str| refused("curve", r#"name = "x", who = "world""#, film, named);
+    for (film, named) in [
+        (r#"name = "y", who = "world", camera = "eye""#, "there are: eyes2"),
+        (r#"name = "y", who = "world", from = 2, to = 1"#, "after `to`"),
+        (r#"name = "y", who = "world", from = nan"#, "seconds from 0"),
+        (r#"name = "y""#, "`who`"),
+        (r#"name = "y", who = "avatars""#, "`who`"),
+        (r#"name = "y", who = "player""#, "`who`"),
+        (r#"name = "y", who = "avatar 9""#, "from 1 to 2"),
+        (r#"name = "y", who = "avatar 0""#, "`who`"),
+        (r#"name = "x", who = "world""#, "of this name"),
+        (r#"name = "y", who = "world", every = 1"#, "every"),
+    ] {
+        curve(film, named);
+    }
+    let kinds = r#"sheets = [{ name = "walk", every = 1 }]
+curves = [{ name = "Walk", who = "world" }]"#;
+    let why = Scenario::read(&text(kinds)).expect_err("one name twice");
+    assert!(why.starts_with("curve 1: ") && why.contains("of this name"), "{why}");
     let many = |kind: &str, count: usize, rest: &str| {
         let list: Vec<String> = (0..count)
             .map(|k| format!("{{ name = \"{kind}{k}\"{rest} }}"))

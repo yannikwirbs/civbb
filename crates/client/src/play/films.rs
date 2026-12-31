@@ -1,4 +1,4 @@
-//! The contact sheets of a scenario (ADR 0317): reading them and taking their frames.
+//! The contact sheets and curves of a scenario (ADR 0317): reading them and taking their frames.
 
 use std::path::Path;
 
@@ -7,12 +7,16 @@ use serde::de::DeserializeOwned;
 
 use super::cameras::Camera;
 use super::clock::Clock;
-use super::diff::{camera_place, plain_name};
+use super::curve::Curve;
+use super::diff::{camera_place, named, names_of, plain_name};
 use super::sheet::{self, Sheet};
-use crate::view::Taken;
+use crate::frame::Runtime;
+use crate::view::{Part, Taken};
 
 /// The most films of all kinds.
 const FILMS: usize = 20;
+/// The most names an error lists.
+const NAMES: usize = 20;
 
 /// A contact sheet as written.
 #[derive(Deserialize)]
@@ -25,11 +29,30 @@ struct RawSheet {
     every: Option<f32>,
 }
 
+/// A curve as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCurve {
+    name: String,
+    camera: Option<String>,
+    from: Option<f32>,
+    to: Option<f32>,
+    who: Option<String>,
+    mesh: Option<String>,
+    material: Option<String>,
+}
+
 /// What a film is made of.
 #[derive(Clone, Debug, PartialEq)]
 enum Kind {
     /// Small pictures, one every so many seconds.
     Sheet { every: f32 },
+    /// A row for each frame, of the pixels of `who`, or of a mesh and a material of it.
+    Curve {
+        who: String,
+        mesh: Option<String>,
+        material: Option<String>,
+    },
 }
 
 /// What is made of the frames between two times of a run.
@@ -100,6 +123,30 @@ impl RawSheet {
     }
 }
 
+impl RawCurve {
+    fn checked(self, cameras: &[Camera], avatars: usize) -> Result<Film, String> {
+        let avatar = |who: &str| {
+            let n = who.strip_prefix("avatar ").and_then(|n| n.parse::<usize>().ok());
+            n.is_some_and(|n| (1..=avatars).contains(&n) && who == format!("avatar {n}"))
+        };
+        let Some(who) = self.who.filter(|w| w == "world" || avatar(w)) else {
+            return Err(format!("`who` is `world` or `avatar n`, n from 1 to {avatars}"));
+        };
+        let common = Common {
+            name: self.name,
+            camera: self.camera,
+            from: self.from,
+            to: self.to,
+        };
+        let kind = Kind::Curve {
+            who,
+            mesh: self.mesh,
+            material: self.material,
+        };
+        common.checked(kind, cameras)
+    }
+}
+
 /// Reads the list of one kind, `what`, onto `films`.
 fn add<T: DeserializeOwned>(
     films: &mut Vec<Film>,
@@ -120,13 +167,19 @@ fn add<T: DeserializeOwned>(
     Ok(())
 }
 
-/// The films of a scenario with these cameras.
-pub(super) fn read(sheets: Vec<toml::Value>, cameras: &[Camera]) -> Result<Vec<Film>, String> {
-    if sheets.len() > FILMS {
-        return Err(format!("there are more than {FILMS} sheets"));
+/// The films of a scenario with these cameras and this many avatars.
+pub(super) fn read(
+    sheets: Vec<toml::Value>,
+    curves: Vec<toml::Value>,
+    cameras: &[Camera],
+    avatars: usize,
+) -> Result<Vec<Film>, String> {
+    if sheets.len() + curves.len() > FILMS {
+        return Err(format!("there are more than {FILMS} sheets and curves"));
     }
     let mut films = Vec::new();
     add(&mut films, "sheet", sheets, |r: RawSheet| r.checked(cameras))?;
+    add(&mut films, "curve", curves, |r: RawCurve| r.checked(cameras, avatars))?;
     Ok(films)
 }
 
@@ -140,6 +193,7 @@ fn following(clock: &Clock, from: f64, every: f64, k: f64, frame: u32) -> f64 {
 /// What a film that has begun holds.
 enum Open {
     Sheet(Sheet),
+    Curve(Curve),
 }
 
 /// A film in a run.
@@ -180,6 +234,7 @@ impl Rolling {
     pub fn what(&self) -> String {
         let kind = match self.film.kind {
             Kind::Sheet { .. } => "sheet",
+            Kind::Curve { .. } => "curve",
         };
         format!("{kind} {}", self.film.name)
     }
@@ -191,6 +246,7 @@ impl Rolling {
                 let time = f64::from(self.film.from) + self.k * f64::from(every);
                 self.clock.frame(time) <= frame
             }
+            Kind::Curve { .. } => self.last.is_none_or(|last| frame <= last),
         };
         !self.done && frame >= self.first && due
     }
@@ -198,6 +254,28 @@ impl Rolling {
     /// Whether the run has to go on after `frame` for it: to its end where it has one, else until it has begun.
     pub fn pending(&self, frame: u32) -> bool {
         !self.done && (self.last.is_some() || frame < self.first)
+    }
+
+    /// Whether it needs to know what each pixel shows.
+    pub fn mask(&self) -> bool {
+        matches!(self.film.kind, Kind::Curve { .. })
+    }
+
+    /// That `who` of a curve is there, and has the mesh and material it names.
+    pub fn check(&self, runtime: &Runtime) -> Result<(), String> {
+        let Kind::Curve { who, mesh, material } = &self.film.kind else {
+            return Ok(());
+        };
+        let what = self.what();
+        let [meshes, materials] = names_of(runtime, who).ok_or_else(|| format!("{what}: there is no {who}"))?;
+        for (kind, wanted, there) in [("mesh", mesh, meshes), ("material", material, materials)] {
+            if let Some(wanted) = wanted.as_ref().filter(|w| !there.contains(w)) {
+                let list = there.iter().take(NAMES).cloned().collect::<Vec<_>>().join(", ");
+                let list = if list.is_empty() { "none".into() } else { list };
+                return Err(format!("{what}: {who} has no {kind} `{wanted}`; there are: {list}"));
+            }
+        }
+        Ok(())
     }
 
     /// Takes no frame any more, and makes no file if it has none yet.
@@ -221,20 +299,26 @@ impl Rolling {
         Some(count)
     }
 
-    /// Takes `taken`, the picture of `frame`; returns the film's file where this is its first. Closes it after its
-    /// last.
-    pub fn take(&mut self, frame: u32, taken: &Taken, folder: &Path) -> Result<Option<String>, String> {
+    /// Takes `taken`, the picture of `frame`, the runtime's last; returns the film's file where this is its first.
+    /// Closes it after its last.
+    pub fn take(
+        &mut self,
+        frame: u32,
+        taken: &Taken,
+        runtime: &Runtime,
+        folder: &Path,
+    ) -> Result<Option<String>, String> {
         let begun = self.open.is_none();
-        let Kind::Sheet { every } = self.film.kind;
-        let count = begun.then(|| self.count(every)).flatten();
-        let places = if every < 0.01 { 3 } else { 2 };
-        let open = (self.open).get_or_insert_with(|| Open::Sheet(Sheet::new(count, places)));
+        if begun {
+            self.open = Some(self.begin(folder)?);
+        }
+        let what = self.what();
+        let time = self.clock.time(frame);
         let mut ended = self.last.is_some_and(|last| frame >= last);
-        match open {
-            Open::Sheet(sheet) => {
-                if !sheet.add(&taken.picture, self.clock.time(frame)) {
-                    let most = sheet::PICTURES;
-                    eprintln!("civbb-client: sheet {}: it holds {most} pictures", self.film.name);
+        match (&mut self.open, &self.film.kind) {
+            (Some(Open::Sheet(sheet)), &Kind::Sheet { every }) => {
+                if !sheet.add(&taken.picture, time) {
+                    eprintln!("civbb-client: {what}: it holds {} pictures", sheet::PICTURES);
                     ended = true;
                 }
                 let from = f64::from(self.film.from);
@@ -242,6 +326,20 @@ impl Rolling {
                 let next = self.clock.frame(from + self.k * f64::from(every));
                 ended |= self.last.is_some_and(|last| next > last);
             }
+            (Some(Open::Curve(curve)), Kind::Curve { who, mesh, material }) => {
+                let mask = taken.mask.as_ref().ok_or("the picture says nothing of its pixels")?;
+                // Parts are named in the frame they are seen in.
+                let wanted = |part: Part| {
+                    let named = named(runtime, part);
+                    let is = |wanted: &Option<String>, name: &str| wanted.as_ref().is_none_or(|w| w == name);
+                    named.who == *who && is(mesh, &named.mesh) && is(material, &named.material)
+                };
+                let of: Vec<Part> = mask.parts().iter().copied().filter(|&p| wanted(p)).collect();
+                let shows = |x, y| mask.at(x, y).is_some_and(|p| of.binary_search(&p).is_ok());
+                let row = curve.row(frame, time, &taken.picture, shows);
+                row.map_err(|e| format!("{what}: {e}"))?;
+            }
+            _ => {}
         }
         let file = begun.then(|| self.file());
         if ended {
@@ -250,9 +348,24 @@ impl Rolling {
         Ok(file)
     }
 
+    /// What its first frame opens.
+    fn begin(&self, folder: &Path) -> Result<Open, String> {
+        Ok(match self.film.kind {
+            Kind::Sheet { every } => {
+                let places = if every < 0.01 { 3 } else { 2 };
+                Open::Sheet(Sheet::new(self.count(every), places))
+            }
+            Kind::Curve { .. } => {
+                let path = folder.join(self.file());
+                Open::Curve(Curve::create(&path).map_err(|e| format!("{}: {e}", path.display()))?)
+            }
+        })
+    }
+
     fn file(&self) -> String {
         match self.film.kind {
             Kind::Sheet { .. } => format!("sheet-{}.png", self.film.name),
+            Kind::Curve { .. } => format!("{}.csv", self.film.name),
         }
     }
 
@@ -260,11 +373,11 @@ impl Rolling {
     pub fn close(&mut self, folder: &Path) -> Result<(), String> {
         let Some(open) = self.open.take() else { return Ok(()) };
         self.done = true;
-        match open {
-            Open::Sheet(sheet) => {
-                let path = folder.join(self.file());
-                (sheet.picture().save(&path)).map_err(|e| format!("{}: {e}", path.display()))
-            }
-        }
+        let path = folder.join(self.file());
+        let saved = match open {
+            Open::Sheet(sheet) => sheet.picture().save(&path).map_err(|e| e.to_string()),
+            Open::Curve(curve) => curve.finish().map_err(|e| e.to_string()),
+        };
+        saved.map_err(|e| format!("{}: {e}", path.display()))
     }
 }

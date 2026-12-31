@@ -9,7 +9,7 @@ use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use super::cameras::Camera;
-use super::measure::differs;
+use super::measure::{brightness_of, differs};
 use super::scenario::Step;
 use crate::frame::Runtime;
 use crate::view::{Part, Taken};
@@ -141,21 +141,42 @@ fn name_of<'a>(mut names: impl Iterator<Item = &'a str> + Clone, index: u32) -> 
     }
 }
 
-/// The names of `part`, in the frame it was seen in.
-fn named(runtime: &Runtime, part: Part) -> Named {
+/// Whom the island at `place` is: `avatar n`, or `world`.
+fn who_of(runtime: &Runtime, place: usize) -> String {
     let islands = runtime.islands();
-    let who = match islands.get(part.island) {
+    match islands.get(place) {
         Some(island) if island.id != u64::MAX => {
-            let before = islands[..part.island].iter().filter(|i| i.id != u64::MAX).count();
+            let before = islands[..place].iter().filter(|i| i.id != u64::MAX).count();
             format!("avatar {}", before + 1)
         }
         _ => "world".into(),
+    }
+}
+
+/// The names of the meshes and materials of `who`, as [`named`] says them; `None` where there is no such island.
+pub(super) fn names_of(runtime: &Runtime, who: &str) -> Option<[Vec<String>; 2]> {
+    let place = (0..runtime.islands().len()).find(|&k| who_of(runtime, k) == who)?;
+    let document = runtime.package_at(place).map(|p| &p.avatar);
+    let meshes = document.map_or(&[][..], |d| &d.meshes);
+    let materials = document.map_or(&[][..], |d| &d.materials);
+    let all = |names: Vec<&str>| {
+        (0..names.len() as u32)
+            .map(|k| name_of(names.iter().copied(), k))
+            .collect()
     };
+    Some([
+        all(meshes.iter().map(|m| m.name.as_str()).collect()),
+        all(materials.iter().map(|m| m.name.as_str()).collect()),
+    ])
+}
+
+/// The names of `part`, in the frame it was seen in.
+pub(super) fn named(runtime: &Runtime, part: Part) -> Named {
     let document = runtime.package_at(part.island).map(|p| &p.avatar);
     let meshes = document.map_or(&[][..], |d| &d.meshes);
     let materials = document.map_or(&[][..], |d| &d.materials);
     Named {
-        who,
+        who: who_of(runtime, part.island),
         mesh: name_of(meshes.iter().map(|m| m.name.as_str()), part.mesh),
         material: name_of(materials.iter().map(|m| m.name.as_str()), part.material),
     }
@@ -393,8 +414,7 @@ pub(super) fn heat(a: &RgbaImage, b: &RgbaImage) -> RgbaImage {
     RgbaImage::from_fn(b.width(), b.height(), |x, y| {
         let (p, q) = (a.get_pixel(x, y), b.get_pixel(x, y));
         if !differs(p, q) {
-            let [r, g, blue, _] = q.0.map(f32::from);
-            let grey = ((0.2126 * r + 0.7152 * g + 0.0722 * blue) / 4.0) as u8;
+            let grey = (brightness_of(q) / 4.0) as u8;
             return Rgba([grey, grey, grey, 255]);
         }
         let most = (0..3).map(|c| p.0[c].abs_diff(q.0[c])).max().unwrap_or(0);

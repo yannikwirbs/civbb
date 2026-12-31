@@ -667,3 +667,61 @@ fn a_run_played_again_lasts_as_long_as_the_first() {
     let only = "expect 1: expected at least 1 blink, found none by avatar 1, 0 s to 0.1 s";
     assert_eq!(found, [format!("late-diff: {only}"), format!("late-picture: {only}")]);
 }
+
+#[test]
+fn a_blink_is_in_its_curve() {
+    let scene = BLINK.replace("wait = 7", "wait = 1");
+    let curve = |who: &str, part: &str| format!("{scene}curves = [{{ name = \"lids\", {who}, {part} }}]");
+    let who = "camera = \"eyes2\", who = \"avatar 2\"";
+    let Some((run, _, lines, out)) = played("curve", &curve(who, "material = \"EyeWhite\"")) else {
+        return;
+    };
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let csv = std::fs::read_to_string(out.join("lids.csv")).expect("lids.csv");
+    let mut rows = csv.lines();
+    assert_eq!(rows.next(), Some("frame,t,pixels,red,green,blue,brightness"));
+    let rows: Vec<(u64, u32)> = rows
+        .map(|r| {
+            let mut fields = r.split(',');
+            let mut next = || fields.next().expect("a field");
+            let frame = next().parse().expect("a frame");
+            next();
+            (frame, next().parse().expect("pixels"))
+        })
+        .collect();
+    let frames: Vec<u64> = rows.iter().map(|r| r.0).collect();
+    assert_eq!(frames, (1..=u64::from(run.frames)).collect::<Vec<_>>());
+    let mut sorted: Vec<u32> = rows.iter().map(|r| r.1).collect();
+    sorted.sort_unstable();
+    let median = sorted[sorted.len() / 2];
+    let shut = |frame: u64| {
+        let lids = values(&lines, "avatar 2", "lids")
+            .into_iter()
+            .take_while(|v| v.0 <= frame);
+        lids.last().is_some_and(|v| v.1.as_f64() >= Some(0.9))
+    };
+    assert!(frames.iter().any(|&f| shut(f)), "no blink");
+    for (frame, pixels) in rows {
+        let low = pixels < median / 2;
+        assert!(low || !shut(frame), "frame {frame}: {pixels} of {median}, shut");
+        let near = (frame.saturating_sub(4)..=frame + 4).any(shut);
+        assert!(near || !low, "frame {frame}: {pixels} of {median}, open");
+    }
+    for (part, named) in [
+        (
+            "material = \"EyeWite\"",
+            "avatar 2 has no material `EyeWite`; there are: ",
+        ),
+        ("mesh = \"Nose\"", "avatar 2 has no mesh `Nose`; there are: "),
+    ] {
+        let (run, _, lines, out) = played("curve-unknown", &curve(who, part)).expect("a device");
+        assert_eq!(run.frames, 0, "{part}");
+        assert!(
+            run.failed.len() == 1 && run.failed[0].contains(named),
+            "{:?}",
+            run.failed
+        );
+        assert!(!lines.iter().any(|l| l["who"] == "step 1"), "{part}");
+        assert!(!out.join("lids.csv").exists(), "{part}");
+    }
+}

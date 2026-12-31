@@ -152,6 +152,12 @@ impl Run<'_> {
         if let Some(headset) = &mut self.headset {
             stage.headset(headset.at(now));
         }
+        if frame == 0
+            && let Err(why) = self.pictures.begin(stage.runtime())
+        {
+            self.fails("client", why);
+            return false;
+        }
         if let Err(why) = self.pictures.due(stage, &mut self.log) {
             self.fails("client", why);
             return false;

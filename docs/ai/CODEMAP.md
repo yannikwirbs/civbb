@@ -154,11 +154,12 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/pickups.rs`: The world's pickups in the player's hands (ADRs 0303, 0306): which one each hand means, takes, uses, carries and lets
 - `src/play/cameras.rs`: A scenario's cameras (ADR 0317): what the file says of one, and where it stands in a frame.
 - `src/play/clock.rs`: When the frames of a run are: evenly spaced, or as a recorded desk session had them (ADR 0322).
+- `src/play/curve.rs`: A curve (ADR 0317): a csv with what each frame shows of a part, a row for each.
 - `src/play/desk.rs`: Plays a recorded desk session again (ADR 0322): gives each frame its length and what was done before it, and says how far
 - `src/play/diff.rs`: The difference of two moments of a run (ADR 0317): which pixels changed and which parts of what they belong to.
 - `src/play/expect/read.rs`: Reading `expect` (ADR 0316): one entry of a scenario's file into an [`Expect`].
 - `src/play/expect.rs`: What a scenario expects (ADR 0316): reading `expect`, and judging a run's log and pictures by it.
-- `src/play/films.rs`: The contact sheets of a scenario (ADR 0317): reading them and taking their frames.
+- `src/play/films.rs`: The contact sheets and curves of a scenario (ADR 0317): reading them and taking their frames.
 - `src/play/judge.rs`: A scenario played and judged (ADR 0316), with pictures around what failed.
 - `src/play/log.rs`: The log of a run (ADR 0312): JSON lines of values, written when they change, and of events.
 - `src/play/measure.rs`: Numbers out of pictures, for expectations (ADR 0316): how much of two differs, and how bright one is.

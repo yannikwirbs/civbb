@@ -629,7 +629,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   and, for every island's mesh and material either picture shows, its pixels and changed ones; the heat image is
   `<second frame>-diff-<name>.png`.
   `sheets` (`films`, at most 20 films in all) are contact sheets `sheet-<name>.png`, from `from` to `to` (else the run's end) one
-  picture every `every` seconds, its time above it, at most 100 pictures and 1600 x 900 (`sheet`). Each film has one `film`
+  picture every `every` seconds, its time above it, at most 100 pictures and 1600 x 900 (`sheet`). `curves` are `<name>.csv`: for
+  each frame the pixels that show `who` (`avatar n` or `world`, which a flat ground isn't; its `mesh`, `material`), their mean
+  colour and brightness (`curve`); the names are checked in frame 0. Each film has one `film`
   event with its `file`; nothing measured on a picture is in the log. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
   Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`), all played by `cargo xtask play [name]`. Their generated
   avatars have the built-in animations (they crouch and lie down to the eye), but not in a `desk` replay. A run ends when the steps are done and every time in `pictures` has
