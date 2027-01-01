@@ -183,3 +183,5 @@ run that takes minutes.
 - A limit that changes its unit (things to rays, #402) needs a test that hidden candidates can't starve a visible one; a bound computed from untrusted data can be inf itself, and `inf <= inf` holds (#370).
 - A loop-versus-index test must not build its reference through the code under test: the filter of what stands was shared, and a mutation passed (#407).
 - A rule copied from another place needs a test for every branch of the original, not only for its main case (`mask_fx` and the importer's FX masks, twice, #405).
+- A check that compares first-person pictures proves nothing about what is in them once the eye itself moves: use a still camera that sees only the thing meant, and empty the feature once to see it turn red (#373).
+- A lazy value that becomes "only if known" needs every place that makes the object checked, the scenario player too; a test helper that measures by itself hides the missing call (#373).
