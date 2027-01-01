@@ -34,6 +34,13 @@ pub struct Press {
     pulled: [bool; 2],
 }
 
+impl Press {
+    /// What each hand's trigger would press.
+    pub(crate) fn targets(&self) -> [Option<u32>; 2] {
+        self.targets
+    }
+}
+
 /// The object meant by a ray that meets `node` first: it, or the nearest above it that can be pressed.
 fn object(scripts: &Scripts, world: &Document, node: u32) -> Option<u32> {
     let mut at = Some(node);

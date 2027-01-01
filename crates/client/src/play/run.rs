@@ -48,11 +48,6 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
 pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, until: u32) -> Result<Played, String> {
     let started = Instant::now();
     let cfg = config(scenario)?;
-    let headset = scenario.headset.as_deref().map(|path| {
-        let text = std::fs::read_to_string(path).map_err(|e| e.to_string());
-        (text.and_then(|t| Replay::read(&t))).map_err(|e| format!("{}: {e}", path.display()))
-    });
-    let headset = headset.transpose()?;
     clear(out)?;
     // What is still there under a film's name is the user's: it is neither written over nor, later, deleted.
     let mut films = scenario.films.iter().map(|f| out.join(f.file()));
@@ -73,13 +68,15 @@ pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, u
     });
     log.begin(&Header {
         scenario: name.into(),
-        rate: if scenario.desk.is_some() { 0 } else { scenario.rate },
+        rate: match scenario.clock() {
+            Clock::Rate(rate) => rate,
+            Clock::Times(_) => 0,
+        },
         seed: scenario.seed,
         avatars: names.collect(),
     });
     let mut run = Run {
         scenario,
-        headset,
         desk: scenario.desk.clone().map(Desk::new),
         clock: scenario.clock(),
         watch: Watch::default(),
@@ -117,7 +114,6 @@ pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, u
 /// A run between two frames.
 struct Run<'a> {
     scenario: &'a Scenario,
-    headset: Option<Replay>,
     desk: Option<Desk>,
     clock: Clock,
     watch: Watch,
@@ -153,12 +149,9 @@ impl Run<'_> {
                 scripts.wait_for(limit.saturating_sub(self.started.elapsed()));
             }
             stage.view(self.scenario.view);
-            if self.headset.is_some() {
+            if self.scenario.headset.is_some() {
                 stage.wear();
             }
-        }
-        if let Some(headset) = &mut self.headset {
-            stage.headset(headset.at(now));
         }
         if frame == 0
             && let Err(why) = self.pictures.begin(stage.runtime())
@@ -170,7 +163,7 @@ impl Run<'_> {
             self.fails("client", why);
             return false;
         }
-        if self.desk.is_some() {
+        if self.desk.is_some() || self.scenario.headset.is_some() {
             return self.replay(stage, now);
         }
         let done = match self.steps.advance(stage, &mut self.log, &mut self.pictures) {
@@ -206,11 +199,15 @@ impl Run<'_> {
             );
             return false;
         }
-        let desk = self.desk.as_mut().expect("asked by the caller");
-        if now < f64::from(self.scenario.limit) && desk.next(stage, &mut self.log) {
+        let goes_on = match (&mut self.desk, &self.scenario.headset) {
+            (Some(desk), _) => desk.next(stage, &mut self.log),
+            (_, Some(headset)) => wear(headset, stage, &mut self.log),
+            _ => false,
+        };
+        if goes_on && now < f64::from(self.scenario.limit) {
             return true;
         }
-        if let Some(why) = desk.strayed() {
+        if let Some(why) = self.desk.as_ref().and_then(Desk::strayed) {
             eprintln!("civbb-client: {why}");
         }
         if self.pictures.pending(stage.frame()) {
@@ -224,6 +221,22 @@ impl Run<'_> {
         self.log.event(who, "error", &[("why", why.as_str().into())]);
         self.played.failed.push(format!("{who}: {why}"));
     }
+}
+
+/// What the headset told for the next frame, which lasts as long as it did; false after the last. The recording's first
+/// frame is the one before the headset was put on.
+fn wear(headset: &Replay, stage: &mut Stage, log: &mut Log<BufWriter<File>>) -> bool {
+    let n = stage.frame() as usize;
+    for name in headset.done(n) {
+        log.event("client", "quest", &[("done", name.into())]);
+    }
+    let Some((poses, lasts)) = headset.frame(n + 1) else {
+        return false;
+    };
+    stage.headset(poses);
+    // No longer than a frame of the session was.
+    stage.lasts(lasts.min(0.1));
+    true
 }
 
 fn config(scenario: &Scenario) -> Result<Config, String> {
@@ -275,7 +288,8 @@ fn config(scenario: &Scenario) -> Result<Config, String> {
         keys: false,
         connect: None,
         talk: crate::voice::Talk::Off,
-        sounds: desk.and_then(|d| d.sounds),
+        // A headset session is one of a window, whose menu has a Voice page (ADR 0322).
+        sounds: desk.map_or(scenario.headset.as_ref().map(|_| 1.0), |d| d.sounds),
         find: None,
         people: None,
         items: None,

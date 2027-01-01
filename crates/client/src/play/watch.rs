@@ -8,9 +8,12 @@ use civbb_format::state::EntryKind;
 
 use super::log::{Log, Seen};
 use crate::frame::Runtime;
+use crate::hands::Felt;
 use crate::island::{Island, Model};
 use crate::menu::ExpressionMenu;
+use crate::pickups::Pickups;
 use crate::player::{FloorPose, Player, Posture, View};
+use crate::press::Press;
 use crate::scripts::Scripts;
 
 /// The most characters of a name from an avatar's file.
@@ -95,6 +98,26 @@ impl Watch {
             if let (false, Some(why)) = (self.troubled, scripts.trouble()) {
                 log.event("scripts", "trouble", &[("text", why.into())]);
                 self.troubled = true;
+            }
+            // By the nodes' numbers in the world.
+            let presses = runtime.world.get_resource::<Press>().map(Press::targets);
+            let takes = runtime.world.get_resource::<Pickups>().map(Pickups::targets);
+            for (h, hand) in ["left", "right"].into_iter().enumerate() {
+                let all = [
+                    ("presses", presses.and_then(|t| t[h])),
+                    ("takes", takes.and_then(|t| t[h])),
+                    ("holds", scripts.holds(h)),
+                ];
+                for (key, node) in all {
+                    log.value("player", &format!("{hand} {key}"), node.map(|n| n as f32), 0.0);
+                }
+            }
+        }
+        if let Some(felt) = runtime.world.get_resource::<Felt>() {
+            let (closed, pulls) = (felt.closed(), felt.pulls());
+            for (h, hand) in ["left", "right"].into_iter().enumerate() {
+                log.value("player", &format!("{hand} closed"), closed[h], 0.0);
+                log.value("player", &format!("{hand} pulls"), pulls[h], 0.0);
             }
         }
         if let Some(menu) = runtime.world.get_resource::<ExpressionMenu>() {

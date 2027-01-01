@@ -8,6 +8,7 @@ pub(crate) mod label;
 use std::fs::File;
 use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use civbb_xr::{Fingers, Poses, xr};
@@ -180,48 +181,70 @@ impl Recorder {
     }
 }
 
-/// A recording played again on another clock.
+/// A recording to play again, with its own frames as the clock (ADR 0330).
 #[derive(Debug)]
 pub struct Replay {
-    frames: Vec<(f64, Poses)>,
-    next: usize,
+    frames: Vec<Poses>,
+    /// When each frame was, in seconds since the first.
+    pub times: Arc<[f64]>,
+    /// The quests ticked off, each with the number of frames before it.
+    done: Vec<(usize, String)>,
+}
+
+/// A line in the middle of a recording.
+#[derive(Deserialize)]
+struct Ticked {
+    done: String,
 }
 
 impl Replay {
+    /// The recording in the file at `path`.
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string());
+        (text.and_then(|t| Self::read(&t))).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     /// The recording in `text`. A last line cut off, as when the session was ended, is left out.
     pub fn read(text: &str) -> Result<Self, String> {
-        let lines: Vec<&str> = text.lines().filter(|l| !l.contains("\"done\"")).collect();
-        let mut frames = Vec::with_capacity(lines.len());
-        for (k, line) in lines.iter().enumerate() {
+        let (mut frames, mut times, mut done) = (Vec::new(), Vec::new(), Vec::new());
+        let mut lines = text.lines().enumerate().peekable();
+        while let Some((k, line)) = lines.next() {
+            if let Ok(Ticked { done: name }) = serde_json::from_str(line) {
+                done.push((frames.len(), name));
+                continue;
+            }
             match serde_json::from_str::<Line>(line) {
-                Ok(line) => frames.push((line.t, line.poses())),
-                Err(_) if k + 1 == lines.len() && k > 0 => {}
-                Err(e) => return Err(format!("frame {}: {e}", k + 1)),
+                Ok(line) if times.last().is_some_and(|last| line.t < *last) => {
+                    return Err(format!("line {}: earlier than the one before", k + 1));
+                }
+                Ok(line) => {
+                    times.push(line.t);
+                    frames.push(line.poses());
+                }
+                Err(_) if lines.peek().is_none() && k > 0 => {}
+                Err(e) => return Err(format!("line {}: {e}", k + 1)),
             }
         }
         match frames.is_empty() {
             true => Err("no frames".into()),
-            false => Ok(Self { frames, next: 0 }),
+            false => Ok(Self {
+                frames,
+                times: times.into(),
+                done,
+            }),
         }
     }
 
-    /// The poses at `t` seconds, later at each call: the last recorded by then, with every button that went down since the
-    /// call before.
-    pub fn at(&mut self, t: f64) -> Poses {
-        let from = self.next;
-        while self.frames.get(self.next).is_some_and(|(at, _)| *at <= t) {
-            self.next += 1;
-        }
-        let mut poses = self.frames[self.next.saturating_sub(1)].1;
-        (poses.jump, poses.interact, poses.calibrate, poses.menu) = (false, false, false, false);
-        poses.clicks = [false; 2];
-        for (_, p) in &self.frames[from..self.next] {
-            poses.jump |= p.jump;
-            poses.interact |= p.interact;
-            poses.calibrate |= p.calibrate;
-            poses.menu |= p.menu;
-            poses.clicks = [poses.clicks[0] | p.clicks[0], poses.clicks[1] | p.clicks[1]];
-        }
-        poses
+    /// The poses of frame `n` and how long after the one before it was; `None` after the last.
+    pub fn frame(&self, n: usize) -> Option<(Poses, f32)> {
+        let poses = *self.frames.get(n)?;
+        let before = self.times[n.saturating_sub(1)];
+        Some((poses, (self.times[n] - before) as f32))
+    }
+
+    /// The quests ticked off after frame `n` and before the next.
+    pub fn done(&self, n: usize) -> impl Iterator<Item = &str> {
+        let done = self.done.iter().filter(move |(at, _)| *at == n + 1);
+        done.map(|(_, name)| name.as_str())
     }
 }

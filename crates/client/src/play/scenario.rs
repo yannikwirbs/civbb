@@ -13,6 +13,7 @@ use super::diff::{self, Diff};
 use super::expect::{Expect, RawExpect};
 use super::films::{self, Film};
 use crate::player::View;
+use crate::recording::Replay;
 use crate::recording::desk::Recording;
 
 /// What the pictures taken at the scenario's times are called.
@@ -23,16 +24,18 @@ pub const GENERATED: [&str; 3] = ["lean", "bloated", "eyes"];
 /// Simulated seconds, unless the scenario says otherwise.
 const LIMIT: f32 = 60.0;
 /// What a recorded desk session decides.
-const RECORDED: [&str; 9] = [
+const DESK: [&str; 9] = [
     "avatars", "key", "copies", "world", "headset", "size", "rate", "view", "steps",
 ];
+/// What a recorded headset session decides.
+const HEADSET: [&str; 3] = ["rate", "view", "steps"];
 /// The most avatars in the grid.
 const AVATARS: usize = 100;
 /// The most steps.
 const STEPS: usize = 1000;
 
 /// What a run plays.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Scenario {
     /// Generated names or paths of packages; the grid holds `copies` of each.
     pub avatars: Vec<String>,
@@ -42,8 +45,8 @@ pub struct Scenario {
     pub copies: u32,
     /// `test` or a path; `None` is a flat ground.
     pub world: Option<String>,
-    /// A recorded headset session that moves the player (ADR 0319).
-    pub headset: Option<PathBuf>,
+    /// A recorded headset session, which is all that is done (ADRs 0319, 0330).
+    pub headset: Option<Arc<Replay>>,
     /// A recorded desk session, which is all that is done (ADR 0322); avatars, world and size are then its own.
     pub desk: Option<Arc<Recording>>,
     /// The picture's pixels.
@@ -533,14 +536,21 @@ impl Scenario {
     /// The scenario in `text`, or what is wrong with it.
     pub fn read(text: &str) -> Result<Scenario, String> {
         let mut file: File = toml::from_str(text).map_err(|e| e.to_string())?;
+        let given: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+        let beside = |kind: &str, keys: &[&str]| match keys.iter().find(|k| given.contains_key(**k)) {
+            Some(key) => Err(format!("`{key}` beside `{kind}`, whose recording says it")),
+            None => Ok(()),
+        };
         let desk = file.desk.take().map(|path| {
-            let given: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
-            if let Some(key) = RECORDED.iter().find(|k| given.contains_key(**k)) {
-                return Err(format!("`{key}` beside `desk`, whose recording says it"));
-            }
+            beside("desk", &DESK)?;
             Recording::open(&path).map(Arc::new)
         });
         let desk = desk.transpose()?;
+        let headset = file.headset.take().map(|path| {
+            beside("headset", &HEADSET)?;
+            Replay::open(&path).map(Arc::new)
+        });
+        let headset = headset.transpose()?;
         if let Some(desk) = &desk {
             let start = &desk.start;
             file.avatars = start.avatars.iter().map(|a| a.path.clone()).collect();
@@ -550,7 +560,10 @@ impl Scenario {
             file.size = desk.size.map(|s| s.clamp(16, 4096));
         }
         // A recording ends by itself.
-        let limit = file.limit.unwrap_or(if desk.is_some() { f32::MAX } else { LIMIT });
+        let limit = file.limit.unwrap_or(match desk.is_some() || headset.is_some() {
+            true => f32::MAX,
+            false => LIMIT,
+        });
         if file.avatars.is_empty() {
             return Err("`avatars` is empty".into());
         }
@@ -639,7 +652,7 @@ impl Scenario {
             key: file.key,
             copies: file.copies,
             world: file.world,
-            headset: file.headset,
+            headset,
             size: desk.as_ref().map_or(file.size, |d| d.size),
             desk,
             rate: file.rate,
@@ -655,9 +668,10 @@ impl Scenario {
 impl Scenario {
     /// When its frames are.
     pub(super) fn clock(&self) -> Clock {
-        match &self.desk {
-            Some(desk) => Clock::Times(Arc::clone(&desk.times)),
-            None => Clock::Rate(self.rate),
+        match (&self.desk, &self.headset) {
+            (Some(desk), _) => Clock::Times(Arc::clone(&desk.times)),
+            (_, Some(headset)) => Clock::Times(Arc::clone(&headset.times)),
+            _ => Clock::Rate(self.rate),
         }
     }
 }

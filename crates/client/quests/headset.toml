@@ -113,7 +113,7 @@ how = "Thumb and index finger together and apart, five times."
 seconds = 12
 [[quest]]
 name = "Grab the remote, right"
-how = "Try it with the right hand, more than once."
+how = "Fist to take it, then bend the index finger: the yellow bar high above stops or turns again. Open the hand to let go."
 seconds = 20
 [[quest]]
 name = "Grab the remote, left"
@@ -121,7 +121,7 @@ how = "Now with the left hand."
 seconds = 20
 [[quest]]
 name = "Press the red button"
-how = "Point at it and pinch or bend the index finger, as you would expect it to work."
+how = "Point at it until a ring shows, then pinch: the yellow bar high above stops or turns again."
 seconds = 20
 [[quest]]
 name = "Done"

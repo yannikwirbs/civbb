@@ -190,6 +190,11 @@ impl Felt {
     pub(crate) fn bare(&self, hand: usize) -> bool {
         self.0[hand].bare
     }
+
+    /// Whether each hand's trigger is pulled, or a bare hand pinches.
+    pub(crate) fn pulls(&self) -> [bool; 2] {
+        self.0.map(|h| h.fingers.is_some_and(|f| f.trigger >= PULL[0]))
+    }
 }
 
 /// The system of `PosesIn` before all that reads the hands.

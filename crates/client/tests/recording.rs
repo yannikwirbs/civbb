@@ -2,10 +2,13 @@
 
 use std::time::{Duration, Instant};
 
+use civbb_client::menu::Overlay;
 use civbb_client::play::run::play;
 use civbb_client::play::scenario::Scenario;
+use civbb_client::player::Player;
 use civbb_client::quests::Quests;
 use civbb_client::recording::{Recorder, Replay};
+use civbb_client::scripts::test_world;
 use civbb_xr::{Fingers, Poses, xr};
 
 use crate::drive::{config, driven};
@@ -54,26 +57,33 @@ fn recorded(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn a_recording_is_played_again_on_another_clock() {
+fn a_recording_is_played_again_frame_by_frame() {
     let dir = folder("recording");
-    let text = std::fs::read_to_string(recorded(&dir)).expect("the recording");
+    let text = std::fs::read_to_string(recorded(&dir)).expect("read");
     // A session that was killed leaves half a line.
-    let cut = format!("{text}{{\"t\":2.0,\"he");
-    let mut replay = Replay::read(&cut).expect("read");
-    let jumps: Vec<u32> = (0..60).filter(|k| replay.at(f64::from(*k) / 30.0).jump).collect();
-    assert_eq!(jumps, [16], "once, in the first frame after it");
-    let last = replay.at(9.0);
-    let height = |p: &Poses| p.grips[0].map(|g| g.position.y);
-    assert_eq!(height(&last), Some(1.5));
+    let replay = Replay::read(&format!("{text}{{\"t\":2.0,\"he")).expect("read");
+    assert_eq!(replay.times.len(), 200);
+    let jumps: Vec<usize> = (0..200)
+        .filter(|&n| replay.frame(n).is_some_and(|(p, _)| p.jump))
+        .collect();
+    assert_eq!(jumps, [51]);
+    let (first, none) = replay.frame(0).expect("a first");
+    assert_eq!((first.grips[0].map(|g| g.position.y), none), (Some(1.0), 0.0));
+    let (last, lasted) = replay.frame(199).expect("a last");
+    assert!((lasted - 0.01).abs() < 1e-6, "{lasted}");
+    assert_eq!(last.grips[0].map(|g| g.position.y), Some(1.5));
     assert_eq!(last.hands[1].map(|j| j[25].position.z), Some(0.3));
     assert_eq!(
         (last.hands[0].is_none(), last.fingers[0]),
         (true, Some(Fingers::default()))
     );
-    let mut replay = Replay::read(&text).expect("read");
-    assert_eq!(height(&replay.at(0.5)), Some(1.0));
+    assert!(replay.frame(200).is_none());
+    assert_eq!(replay.done(199).collect::<Vec<_>>(), ["a \"done\" quest"]);
+    assert_eq!(replay.done(198).count(), 0);
     assert!(Replay::read("").is_err());
     assert!(Replay::read("{}\n{}").is_err());
+    let backwards: Vec<&str> = text.lines().take(2).collect();
+    assert!(Replay::read(&format!("{}\n{}\n", backwards[1], backwards[0])).is_err());
     std::fs::remove_dir_all(dir).expect("removed");
 }
 
@@ -90,11 +100,12 @@ fn a_scenario_moves_the_player_by_a_recording() {
         avatars = ["lean"]
         headset = "{file}"
         size = [160, 160]
-        rate = 30
         cameras = [{{ name = "side", at = [2, 1.2, 0.5], to = [0, 1, 0] }}]
-        steps = [{{ wait = 0.4 }}, {{ picture = "low" }}, {{ wait = 1.4 }}, {{ picture = "high" }}]
+        pictures = [0.4, 1.8]
         "#
     );
+    let both = Scenario::read(&format!("{scenario}\nsteps = [\"jump\"]")).expect_err("steps beside it");
+    assert!(both.contains("`steps` beside `headset`"), "{both}");
     let scenario = Scenario::read(&scenario).expect("a scenario");
     let played = play(&scenario, "replayed", &dir.join("out"), false).expect("played");
     assert_eq!((played.failed, played.pictures), (vec![], 4));
@@ -159,4 +170,29 @@ fn the_board_is_seen_to_the_left_of_ahead() {
     }
     let changed = with.pixels().zip(without.pixels()).filter(|(a, b)| a != b).count();
     assert!(changed > 3000, "{changed} pixels show it");
+}
+
+/// In the viewer, which makes a new camera each frame: the runtime's own tests keep theirs (#174). Skips without a device.
+#[test]
+fn a_hand_that_points_at_a_button_rings_it() {
+    if !device() {
+        return;
+    }
+    let began = Instant::now();
+    let mut ringed = false;
+    let ran = driven(config(1, Some(test_world(None))), |stage| {
+        if stage.frame() == 0 {
+            stage.wear();
+        }
+        let mut poses = standing(1.0);
+        poses.aims = [None, Some(at(0.0, 0.8, 0.0))];
+        stage.headset(poses);
+        let world = &mut stage.runtime().world;
+        // Before the button's post, looking at it.
+        world.resource_mut::<Player>().pos = [-5.0, 0.0, 0.6];
+        ringed = !world.resource::<Overlay>().presses.is_empty();
+        // The world's scripts load on a thread of their own.
+        !ringed && began.elapsed() < Duration::from_secs(60)
+    });
+    assert!(!ran || ringed);
 }
