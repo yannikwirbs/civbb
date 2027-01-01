@@ -633,12 +633,14 @@ impl Viewer {
         let dt = fixed.map_or_else(since, |f| f.step);
         self.note_frame(dt);
         self.last = Some(start);
+        // The last frame's play space, for what points from a headset before this frame's is placed (#174).
+        let stage = self.runtime.world.get_resource::<Camera>().and_then(|c| c.stage);
         self.runtime.world.insert_resource(Camera {
             eye: self.camera.eye(),
             target: self.camera.target,
             fov_y: FOV_Y,
             clear: BACKGROUND,
-            stage: None,
+            stage,
         });
         let key = |k| f32::from(u8::from(self.held.contains(&k)));
         let (forward, right) = (
