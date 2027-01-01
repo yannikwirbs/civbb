@@ -53,6 +53,9 @@ pub struct Targets {
     /// Desktop view pitch in radians, positive up: turns the animated head about the avatar's side axis, shared with
     /// the chest and neck. Applied before `head`.
     pub look: f32,
+    /// Desktop view turn from the body in radians, positive left (ADR 0333): turns the animated head about +Y after
+    /// `look`, shared the same way, so that the head is turned by exactly the turn after the pitch.
+    pub aside: f32,
     /// Tracked finger muscles per hand ([`crate::muscle::HAND`] in Unity's order, ADR 0129), written over the animated
     /// fingers where their pose source is tracking. Not an IK goal: the island applies them before the solve.
     pub fingers: [Option<[f32; crate::muscle::HAND]>; 2],
@@ -171,6 +174,13 @@ impl Solver {
             for &(node, share) in &self.look {
                 let (s, c) = (-0.5 * targets.look * share).sin_cos();
                 self.rotate(locals, ROOT, node, [s, 0.0, 0.0, c]);
+            }
+        }
+        // A loop of its own: the pitch of the whole chain comes first, then its turn.
+        if targets.aside != 0.0 && tracked(P::Head) {
+            for &(node, share) in &self.look {
+                let (s, c) = (0.5 * targets.aside * share).sin_cos();
+                self.rotate(locals, ROOT, node, [0.0, s, 0.0, c]);
             }
         }
         let animated_feet = self.legs.map(|l| self.place(locals, ROOT, l.end));

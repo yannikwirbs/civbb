@@ -236,7 +236,7 @@ impl Stance {
         Self {
             root,
             head: head.map_or_else(
-                || look(player.yaw, player.pitch),
+                || look(player.yaw + player.aside, player.pitch),
                 |(stage, head)| mul(from_play_space(&stage, &head).rot, BACK),
             ),
             play: stage.map_or(root, |s| (s.pos, mul(s.rot, BACK))),

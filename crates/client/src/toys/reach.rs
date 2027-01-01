@@ -432,8 +432,7 @@ impl Body<'_> {
 
 /// The unit vector along which the desktop's player looks.
 pub(crate) fn sight(player: &Player) -> Vec3 {
-    let ((sin, cos), [x, _, z]) = (player.pitch.sin_cos(), player.forward());
-    [x * cos, sin, z * cos]
+    player.sight()
 }
 
 /// The place where a thing of that shape stands on the ground at `pos`.

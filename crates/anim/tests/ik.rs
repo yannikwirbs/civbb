@@ -209,6 +209,31 @@ fn the_view_pitch_turns_the_head_up_and_down() {
 }
 
 #[test]
+fn the_view_turned_aside_turns_the_head_after_its_pitch() {
+    let a = avatar();
+    let h = a.node(HumanBone::Head);
+    let pitched = Targets {
+        look: 0.4,
+        ..Targets::default()
+    };
+    let (before, then) = a.solve(&pitched, &TRACKED);
+    // At 0 nothing changes by a bit.
+    let (same, _) = a.solve(&Targets { aside: 0.0, ..pitched }, &TRACKED);
+    assert_eq!(same, before);
+    for aside in [0.7_f32, -0.7] {
+        let targets = Targets { aside, ..pitched };
+        let (_, now) = a.solve(&targets, &TRACKED);
+        let turn = [0.0, (aside / 2.0).sin(), 0.0, (aside / 2.0).cos()];
+        let wanted = civbb_core::math::mul(turn, then[h].rot);
+        assert!(angle(now[h].rot, wanted) < 1e-3, "aside {aside}: {:?}", now[h].rot);
+        // A head the animation has stays as it is.
+        let mut animated = TRACKED;
+        animated[part_index(PosePart::Head)] = PoseSource::Animation;
+        assert_eq!(a.solve(&targets, &animated).0, a.rest);
+    }
+}
+
+#[test]
 fn no_targets_and_animation_sources_leave_the_pose_untouched() {
     let a = avatar();
     let (locals, _) = a.solve(&Targets::default(), &TRACKED);

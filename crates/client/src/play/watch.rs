@@ -231,6 +231,7 @@ fn player_values<W: Write>(p: &Player, log: &mut Log<W>) {
     log.value(WHO, "at", &p.pos[..], 0.02);
     log.value(WHO, "yaw", degrees(p.yaw), 1.0);
     log.value(WHO, "pitch", degrees(p.pitch), 1.0);
+    log.value(WHO, "aside", degrees(p.aside), 1.0);
     let view = match p.view {
         View::Orbit => "orbit",
         View::First => "first",

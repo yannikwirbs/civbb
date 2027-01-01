@@ -206,7 +206,7 @@ pub(crate) fn follow_system(
     let sitting = island.as_ref().and_then(|(i, _)| i.model().sitting());
     player.pos = new.origin(sitting, player.scale);
     if !on {
-        let yaw = player.yaw;
+        let yaw = player.yaw + player.aside;
         player.stand(new.exit, yaw);
     }
     let mut camera = camera;
@@ -255,7 +255,7 @@ pub(crate) fn clash_system(
     };
     let others = (others.iter()).map(|(island, other)| (other.player, island.in_station(), island.origin.pos));
     if yields(&station, *then, *seconds, *you, others) {
-        let yaw = player.yaw;
+        let yaw = player.yaw + player.aside;
         player.stand(station.exit, yaw);
     }
 }

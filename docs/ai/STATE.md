@@ -692,7 +692,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   resources; a system in `PosesIn` moves the player's island through the `WorldMesh` resource, the viewer's first
   copy). WASD, Shift runs (walk 2, run 4, strafe 2 m/s), Space jumps (3 m/s, gravity 9.81), mouse look, V
   cycles orbit/first/third person (own head hidden in first person; in orbit the left button turns, the right one moves the view up and down: `Orbit::drag`), C/Z toggle crouch/prone (`Upright` 0.55/0.25,
-  half/quarter speed), Shift+F1..F8 gestures, AFK while unfocused; it sets the island's platform values each frame
+  half/quarter speed), Shift+F1..F8 gestures; on a seat and in a floor pose the mouse turns the view apart from the body
+  (`Player::aside`, ADR 0333, `player/look.rs`: 90 degrees to each side, all the way round in third person, none in VR; the
+  head follows by `ik::Targets::aside`; getting up takes the view's yaw), AFK while unfocused; it sets the island's platform values each frame
   (`Island::set_platform`). Gamepads (#148, ADR 0115): `gamepad.rs`, `Pad` (all pads merged; `button`, `axis`,
   `reset`, `apply` adds the sticks to the keys' `Input` each frame), `Turning::Smooth(rad/s)`/`Snap(rad)`; the
   viewer polls gilrs in `Viewer::frame`, `view --turn smooth|snap`; `tell` prints each pad's name, ids and mapping, and buttons without a name (#195). Start opens the expression menu (#149).
@@ -738,7 +740,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   seated, the origin is `Station::origin` each frame: hips (`anim::defaults::sitting`) `PAD` above the seat. A seat
   with a remote island `in_station` within 0.3 m on the ground is taken; E (`Input::interact`) sits within 1.5 m
   (grows with the scale, never less), jump or E leaves to the exit; seated the body neither moves nor turns, the view
-  pitches. Seats go with what scripts move (ADR 0307): a world's stations have `Nodes`; `follow_system`
+  alone turns and pitches (below). Seats go with what scripts move (ADR 0307): a world's stations have `Nodes`; `follow_system`
   (`CommandApply`, with scripts) puts seat and exit where the nodes are drawn and takes the sitter, camera and play
   space along (turn about +Y only); a seat switched off, or in the own hand, is not sat in and lets its sitter go at the exit.
   `clash_system`: of two who sit down in one seat within 2 s the higher player number gets up. Test world bench

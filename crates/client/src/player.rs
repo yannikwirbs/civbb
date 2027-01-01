@@ -28,6 +28,8 @@ pub const RUN: f32 = 4.0;
 /// Sideways speed in m/s, running or not.
 pub const STRAFE: f32 = 2.0;
 pub use crate::controller::{GRAVITY, JUMP};
+mod look;
+pub(crate) use look::fold;
 mod speeds;
 pub use speeds::Speeds;
 /// The view's pitch stays within ±89°.
@@ -235,6 +237,9 @@ pub struct Player {
     pub yaw: f32,
     /// The view's elevation in radians.
     pub pitch: f32,
+    /// The view's turn from the body in radians, positive to the left, within half a turn; 0 unless a station or a
+    /// floor pose holds the body (ADR 0333).
+    pub aside: f32,
     /// Upward speed in m/s.
     pub vertical: f32,
     /// Velocity over the last step in m/s, in the world.
@@ -277,6 +282,7 @@ impl Default for Player {
             pos: [0.0; 3],
             yaw: 0.0,
             pitch: 0.0,
+            aside: 0.0,
             vertical: 0.0,
             velocity: [0.0; 3],
             turn: 0.0,
@@ -333,23 +339,27 @@ impl Player {
     /// Sits in `station`: at its seat, facing its way, still. [`player_system`] then fits the avatar to the seat.
     pub fn sit(&mut self, station: Station) {
         (self.pos, self.yaw, self.station) = (station.seat, station.yaw, Some(station));
+        self.aside = 0.0;
         (self.vertical, self.velocity, self.turn, self.grounded) = (0.0, [0.0; 3], 0.0, true);
     }
 
     /// Stands still at `pos`, facing `yaw`, out of any station.
     pub fn stand(&mut self, pos: Vec3, yaw: f32) {
         (self.pos, self.yaw, self.station) = (pos, yaw, None);
+        self.aside = 0.0;
         (self.vertical, self.velocity, self.turn, self.grounded) = (0.0, [0.0; 3], 0.0, true);
     }
 
     /// Moves and turns by `input` over `dt` seconds through `world` (ADR 0110), at the player's scale (ADR 0114). In a
-    /// station only the view pitches; jumping or using leaves it.
+    /// station and in a floor pose the view alone turns and pitches (ADR 0333); jumping or using leaves a station.
     pub fn step(&mut self, input: &Input, dt: f32, world: &WorldMesh) {
         let start = self.pos;
         self.pitch = (self.pitch + input.look[1]).clamp(-PITCH_LIMIT, PITCH_LIMIT);
         if let Some(station) = self.station {
+            self.look_round(input.look[0]);
             if input.jump || input.interact {
                 (self.pos, self.station) = (station.exit, None);
+                self.face_view();
             }
             (self.velocity, self.turn) = ([0.0; 3], 0.0);
             return;
@@ -364,6 +374,13 @@ impl Player {
             (false, p) => p.filter(|_| !moving),
         };
         let still = was_posed || self.floor_pose.is_some();
+        if still {
+            self.look_round(input.look[0]);
+        }
+        // Getting up starts from where one looks, also where the menu ended the pose.
+        if self.floor_pose.is_none() {
+            self.face_view();
+        }
         let look = if still { 0.0 } else { input.look[0] };
         self.yaw = (self.yaw + look).rem_euclid(TAU);
         self.turn = if dt > 0.0 { look / dt } else { 0.0 };
@@ -463,19 +480,6 @@ impl Player {
             ),
         ]
     }
-
-    /// The camera's eye and the point it looks at, for an avatar whose viewpoint is `eye` in the world and
-    /// `height` metres above its origin; `None` in orbit mode.
-    pub fn camera(&self, eye: Vec3, height: f32) -> Option<(Vec3, Vec3)> {
-        let (sp, cp) = self.pitch.sin_cos();
-        let forward = self.forward();
-        let look = [forward[0] * cp, sp, forward[2] * cp];
-        match self.view {
-            View::Orbit => None,
-            View::First => Some((eye, add(eye, look))),
-            View::Third => Some((sub(eye, scale(look, THIRD_PERSON * height.max(0.5))), eye)),
-        }
-    }
 }
 
 /// The player system of [`civbb_core::schedule::Step::PosesIn`]: scales the [`Player`], seats it in the nearest
@@ -556,6 +560,7 @@ pub(crate) fn place(player: &Player, island: &mut Island, camera: Option<&mut Ca
     island.origin.scale = player.scale;
     island.hide_head = player.view == View::First;
     island.targets.look = player.pitch;
+    island.targets.aside = fold(player.aside);
     let eye = island.origin.point(viewpoint);
     if let Some(camera) = camera
         && let Some((eye, target)) = player.camera(eye, viewpoint[1] * island.origin.scale)
@@ -690,11 +695,11 @@ mod tests {
         // Moving ends the pose without a step or a turn that frame, then walks.
         step(&mut p, &walk, DT);
         assert!(
-            p.floor_pose.is_none() && close(p.pos, [0.0; 3]) && p.yaw == 0.0,
+            p.floor_pose.is_none() && close(p.pos, [0.0; 3]) && p.yaw == 0.5,
             "{p:?}"
         );
         step(&mut p, &walk, DT);
-        assert!(p.pos[2] > 0.0 && p.yaw == 0.5, "{p:?}");
+        assert!(p.pos[2] > 0.0 && p.yaw == 1.0, "{p:?}");
         // So does jumping, without jumping.
         step(&mut p, &pose, DT);
         step(
