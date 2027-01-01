@@ -775,14 +775,22 @@ fn floor_poses_hand_over_without_standing_up() {
     }
 }
 
-/// A document's weights are only checked for being finite.
+/// A document's weights, bind matrices and human scale are only checked for being finite.
 #[test]
 fn skin_with_absurd_weights_rests_on_the_bones() {
-    for weight in [1e30, 3e38] {
+    // With the last human scale the bound on the skin's height overflows to infinity, as the height does.
+    for (weight, human_scale, bind_y) in [(1e30, 0.0, None), (3e38, 0.0, None), (3e38, 1e37, Some(-10.0))] {
         let mut doc = humanoid();
+        if human_scale > 0.0 {
+            doc.avatar_mut().unwrap().humanoid.as_mut().unwrap().human_scale = human_scale;
+        }
         for mesh in &mut doc.meshes {
-            for weights in &mut mesh.skin.as_mut().unwrap().vertex_weights {
+            let skin = mesh.skin.as_mut().unwrap();
+            for weights in &mut skin.vertex_weights {
                 *weights = weights.map(|w| if w > 0.0 { weight } else { 0.0 });
+            }
+            for bind in &mut skin.inverse_bind {
+                bind[13] = bind_y.unwrap_or(bind[13]);
             }
         }
         apply(&mut doc);
@@ -790,7 +798,8 @@ fn skin_with_absurd_weights_rests_on_the_bones() {
             let clip = doc.clips.iter().find(|c| c.name == name).expect(name);
             let far =
                 (clip.curves.iter().flat_map(|c| &c.keys)).find(|k| !k.value.is_finite() || k.value.abs() >= 10.0);
-            assert_eq!(far, None, "{name} with weights of {weight}");
+            let case = format!("weights of {weight}, human scale {human_scale}");
+            assert_eq!(far, None, "{name} with {case}");
         }
     }
 }
