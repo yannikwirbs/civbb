@@ -106,3 +106,6 @@ Read before working in `civbb-client` or `civbb-xr`.
   points at in the viewer too (`tests/recording.rs`) (#174).
 - After a change to seats, turning or walking a headset recording goes elsewhere from that point on: judge what comes later with the change switched off (#174).
 - Quest's tracking through ALVR snaps the thumb's base joint by about 30 degrees between two directions in one frame (99 times in 100 s): the jump is in the data, not in our muscles (#174).
+- A write that used to overwrite and can now refuse: check every caller that ignores the failure; `play`'s second run turned a refusal into "went differently" (#401).
+- File names compared as strings but opened on Windows differ in case: test one such name for each rule that deletes or refuses (#401).
+- The point of a box nearest to a ray can lie inside the wall the thing is mounted in: a sight check must ignore hits inside the thing's own box (#402).

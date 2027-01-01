@@ -146,3 +146,5 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
   Then remove the suspected chains from the GLB's `X_dynamics` and score that too: it tells a wrong pose from a wrong chain.
 - The generated `lean` avatar has no muscle frames, so no sit pose: derive the frames and call `defaults::apply` in tests that need one (#156).
 - An exit time up to and including 1 is asked every cycle, one above 1 only once: if it is reached during the fade into the state, the state is never left (recorded, ADR 0318).
+- "Skinned to a human bone" isn't "body": tails are often skinned to Hips or Chest (Blackbird lies 15 cm up on its tail, #406). Look at a side view of the vertices before explaining a height (#370).
+- Validated numbers from a package are finite, not sane: after multiplying them (weights of 1e30, inverse binds near 3e38) check the result again before it goes into a clip (#370).
