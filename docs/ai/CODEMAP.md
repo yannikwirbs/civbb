@@ -44,6 +44,7 @@ Internal deps: civbb-core, civbb-format
 - `tests/emotes.rs`: The generated emotes (ADR 0250), played on the generated humanoid and judged by where bones end up.
 - `tests/eyes.rs`: Automatic blinking and eye look (ADR 0168): the schedule, whom the eyes follow, and how the bones and shapes move.
 - `tests/golden.rs`: Golden-file conformance: runs every `tests/golden/*.json` case frame by frame and compares the pose.
+- `tests/idle.rs`: Standing still (ADR 0334): the generated idle, in a proxy clip and in our own Base layer, and the walk beside it.
 - `tests/ik.rs`: Full-body IK (ADRs 0111, 0112) on the lean corpus humanoid: reachable targets are met within 1 mm with bone
 - `tests/machine.rs`: Mecanim state machine conformance, hand-derived from the Unity manual (ADR 0008): entry, exit time, durations,
 - `tests/material.rs`: Material curves (ADRs 0025, 0099): native fields read and written as stored, the sRGB transfer, per-renderer slots
@@ -1075,6 +1076,7 @@ Internal deps: none
 - `docs/adr/0331-a-hand-means-what-its-ray-passes-closely.md`: 0331: A hand means what its ray passes closely, and keeps it for a moment
 - `docs/adr/0332-the-thumbs-base-turns-no-faster-than-a-thumb.md`: 0332: A tracked thumb's base turns no faster than a thumb does
 - `docs/adr/0333-the-view-turns-apart-from-the-body-and-the-eye-rests-where-the-posture-has-it.md`: 0333: The view turns apart from a body that is held, and the eye rests where the posture has the head
+- `docs/adr/0334-clapping-hands-meet-and-the-idle-can-be-seen.md`: 0334: Clapping hands meet, disapproving raises a finger, the idle can be seen, and filled clips in FX move no muscle
 - `docs/adr/0335-the-worlds-still-triangles-have-a-tree.md`: 0335: The world's still triangles have a tree of boxes, for rays and for walking
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
