@@ -71,8 +71,9 @@ pub async fn run(checker: &Path, limits: Limits, package: std::fs::File, bytes: 
 async fn finish(mut command: Command, limits: Limits, package: std::fs::File) -> Result<Checked, Error> {
     // No error output: it could hold whatever the package says.
     command.stdin(package).stdout(Stdio::piped()).stderr(Stdio::null());
+    // No console at all: one of its own, even a hidden one, is a process more to wait for before the checker starts (#410).
     #[cfg(windows)]
-    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    command.creation_flags(windows_sys::Win32::System::Threading::DETACHED_PROCESS);
     let failed = |e: io::Error| Error::Internal(e.to_string());
     let mut process = command.kill_on_drop(true).spawn().map_err(failed)?;
     let done = async {

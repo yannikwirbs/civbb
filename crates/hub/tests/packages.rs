@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use civbb_format::cost::CostProfile;
 use civbb_format::material::{ColorSpace, ImageFormat, Texture};
@@ -238,14 +239,28 @@ fn hostile_packages_are_refused_and_the_hub_goes_on() {
     ];
     let accounts = ["Anna", "Ben", "Cem"].map(|name| hub.signed_in(name).1);
     for (i, (why, file)) in cases.iter().enumerate() {
+        let start = Instant::now();
         let (status, answer) = upload(&hub, &accounts[i / 8], file);
+        slow(start, why);
         assert_eq!((status, &answer["error"]), (422, &json!("package")), "{why}: {answer}");
         let reason = text(&answer["reason"]);
         assert!(reason.contains(why), "{why}: {reason}");
         assert_eq!(files(&hub), (0, 0), "{why}");
     }
+    let start = Instant::now();
     let (status, stored) = upload(&hub, &accounts[2], &good);
+    slow(start, "the good one");
     assert_eq!(status, 201, "{stored}");
+    // What is still to come is dropping the hub, which waits for its tasks.
+    eprintln!("done");
+}
+
+/// Says which step of a test that is ended for its time was the slow one (#410).
+fn slow(since: Instant, what: &str) {
+    let took = since.elapsed();
+    if took > Duration::from_secs(1) {
+        eprintln!("{what}: {:.1} s", took.as_secs_f32());
+    }
 }
 
 #[test]
