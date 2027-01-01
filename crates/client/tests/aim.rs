@@ -7,7 +7,7 @@ use civbb_client::player::{Player, View};
 use civbb_client::scripts::Scripts;
 use civbb_client::toys::shape::TALL;
 use civbb_client::vr::{HeadsetPoses, Vr};
-use civbb_core::math::{Pose, conj, length, rotate, sub};
+use civbb_core::math::{Pose, add, conj, length, rotate, sub};
 use civbb_format::Document;
 use civbb_format::math::Vec3;
 use civbb_script_host::Limits;
@@ -223,6 +223,73 @@ fn a_button_sunk_into_a_wall_is_meant_from_the_side_and_one_behind_it_is_not() {
             presses += f32::from(u8::from(seen));
             assert_eq!(got(&runtime)[0], presses, "{z} {side}");
         }
+    }
+}
+
+#[test]
+fn a_sunken_button_that_is_turned_and_stretched_is_meant_from_the_side() {
+    let (y, w) = 15.0_f32.to_radians().sin_cos();
+    let size = [1.0, 0.5, 1.5];
+    for (z, seen) in [(1.5, true), (1.7, false)] {
+        let mut document = document(&[([0.0, 1.2, z], 0), ([0.0, 0.0, 1.5], 0)], &[3]);
+        cube(&mut document, 2, 0.05);
+        let rest = &mut document.hierarchy.nodes[2].rest;
+        (rest.rotation, rest.scale) = ([0.0, y, 0.0, w], size);
+        // Its upright edges, seen from above.
+        let edges = [[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]].map(|[a, b]: [f32; 2]| {
+            let edge = [0.05 * a * size[0], 0.0, 0.05 * b * size[2]];
+            add(rotate([0.0, y, 0.0, w], edge), [0.0, 0.0, z])
+        });
+        let mut runtime = runtime(document, counting(&[3], ""), Limits::default());
+        runtime.add_headset(Vr::default());
+        let mut presses = 0.0;
+        for side in [-1.0, 1.0] {
+            // A metre to the side of it, the ray a degree further out than all its edges: from one side the
+            // outermost is inside the wall. The play space's +x is the world's -x.
+            let off = edges
+                .iter()
+                .map(|e| ((1.0 + side * e[0]) / (e[2] - 0.3)).atan().to_degrees())
+                .fold(f32::INFINITY, f32::min);
+            let yaw = side * (off - 1.0);
+            pose(&mut runtime, 1, side, yaw, 0.0);
+            settle(&mut runtime);
+            assert_eq!(rings(&runtime).len(), usize::from(seen), "{z} {side}");
+            pose(&mut runtime, 1, side, yaw, 1.0);
+            settle(&mut runtime);
+            presses += f32::from(u8::from(seen));
+            assert_eq!(got(&runtime)[0], presses, "{z} {side}");
+        }
+    }
+}
+
+#[test]
+fn hidden_buttons_nearer_the_ray_leave_the_one_in_sight_meant() {
+    // The ray meets a wall close to its edge. Two buttons are behind the wall and one is beyond the edge, further off the ray.
+    let nodes = [
+        ([0.1, 1.2, 1.7], 0),
+        ([0.1, 1.32, 1.7], 0),
+        ([-0.15, 1.2, 1.5], 0),
+        ([1.02, 0.0, 1.5], 0),
+        ([-1.02, 0.0, 1.5], 0),
+    ];
+    for shut in [false, true] {
+        // With a wall on the other side of the edge too, only the slit of 4 cm between them is open.
+        let walls: &[u32] = if shut { &[5, 6] } else { &[5] };
+        let mut nodes = nodes;
+        nodes[2].0[2] = if shut { 1.7 } else { 1.5 };
+        let mut document = document(&nodes, walls);
+        for node in 2..5 {
+            cube(&mut document, node, 0.05);
+        }
+        let mut runtime = runtime(document, counting(&[3, 4, 5], ""), Limits::default());
+        runtime.add_headset(Vr::default());
+        // Towards the hidden ones.
+        pose(&mut runtime, 1, 0.0, 1.5, 0.0);
+        settle(&mut runtime);
+        assert_eq!(rings(&runtime).len(), usize::from(!shut), "{shut}");
+        pose(&mut runtime, 1, 0.0, 1.5, 1.0);
+        settle(&mut runtime);
+        assert_eq!(got(&runtime), if shut { [0.0; 2] } else { [1.0, 5.0] }, "{shut}");
     }
 }
 

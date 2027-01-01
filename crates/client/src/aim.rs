@@ -15,7 +15,8 @@ use crate::scripts::Scripts;
 const BESIDE: f32 = 8.0 * std::f32::consts::PI / 180.0;
 /// Seconds a thing stays meant after the ray has lost it.
 const KEPT: f32 = 0.3;
-/// Sight rays one search casts at most, for the nearest first: each goes over all the world's still triangles.
+/// Meshes one search looks for at most, the nearest first: each takes up to two rays, and a ray goes over all the
+/// world's still triangles.
 const SIGHTS: usize = 4;
 /// What hides may be this near to what it hides, in metres: things lie on tables.
 const BEFORE: f32 = 0.02;
@@ -131,8 +132,7 @@ impl Aim<'_> {
             }
         }
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut rays = SIGHTS;
-        for (_, object, point, place, bounds) in near {
+        for (_, object, point, place, bounds) in near.into_iter().take(SIGHTS) {
             // The nearest point of a thing sunk into a wall may be the one inside it: then the side towards the hand.
             let front = facing(&place, bounds, from, point).filter(|&f| {
                 let to = sub(f, from);
@@ -141,7 +141,6 @@ impl Aim<'_> {
                     && (only.is_some() || angle(to, along) <= BESIDE)
             });
             for point in [Some(point), front].into_iter().flatten() {
-                rays = rays.checked_sub(1)?;
                 if self.sees(from, point, object, kind) {
                     return Some((object, point));
                 }
