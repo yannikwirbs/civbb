@@ -16,7 +16,7 @@ expect = [
     { who = "player", key = "lean", at = "prone", is = [0, -1.3, 0.48], within = 0.1 },
     { who = "avatar 1", key = "state civbb/locomotion", at = "crouched", is = "Crouching" },
     { who = "avatar 1", key = "state civbb/locomotion", at = "prone", is = "Prone" },
-    { pictures = ["standing-side", "still-side"], stays = 0.035 },
+    { pictures = ["standing-side", "still-side"], stays = 0.025 },
     { pictures = ["standing-side", "crouched-side"], changes = 0.03 },
     { pictures = ["crouched-side", "prone-side"], changes = 0.03 },
     { pictures = ["standing-side", "prone-side"], changes = 0.03 },

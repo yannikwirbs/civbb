@@ -1,5 +1,5 @@
 # The third person's orbit on an avatar that stands and then walks a metre sideways, as a camera beside it sees it.
-# #377: one that stands doesn't visibly move (the built-in layer stands in `civbb/walk/still`).
+# One that stands breathes and sways (#377).
 # #372: the orbit doesn't follow the avatar, which leaves the middle of the view.
 avatars = ["lean"]
 size = [320, 180]
@@ -11,6 +11,6 @@ diffs = [
 ]
 steps = [{ wait = 2.5 }, { picture = "before" }, { walk = { by = [1, 0], for = 1 } }, { wait = 1 }, { picture = "after" }]
 expect = [
-    { name = "the idle can be seen", diff = "idle", who = "avatar 1", least = 0.02, known = 377 },
+    { name = "the idle can be seen", diff = "idle", who = "avatar 1", least = 0.02 },
     { name = "the orbit follows", diff = "walked", who = "avatar 1", most = 0.6, known = 372 },
 ]

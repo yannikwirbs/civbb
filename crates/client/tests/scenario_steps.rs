@@ -32,7 +32,7 @@ fn first_person() {
 
 #[test]
 fn orbit() {
-    knows("orbit", &[377, 372]);
+    knows("orbit", &[372]);
 }
 
 #[test]

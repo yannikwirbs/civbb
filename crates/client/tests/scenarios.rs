@@ -219,6 +219,11 @@ fn crouch() {
 }
 
 #[test]
+fn floor_poses() {
+    passes("floor_poses");
+}
+
+#[test]
 fn every_scenario_can_be_read() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios");
     let files = std::fs::read_dir(folder).expect("the folder");
