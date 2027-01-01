@@ -136,15 +136,18 @@ pub fn apply(doc: &mut Document) -> bool {
     let mut changed = false;
     // The clips filled here with standing or sitting still, and whether seated.
     let mut stills = Vec::new();
+    let mut filled = Vec::new();
     for (i, clip) in doc.clips.iter_mut().enumerate() {
         if let Some(kind) = proxy(&clip.name).filter(|_| clip.curves.is_empty()) {
             *clip = poser.clip(&clip.name, kind);
             changed = true;
+            filled.push(i as u32);
             if matches!(kind, Kind::Idle | Kind::Sit) {
                 stills.push((i as u32, kind == Kind::Sit));
             }
         }
     }
+    mask_fx(doc, &filled);
     pass_through(doc, &poser, &stills);
     let animator = doc.animator.take().unwrap_or_default();
     let mut m = Merge {
@@ -180,6 +183,35 @@ pub fn apply(doc: &mut Document) -> bool {
     let Merge { doc, animator, .. } = m;
     doc.animator = Some(animator);
     changed
+}
+
+fn plays(m: &Motion, filled: &[u32]) -> bool {
+    match m {
+        Motion::Clip { clip } => filled.contains(clip),
+        Motion::BlendTree(t) => t.children.iter().any(|c| plays(&c.motion, filled)),
+    }
+}
+
+/// A filled clip moves muscles, which FX without a mask must not (ADR 0262).
+fn mask_fx(doc: &mut Document, filled: &[u32]) {
+    let Some(a) = &mut doc.animator else { return };
+    let groups = &a.groups;
+    for l in a
+        .layers
+        .iter_mut()
+        .filter(|l| l.mask.is_none() && groups[l.group as usize].name == "FX")
+    {
+        if l.state_machine
+            .states
+            .iter()
+            .any(|s| s.motion.as_ref().is_some_and(|m| plays(m, filled)))
+        {
+            l.mask = Some(Mask {
+                body_parts: Vec::new(),
+                transforms: None,
+            });
+        }
+    }
 }
 
 /// Gives a state that only passes through a standing or sitting clip (an exit time and no condition) a short still

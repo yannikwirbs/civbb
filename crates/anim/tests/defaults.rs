@@ -7,8 +7,9 @@ use civbb_anim::muscle::find;
 use civbb_anim::{Controller, Instance};
 use civbb_core::math::{Pose, transform_point, world_matrices, world_poses};
 use civbb_format::animator::{
-    Action, Animator, Clip, Condition, ConditionMode, HumanoidProperty, InterruptionSource, Layer, LayerBlending,
-    LayerGroup, Motion, State, StateMachine, Target, Transition, TransitionDest, Unwritten,
+    Action, Animator, BlendTree, BlendTreeKind, BodyPart, ChildMotion, Clip, Condition, ConditionMode, Curve,
+    HumanoidProperty, InterruptionSource, Key, Layer, LayerBlending, LayerGroup, Mask, Motion, NodeProperty, State,
+    StateMachine, Target, Transition, TransitionDest, Unwritten,
 };
 use civbb_format::hierarchy::{BoneNode, HumanBone, Node};
 use civbb_format::math::Transform;
@@ -802,4 +803,146 @@ fn skin_with_absurd_weights_rests_on_the_bones() {
             assert_eq!(far, None, "{name} with {case}");
         }
     }
+}
+
+/// Where every human bone is, and how far the node `prop` is from the origin along x.
+fn bones(r: &Run) -> Vec<[f32; 3]> {
+    let h = r.doc.avatar().unwrap().humanoid.as_ref().unwrap();
+    h.bones.iter().map(|b| r.at(b.bone)).collect()
+}
+
+/// [`humanoid`] with an FX layer that plays `motion`, which may name two clips: 0 an empty `proxy_hands_idle`, 1 one
+/// that moves a plain node, returned, by 1 m.
+fn fx_layer(mask: Option<Mask>, motion: impl Fn(Motion, Motion, u32) -> Motion) -> (Document, u32) {
+    let mut doc = humanoid();
+    // Between the two children of a blend tree.
+    let half = doc.state.entries.len() as u32;
+    doc.state.entries.push(Entry::new("half", EntryKind::Float, 1.0));
+    doc.hierarchy.nodes.push(Node {
+        name: "Prop".into(),
+        parent: Some(0),
+        rest: Transform::default(),
+        active: true,
+    });
+    let prop = (doc.hierarchy.nodes.len() - 1) as u32;
+    let key = |time| Key {
+        time,
+        value: 1.0,
+        in_tangent: 0.0,
+        out_tangent: 0.0,
+    };
+    let moves = Curve {
+        target: Target::Node {
+            node: prop,
+            property: NodeProperty::Translation { component: 0 },
+        },
+        keys: vec![key(0.0), key(1.0)],
+    };
+    let [empty, node] = [("proxy_hands_idle", Vec::new()), ("prop", vec![moves])].map(|(name, curves)| {
+        doc.clips.push(Clip {
+            name: name.into(),
+            length: 1.0,
+            looping: true,
+            root: None,
+            reference_time: 0.0,
+            curves,
+        });
+        Motion::Clip {
+            clip: (doc.clips.len() - 1) as u32,
+        }
+    });
+    let a = doc.animator.get_or_insert_with(Animator::default);
+    let group = a.groups.iter().position(|g| g.name == "FX").expect("an FX group") as u32;
+    a.layers.push(Layer {
+        name: "hands".into(),
+        group,
+        weight: 1.0,
+        blending: LayerBlending::Override,
+        mask,
+        state_machine: StateMachine {
+            states: vec![State {
+                name: "Hands".into(),
+                motion: Some(motion(empty, node, half)),
+                speed: 1.0,
+                speed_param: None,
+                cycle_offset: 0.0,
+                cycle_offset_param: None,
+                time_param: None,
+                unwritten: Unwritten::Hold,
+                mirror: false,
+                mirror_param: None,
+                transitions: Vec::new(),
+                actions: Vec::new(),
+            }],
+            default_state: 0,
+            entry_transitions: Vec::new(),
+            any_state_transitions: Vec::new(),
+            junctions: Vec::new(),
+        },
+    });
+    (doc, prop)
+}
+
+/// A layer with muscles writes the whole human pose, and `apply` gives an empty hand clip muscles after the importer
+/// has looked for them.
+#[test]
+fn a_filled_clip_in_fx_moves_no_muscle() {
+    let postures = |doc: Document| {
+        let mut r = Run::of(doc);
+        let mut all = Vec::new();
+        for (upright, seated) in [(0.55, 0.0), (1.0, 1.0)] {
+            r.set(Platform::Upright, upright);
+            r.set(Platform::Seated, seated);
+            r.step(60);
+            all.extend(bones(&r));
+        }
+        (r, all)
+    };
+    let (_, without) = postures(humanoid());
+    let clip: fn(Motion, Motion, u32) -> Motion = |empty, _, _| empty;
+    // Both clips of a blend tree at once.
+    let tree: fn(Motion, Motion, u32) -> Motion = |empty, node, param| {
+        let child = |motion, threshold| ChildMotion {
+            motion,
+            threshold,
+            position: [0.0; 2],
+            direct_param: None,
+            time_scale: 1.0,
+            cycle_offset: 0.0,
+            mirror: false,
+        };
+        Motion::BlendTree(Box::new(BlendTree {
+            kind: BlendTreeKind::Simple1D { param },
+            children: vec![child(empty, 0.0), child(node, 2.0)],
+            normalize: false,
+        }))
+    };
+    for (what, motion) in [("a clip", clip), ("a blend tree", tree)] {
+        let (doc, prop) = fx_layer(None, motion);
+        let (r, with) = postures(doc);
+        for (a, b) in with.iter().zip(&without) {
+            assert!((0..3).all(|k| (a[k] - b[k]).abs() < 1e-4), "{what}: {a:?} {b:?}");
+        }
+        if what == "a blend tree" {
+            let mut locals: Vec<_> = r.doc.hierarchy.nodes.iter().map(|n| n.rest).collect();
+            let mut active: Vec<_> = r.doc.hierarchy.nodes.iter().map(|n| n.active).collect();
+            r.i.write_nodes(&r.c, &mut locals, &mut active);
+            assert!(locals[prop as usize].translation[0] > 0.4, "the node still moves");
+        }
+        let mut twice = r.doc.clone();
+        assert!(!apply(&mut twice));
+        assert_eq!(twice, r.doc);
+    }
+    // A layer with a mask keeps it.
+    let mask = Mask {
+        body_parts: vec![BodyPart::LeftFingers],
+        transforms: None,
+    };
+    let (mut doc, _) = fx_layer(Some(mask.clone()), clip);
+    apply(&mut doc);
+    let layers = &doc.animator.as_ref().unwrap().layers;
+    assert_eq!(
+        layers.iter().find(|l| l.name == "hands").expect("the layer").mask,
+        Some(mask)
+    );
 }

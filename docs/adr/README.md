@@ -213,3 +213,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0332 adds to 0129: a tracked thumb's base follows the joints at 400 degrees per second at most; gestures, fist and pinch read the joints as told.
 - 0333 supersedes "only the view pitches" in 0114 point 5 and 0119 point 3: at the desk the view turns apart from a held body; and point 5 of 0106 where one eye serves all postures: the eye rests where the posture has the head.
 - 0335 supersedes point 4 of 0110 and ends the limit on triangles in 0331's consequences: rays and walking find the world's still triangles through a tree of boxes, same answers; moving meshes (0285) still have none.
+- 0334 adds to 0108, 0250 (point 4) and 0262: clapping hands close until they touch, flat; disapproving raises the index finger; the idle can be seen and has a state of its own in our Base layer; clips filled in FX move no muscle.

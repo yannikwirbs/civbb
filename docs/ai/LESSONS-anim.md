@@ -148,3 +148,4 @@ Read before working on `civbb-anim`, `civbb-dynamics`, constraints, muscles or t
 - An exit time up to and including 1 is asked every cycle, one above 1 only once: if it is reached during the fade into the state, the state is never left (recorded, ADR 0318).
 - "Skinned to a human bone" isn't "body": tails are often skinned to Hips or Chest (Blackbird lies 15 cm up on its tail, #406). Look at a side view of the vertices before explaining a height (#370).
 - Validated numbers from a package are finite, not sane: after multiplying them (weights of 1e30, inverse binds near 3e38) check the result again before it goes into a clip (#370).
+- A clip filled at run time (`defaults::apply`) has muscles the importer never saw, so rules by a clip's content must run again after it (#405).
