@@ -3,6 +3,29 @@
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 3 }
 
+# So many tests that make a Vulkan device, 4 at once, and that run ffmpeg, 2 (ADR 0336): the driver now and then crashes where many
+# devices go at once (#385). `threads-required` counts here too, hence three per test in every profile and three times as many here.
+# A new file of tests that make a device: add it to the filter.
+[test-groups]
+gpu = { max-threads = 12 }
+ffmpeg = { max-threads = 6 }
+
+[[profile.default.overrides]]
+filter = '''
+package(civbb-render) and kind(test)
+  or package(civbb-client) and kind(lib) and test(/^(gpu|mirror|render_thread|view|xr|parity|bench|start::screen|island::scripted)::/)
+  or package(civbb-client) and kind(test) and test(/^(scenarios|viewer|measure|parity)::/)
+'''
+test-group = "gpu"
+threads-required = 3
+priority = 100
+
+[[profile.default.overrides]]
+filter = 'package(civbb-client) and test(/^play::video::tests::/)'
+test-group = "ffmpeg"
+threads-required = 3
+priority = 100
+
 # The longest, 5 to 30 s: started last, they would run on alone at the end.
 [[profile.default.overrides]]
 filter = '''
