@@ -633,3 +633,35 @@ fn a_state_left_after_more_than_a_cycle_keeps_the_long_clip() {
     ];
     assert_eq!(first_length(&run(doc, states)), 4.0);
 }
+
+/// An avatar need not have skin on its legs: standing, its lowest skin is the hips, which must not go to the floor.
+#[test]
+fn die_starts_standing_without_skin_on_the_legs() {
+    let mut doc = humanoid();
+    let h = doc.avatar().unwrap().humanoid.as_ref().unwrap();
+    let legs: Vec<u32> = (h.bones.iter())
+        .filter(|b| {
+            ["Leg", "Foot", "Toes"]
+                .iter()
+                .any(|n| format!("{:?}", b.bone).contains(n))
+        })
+        .map(|b| b.node)
+        .collect();
+    for mesh in &mut doc.meshes {
+        let skin = mesh.skin.as_mut().unwrap();
+        let off = skin.joints.len() as u16;
+        skin.joints.push(0);
+        skin.inverse_bind.push(skin.inverse_bind[0]);
+        for (joints, weights) in skin.vertex_joints.iter_mut().zip(&mut skin.vertex_weights) {
+            let strongest = (0..4).fold(0, |a, k| if weights[k] > weights[a] { k } else { a });
+            if legs.contains(&skin.joints[usize::from(joints[strongest])]) {
+                (*joints, *weights) = ([off; 4], [1.0, 0.0, 0.0, 0.0]);
+            }
+        }
+    }
+    let clip = state(&mut doc, "proxy_die", Vec::new());
+    let mut r = run(doc, vec![clip]);
+    r.step_by(FINE);
+    let first = Frame::of(&r, 0.0);
+    assert!((first.low() - floor()).abs() < 0.02, "{}", first.low() - floor());
+}

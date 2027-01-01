@@ -57,7 +57,7 @@ pub(super) fn arm(bone: HumanBone) -> bool {
 }
 
 /// At most this many vertices stand for the skin.
-const MOST: usize = 4096;
+const MOST: usize = 16_384;
 /// Fewer than this are no skin to rest on.
 const FEWEST: usize = 100;
 
