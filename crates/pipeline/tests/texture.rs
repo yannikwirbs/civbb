@@ -16,7 +16,7 @@ use civbb_format::package::{ContentKind, Platform};
 use civbb_format::{BlobId, Caps, Document, validate};
 use civbb_pipeline::atlas::GUTTER;
 use civbb_pipeline::gltf_import::{Limits, dir_resolver, import};
-use civbb_pipeline::texture::{Codec, ENCODING_DEPENDENCIES, LADDER, decode, encode_ktx2, encode_ktx2_on, max_side};
+use civbb_pipeline::texture::{ENCODING_DEPENDENCIES, LADDER, decode, encode_ktx2, encode_ktx2_on, max_side};
 use civbb_pipeline::{Imported, atlas, compress, compress_cached, package, prune};
 use image::RgbaImage;
 
@@ -713,6 +713,7 @@ fn peak_private_bytes() -> usize {
 #[cfg(windows)]
 #[test]
 fn an_encode_takes_no_more_than_its_weight() {
+    use civbb_pipeline::texture::Codec;
     const CHILD: &str = "CIVBB_TEST_ENCODE_WEIGHT";
     if std::env::var_os(CHILD).is_none() {
         let name = "texture::an_encode_takes_no_more_than_its_weight";
