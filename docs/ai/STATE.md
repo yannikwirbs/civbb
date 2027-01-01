@@ -640,7 +640,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   message and no video, same log and exit code; a change of the picture's size ends it. Each film has one `film`
   event when it has ended, with its `file` if that was written, else `unwritten`; a run fails at once where a film's file is
   still there after clearing (the user's); nothing measured on a picture is in the log. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
-  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`, `mirror`; `first_person` and `orbit` watch #371, #372, #373 and #377 as `known`), all played by `cargo xtask play [name]`. Their generated
+  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`, `mirror`, `fade` with the generated `fades`, `lean` whose toggles cross-fade for 1 s; `first_person` and `orbit` watch #371, #372, #373 and #377 as `known`), all played by `cargo xtask play [name]`. Their generated
   avatars have the built-in animations (they crouch and lie down to the eye), but not in a `desk` replay. A run ends when the steps are done and every time in `pictures` has
   its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;
   closing the window fails the run with "closed". Of the folder, `diffs.jsonl`, the log and the files an earlier run's own log names

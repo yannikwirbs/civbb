@@ -1,0 +1,19 @@
+# Toggles that cross-fade for a second (#272): one goes off, then one goes on. A node is on at any value but 0, not
+# from a half (ADR 0205), so the outfit is still drawn late in its fade and the prop from early in its own.
+avatars = ["fades"]
+size = [320, 180]
+rate = 30
+cameras = [{ name = "front", frame = "whole", of = 1 }]
+diffs = [
+    { name = "fading", between = ["before", "late"], camera = "front" },
+    { name = "gone", between = ["late", "after"], camera = "front" },
+]
+steps = [
+    { wait = 0.5 }, { picture = "before" },
+    { menu = ["Page 0", "Outfit_0"] }, { menu = ["Page 0", "Prop_0"] }, { picture = "early" },
+    { wait = 0.35 }, { picture = "late" }, { wait = 1.5 }, { picture = "after" },
+]
+expect = [
+    { name = "the outfit is drawn late in its fade", diff = "fading", who = "avatar 1", mesh = "Outfit_0", most = 0.3 },
+    { name = "the outfit is gone after it", diff = "gone", who = "avatar 1", mesh = "Outfit_0", least = 0.9 },
+]

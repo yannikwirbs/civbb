@@ -321,6 +321,13 @@ fn generated(name: String, animated: bool) -> Task<Result<Handle, String>> {
             let humanoid = humanoid.ok_or("a generated avatar is a humanoid")?;
             humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
         }
+        if name == "fades" {
+            // `lean` with toggles that cross-fade, set before the built-in layers come with their own.
+            let layers = avatar.animator.iter_mut().flat_map(|a| &mut a.layers);
+            for state in layers.flat_map(|l| &mut l.state_machine.states) {
+                state.transitions.iter_mut().for_each(|t| t.duration = 1.0);
+            }
+        }
         if animated && !civbb_anim::defaults::apply(&mut avatar) {
             return Err(format!("`{name}` can't have the built-in animations"));
         }
@@ -357,9 +364,7 @@ pub(super) fn sweep(scenario: &Scenario, folder: &Path) -> Result<(), String> {
     let picture = |file: &str| {
         let parts = file.strip_suffix(".png").and_then(|f| f.split_once('-'));
         parts.is_some_and(|(frame, end)| {
-            !frame.is_empty()
-                && frame.bytes().all(|b| b.is_ascii_digit())
-                && ends.iter().any(|e| same(e, end))
+            !frame.is_empty() && frame.bytes().all(|b| b.is_ascii_digit()) && ends.iter().any(|e| same(e, end))
         })
     };
     let films: Vec<String> = scenario.films.iter().map(|f| f.file()).collect();

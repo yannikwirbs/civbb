@@ -164,6 +164,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/play/judge.rs`: A scenario played and judged (ADR 0316), with pictures around what failed.
 - `src/play/log.rs`: The log of a run (ADR 0312): JSON lines of values, written when they change, and of events.
 - `src/play/measure.rs`: Numbers out of pictures, for expectations (ADR 0316): how much of two differs, and how bright one is.
+- `src/play/menu.rs`: The steps that press the expression menu's entries by name and turn its dials, as a mouse does: Tab, the cursor
 - `src/play/pictures.rs`: The pictures of a run (ADR 0312): which frames are due, taking them and handing them on to what saves them.
 - `src/play/query.rs`: Questions to a run's log (ADR 0312): a summary, the lines a filter keeps, or what changed in a span.
 - `src/play/run.rs`: Plays a scenario through the assembled viewer and fills the run folder (ADR 0312).
@@ -273,6 +274,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/recording.rs`: A headset session written, played again and seen from outside, and the board of quests in it (ADR 0319).
 - `tests/remote.rs`: Remote players (ADR 0141): an island driven from recorded pose messages takes the sender's IK targets, origin,
 - `tests/safety.rs`: What a player does alone against others (ADR 0246): a hidden avatar, "Friends only" for voices, islands and things, the
+- `tests/scenario_steps.rs`: The scenarios of `scenarios/` that watch open bugs, the mirror and fading toggles, and the steps that press menu
 - `tests/scenarios.rs`: Scenarios played through the assembled viewer (`play::run`, ADR 0312). Skips without a graphics device.
 - `tests/scripts.rs`: A world's scripts in the client (ADR 0281).
 - `tests/settings.rs`: Settings and saved avatar parameters are there again at the next start (#306, ADR 0230): what the player changes, not what

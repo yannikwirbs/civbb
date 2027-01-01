@@ -56,7 +56,6 @@ film with `--show-keys` as before (videos go into `scratch/videos/`).
   the seat) is. (Standing: the other seven play and the next one can start 0.6 s after the last, 2026-12-31, from a scenario's log and pictures.)
 - [ ] **Floor poses,** once #370 is fixed, with Blackbird: X, sitting and lying touch the floor, neither above it nor sunk in. (The keys and the menu's buttons work, 2026-12-30.)
 - [ ] **Mirror (#206):** V, then M: the reflection is about as sharp as an avatar at that distance. (It appears, with the head, and one walks through it, 2026-12-30.)
-- [ ] **Fading toggles (#272),** none of the avatars in `out/checks/` has one: toggles that fade show both parts during the fade.
 - [ ] **Crouching,** once #378 is fixed, with Blackbird: C while standing still, the feet stay on the floor. (Walking, running, jumping and the wings are fine, 2026-12-30.)
 - [ ] **Small and big avatars (#379),** Cokoro: `-` ten times, then `=` until she is big, each time close by: the outline is as thin or thick in proportion to the body as at normal size.
 - [ ] **Long menu names (#376),** Cokoro: the pages "monitor" and "expression": every name stays in its own part of the ring and can be read.

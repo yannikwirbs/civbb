@@ -2,6 +2,7 @@
 //! entries, turn dials and resize the window (ADRs 0312, 0316). Skips without a graphics device.
 
 use civbb_client::play::judge::judged;
+use civbb_client::play::run::LOG;
 use civbb_client::play::scenario::Scenario;
 
 use crate::scenarios::{device, done, file, folder, held, passes, played, values};
@@ -87,7 +88,11 @@ fn a_menu_name_that_is_not_there_fails_the_run() {
     }
     let through = r#"{ menu = ["Page 0", "Prop_0", "Hat"] }"#;
     fails("no-page", through, "`Prop_0` is no page");
-    fails("no-dial", r#"{ menu = ["Locomotion"] }, { dial = 0.5 }"#, "no dial is open");
+    fails(
+        "no-dial",
+        r#"{ menu = ["Locomotion"] }, { dial = 0.5 }"#,
+        "no dial is open",
+    );
 }
 
 #[test]
@@ -95,7 +100,10 @@ fn a_menu_dial_or_resize_step_out_of_range_is_refused() {
     let read = |step: &str| Scenario::read(&format!("{LEAN}steps = [{step}]\n")).map(drop);
     for (step, why) in [
         ("{ menu = [] }", "`menu` takes 1 to 8 names"),
-        (r#"{ menu = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] }"#, "`menu` takes 1 to 8 names"),
+        (
+            r#"{ menu = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] }"#,
+            "`menu` takes 1 to 8 names",
+        ),
         ("{ dial = 1.5 }", "`dial` is 0 to 0.99"),
         ("{ dial = nan }", "`dial` is 0 to 0.99"),
         ("{ resize = [0, 5] }", "`resize` is 16 to 4096"),
@@ -103,4 +111,26 @@ fn a_menu_dial_or_resize_step_out_of_range_is_refused() {
         let said = read(step).expect_err(step);
         assert!(said.contains(why), "{step}: {said}");
     }
+}
+
+#[test]
+fn fade() {
+    if !device() {
+        return;
+    }
+    let scenario = Scenario::read(&file("fade.toml")).expect("a scenario");
+    let out = folder("fade");
+    let run = judged(&scenario, "fade", &out, false).expect("set up");
+    assert_eq!(run.played.failed, Vec::<String>::new(), "{}", out.display());
+    assert_eq!(run.verdict.failed, [], "{}", out.display());
+    let log = std::fs::read_to_string(out.join(LOG)).expect("a log");
+    let lines = log.lines().map(|l| serde_json::from_str(l).expect("a JSON line"));
+    let lines: Vec<serde_json::Value> = lines.collect();
+    // Every mesh is drawn at both pictures in the fades, the prop too, which the outfit may hide from the camera.
+    let hidden = |step| {
+        held(&lines, "avatar 1", "hidden", done(&lines, step))
+            .as_array()
+            .map(Vec::len)
+    };
+    assert_eq!([2, 5, 7, 9].map(hidden), [Some(1), Some(0), Some(0), Some(1)]);
 }

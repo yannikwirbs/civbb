@@ -65,7 +65,11 @@ impl Pressing {
             return Err("no dial is open".into());
         }
         let (names, next) = (Vec::new(), Next::Turn);
-        Ok(Self { names, dial: value, next })
+        Ok(Self {
+            names,
+            dial: value,
+            next,
+        })
     }
 
     /// Goes on after a frame; true when done.

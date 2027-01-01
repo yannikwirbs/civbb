@@ -20,7 +20,7 @@ use crate::recording::desk::Recording;
 pub(super) const TIMED: &str = "at";
 
 /// The avatars that need no file.
-pub const GENERATED: [&str; 3] = ["lean", "bloated", "eyes"];
+pub const GENERATED: [&str; 4] = ["lean", "bloated", "eyes", "fades"];
 /// Simulated seconds, unless the scenario says otherwise.
 const LIMIT: f32 = 60.0;
 /// What a recorded desk session decides.
@@ -608,7 +608,7 @@ impl Scenario {
             }
             if !name.ends_with(".civpkg") {
                 return Err(format!(
-                    "`avatars`: {name} is neither lean, bloated, eyes nor a .civpkg"
+                    "`avatars`: {name} is neither lean, bloated, eyes, fades nor a .civpkg"
                 ));
             }
             if file.key.is_none() {
