@@ -177,6 +177,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/play/video.rs`: A video (ADR 0317): each frame goes to `ffmpeg` through a pipe as it is made; without one there is only a message.
 - `src/play/watch.rs`: Fills the log from a runtime after each frame (ADR 0312): the player, the avatars, the scripts and the menu.
 - `src/play.rs`: Scripted scenarios (ADR 0312): what a scenario is, the log of what happened, and questions to that log.
+- `src/player/look.rs`: Where the local player looks (ADR 0333): the view's turn from a body that is held, the direction and the camera.
 - `src/player/speeds.rs`: How fast the player walks and how high it jumps: our own values, or what a world's scripts set (ADR 0299).
 - `src/player.rs`: The local player in desktop mode: input moves one island through the world (ADR 0110) and places the camera at its
 - `src/press.rs`: What of a world a script can be pressed (ADR 0293): what the player means by looking or pointing at it, the press
@@ -261,6 +262,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `tests/hub.rs`: Hub, node and clients together (#274, ADR 0204): an instance opened over the hub's API, an account let in by a link, joins
 - `tests/jitter.rs`: The jitter buffer and the clock estimate (ADR 0148) under simulated delay, jitter and loss: playback stays near the
 - `tests/look.rs`: Automatic eyes on the frame schedule (ADR 0168): avatars blink and look at each other, leave the eyes alone while they
+- `tests/looking.rs`: At the desk one looks round while the body is held, and the eye goes where the posture has the head (ADR 0333).
 - `tests/measure.rs`: `civbb-client measure` (ADR 0032): debug builds refuse, release builds print CPU times and, with a device, GPU
 - `tests/menu.rs`: The expression menu on the frame schedule (ADR 0117): simulated mouse input opens the lean corpus avatar's menu,
 - `tests/microphone.rs`: The controllers' talk button on the frame schedule (ADR 0170): it holds the microphone open or mutes and unmutes an
@@ -1072,6 +1074,7 @@ Internal deps: none
 - `docs/adr/0330-headset-recordings-on-their-own-frames-and-seats-in-the-headset.md`: 0330: Headset recordings play on their own frames, and a seat brings the headset down to it
 - `docs/adr/0331-a-hand-means-what-its-ray-passes-closely.md`: 0331: A hand means what its ray passes closely, and keeps it for a moment
 - `docs/adr/0332-the-thumbs-base-turns-no-faster-than-a-thumb.md`: 0332: A tracked thumb's base turns no faster than a thumb does
+- `docs/adr/0333-the-view-turns-apart-from-the-body-and-the-eye-rests-where-the-posture-has-it.md`: 0333: The view turns apart from a body that is held, and the eye rests where the posture has the head
 - `docs/adr/0335-the-worlds-still-triangles-have-a-tree.md`: 0335: The world's still triangles have a tree of boxes, for rays and for walking
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
