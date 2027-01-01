@@ -475,6 +475,14 @@ fn emote_opens_the_hands_raises_a_finger_and_shakes_a_fist() {
         "curled: {}",
         reach(H::RightIndexDistal)
     );
+    // Disapproving, the index finger is out and points up, not towards the face.
+    let frames = once("proxy_seated_disapprove");
+    let mid = &frames[frames.len() / 2];
+    let reach = |b| distance(mid.at(H::RightHand), mid.at(b));
+    assert!(reach(H::RightIndexDistal) > reach(H::RightMiddleDistal) + 0.02);
+    let (from, to) = (mid.at(H::RightIndexProximal), mid.at(H::RightIndexDistal));
+    let along: [f32; 3] = std::array::from_fn(|k| (to[k] - from[k]) / distance(from, to));
+    assert!(along[1] > 0.8 && along[0] < 0.1, "index towards {along:?}");
 }
 
 #[test]

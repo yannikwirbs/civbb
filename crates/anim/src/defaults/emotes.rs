@@ -149,11 +149,11 @@ impl Emote {
         )
     }
 
-    /// The fingers of the right hand, for emotes where the hand's shape matters.
-    pub(super) fn hand(self) -> Option<Hand> {
+    /// The fingers' shape, for emotes where it matters, and whether both hands have it; else the right one only.
+    pub(super) fn hand(self) -> Option<(Hand, bool)> {
         match self {
-            Emote::Point { .. } => Some(Hand::Point),
-            Emote::ShakeFist => Some(Hand::Fist),
+            Emote::Point { .. } | Emote::Disapprove => Some((Hand::Point, false)),
+            Emote::ShakeFist => Some((Hand::Fist, false)),
             _ => None,
         }
     }
@@ -311,8 +311,8 @@ impl Emote {
                 p.set("Head Nod Down-Up", held * -0.2);
             }
         }
-        if let Some(hand) = self.hand() {
-            p.take_right_hand(&hands(hand));
+        if let Some((hand, both)) = self.hand() {
+            p.take_hand(&hands(hand), both);
         }
         p
     }

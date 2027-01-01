@@ -112,9 +112,9 @@ impl P {
         self.m[muscle(name)] += v;
     }
 
-    /// The right hand's fingers as `from` has them.
-    pub(super) fn take_right_hand(&mut self, from: &P) {
-        for i in right_fingers() {
+    /// The right hand's fingers, or those of both, as `from` has them.
+    pub(super) fn take_hand(&mut self, from: &P, both: bool) {
+        for i in fingers(both) {
             self.m[i] = from.m[i];
         }
     }
@@ -155,8 +155,8 @@ fn finger_muscles() -> impl Iterator<Item = usize> {
     (0..COUNT).filter(|&i| MUSCLES[i].name.contains("Hand."))
 }
 
-fn right_fingers() -> impl Iterator<Item = usize> {
-    finger_muscles().filter(|&i| MUSCLES[i].name.starts_with("Right"))
+fn fingers(both: bool) -> impl Iterator<Item = usize> {
+    finger_muscles().filter(move |&i| both || MUSCLES[i].name.starts_with("Right"))
 }
 
 /// Standing with straight legs and the arms down. Signs on the rig (`tests/defaults.rs`): front-back of the spine,
@@ -511,8 +511,9 @@ impl Poser {
         let written: Vec<usize> = if hands {
             finger_muscles().collect()
         } else {
-            let fingers = matches!(kind, Kind::Emote(e) if e.hand().is_some());
-            body_muscles().chain(right_fingers().filter(|_| fingers)).collect()
+            let hand = if let Kind::Emote(e) = kind { e.hand() } else { None };
+            let fingers = hand.into_iter().flat_map(|(_, both)| fingers(both));
+            body_muscles().chain(fingers).collect()
         };
         for m in written {
             let values: Vec<f32> = poses.iter().map(|p| p.m[m]).collect();

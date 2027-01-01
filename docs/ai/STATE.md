@@ -769,7 +769,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   starts at the origin facing +Z towards it, so the orbit camera (at +Z) has it behind.
 - Built-in locomotion (#143, #151, #152; ADRs 0108, 0109): `civbb_anim::defaults::apply(&mut Document)` merges generated
   muscle-space clips into a humanoid with muscle frames: fills empty `proxy_*` clips by name (`defaults::proxy`;
-  emotes, ADR 0250: `defaults/emotes.rs`, key poses per `Emote`; `P::lift` = height off the floor, `BodyRig::held` keeps
+  emotes, ADR 0250: `defaults/emotes.rs`, key poses per `Emote`, `Emote::hand` the fingers' shape where it matters: disapproving
+  raises the right index finger, ADR 0334; `P::lift` = height off the floor, `BodyRig::held` keeps
   seated ones' hips on the chair, standing one-shots are over by 0.72 to 0.8 of the clip; `pass_through`, ADR 0318: a state on a
   filled standing or sitting clip that it leaves by an exit time up to 1 without conditions gets a still one of 0.1 s) and adds `civbb/locomotion` (Base: standing/crouching/prone 2D freeform trees on
   `VelocityX`/`VelocityZ`, falling on `Grounded`, postures at `Upright` 0.7/0.4), `civbb/hand_left`/`_right`
