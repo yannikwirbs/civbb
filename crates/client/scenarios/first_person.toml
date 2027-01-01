@@ -1,6 +1,5 @@
-# First person: crouching, lying and sitting, and what the mouse turns there. #373: the eye stays where it was when
-# crouching and lying. #371: in a seat the mouse looks down but not aside. The pictures say it, as neither bug has a
-# key of the log yet (the world's turntable turns in them).
+# First person: crouching and lying down lower the eye (#373), and on a seat the mouse looks down and aside (#371). The
+# world's turntable turns in the pictures.
 avatars = ["lean"]
 world = "test"
 size = [320, 180]
@@ -14,8 +13,8 @@ steps = [
 ]
 expect = [
     { who = "player", key = "posture", at = "up", is = "standing" },
-    { name = "crouching lowers the eye", pictures = ["standing", "crouched"], changes = 0.05, known = 373 },
-    { name = "lying lowers the eye", pictures = ["crouched", "prone"], changes = 0.05, known = 373 },
+    { name = "crouching lowers the eye", pictures = ["standing", "crouched"], changes = 0.05 },
+    { name = "lying lowers the eye", pictures = ["crouched", "prone"], changes = 0.05 },
     { name = "the mouse looks down from the bench", pictures = ["seated", "down"], changes = 0.05 },
-    { name = "the mouse looks aside from the bench", pictures = ["down", "aside"], changes = 0.05, known = 371 },
+    { name = "the mouse looks aside from the bench", pictures = ["down", "aside"], changes = 0.05 },
 ]

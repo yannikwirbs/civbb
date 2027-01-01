@@ -27,7 +27,7 @@ fn knows(name: &str, issues: &[u32]) {
 
 #[test]
 fn first_person() {
-    knows("first_person", &[373, 373, 371]);
+    passes("first_person");
 }
 
 #[test]
