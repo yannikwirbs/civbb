@@ -15,8 +15,8 @@ use crate::scripts::Scripts;
 const BESIDE: f32 = 8.0 * std::f32::consts::PI / 180.0;
 /// Seconds a thing stays meant after the ray has lost it.
 const KEPT: f32 = 0.3;
-/// Meshes one search looks for at most, the nearest first: each takes up to two rays, and a ray goes over all the
-/// world's still triangles.
+/// Meshes one search looks for at most, the nearest first: each takes up to two rays, found through the tree
+/// over the world's still triangles (ADR 0335).
 const SIGHTS: usize = 4;
 /// What hides may be this near to what it hides, in metres: things lie on tables.
 const BEFORE: f32 = 0.02;

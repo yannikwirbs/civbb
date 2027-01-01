@@ -31,7 +31,7 @@ BVH crate would bring a linear algebra library and its own ray test, with other 
   | 50,000 | 10 ms | 1.2 MB | 1.0 us | 0.09 ms | 20 ms | 11 us | 52 ms |
   | 250,000 | 56 ms | 5.2 MB | 1.2 us | 0.15 ms | 102 ms | 71 us | 147 ms |
   | 4,000,000 | 1.15 s | 83 MB | 1.7 us | 0.21 ms | 1.6 s | 42 us | 472 ms |
-- The largest world the format takes, 4,000,000 triangles, takes about 1 s longer to start, 83 MB, and 112 MB more while it is built.
+- The largest world the format takes, 4,000,000 triangles, takes about 1 s longer to start, 83 MB, and about 170 MB more while it is built (112 MB for the lists, about 60 MB reserved for nodes).
 - Meshes that move are still gone through triangle by triangle, about 5 ns each, when a ray's box reaches theirs: pickups and doors with thousands of triangles cost what the world did. A tree per moving mesh in its node's space is the
   next step (ADR 0285 names it; #408).
 - A world of very large triangles that all overlap defeats any tree: it costs what it did.
