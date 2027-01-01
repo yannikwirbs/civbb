@@ -774,3 +774,23 @@ fn floor_poses_hand_over_without_standing_up() {
         assert!((heads[59] - before).abs() > 0.1, "{from:?} to {to:?} changes the pose");
     }
 }
+
+/// A document's weights are only checked for being finite.
+#[test]
+fn skin_with_absurd_weights_rests_on_the_bones() {
+    for weight in [1e30, 3e38] {
+        let mut doc = humanoid();
+        for mesh in &mut doc.meshes {
+            for weights in &mut mesh.skin.as_mut().unwrap().vertex_weights {
+                *weights = weights.map(|w| if w > 0.0 { weight } else { 0.0 });
+            }
+        }
+        apply(&mut doc);
+        for name in ["civbb/floor_sit", "civbb/lie"] {
+            let clip = doc.clips.iter().find(|c| c.name == name).expect(name);
+            let far =
+                (clip.curves.iter().flat_map(|c| &c.keys)).find(|k| !k.value.is_finite() || k.value.abs() >= 10.0);
+            assert_eq!(far, None, "{name} with weights of {weight}");
+        }
+    }
+}

@@ -60,6 +60,8 @@ pub(super) fn arm(bone: HumanBone) -> bool {
 const MOST: usize = 16_384;
 /// Fewer than this are no skin to rest on.
 const FEWEST: usize = 100;
+/// Skin farther than this many human scales from the avatar's origin is the work of nonsense weights or bind matrices.
+const FARTHEST: f32 = 100.0;
 
 /// A vertex: up to four joints' nodes and weights, and its place in each joint's space.
 type Point = [(NodeIndex, f32, Vec3); 4];
@@ -126,8 +128,8 @@ impl Skin {
     }
 
     /// The lowest height in the pose of the nodes' `world` matrices, the lowest 0.1 % left out as strays; `None`
-    /// without enough skin.
-    pub(super) fn low(&self, world: &[Mat4]) -> Option<f32> {
+    /// without enough skin, or when that height is not finite or absurd for an avatar of `human_scale`.
+    pub(super) fn low(&self, world: &[Mat4], human_scale: f32) -> Option<f32> {
         if self.0.len() < FEWEST {
             return None;
         }
@@ -140,6 +142,7 @@ impl Skin {
             })
             .collect();
         let strays = (heights.len() / 1000).max(1);
-        Some(*heights.select_nth_unstable_by(strays, f32::total_cmp).1)
+        let low = *heights.select_nth_unstable_by(strays, f32::total_cmp).1;
+        (low.abs() <= FARTHEST * human_scale).then_some(low)
     }
 }

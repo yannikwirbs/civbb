@@ -436,7 +436,7 @@ impl Poser {
         let skin = match rest {
             Rest::Skin | Rest::SkinAndLimbs => {
                 let world = world_matrices(&self.parents, Pose::IDENTITY, &locals);
-                self.skin.low(&world).map(|low| -low)
+                self.skin.low(&world, self.body.human_scale()).map(|low| -low)
             }
             Rest::Legs | Rest::Limbs => None,
         };

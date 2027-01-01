@@ -127,7 +127,8 @@ pub fn sitting(doc: &Document) -> Option<Sitting> {
 
 /// Merges the built-in defaults into a validated humanoid avatar with muscle frames: fills empty proxy clips it
 /// covers, adds a Base layer, a Gesture layer per hand and an Action layer to each of those groups that has none
-/// (beside an Action layer of the avatar's own a Sitting layer under it), with the platform entries they read. Returns whether it changed anything; other avatars stay as they are.
+/// (beside an Action layer of the avatar's own a Sitting layer under it), with the platform entries they read.
+/// Returns whether it changed anything; other avatars stay as they are.
 pub fn apply(doc: &mut Document) -> bool {
     let Some(poser) = Poser::new(doc) else {
         return false;
