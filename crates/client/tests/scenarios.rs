@@ -11,7 +11,7 @@ use civbb_format::{BlobId, Document, FORMAT_VERSION, Package, SigningKey};
 use serde_json::Value;
 
 /// False, and said, without a graphics device.
-pub fn device() -> bool {
+pub(crate) fn device() -> bool {
     match civbb_render::Renderer::headless(false, 64, 64) {
         Ok(_) => true,
         Err(e @ (civbb_render::Error::Load(_) | civbb_render::Error::NoDevice)) => {
@@ -23,12 +23,12 @@ pub fn device() -> bool {
 }
 
 /// A folder of this test's own.
-fn folder(test: &str) -> PathBuf {
+pub(crate) fn folder(test: &str) -> PathBuf {
     std::env::temp_dir().join(format!("civbb-play-{test}-{}", std::process::id()))
 }
 
 /// Plays `text` into a folder of its own; `None` without a device.
-fn played(test: &str, text: &str) -> Option<(Played, String, Vec<Value>, PathBuf)> {
+pub(crate) fn played(test: &str, text: &str) -> Option<(Played, String, Vec<Value>, PathBuf)> {
     if !device() {
         return None;
     }
@@ -42,13 +42,13 @@ fn played(test: &str, text: &str) -> Option<(Played, String, Vec<Value>, PathBuf
 }
 
 /// The values of `who`'s `key`, each with its frame.
-fn values<'a>(lines: &'a [Value], who: &str, key: &str) -> Vec<(u64, &'a Value)> {
+pub(crate) fn values<'a>(lines: &'a [Value], who: &str, key: &str) -> Vec<(u64, &'a Value)> {
     let of = lines.iter().filter(|l| l["who"] == who && l["key"] == key);
     of.map(|l| (l["f"].as_u64().expect("a frame"), &l["value"])).collect()
 }
 
 /// The frame in which `step n` was done.
-fn done(lines: &[Value], n: u32) -> u64 {
+pub(crate) fn done(lines: &[Value], n: u32) -> u64 {
     let who = format!("step {n}");
     let line = lines.iter().find(|l| l["who"] == who.as_str() && l["event"] == "done");
     line.and_then(|l| l["f"].as_u64())
@@ -56,7 +56,7 @@ fn done(lines: &[Value], n: u32) -> u64 {
 }
 
 /// The value that held in `frame`.
-fn held<'a>(lines: &'a [Value], who: &str, key: &str, frame: u64) -> &'a Value {
+pub(crate) fn held<'a>(lines: &'a [Value], who: &str, key: &str, frame: u64) -> &'a Value {
     let before = values(lines, who, key).into_iter().take_while(|v| v.0 <= frame);
     before.last().unwrap_or_else(|| panic!("{who} has no {key}")).1
 }
@@ -154,7 +154,7 @@ fn a_step_that_cannot_be_done_fails_the_run() {
 }
 
 /// A file of `scenarios/`, by its name.
-fn file(name: &str) -> String {
+pub(crate) fn file(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios").join(name);
     std::fs::read_to_string(&path).expect("a scenario's file")
 }

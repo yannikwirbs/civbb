@@ -34,6 +34,7 @@ mod reconnect;
 mod recording;
 mod remote;
 mod safety;
+mod scenario_steps;
 mod scenarios;
 mod scripts;
 mod settings;
