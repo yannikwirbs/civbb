@@ -13,7 +13,7 @@
     "tags": ["civbb"],
     "features": [],
     "docker_images": {
-        "civbb-node": "ghcr.io/yannikwirbs/civbb-node:wire-10"
+        "civbb-node": "ghcr.io/yannikwirbs/civbb-node:wire-11"
     },
     "file_denylist": [],
     "startup_commands": {

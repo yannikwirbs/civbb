@@ -1,4 +1,4 @@
-# CIVBB network protocol, version 10
+# CIVBB network protocol, version 11
 
 Normative wire format between clients and nodes (ADR 0137). Where this text and `crates/protocol` disagree, the
 crate decides and both are fixed.
@@ -136,6 +136,7 @@ fields hold a value; only bits whose field is changed may be set), then each cha
 | 16 | look | `i16`, π / 32768 radians per step |
 | 17 | platform | 19 bytes, below |
 | 18 | params | `bytes(128)`: the synced entries' codes, packed in the package's synced order |
+| 19 | aside | `i16`, π / 32768 radians per step: the head's turn to the left for a view turned from a held body (ADR 0333) |
 
 `present` bit `i` belongs to field bit `2 + i` (goals 0 to 6, bends 7 to 10, fingers 11 and 12, eyes 13). A changed optional
 field whose present bit is clear became absent. A point is 3 × `i16` in avatar space, metres × 2048. A rotation is

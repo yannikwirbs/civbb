@@ -142,6 +142,9 @@ pub struct Pose {
     pub bends: [Option<Point>; 4],
     /// Desktop view pitch, `π / 32768` radians per step.
     pub look: i16,
+    /// The head's turn to the left for a view turned from a held body (ADR 0333), `π / 32768` radians per step,
+    /// within a quarter turn.
+    pub aside: i16,
     /// Tracked finger muscles per hand, -1 to 1 in 127 steps each side.
     pub fingers: [Option<[i8; FINGERS]>; 2],
     /// The user's own eyes; `None` while they are not tracked.
@@ -162,8 +165,9 @@ const EYES: u32 = 15;
 const LOOK: u32 = 16;
 const PLATFORM: u32 = 17;
 const PARAMS: u32 = 18;
+const ASIDE: u32 = 19;
 /// Every field.
-pub const ALL: u32 = (1 << 19) - 1;
+pub const ALL: u32 = (1 << 20) - 1;
 // Bits of `present` for the optional fields: goals, then bends, then fingers, then eyes.
 const OPTIONAL: u32 = 14;
 
@@ -231,6 +235,7 @@ impl Update {
         take(PARAMS, pose.params != base.params, &mut |o| {
             o.params = pose.params.clone()
         });
+        take(ASIDE, pose.aside != base.aside, &mut |o| o.aside = pose.aside);
         Update {
             seq,
             back: back as u8,
@@ -256,6 +261,7 @@ impl Update {
             goals: std::array::from_fn(|i| if has(GOALS + i as u32) { p.goals[i] } else { b.goals[i] }),
             bends: std::array::from_fn(|i| if has(BENDS + i as u32) { p.bends[i] } else { b.bends[i] }),
             look: if has(LOOK) { p.look } else { b.look },
+            aside: if has(ASIDE) { p.aside } else { b.aside },
             fingers: std::array::from_fn(|i| {
                 if has(FINGER + i as u32) {
                     p.fingers[i]
@@ -324,6 +330,9 @@ impl Update {
         if has(PARAMS) {
             put_blob(out, &p.params, MAX_PARAMS, "params");
         }
+        if has(ASIDE) {
+            out.extend_from_slice(&p.aside.to_le_bytes());
+        }
     }
 
     /// Reads one update. A field marked present must be marked changed, so every update has one encoding.
@@ -384,6 +393,10 @@ impl Update {
         }
         if has(PARAMS) {
             p.params = r.blob(MAX_PARAMS, "params")?.to_vec();
+        }
+        if has(ASIDE) {
+            let b = r.bytes(2, "pose aside")?;
+            p.aside = i16::from_le_bytes([b[0], b[1]]);
         }
         Ok(Update {
             seq,

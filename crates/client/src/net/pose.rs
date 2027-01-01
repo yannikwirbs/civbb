@@ -48,6 +48,7 @@ pub fn of(island: &Island, player: &Player, input: &Input, eyes: Option<Gaze>, o
             point(t.knees[1]),
         ],
         look: quantise(t.look, PI / 32768.0),
+        aside: quantise(t.aside, PI / 32768.0),
         fingers: [fingers(t.fingers[0]), fingers(t.fingers[1])],
         eyes: eyes.map(|e| Eyes {
             look: e.look.map(|a| (a / GAZE_STEP).round().clamp(-127.0, 127.0) as i8),

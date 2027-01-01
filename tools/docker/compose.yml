@@ -2,7 +2,7 @@
 services:
   node:
     # Players need the zip with the same wire number.
-    image: ghcr.io/yannikwirbs/civbb-node:wire-10
+    image: ghcr.io/yannikwirbs/civbb-node:wire-11
     restart: unless-stopped
     ports:
       - "7777:7777/udp"

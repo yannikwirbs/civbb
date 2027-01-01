@@ -21,7 +21,11 @@ enum Held {
     Floor(FloorPose),
 }
 
-const HELD: [Held; 3] = [Held::Seat, Held::Floor(FloorPose::Sitting), Held::Floor(FloorPose::Lying)];
+const HELD: [Held; 3] = [
+    Held::Seat,
+    Held::Floor(FloorPose::Sitting),
+    Held::Floor(FloorPose::Lying),
+];
 
 /// A generated humanoid with the built-in locomotion, and so its seat and floor poses.
 fn sitter() -> Handle {
@@ -175,7 +179,11 @@ fn getting_up_keeps_the_view() {
             assert!(p.station.is_none() && p.floor_pose.is_none(), "{how:?}");
             assert_eq!(p.aside, 0.0, "{how:?}");
             assert!((p.yaw - 0.8).abs() < 1e-5, "{how:?}: {}", p.yaw);
-            assert!(close(&seen(&runtime), &was, 1e-5), "{how:?}: {:?} {was:?}", seen(&runtime));
+            assert!(
+                close(&seen(&runtime), &was, 1e-5),
+                "{how:?}: {:?} {was:?}",
+                seen(&runtime)
+            );
         }
     }
 }

@@ -76,6 +76,7 @@ fn main() {
         goals: [goal; 7],
         bends: [Some(Point([4, 5, 6])); 4],
         look: -3,
+        aside: 5,
         fingers: [Some([1; 20]), Some([-1; 20])],
         eyes: Some(Eyes { look: [8, -9], closed: 10 }),
         params: vec![0x5a; 8],

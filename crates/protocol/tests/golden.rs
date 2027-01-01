@@ -460,6 +460,7 @@ fn whole(seq: u16) -> Update {
         }),
         bends: std::array::from_fn(|i| Some(point(i as i16 + 11))),
         look: -3,
+        aside: -7,
         fingers: [fingers(20), fingers(-100)],
         eyes: Some(Eyes {
             look: [4, -5],
@@ -570,10 +571,10 @@ fn golden_bytes_round_trip() {
 }
 
 /// The bytes of [`whole`] in a client's pose.
-const WHOLE: &str = "01 0d0c0b0a 0500 00 ffff1f ff3f 01000000feffffff04030201 3412 0100ffff6400000c0b0a 0200feffc800010c0b0a \
+const WHOLE: &str = "01 0d0c0b0a 0500 00 ffff3f ff3f 01000000feffffff04030201 3412 0100ffff6400000c0b0a 0200feffc800010c0b0a \
     0300fdff2c01020c0b0a 0400fcff9001030c0b0a 0500fbfff401040c0b0a 0600faff5802050c0b0a 0700f9ffbc02060c0b0a \
     0b00f5ff4c040c00f4ffb0040d00f3ff14050e00f2ff7805 1415161718191a1b1c1d1e1f2021222324252627 \
-    9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf 04fb06 fdff 010203040500faff0700f8ff0940060a0b0c41 02c1c2";
+    9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf 04fb06 fdff 010203040500faff0700f8ff0940060a0b0c41 02c1c2 f9ff";
 
 /// Every version's wire, as [`wire`] sums it up. **A line that has been pushed is never edited:** other people run that
 /// version. When this test fails, raise `VERSION` in `src/lib.rs` and add a line.
@@ -587,6 +588,7 @@ const WIRE: &[(u16, u64)] = &[
     (8, 0x9e5b_dfab_672c_f79e),
     (9, 0xecca_3252_f09b_338f),
     (10, 0x5a78_dc35_76e3_a4e9),
+    (11, 0x42e1_9fde_f51a_e31b),
 ];
 
 /// FNV-1a over all that has to be equal for two builds to understand each other: the bytes of every message above, the tags
@@ -780,7 +782,7 @@ fn non_canonical_and_unknown_bytes_fail() {
         Err(Error::Varint("acks"))
     );
     assert_eq!(
-        ClientDatagram::decode(&hex("01 00000000 0000 00 808020 0000")),
+        ClientDatagram::decode(&hex("01 00000000 0000 00 808040 0000")),
         Err(Error::Invalid("pose field bits"))
     );
     assert_eq!(

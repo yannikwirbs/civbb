@@ -300,6 +300,7 @@ pub fn drive(island: &mut Island, pose: &Pose, own: f32, entries: Option<&[Entry
     t.elbows = [point(pose.bends[0]), point(pose.bends[1])];
     t.knees = [point(pose.bends[2]), point(pose.bends[3])];
     t.look = f32::from(pose.look) * PI / 32768.0;
+    t.aside = f32::from(pose.aside) * PI / 32768.0;
     t.fingers = pose.fingers.map(fingers);
     if let Some(e) = pose.eyes {
         island.track_eyes(Gaze {

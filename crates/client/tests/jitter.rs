@@ -299,6 +299,24 @@ fn who_is_not_heard_for_a_second_stands_still() {
 }
 
 #[test]
+fn the_head_turned_aside_blends_between_poses() {
+    let mut buffer = Buffer::default();
+    for (i, aside) in [0, 3000].into_iter().enumerate() {
+        let time = i as i64 * 100_000;
+        let pose = Pose {
+            aside,
+            ..Pose::default()
+        };
+        buffer.push(time, time, Box::new(pose));
+    }
+    // Halfway between the two, at the delay the buffer starts with.
+    let at = 50_000 + buffer.target();
+    let mut got = Pose::default();
+    buffer.play(at).expect("poses").lerp(&mut got);
+    assert_eq!(got.aside, 1500);
+}
+
+#[test]
 fn floats_blend_and_other_parameters_step() {
     let mut float = Entry::new("f", EntryKind::Float, 0.0);
     float.range = Some(Range::Float {

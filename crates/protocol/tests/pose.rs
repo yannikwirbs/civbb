@@ -30,6 +30,7 @@ fn ten_point(t: f32) -> Pose {
         goals: std::array::from_fn(|i| Some(goal(i))),
         bends: std::array::from_fn(|i| Some(Point::from_metres([wave(i + 7), 0.5, 0.3]))),
         look: 0,
+        aside: 0,
         fingers: [None, None],
         eyes: None,
         platform: Platform {

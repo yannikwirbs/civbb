@@ -1174,7 +1174,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`wire::Reader`, varints minimal, no trailing bytes), `ClientControl`/`ServerControl` framed on one bidirectional
   control stream the client opens (`frame`, 16 KiB max), `ClientDatagram`/`ServerDatagram` (poses and acks).
   `pose` (ADR 0139): integer-quantised `Pose` (root, heading, 7 goals, 4 bends, fingers, eyes (ADR 0177: `Option<Eyes>`,
-  2 x `i8` in half degrees and the lids as `u8`, 3 bytes only while tracked), look, `Platform`, params
+  2 x `i8` in half degrees and the lids as `u8`, 3 bytes only while tracked), look, `aside` (ADR 0333), `Platform`, params
   ≤ 128 B), `Update` carries changed fields against the state `back` updates earlier (0 = full), `pose::Sender` /
   `pose::Receiver` keep 64 states; sizes 153 B full 10-point, 122 moving, 57 3-point, 46 desktop (with the 4-byte
   sample time, ADR 0148). `Ping { time }` / `Pong { time, server }` on the control stream; pose datagrams and the

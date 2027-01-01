@@ -205,6 +205,8 @@ fn a_remote_island_follows_recorded_pose_messages() {
     let (mut tx, mut rx) = (Sender::default(), Receiver::default());
     for frame in 0..120 {
         runtime.step(DT);
+        // The head turned aside, as on a seat.
+        runtime.island_mut(0).targets.aside = 0.7;
         let local = runtime.islands()[0].targets;
         let on = if frame % 40 < 20 { 1.0 } else { 0.0 };
         runtime.island_mut(0).set_param(toggle as u32, on);
@@ -231,6 +233,7 @@ fn a_remote_island_follows_recorded_pose_messages() {
             assert!(close(a.pos, b.pos, 1e-3), "{a:?} {b:?}");
         }
         assert!((sent.look - got.look).abs() < 1e-3);
+        assert!((sent.aside - got.aside).abs() < 1e-3);
         let origin = runtime.islands()[0].origin;
         let island = runtime
             .world

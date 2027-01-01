@@ -200,6 +200,7 @@ impl Playback<'_> {
             }
         });
         out.look = mix(a.look.into(), b.look.into()).round() as i16;
+        out.aside = mix(a.aside.into(), b.aside.into()).round() as i16;
         out.fingers = std::array::from_fn(|i| match (a.fingers[i], b.fingers[i]) {
             (Some(x), Some(y)) => Some(std::array::from_fn(|k| {
                 mix(x[k].into(), y[k].into()).round().clamp(-127.0, 127.0) as i8

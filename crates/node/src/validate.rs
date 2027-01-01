@@ -136,6 +136,8 @@ pub fn in_range(update: &Update) -> bool {
         && p.eyes.is_none_or(|e| e.look.iter().all(|&a| a != i8::MIN))
         // The view pitch within ±90°.
         && p.look.unsigned_abs() <= 16384
+        // The head's turn too.
+        && p.aside.unsigned_abs() <= 16384
         && p.platform.gestures.iter().all(|&g| g <= 7)
         // `TrackingType` 0 to 6, `Viseme` 0 to 14, no flag bits beyond `ScaleModified`.
         && p.platform.tracking <= 6

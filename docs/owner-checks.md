@@ -62,6 +62,9 @@ film with `--show-keys` as before (videos go into `scratch/videos/`).
 - [ ] **Microphone (#224),** on speakers: `cargo test --release -p civbb-audio --test all by_hand -- --ignored --nocapture` records 25 s. Speak and type, be quiet from 10 to 18 s while a
   voice plays, speak again. Compare `scratch/microphone-before.wav` with `scratch/microphone-after.wav`.
 
+- [ ] **Looking round (#371):** on the bench and with X on the floor, first and third person: the mouse turns the view,
+  the legs stay.
+
 ## 2. Two or three windows on one PC
 
 **Setup A:**
@@ -118,7 +121,7 @@ Start your headset's software and SteamVR first. Easiest: `scratch\174\quests.cm
 - [ ] **Flying (#199):** menu, Locomotion, Fly; look up and push the stick: you rise. Look down: you sink.
 - [ ] **Mirror (#206):** menu, Locomotion, Mirror: right depth, single and steady? Your head is there, but hidden when you look down? Face sharp from 1 to 2 m?
 - [ ] Lying on your back and bending far down in front of the mirror, the avatar doesn't spin (#247). Hands close to the face stay visible (#248). Seated, then My height keeps the view.
-- [ ] **Bench (#156):** is the view at the right height when seated?
+- [ ] **Bench (#156):** in a headset, is the view at the right height when seated?
 - [ ] **A button in the world (#349):** in the test world point a hand at the red post under the yellow bar, ahead to the right, and pull the trigger: a short pulse and the bar stops;
   holding the trigger does nothing more. (At the desk it works, 2026-12-30.)
 - [ ] **Holding (#349):** in the test world, at the desk and in the headset: the remote on the thin stand left of the red post gets a
