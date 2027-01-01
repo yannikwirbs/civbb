@@ -2,10 +2,21 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use civbb_core::math::{add, scale, sub};
+use civbb_core::math::{Pose, add, length, rotate, scale, sub};
 use civbb_format::math::Vec3;
 
-use super::{Player, THIRD_PERSON, View};
+use super::{FloorPose, Player, Posture, THIRD_PERSON, View};
+use crate::controller::WorldMesh;
+use crate::island::Model;
+
+/// The eye's glide to another posture's place has 1/e of the way left after so many seconds: 5 % after 0.2 s.
+const GLIDE: f32 = 0.07;
+/// So near its goal, in avatar metres, the eye is there.
+const THERE: f32 = 1e-4;
+/// The eye stays this share of its standing height above the avatar's origin.
+const LOWEST: f32 = 0.05;
+/// And so far from a wall, in metres at scale 1.
+const CLEAR: f32 = 0.1;
 
 /// The turn the head takes for a view turned `aside` radians from the body: past a quarter turn it comes back towards
 /// straight ahead, so it never flips behind the back and faces a camera that stands in front.
@@ -33,6 +44,65 @@ impl Player {
     pub(super) fn face_view(&mut self) {
         self.yaw = (self.yaw + self.aside).rem_euclid(TAU);
         self.aside = 0.0;
+    }
+
+    /// Moves the eye towards where the posture of an avatar with that `model` has the head, but into no floor or wall.
+    /// In a headset the head is the user's, and the eye its viewpoint.
+    pub(super) fn glide(&mut self, model: &Model, viewpoint: Vec3, dt: f32, world: &WorldMesh) {
+        if self.vr.is_some() {
+            self.lean = [0.0; 3];
+            return;
+        }
+        // Also while standing: measured at the first crouch, it would be felt.
+        let leans = model.leans();
+        let goal = match (self.station, self.floor_pose, self.posture) {
+            (Some(s), ..) if s.seated => leans.seated,
+            (_, Some(FloorPose::Sitting), _) => leans.sitting,
+            (_, Some(FloorPose::Lying), _) => leans.lying,
+            (.., Posture::Crouching) => leans.crouching,
+            (.., Posture::Prone) => leans.prone,
+            (.., Posture::Standing) => [0.0; 3],
+        };
+        let left = sub(goal, self.lean);
+        self.lean = match length(left) > THERE {
+            true => add(self.lean, scale(left, 1.0 - (-dt / GLIDE).exp())),
+            false => goal,
+        };
+        if self.lean != [0.0; 3] {
+            self.keep_clear(viewpoint, world);
+        }
+    }
+
+    /// Takes the eye out of the floor, and back to [`CLEAR`] before a wall between the body's middle and it.
+    fn keep_clear(&mut self, viewpoint: Vec3, world: &WorldMesh) {
+        self.lean[1] = self.lean[1].max((LOWEST - 1.0) * viewpoint[1]);
+        let [x, y, z] = add(viewpoint, self.lean);
+        let far = x.hypot(z);
+        if far <= 0.0 {
+            return;
+        }
+        let along = rotate(self.rotation(), [x / far, 0.0, z / far]);
+        let middle = add(self.pos, [0.0, y * self.scale, 0.0]);
+        if let Some(wall) = world.ray(middle, along, (far + CLEAR) * self.scale) {
+            let keeps = (wall / self.scale - CLEAR).max(0.0) / far;
+            (self.lean[0], self.lean[2]) = (x * keeps - viewpoint[0], z * keeps - viewpoint[2]);
+        }
+    }
+
+    /// The eye in the world, for an avatar with that `viewpoint`.
+    pub fn eye(&self, viewpoint: Vec3) -> Vec3 {
+        let origin = Pose {
+            pos: self.pos,
+            rot: self.rotation(),
+            scale: self.scale,
+        };
+        origin.point(add(viewpoint, self.lean))
+    }
+
+    /// From where the desktop's player points at things, for eyes `height` metres above the ground when standing.
+    pub(crate) fn aims_from(&self, height: f32) -> Vec3 {
+        let lean = scale(rotate(self.rotation(), self.lean), self.scale);
+        add(add(self.pos, [0.0, height, 0.0]), lean)
     }
 
     /// The unit vector along which the desktop's player looks.

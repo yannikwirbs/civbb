@@ -121,6 +121,14 @@ impl Viewer {
         let mut screen = self.runtime.world.resource_mut::<Screen>();
         let package = match found {
             Some(package) => {
+                // The library doesn't measure it, and doing it here would stop the frame.
+                if !package.model.leans_known() && wear.since.elapsed() < BARE {
+                    if !wear.measured {
+                        screen.wear = Some(Wear { measured: true, ..wear });
+                        package::measure(&package);
+                    }
+                    return;
+                }
                 screen.wear = None;
                 package
             }

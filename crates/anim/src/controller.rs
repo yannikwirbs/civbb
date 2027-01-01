@@ -244,6 +244,7 @@ impl Controller {
 }
 
 /// One avatar's running animator.
+#[derive(Clone)]
 pub struct Instance {
     /// Parameter values; bools and triggers are 0 or 1.
     pub params: Vec<f32>,
@@ -274,6 +275,7 @@ pub struct Instance {
 }
 
 /// One layer group's pose.
+#[derive(Clone)]
 struct GroupPose {
     /// This update's values: the defaults until a layer writes them.
     pose: Vec<f32>,
@@ -287,6 +289,7 @@ struct GroupPose {
 }
 
 /// A layer or group weight moving linearly to a goal (layer and group weight actions).
+#[derive(Clone)]
 struct Blend {
     group: bool,
     index: u32,

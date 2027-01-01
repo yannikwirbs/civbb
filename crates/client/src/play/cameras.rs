@@ -198,7 +198,7 @@ impl Camera {
                 let avatar = runtime.package_at(place).and_then(|p| p.avatar.avatar());
                 let viewpoint = avatar.map_or([0.0; 3], |a| a.viewpoint);
                 player.view = View::Third;
-                let eye = island.origin.point(viewpoint);
+                let eye = player.eye(viewpoint);
                 let (eye, target) =
                     (player.camera(eye, viewpoint[1] * island.origin.scale)).ok_or("there is no third person")?;
                 Ok(shown(eye, target, fov.to_radians()))

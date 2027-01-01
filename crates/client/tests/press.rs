@@ -440,3 +440,28 @@ fn the_test_worlds_button_stops_and_starts_its_turntable() {
     use_key(&mut runtime);
     assert!(turns(&mut runtime));
 }
+
+/// The eye goes down with the body (ADR 0333), and what it then has in the middle of the picture is meant.
+#[test]
+fn what_is_in_the_middle_is_what_is_pressed() {
+    let package = crate::looking::sitter();
+    let viewpoint = package.avatar.avatar().expect("an avatar").viewpoint;
+    let eye = viewpoint[1] + package.model.leans().crouching[1];
+    // Its upper edge is a little above the crouched eye and below the standing one.
+    let document = document(&[([0.0, eye + 0.05 - 3.0, 1.5], 0)], &[2]);
+    let mut runtime = runtime(document, counting(&[3], ""), Limits::default());
+    let e = runtime.spawn_package(&package, 0, true, civbb_core::math::Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    settle(&mut runtime);
+    assert!(rings(&runtime).is_empty(), "standing, one looks over it");
+    runtime.world.resource_mut::<Input>().crouch = true;
+    for _ in 0..5 {
+        settle(&mut runtime);
+    }
+    let at = runtime.world.resource::<Camera>().eye;
+    assert!((at[1] - eye).abs() < 0.01, "{at:?}");
+    assert_eq!(rings(&runtime).len(), 1);
+    let was = got(&runtime);
+    use_key(&mut runtime);
+    assert_ne!(got(&runtime), was);
+}

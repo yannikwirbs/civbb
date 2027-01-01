@@ -140,7 +140,7 @@ impl<'a> Among<'a, '_, '_> {
             return None;
         }
         let eyes = shows.0.avatar.avatar().map_or(TALL, |a| a.viewpoint[1]) * player.scale;
-        let from = add(player.pos, [0.0, eyes, 0.0]);
+        let from = player.aims_from(eyes);
         let to = add(from, scale(sight(player), AWAY * size_of(island, shows)));
         Some((from, to, BESIDE, true))
     }

@@ -2,13 +2,14 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+use civbb_client::controller::WorldMesh;
 use civbb_client::extract::Camera;
 use civbb_client::frame::Runtime;
 use civbb_client::package::{Handle, Package};
 use civbb_client::player::{FloorPose, Input, Player, View};
 use civbb_client::station::Station;
 use civbb_client::vr::Vr;
-use civbb_core::math::{Pose, mul, normalize, sub};
+use civbb_core::math::{Pose, add, conj, length, mul, normalize, rotate, scale, sub};
 use civbb_format::hierarchy::HumanBone;
 use civbb_format::math::{Quat, Vec3};
 
@@ -28,7 +29,7 @@ const HELD: [Held; 3] = [
 ];
 
 /// A generated humanoid with the built-in locomotion, and so its seat and floor poses.
-fn sitter() -> Handle {
+pub(crate) fn sitter() -> Handle {
     let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
     let hierarchy = avatar.hierarchy.clone();
     let humanoid = avatar
@@ -200,6 +201,8 @@ fn a_headset_keeps_its_view() {
         });
         held(&mut pushed, how);
         held(&mut still, how);
+        pushed.world.resource_mut::<Input>().height = Some(0.5);
+        still.world.resource_mut::<Input>().height = Some(0.5);
         for _ in 0..10 {
             input(&mut pushed, |i| i.look = [0.2, 0.0]);
             still.step(DT);
@@ -207,7 +210,146 @@ fn a_headset_keeps_its_view() {
         let p = player(&pushed);
         assert!(p.vr.is_some(), "in a headset");
         assert_eq!((p.aside, p.yaw), (0.0, player(&still).yaw), "{how:?}");
+        assert_eq!(p.lean, [0.0; 3], "{how:?}");
         let stage = |r: &Runtime| r.world.resource::<Camera>().stage.expect("a play space");
         assert_eq!(stage(&pushed), stage(&still), "{how:?}");
     }
+}
+
+/// The postures in which the head is not where it stands.
+#[derive(Clone, Copy, Debug)]
+enum Low {
+    Crouched,
+    Prone,
+    Held(Held),
+}
+
+const LOW: [Low; 5] = [
+    Low::Crouched,
+    Low::Prone,
+    Low::Held(Held::Seat),
+    Low::Held(Held::Floor(FloorPose::Sitting)),
+    Low::Held(Held::Floor(FloorPose::Lying)),
+];
+
+/// Takes that posture up, and a second and a half to settle.
+fn lower(runtime: &mut Runtime, how: Low) {
+    match how {
+        Low::Crouched => input(runtime, |i| i.crouch = true),
+        Low::Prone => input(runtime, |i| i.prone = true),
+        Low::Held(how) => held(runtime, how),
+    }
+    run(runtime, 1.5);
+}
+
+fn viewpoint(package: &Handle) -> Vec3 {
+    package.avatar.avatar().expect("an avatar").viewpoint
+}
+
+/// The mean over 8 s, a whole period of a slow idle, of what `of` makes of the head in the avatar's space.
+fn mean(runtime: &mut Runtime, head: usize, of: impl Fn(Pose) -> Vec3) -> Vec3 {
+    let mut sum = [0.0; 3];
+    for _ in 0..32 {
+        run(runtime, 0.25);
+        let mut at = bone(runtime, head);
+        at.pos = sub(at.pos, player(runtime).pos);
+        sum = add(sum, of(at));
+    }
+    scale(sum, 1.0 / 32.0)
+}
+
+#[test]
+fn the_eye_rests_where_the_head_is() {
+    let package = sitter();
+    let (head, viewpoint) = (node(&package, HumanBone::Head), viewpoint(&package));
+    let mut standing = world(&package, View::First);
+    let on_head = mean(&mut standing, head, |h| rotate(conj(h.rot), sub(viewpoint, h.pos)));
+    assert_eq!(player(&standing).lean, [0.0; 3]);
+    for how in LOW {
+        for view in [View::First, View::Third] {
+            let mut runtime = world(&package, view);
+            lower(&mut runtime, how);
+            let camera = *runtime.world.resource::<Camera>();
+            let eye = match view {
+                View::First => camera.eye,
+                _ => camera.target,
+            };
+            let eye = sub(eye, player(&runtime).pos);
+            let there = mean(&mut runtime, head, |h| add(h.pos, rotate(h.rot, on_head)));
+            assert!(
+                length(sub(eye, there)) < 0.02,
+                "{how:?}, {view:?}: {eye:?}, not {there:?}"
+            );
+            assert!(length(sub(eye, viewpoint)) > 0.05, "{how:?}: as standing");
+        }
+    }
+}
+
+#[test]
+fn walking_does_not_bob() {
+    let package = sitter();
+    let head = node(&package, HumanBone::Head);
+    for how in [Low::Crouched, Low::Prone] {
+        let mut runtime = world(&package, View::First);
+        lower(&mut runtime, how);
+        let from = |r: &Runtime| sub(r.world.resource::<Camera>().eye, player(r).pos);
+        let (was, mut low, mut high) = (from(&runtime), f32::MAX, f32::MIN);
+        for _ in 0..120 {
+            input(&mut runtime, |i| i.forward = 1.0);
+            assert!(
+                close(&from(&runtime), &was, 1e-4),
+                "{how:?}: {:?} {was:?}",
+                from(&runtime)
+            );
+            let y = bone(&runtime, head).pos[1];
+            (low, high) = (low.min(y), high.max(y));
+        }
+        assert!(player(&runtime).pos[2] > 0.5, "{how:?}: it walks");
+        assert!(high - low > 0.005, "{how:?}: the head moves by {}", high - low);
+    }
+}
+
+#[test]
+fn the_eye_glides() {
+    let package = sitter();
+    let mut runtime = world(&package, View::First);
+    run(&mut runtime, 0.5);
+    let eye = |r: &Runtime| r.world.resource::<Camera>().eye;
+    let (standing, mut was) = (eye(&runtime), eye(&runtime));
+    let mut passed = Vec::new();
+    input(&mut runtime, |i| i.crouch = true);
+    for _ in 0..90 {
+        passed.push(eye(&runtime));
+        runtime.step(DT);
+    }
+    let goal = eye(&runtime);
+    let all = length(sub(goal, standing));
+    assert!(all > 0.05, "{all}");
+    for now in &passed {
+        let most = length(sub(goal, was)) * (1.0 - (-DT / 0.07).exp());
+        assert!(length(sub(*now, was)) <= most + 1e-3, "{now:?} after {was:?}");
+        was = *now;
+    }
+    assert!(length(sub(passed[14], goal)) < 0.05 * all, "after 0.25 s");
+}
+
+#[test]
+fn the_eye_stays_out_of_walls_and_floors() {
+    let package = sitter();
+    let lying = Low::Held(Held::Floor(FloorPose::Lying));
+    let mut free = world(&package, View::First);
+    lower(&mut free, lying);
+    let eye = |r: &Runtime| r.world.resource::<Camera>().eye;
+    assert!(eye(&free)[2] < -0.3, "it lies back: {:?}", eye(&free));
+    // Behind the body, 5 cm from its capsule.
+    let wall = -0.3;
+    let mut runtime = world(&package, View::First);
+    let document = crate::press::document(&[([0.0, 0.0, wall], 0)], &[2]);
+    (runtime.world).insert_resource(WorldMesh::from_document(&document, Pose::IDENTITY));
+    lower(&mut runtime, lying);
+    let p = player(&runtime);
+    assert!(length(p.pos) < 1e-3, "{:?}", p.pos);
+    let at = eye(&runtime);
+    assert!((at[2] - (wall + 0.1)).abs() < 0.01, "{at:?}");
+    assert!(at[1] >= 0.05 * viewpoint(&package)[1] - 1e-4, "{at:?}");
 }

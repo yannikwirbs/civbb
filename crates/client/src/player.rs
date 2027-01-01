@@ -240,6 +240,9 @@ pub struct Player {
     /// The view's turn from the body in radians, positive to the left, within half a turn; 0 unless a station or a
     /// floor pose holds the body (ADR 0333).
     pub aside: f32,
+    /// How far the eye is from the avatar's viewpoint, in avatar space: on its way to where the posture has the head, 0
+    /// standing and in VR (ADR 0333).
+    pub lean: Vec3,
     /// Upward speed in m/s.
     pub vertical: f32,
     /// Velocity over the last step in m/s, in the world.
@@ -283,6 +286,7 @@ impl Default for Player {
             yaw: 0.0,
             pitch: 0.0,
             aside: 0.0,
+            lean: [0.0; 3],
             vertical: 0.0,
             velocity: [0.0; 3],
             turn: 0.0,
@@ -544,6 +548,7 @@ pub(crate) fn player_system(
     if let Some(s) = player.station {
         player.pos = s.origin(island.model().sitting(), player.scale);
     }
+    player.glide(island.model(), viewpoint, dt.0, &world);
     for (p, v) in player.platform_values(&input, viewpoint[1]) {
         island.set_platform(p, v);
     }
@@ -553,7 +558,7 @@ pub(crate) fn player_system(
     place(&player, &mut island, Some(&mut camera), viewpoint);
 }
 
-/// Puts the player's `island` where the player is and, outside orbit mode, the camera at its `viewpoint`.
+/// Puts the player's `island` where the player is and, outside orbit mode, the camera at its eye.
 pub(crate) fn place(player: &Player, island: &mut Island, camera: Option<&mut Camera>, viewpoint: Vec3) {
     island.origin.pos = player.pos;
     island.origin.rot = player.rotation();
@@ -561,9 +566,8 @@ pub(crate) fn place(player: &Player, island: &mut Island, camera: Option<&mut Ca
     island.hide_head = player.view == View::First;
     island.targets.look = player.pitch;
     island.targets.aside = fold(player.aside);
-    let eye = island.origin.point(viewpoint);
     if let Some(camera) = camera
-        && let Some((eye, target)) = player.camera(eye, viewpoint[1] * island.origin.scale)
+        && let Some((eye, target)) = player.camera(player.eye(viewpoint), viewpoint[1] * island.origin.scale)
     {
         (camera.eye, camera.target) = (eye, target);
     }

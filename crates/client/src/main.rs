@@ -321,7 +321,9 @@ fn generated(avatar: civbb_corpus::Spec) -> Task<Result<Handle, String>> {
     package::spawn(move || {
         let avatar = civbb_corpus::generate(&avatar);
         let id = package::generated_id(&avatar);
-        Ok(Package::named(avatar, Vec::new(), Some(id)))
+        let package = Package::named(avatar, Vec::new(), Some(id));
+        package.model.leans();
+        Ok(package)
     })
 }
 

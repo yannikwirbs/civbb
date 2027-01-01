@@ -75,7 +75,7 @@ pub(crate) fn rays(
                 Some((aim.pos, rotate(aim.rot, [0.0, 0.0, -1.0])))
             })
         }
-        None if player.view != View::Orbit => [Some((add(player.pos, [0.0, eyes, 0.0]), sight(player))); 2],
+        None if player.view != View::Orbit => [Some((player.aims_from(eyes), sight(player))); 2],
         None => [None; 2],
     };
     (REACH * (eyes / TALL).max(1.0), rays)

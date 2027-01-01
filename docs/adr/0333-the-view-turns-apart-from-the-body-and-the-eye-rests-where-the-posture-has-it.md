@@ -31,3 +31,5 @@ Supersedes ADR 0106 point 5 where it has one eye for all postures, and "only the
 - An avatar whose animator doesn't crouch keeps its standing eye.
 - What the desktop's player points at (buttons, things, bones) starts at the same eye, so it stays what is in the middle of the picture.
 - Everybody needs a build with protocol 11, and nodes the image `wire-11`.
+- Measuring the postures takes 7 to 70 ms per avatar (release), while the player's own avatar loads; others' avatars are not measured.
+- The aim starts above the feet at the eye's height, plus that offset: an avatar's viewpoint ahead of its feet is left out of it as before.

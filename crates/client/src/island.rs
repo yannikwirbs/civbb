@@ -1,6 +1,6 @@
 //! One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use civbb_anim::action::{PoseSources, coerce, held, part_index};
 use civbb_anim::defaults::{self, Sitting};
@@ -34,9 +34,11 @@ use civbb_protocol::thing::Part;
 
 use crate::sounds::sources::{Emitter, Playing, Sources};
 
+mod postures;
 mod scripted;
 mod seen;
 
+pub use postures::Leans;
 pub(crate) use scripted::{Change, within};
 
 /// The number of the first of an author's global colliders among what pushes others' chains: beyond any hand's.
@@ -95,6 +97,9 @@ pub struct Model {
     audio: Vec<AudioSource>,
     /// The avatar's clips; empty until [`Model::with_clips`].
     clips: Vec<Arc<Clip>>,
+    viewpoint: Vec3,
+    /// Measured when first asked for ([`Model::leans`]).
+    leans: OnceLock<Leans>,
 }
 
 /// Where a wrist is (the frame of ADR 0144), which things are held by (ADR 0217).
@@ -261,6 +266,8 @@ impl Model {
             hands: crate::touch::receivers(avatar),
             audio: avatar.audio.sources.clone(),
             clips: Vec::new(),
+            viewpoint: avatar.avatar().map_or([0.0; 3], |a| a.viewpoint),
+            leans: OnceLock::new(),
         }
     }
 

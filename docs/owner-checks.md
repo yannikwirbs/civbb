@@ -62,8 +62,8 @@ film with `--show-keys` as before (videos go into `scratch/videos/`).
 - [ ] **Microphone (#224),** on speakers: `cargo test --release -p civbb-audio --test all by_hand -- --ignored --nocapture` records 25 s. Speak and type, be quiet from 10 to 18 s while a
   voice plays, speak again. Compare `scratch/microphone-before.wav` with `scratch/microphone-after.wav`.
 
-- [ ] **Looking round (#371):** on the bench and with X on the floor, first and third person: the mouse turns the view,
-  the legs stay.
+- [ ] **Looking round (#371, #373):** on the bench and with X on the floor, first and third person: the mouse turns the view,
+  the legs stay. C and Z: does the view go down smoothly, without making you queasy?
 
 ## 2. Two or three windows on one PC
 

@@ -114,6 +114,16 @@ pub fn free(package: Handle) {
     pool().spawn(async move { drop(package) }).detach();
 }
 
+/// Finds out on the I/O pool where the postures of `package` have its eyes, before it is the player's own.
+pub(crate) fn measure(package: &Handle) {
+    let package = Handle::clone(package);
+    pool()
+        .spawn(async move {
+            package.model.leans();
+        })
+        .detach();
+}
+
 /// Runs `load` on the I/O pool; poll the task between frames. A panic in it is an error like any other: one package a
 /// decoder cannot take must not end the client.
 pub fn spawn<T: Send + 'static>(load: impl FnOnce() -> Result<T, String> + Send + 'static) -> Task<Result<T, String>> {
@@ -288,7 +298,10 @@ pub fn load_avatar(path: &Path, key: &Path, lod: usize, cache: Option<&Path>) ->
         (std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(path, &cached)))
             .map_err(|e| format!("{}: {e}", cached.display()))?;
     }
-    Ok(shown(read, lod, unpacked.as_ref()))
+    let package = shown(read, lod, unpacked.as_ref());
+    // Here it stops no frame: this is how the player's own avatar comes.
+    package.model.leans();
+    Ok(package)
 }
 
 /// [`load_avatar`] for a package in memory, signed by one of `keys`: another player's avatar.

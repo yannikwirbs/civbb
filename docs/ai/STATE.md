@@ -694,7 +694,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   cycles orbit/first/third person (own head hidden in first person; in orbit the left button turns, the right one moves the view up and down: `Orbit::drag`), C/Z toggle crouch/prone (`Upright` 0.55/0.25,
   half/quarter speed), Shift+F1..F8 gestures; on a seat and in a floor pose the mouse turns the view apart from the body
   (`Player::aside`, ADR 0333, `player/look.rs`: 90 degrees to each side, all the way round in third person, none in VR; the
-  head follows by `ik::Targets::aside`; getting up takes the view's yaw), AFK while unfocused; it sets the island's platform values each frame
+  head follows by `ik::Targets::aside`; getting up takes the view's yaw). The eye rests where the posture has the head: `Model::leans` (`island/postures.rs`, the
+  animator run once, still; done by `load_avatar`, and for an avatar chosen on the start screen by `package::measure`), `Player::lean` glides
+  there in 0.2 s and keeps off floor and walls, 0 standing and in VR; camera and aim start at it (`Player::eye`, `aims_from`).
+  AFK while unfocused; it sets the island's platform values each frame
   (`Island::set_platform`). Gamepads (#148, ADR 0115): `gamepad.rs`, `Pad` (all pads merged; `button`, `axis`,
   `reset`, `apply` adds the sticks to the keys' `Input` each frame), `Turning::Smooth(rad/s)`/`Snap(rad)`; the
   viewer polls gilrs in `Viewer::frame`, `view --turn smooth|snap`; `tell` prints each pad's name, ids and mapping, and buttons without a name (#195). Start opens the expression menu (#149).

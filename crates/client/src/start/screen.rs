@@ -42,6 +42,8 @@ pub(crate) struct Wear {
     pub what: Option<AvatarId>,
     /// Since when.
     pub since: Instant,
+    /// It is here, and where its postures have the eyes is being measured.
+    pub measured: bool,
 }
 
 impl Wear {
@@ -49,6 +51,7 @@ impl Wear {
         Wear {
             what,
             since: Instant::now(),
+            measured: false,
         }
     }
 }

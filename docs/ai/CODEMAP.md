@@ -124,6 +124,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/grabs.rs`: What hands do with bones (ADR 0266): which bone each own hand takes, holds and lets go of, and pulling every held bone to the
 - `src/hands.rs`: Tracked hands (design doc §7, ADR 0129): OpenXR hand joints to Unity's finger muscles, the fingers they curl, the
 - `src/hearing.rs`: What the player wants to hear (design doc §13, ADR 0172): the volume of everything, each other player's volume and mute,
+- `src/island/postures.rs`: Where each posture has an avatar's eyes: its animator run once, standing still (ADR 0333).
 - `src/island/scripted.rs`: What a world's scripts change on the renderers of an island (ADR 0296).
 - `src/island/seen.rs`: What a scenario's log reads of an island and nothing else needs (ADR 0312).
 - `src/island.rs`: One avatar island: its compiled systems and running state, stepped animator, constraints, IK, dynamics (ADR 0020).

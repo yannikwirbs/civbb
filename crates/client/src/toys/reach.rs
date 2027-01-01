@@ -366,7 +366,7 @@ impl Body<'_> {
             },
             View::First | View::Third => Look {
                 palm: None,
-                ray: Some((at(1.0), sight(p))),
+                ray: Some((p.aims_from(self.eyes), sight(p))),
                 beside: Some((at(0.5), BESIDE * large, Some(p.forward()))),
             },
         }

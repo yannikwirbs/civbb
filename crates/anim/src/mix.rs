@@ -23,6 +23,7 @@ pub(crate) struct Under<'a> {
 
 /// What a layer wrote last: a state with Write Defaults off and no motion plays it, and an interrupted cross-fade goes
 /// on from it.
+#[derive(Clone)]
 pub(crate) struct Memory {
     val: Vec<f32>,
     slots: Vec<Slot>,
@@ -43,6 +44,7 @@ impl Memory {
 }
 
 /// Scratch buffers for evaluating one layer at a time.
+#[derive(Clone)]
 pub(crate) struct Mixer {
     /// Weighted sum of (value - default) per slot; additive layers: of (value - reference pose's value). For a
     /// material the heaviest source's value.
