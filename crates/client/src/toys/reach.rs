@@ -358,6 +358,7 @@ impl Body<'_> {
         let p = self.player;
         let at = |height: f32| add(p.pos, [0.0, height * self.eyes, 0.0]);
         let large = self.size.max(1.0);
+        let (x, z) = p.heading().sin_cos();
         match p.view {
             View::Orbit => Look {
                 palm: None,
@@ -367,7 +368,7 @@ impl Body<'_> {
             View::First | View::Third => Look {
                 palm: None,
                 ray: Some((p.aims_from(self.eyes), sight(p))),
-                beside: Some((at(0.5), BESIDE * large, Some(p.forward()))),
+                beside: Some((at(0.5), BESIDE * large, Some([x, 0.0, z]))),
             },
         }
     }
@@ -444,4 +445,30 @@ fn standing([x, y, z]: Vec3, yaw: f32, shape: Option<Shape>) -> Place {
 fn turned(at: &Pose) -> Option<f32> {
     let [x, _, z] = rotate(at.rot, [0.0, 0.0, 1.0]);
     (x.hypot(z) > 0.2).then(|| x.atan2(z))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f32::consts::FRAC_PI_2;
+
+    use super::*;
+
+    #[test]
+    fn what_is_near_is_taken_on_the_side_one_looks_to() {
+        let player = Player {
+            view: View::First,
+            aside: FRAC_PI_2,
+            ..Player::default()
+        };
+        let body = Body {
+            player: &player,
+            eyes: 1.6,
+            size: 1.0,
+        };
+        let look = body.looks();
+        // Without the ray's reach, only for being near.
+        let near = |x, z| look.cost([x, 0.8, z], 0.05, 0.0).is_some();
+        assert!(near(0.5, -0.6), "in view, behind the body");
+        assert!(!near(-0.6, 0.5), "before the knees, behind the view");
+    }
 }

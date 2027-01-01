@@ -8,7 +8,7 @@ use civbb_client::extract::Camera;
 use civbb_client::frame::Runtime;
 use civbb_client::menu::{ExpressionMenu, Overlay};
 use civbb_client::package::{Module, Package};
-use civbb_client::player::{Input, Player, View};
+use civbb_client::player::{FloorPose, Input, Player, View};
 use civbb_client::scripts::Scripts;
 use civbb_client::vr::{Haptics, HeadsetPoses, Vr};
 use civbb_format::hierarchy::{Hierarchy, Node};
@@ -192,6 +192,21 @@ fn looking_at_a_button_rings_it_and_e_presses_it_once() {
     assert_eq!(rings(&runtime), [] as [Vec3; 0]);
     use_key(&mut runtime);
     assert_eq!(got(&runtime), [0.0, 0.0]);
+}
+
+#[test]
+fn who_looks_aside_presses_what_is_looked_at() {
+    let mut runtime = button("");
+    put(&mut runtime, [0.0, 0.0, -0.5], PI / 2.0);
+    runtime.world.resource_mut::<Player>().floor_pose = Some(FloorPose::Sitting);
+    settle(&mut runtime);
+    assert_eq!(rings(&runtime), [] as [Vec3; 0], "the body does not face it");
+    runtime.world.resource_mut::<Input>().look = [-PI / 2.0, 0.0];
+    settle(&mut runtime);
+    assert!(runtime.world.resource::<Player>().floor_pose.is_some());
+    assert_eq!(rings(&runtime).len(), 1);
+    use_key(&mut runtime);
+    assert_eq!(got(&runtime), [1.0, 3.0]);
 }
 
 #[test]

@@ -176,12 +176,15 @@ fn a_seat_switched_off_lets_go_and_takes_nobody() {
     let off = r#"(func (export "update") (call $set_active (i32.const 2)
       (i32.eqz (i32.and (call $key (i32.const 101)) (i32.const 1)))))"#;
     let mut runtime = cart(&["key", "set_active"], off, |_| {});
+    let faced = player(&runtime).yaw;
+    runtime.world.resource_mut::<Player>().aside = 0.5;
     press(&mut runtime, KEY, true);
     until(&mut runtime, DT, |r| !r.islands()[0].active()[SEAT]);
     let p = player(&runtime);
     let exit = point(&runtime, EXIT, [0.0; 3]);
     assert!(p.station.is_none() && length(sub(p.pos, exit)) < 1e-3, "{p:?} {exit:?}");
     assert_eq!(avatar_at(&runtime).pos, p.pos);
+    assert!((p.yaw - faced - 0.5).abs() < 1e-5 && p.aside == 0.0, "{p:?}");
     runtime.world.resource_mut::<Player>().pos = [0.0; 3];
     sit(&mut runtime);
     assert!(player(&runtime).station.is_none(), "takes nobody");
@@ -250,6 +253,9 @@ fn two_who_sit_down_at_once_do_not_both_stay() {
     }
     step(&mut clients);
     assert!(clients.iter().all(|r| player(r).station.is_some()), "both sit");
+    for r in &mut clients {
+        r.world.resource_mut::<Player>().aside = 0.5;
+    }
     let number = |r: &Runtime| match r.world.resource::<Network>().status {
         Status::Joined(id) => id,
         ref other => panic!("{other:?}"),
@@ -260,6 +266,11 @@ fn two_who_sit_down_at_once_do_not_both_stay() {
         assert!(start.elapsed() < Duration::from_secs(5), "the higher number gets up");
         step(&mut clients);
     }
+    let p = player(&clients[1]);
+    assert!(
+        (p.yaw - 0.5).abs() < 1e-5 && p.aside == 0.0,
+        "facing where it looked: {p:?}"
+    );
     // At the exit, or a step on from it: these players walk.
     assert!(length(sub(player(&clients[1]).pos, seat.exit)) < 0.1);
     for _ in 0..180 {

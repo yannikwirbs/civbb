@@ -128,6 +128,41 @@ steps = [
 }
 
 #[test]
+fn a_held_body_turns_its_view() {
+    let text = r#"
+avatars = ["lean"]
+world = "test"
+size = [64, 64]
+rate = 30
+steps = [
+  { view = "first" }, { walk = { to = [0, -2.3] } }, "sit",
+  { turn = { by = 60 } }, { turn = { by = -100 } }, { turn = { to = 30 } }, "sit",
+  "floor_pose", "floor_pose", { turn = { by = 85 } },
+]
+"#;
+    let Some((run, _, lines, _)) = played("held", text) else {
+        return;
+    };
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let looks = |step| {
+        let of = |key| {
+            held(&lines, "player", key, done(&lines, step))
+                .as_f64()
+                .expect("degrees")
+        };
+        (of("yaw") + of("aside")).rem_euclid(360.0)
+    };
+    // Each is written to a degree.
+    for (step, want) in [(4, 60.0), (5, 320.0), (6, 30.0), (10, 115.0)] {
+        assert!(
+            (looks(step) - want).abs() <= 2.0,
+            "step {step}: {}, not {want}",
+            looks(step)
+        );
+    }
+}
+
+#[test]
 fn a_step_that_cannot_be_done_fails_the_run() {
     let start = "avatars = [\"lean\"]\nsize = [64, 64]\nrate = 30\n";
     let fails = |test: &str, rest: &str, named: &[&str]| {

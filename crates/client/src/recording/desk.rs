@@ -181,7 +181,8 @@ impl Did {
 pub struct Place {
     /// In the world.
     pub at: [f32; 3],
-    /// Where it looks, in radians.
+    /// Where it looks, in radians: the body's yaw with the view's turn from it. A recording from before ADR 0333 in
+    /// which the mouse moved on a seat or in a floor pose may stray when played: one left those facing another way.
     pub yaw: f32,
     #[allow(missing_docs)]
     pub pitch: f32,
@@ -193,7 +194,7 @@ impl From<&Player> for Place {
     fn from(p: &Player) -> Self {
         Self {
             at: p.pos,
-            yaw: p.yaw,
+            yaw: p.heading(),
             pitch: p.pitch,
             posture: p.posture,
         }

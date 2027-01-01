@@ -236,7 +236,7 @@ impl Stance {
         Self {
             root,
             head: head.map_or_else(
-                || look(player.yaw + player.aside, player.pitch),
+                || look(player.heading(), player.pitch),
                 |(stage, head)| mul(from_play_space(&stage, &head).rot, BACK),
             ),
             play: stage.map_or(root, |s| (s.pos, mul(s.rot, BACK))),
@@ -311,6 +311,20 @@ mod tests {
         let mut numbers: Vec<_> = HumanBone::ALL.iter().map(|&b| unity(b)).collect();
         numbers.sort_unstable();
         assert_eq!(numbers, (0..55).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn who_looks_aside_has_the_head_there_and_not_the_root() {
+        let player = Player {
+            yaw: 0.3,
+            aside: 0.5,
+            ..Player::default()
+        };
+        let stance = Stance::local(&player, None, None);
+        let ahead = |turn| rotate(turn, [0.0, 0.0, 1.0]);
+        let along = |yaw: f32| [yaw.sin(), 0.0, yaw.cos()];
+        assert!(close(ahead(stance.head), along(0.8)), "{:?}", stance.head);
+        assert!(close(ahead(stance.root.1), along(0.3)), "{:?}", stance.root);
     }
 
     fn close(a: Vec3, b: Vec3) -> bool {

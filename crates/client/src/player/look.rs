@@ -42,7 +42,7 @@ impl Player {
 
     /// The body turns to where the view looks.
     pub(super) fn face_view(&mut self) {
-        self.yaw = (self.yaw + self.aside).rem_euclid(TAU);
+        self.yaw = self.heading().rem_euclid(TAU);
         self.aside = 0.0;
     }
 
@@ -105,9 +105,14 @@ impl Player {
         add(add(self.pos, [0.0, height, 0.0]), lean)
     }
 
+    /// The yaw of where the desktop's player looks: the body's with the view's turn from it.
+    pub fn heading(&self) -> f32 {
+        self.yaw + self.aside
+    }
+
     /// The unit vector along which the desktop's player looks.
     pub fn sight(&self) -> Vec3 {
-        let ((sin, cos), (x, z)) = (self.pitch.sin_cos(), (self.yaw + self.aside).sin_cos());
+        let ((sin, cos), (x, z)) = (self.pitch.sin_cos(), self.heading().sin_cos());
         [x * cos, sin, z * cos]
     }
 

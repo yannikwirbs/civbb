@@ -353,3 +353,18 @@ fn the_eye_stays_out_of_walls_and_floors() {
     assert!((at[2] - (wall + 0.1)).abs() < 0.01, "{at:?}");
     assert!(at[1] >= 0.05 * viewpoint(&package)[1] - 1e-4, "{at:?}");
 }
+
+#[test]
+fn first_person_takes_a_view_from_behind_to_the_side() {
+    let package = sitter();
+    for side in [1.0, -1.0] {
+        let mut runtime = world(&package, View::Third);
+        held(&mut runtime, Held::Seat);
+        input(&mut runtime, |i| i.look = [side * 2.5, 0.0]);
+        assert_eq!(player(&runtime).aside, side * 2.5);
+        runtime.world.resource_mut::<Player>().view = View::First;
+        runtime.step(DT);
+        assert_eq!(player(&runtime).aside, side * FRAC_PI_2);
+        assert!(close(&seen(&runtime), &[side, 0.0, 0.0], 1e-4), "{:?}", seen(&runtime));
+    }
+}

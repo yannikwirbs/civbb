@@ -73,7 +73,7 @@ impl Desk {
 
 /// Metres and radians between the recorded and the played player.
 fn apart(place: &Place, player: &Player) -> (f32, f32) {
-    let yaw = (player.yaw - place.yaw + PI).rem_euclid(TAU) - PI;
+    let yaw = (player.heading() - place.yaw + PI).rem_euclid(TAU) - PI;
     let turned = yaw.abs().max((player.pitch - place.pitch).abs());
     (length(sub(player.pos, place.at)), turned)
 }
@@ -91,4 +91,25 @@ pub(super) fn told(happened: &Happened) -> Option<(&'static str, Vec<(&'static s
         Happened::Resized(size) => ("size", vec![("to", size.to_vec().into())]),
         Happened::Cursor(_) | Happened::Motion(_) => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_view_turned_aside_is_apart() {
+        let mut player = Player {
+            yaw: 3.0,
+            aside: 0.5,
+            ..Player::default()
+        };
+        let place = Place::from(&player);
+        assert!(apart(&place, &player).1 < 1e-5);
+        player.aside = 0.2;
+        assert!((apart(&place, &player).1 - 0.3).abs() < 1e-5);
+        // Where one looks, whichever way the body has it.
+        (player.yaw, player.aside) = (3.5, 0.0);
+        assert!(apart(&place, &player).1 < 1e-5);
+    }
 }

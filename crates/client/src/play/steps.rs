@@ -302,9 +302,9 @@ fn start_turn(turn: Turn, stage: &mut Stage) -> Result<Turning, String> {
         None => (None, 0.0),
         Some(Heading::To(degrees)) => {
             let yaw = degrees.to_radians();
-            (Some(yaw), wrap(yaw - now.yaw))
+            (Some(yaw), wrap(yaw - now.heading()))
         }
-        Some(Heading::By(degrees)) => (Some(now.yaw + degrees.to_radians()), degrees.to_radians()),
+        Some(Heading::By(degrees)) => (Some(now.heading() + degrees.to_radians()), degrees.to_radians()),
         Some(Heading::Towards(n)) => {
             let runtime = stage.runtime();
             let other = avatar(runtime, n)?;
@@ -321,7 +321,7 @@ fn start_turn(turn: Turn, stage: &mut Stage) -> Result<Turning, String> {
             match flat > 1e-3 {
                 true => {
                     let yaw = x.atan2(z);
-                    (Some(yaw), wrap(yaw - now.yaw))
+                    (Some(yaw), wrap(yaw - now.heading()))
                 }
                 false => (None, 0.0),
             }
@@ -430,8 +430,8 @@ impl Turning {
         if self.left.iter().all(|l| l.abs() < 1e-6) {
             let p = player(stage);
             let off = |goal: Option<f32>, now: f32| goal.is_some_and(|g| wrap(g - now).abs() > 1f32.to_radians());
-            if off(self.goal[0], p.yaw) || off(self.goal[1], p.pitch) {
-                let [yaw, pitch] = [p.yaw, p.pitch].map(|a| wrap(a).to_degrees());
+            if off(self.goal[0], p.heading()) || off(self.goal[1], p.pitch) {
+                let [yaw, pitch] = [p.heading(), p.pitch].map(|a| wrap(a).to_degrees());
                 return Err(format!("cannot turn: still at yaw {yaw:.0}, pitch {pitch:.0}"));
             }
             return Ok(true);

@@ -227,6 +227,13 @@ fn the_locomotion_page_sets_floor_poses_and_flight() {
             "as the keys write it"
         );
     }
+    // The menu ends a pose outside of `Player::step`: who looked aside stands facing there.
+    press(&mut runtime, 7, 1);
+    runtime.world.resource_mut::<Player>().aside = 0.8;
+    press(&mut runtime, 7, 0);
+    runtime.step(DT);
+    let p = *runtime.world.resource::<Player>();
+    assert!((p.yaw - 0.8).abs() < 1e-5 && p.aside == 0.0, "{} {}", p.yaw, p.aside);
     press(&mut runtime, 7, 3);
     assert!(runtime.world.resource::<Player>().flying);
     press(&mut runtime, 7, 3);
