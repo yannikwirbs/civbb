@@ -831,7 +831,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   `hands::Headset` (press, pickups, menu, start screen, scripts), its index bend the weight; `HeadsetPoses` stays as
   told. Opening the menu with bare hands is not built (#392).
   `Trackers::fingers` -> `ik::Targets::fingers` (every frame, no calibration) -> `Island::step` writes them over the
-  animated fingers with `Rig::write_fingers` where `LeftFingers`/`RightFingers` are tracked. The viewer rewrites `Input::forward/right` each frame and `vr_system` adds onto
+  animated fingers with `Rig::write_fingers` where `LeftFingers`/`RightFingers` are tracked. A tracked thumb's base (its first
+  two muscles) follows the joints at 400 degrees/s at most (`hands::steady`, ADR 0332); gestures, fist and pinch read them as told. The viewer rewrites `Input::forward/right` each frame and `vr_system` adds onto
   them: runtime tests reset them per frame. Seated and one-handed modes (#171, ADR 0131): `Vr::seated` lifts
   `play` once by calibrated standing eye height minus the head's (`lift`), `Vr::one_handed` maps one stick to
   forward/back and turn, a push of `RUN_AT` 0.9 runs, its click (`Poses::clicks`, per hand; replaced `run`) opens

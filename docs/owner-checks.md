@@ -111,6 +111,7 @@ Start your headset's software and SteamVR first. Easiest: `scratch\174\quests.cm
 
 - [ ] **Hands without calibration (#197):** right after the start, standing, they sit on the controllers. If not: how far off, and in which direction?
 - [ ] Put the controllers down: with hand tracking the hands stay about where they were.
+- [ ] **Thumbs (#403):** controllers down, move only your thumb in and out: the hand stays still and the thumb glides instead of jumping. Close a fist quickly: it is as quick as before.
 - [ ] Crouch and stand up: the posture follows. Start seated and then stand: the view grows to full height in a few seconds.
 - [ ] Menu, Locomotion, Bigger, Smaller, My height.
 - [ ] **Pointing ray (#196):** open the menu (left Y): the ray starts at the right controller and the dot sits on what lights up. Close one eye, then the other: both have the panel's depth. Move quickly: does the ray lag? Point away: a ray of

@@ -29,6 +29,9 @@ const THUMB_ACROSS: f32 = 25.0;
 /// The thumb metacarpal's angle out of the back of the hand's plane towards the palm at `Thumb.Spread` 0, degrees;
 /// each unit is the muscle's range. A first guess until a headset check (#174).
 const THUMB_OUT: f32 = 20.0;
+/// The most a tracked thumb's base turns, degrees per second (ADR 0332). Joints flip it by 30 degrees in one frame;
+/// a headset recording's real thumbs stayed under 375 in 99.9 % of frames (#403).
+const THUMB_SPEED: f32 = 400.0;
 
 /// The grip pose's axes in the hand joints' frame (left, right): +X out of the left palm and into the right one, -Z
 /// through the fist from the little finger to the thumb, as OpenXR defines both.
@@ -102,6 +105,20 @@ pub fn curled(muscles: &[f32; HAND]) -> [bool; 5] {
 pub fn pull(muscles: &[f32; HAND]) -> f32 {
     let index = (muscles[4] + muscles[6] + muscles[7]) / 3.0;
     ((1.0 - index) / 2.0).clamp(0.0, 1.0)
+}
+
+/// The muscles a hand shows `dt` seconds after it showed `was`: `now`, but the thumb's base (its first two muscles)
+/// no further from `was` than a thumb turns (ADR 0332). Without `was`, `now`.
+pub(crate) fn steady(was: Option<[f32; HAND]>, now: [f32; HAND], dt: f32) -> [f32; HAND] {
+    let mut out = now;
+    if let Some(was) = was {
+        for i in 0..2 {
+            // The left hand's muscles have the right hand's ranges.
+            let step = THUMB_SPEED * dt / unit(HANDS[0] + i);
+            out[i] = was[i] + (now[i] - was[i]).clamp(-step, step);
+        }
+    }
+    out
 }
 
 /// The wrist joint of the hand holding a controller at `grip` (the `right` one's or the left's): the grip's axes

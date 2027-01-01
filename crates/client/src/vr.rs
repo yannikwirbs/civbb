@@ -266,7 +266,7 @@ pub fn tracking_type(calibration: &Calibration) -> f32 {
 /// The VR system of `PosesIn`, before the player's: sets the player's [`Input`] from the headset (sticks, jump,
 /// run, use, talk, hand gestures, the body turning after the head, room-scale motion, the head's height), keeps the play space on the
 /// avatar, estimates the user's standing eye height, and writes the head, wrists, body trackers and tracked fingers
-/// into the [`Trackers`], asking to calibrate the body trackers on the button.
+/// into the [`Trackers`] (a thumb's base limited in speed, ADR 0332), asking to calibrate the body trackers on the button.
 pub(crate) fn vr_system(
     dt: Res<Dt>,
     (poses, felt): (Res<HeadsetPoses>, Res<Felt>),
@@ -381,7 +381,7 @@ pub(crate) fn vr_system(
         devices[role as usize] = pose.as_ref().map(|p| from_play_space(&vr.play, p));
     }
     trackers.devices = devices;
-    trackers.fingers = tracked;
+    trackers.fingers = [0, 1].map(|h| Some(hands::steady(trackers.fingers[h], tracked[h]?, dt.0)));
     // The pose calibration is for body trackers only.
     trackers.calibrate |= poses.calibrate && poses.trackers.iter().any(Option::is_some);
 }

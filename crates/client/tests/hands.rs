@@ -9,6 +9,7 @@ use civbb_client::frame::Runtime;
 use civbb_client::hands::{curled, muscles, pull, wrist};
 use civbb_client::package::Package;
 use civbb_client::player::{Input, Player};
+use civbb_client::tracking::Trackers;
 use civbb_client::vr::{self, HeadsetPoses, Vr};
 use civbb_core::math::{from_to, mul, rotate};
 use civbb_format::hierarchy::{BoneNode, HumanBone, Node};
@@ -354,4 +355,91 @@ fn a_hand_that_lost_tracking_open_has_to_open_once_more() {
         assert!(right(&mut runtime, fingers, at(&fist())).0, "{fingers:?}");
         right(&mut runtime, fingers, at(&open()));
     }
+}
+
+/// A frame of `dt` seconds with the right hand's joints of `shape`, or without joints; returns what the avatar gets.
+fn shown(runtime: &mut Runtime, shape: Option<&Shape>, dt: f32) -> Option<[f32; HAND]> {
+    let poses = Poses {
+        head: Some(posef([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0])),
+        hands: [None, shape.map(|s| joints(s, true, [0.3, 1.2, -0.2]))],
+        fingers: [None, Some(Fingers::default())],
+        ..Poses::default()
+    };
+    runtime.world.insert_resource(HeadsetPoses(poses));
+    runtime.step(dt);
+    runtime.world.resource::<Trackers>().fingers[1]
+}
+
+/// An open hand with its thumb's metacarpal `across` the palm and `out` of it, degrees.
+fn thumb(across: f32, out: f32) -> Shape {
+    shape([across, out, 0.0, 0.0], [OPEN; 4])
+}
+
+const FRAMES: [f32; 3] = [1.0 / 120.0, 1.0 / 72.0, 1.0 / 45.0];
+
+#[test]
+fn a_thumb_base_that_flips_turns_no_faster_than_a_thumb() {
+    // Across the palm and out of it: the muscle, its degrees per unit, and the two poses.
+    let cases = [
+        (0, 20.0, thumb(5.0, 20.0), thumb(35.0, 20.0)),
+        (1, 25.0, thumb(45.0, 0.0), thumb(45.0, 30.0)),
+    ];
+    for (muscle, unit, from, to) in &cases {
+        let (muscle, unit) = (*muscle, *unit);
+        let mut runtime = player();
+        let mut was = shown(&mut runtime, Some(from), FRAMES[0]).expect("joints")[muscle];
+        for target in [to, from] {
+            let want = expected(target)[muscle];
+            let mut time = 0.0;
+            for dt in FRAMES.into_iter().cycle().take(12) {
+                let now = shown(&mut runtime, Some(target), dt).expect("joints")[muscle];
+                let turned = (now - was).abs() * unit;
+                assert!(
+                    turned <= 400.0 * dt + 0.01,
+                    "muscle {muscle}: {turned} degrees in {dt} s"
+                );
+                assert!(dt > 1.0 / 60.0 || turned <= 8.0, "muscle {muscle}: {turned} degrees");
+                was = now;
+                time += dt;
+                if time >= 0.08 {
+                    assert!((now - want).abs() * unit < 0.1, "muscle {muscle}: {now} after {time} s");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_thumb_that_moves_slowly_is_as_tracked() {
+    let mut runtime = player();
+    let mut time = 0.0;
+    shown(&mut runtime, Some(&thumb(5.0, 0.0)), FRAMES[0]);
+    for dt in FRAMES.into_iter().cycle().take(9) {
+        time += dt;
+        let at = thumb(5.0 + 300.0 * time, 300.0 * time);
+        let got = shown(&mut runtime, Some(&at), dt).expect("joints");
+        assert_muscles(&got, &muscles(&joints(&at, true, [0.3, 1.2, -0.2]), true), "slow");
+    }
+}
+
+#[test]
+fn a_fist_is_as_quick_as_the_joints() {
+    let mut runtime = player();
+    shown(&mut runtime, Some(&open()), FRAMES[1]);
+    let got = shown(&mut runtime, Some(&fist()), FRAMES[1]).expect("joints");
+    let raw = muscles(&joints(&fist(), true, [0.3, 1.2, -0.2]), true);
+    assert_eq!(got[2..], raw[2..]);
+    let input = runtime.world.resource::<Input>();
+    assert_eq!(input.gestures[1], 1);
+    assert!(input.grips.expect("a headset")[1]);
+    assert!((input.weights.expect("a headset")[1] - pull(&raw)).abs() < 1e-6);
+}
+
+#[test]
+fn a_hand_that_comes_back_is_where_it_is() {
+    let mut runtime = player();
+    shown(&mut runtime, Some(&thumb(5.0, 20.0)), FRAMES[0]);
+    assert!(shown(&mut runtime, None, FRAMES[0]).is_none());
+    let got = shown(&mut runtime, Some(&thumb(35.0, 20.0)), FRAMES[0]).expect("joints");
+    assert!((got[0] - 0.5).abs() < 1e-4, "{}", got[0]);
 }
