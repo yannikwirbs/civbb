@@ -17,6 +17,7 @@ Internal deps: civbb-core, civbb-format
 - `src/controller.rs`: A compiled animator controller and one running instance of it: parameters, layers, the evaluated pose.
 - `src/curve.rs`: Evaluates a curve of Hermite keys with Unity `AnimationCurve` semantics (ADR 0007).
 - `src/defaults/emotes.rs`: Generated emotes for the SDK's emote clips (ADR 0250): a few key poses each, with sines for what repeats.
+- `src/defaults/ground.rs`: What a generated pose rests on, and the skin points of the poses that rest on skin (ADR 0329).
 - `src/defaults/poses.rs`: Generated built-in clips (ADR 0108): key poses and a procedural gait in muscle space, each key's body height
 - `src/defaults.rs`: Built-in locomotion (ADR 0108): substitutes for the SDK's empty proxy clips and default Base, Gesture and Action
 - `src/eyes.rs`: Automatic blinking and eye look from an avatar's [`Face`](civbb_format::face::Face) (design doc §7, ADR 0168): when
@@ -1061,6 +1062,7 @@ Internal deps: none
 - `docs/adr/0326-builds-run-at-full-speed-behind-the-owners-programs.md`: 0326: Builds run at full speed, behind the owner's programs
 - `docs/adr/0327-a-script-may-be-late-now-and-then.md`: 0327: A world's script may be late now and then
 - `docs/adr/0328-texture-encodes-share-a-texel-budget.md`: 0328: Texture encodes share a budget of texels, and a large one has all threads
+- `docs/adr/0329-poses-rest-on-skin-and-every-avatar-sits.md`: 0329: Floor poses rest on the skin, fingers hold nothing up, and avatars with an Action layer of their own sit too
 - `docs/adr/0330-headset-recordings-on-their-own-frames-and-seats-in-the-headset.md`: 0330: Headset recordings play on their own frames, and a seat brings the headset down to it
 - `docs/adr/0332-the-thumbs-base-turns-no-faster-than-a-thumb.md`: 0332: A tracked thumb's base turns no faster than a thumb does
 - `docs/adr/README.md`: Architecture decision records
