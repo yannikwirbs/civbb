@@ -1299,8 +1299,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   frame median within noise of a runtime without the network, refusal and closed node end it, the player walks on).
 - Reconnecting (#203, ADR 0190): `net::link::run` repeats `session` (`Far` holds what outlives a connection) until `End::Over` or the
   link is dropped (`Ended`: over for good); `End::Lost` waits `pause` (1 to 15 s). `Event::Lost` / `Status::Lost`, then `Joined`
-  again. `Network::held`: players from before, dropped after `HOLD` 5 s, at `Present`, or when numbers start anew.
-  `Link::numbering()` / `Line::numbering()` count that (clock over 1 s behind, or own number below the last); it triggers
+  again. `Network::held`: players from before, dropped after `Network::hold` (5 s), at `Present`, or when numbers start anew.
+  `Link::numbering()` / `Line::numbering()` count that (clock behind by more than 1 s and half the ping's round trip, or own number below the last); it triggers
   `Hearing::renumber` and clears the voice thread's speakers. Volume and mute are kept by `Identity` (`Hearing::meet`), so they hold
   under new numbers. The same number means that the node kept the seat (ADR 0213). Tests: `tests/reconnect.rs`.
 - `tests/viewer.rs` (#258): two viewers through a node by `view::run_watched`. `load_avatar`, `find_package` and `finder` are in

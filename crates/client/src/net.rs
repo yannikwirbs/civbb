@@ -91,6 +91,8 @@ pub struct Network {
     pub moved: Option<Vec3>,
     /// Everyone who was there at the join is in `players`.
     present: bool,
+    /// How long the others of a lost connection are kept.
+    pub hold: Duration,
     /// When the connection was lost, until everyone who is there now is known.
     lost: Option<Instant>,
     /// Those of `players` known from before, whom the node has not named since.
@@ -120,6 +122,7 @@ impl Network {
             sent: 0,
             moved: None,
             present: false,
+            hold: HOLD,
             lost: None,
             held: BTreeSet::new(),
             named: Vec::new(),
@@ -194,7 +197,7 @@ impl Network {
         while let Some(event) = self.link.poll() {
             self.apply(event);
         }
-        if self.lost.is_some_and(|at| at.elapsed() > HOLD) {
+        if self.lost.is_some_and(|at| at.elapsed() > self.hold) {
             self.let_go();
         }
     }

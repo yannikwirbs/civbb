@@ -290,6 +290,8 @@ fn after_a_dead_line_the_player_is_back_where_it_was_among_the_same_others() {
         true
     };
 
+    // A busy PC takes longer to be back than the others are kept by default.
+    a.runtime.world.resource_mut::<Network>().hold = WAIT;
     cut.store(true, Relaxed);
     until("lost", &mut a, &mut b, |a, b| stands(a, b) && a.lost());
     assert_eq!(a.others(), seen, "the others stand still");

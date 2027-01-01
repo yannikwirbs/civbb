@@ -669,6 +669,12 @@ async fn run(mut far: Far) {
     let _ = far.events.send(Event::Ended(why)).await;
 }
 
+/// Whether the node's clock is `behind` by more than one that ran on can be. A pong puts it at the middle of its round trip, so
+/// an answer that is late one way is wrong by up to half of that.
+fn started_anew(behind: i64, round_trip: i64) -> bool {
+    behind > DRIFT + round_trip / 2
+}
+
 /// Connects, says hello, syncs the clock, joins, then relays poses both ways until the [`Link`] is dropped or the
 /// connection ends.
 async fn session(far: &mut Far) -> Result<(), End> {
@@ -701,7 +707,8 @@ async fn session(far: &mut Far) -> Result<(), End> {
                 let offset = estimator.pong(sent, server, clock.local());
                 let expected = clock.now();
                 clock.set(offset.ok_or_else(|| End::Over(CLOCK.into()))?);
-                far.restarted |= expected - clock.now() > DRIFT;
+                let round_trip = estimator.round_trip().unwrap_or_default();
+                far.restarted |= started_anew(expected - clock.now(), round_trip);
             }
             other => return Err(End::Over(format!("node answered the ping with {other:?}"))),
         }
@@ -769,5 +776,14 @@ mod tests {
             [1000, 2000, 4000, 8000, 15000, 15000, 15000]
         );
         assert_eq!((ms(0, 512), ms(0, 1023)), (750, 500));
+    }
+
+    #[test]
+    fn a_late_answer_does_not_make_the_node_a_new_one() {
+        const S: i64 = 1_000_000;
+        // The same node, its answer 3 s late: its clock seems half of that behind.
+        assert!(!started_anew(3 * S / 2, 3 * S));
+        assert!(started_anew(60 * S, 3 * S));
+        assert!(started_anew(2 * S, S / 50));
     }
 }
