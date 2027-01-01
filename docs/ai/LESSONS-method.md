@@ -185,3 +185,6 @@ run that takes minutes.
 - A rule copied from another place needs a test for every branch of the original, not only for its main case (`mask_fx` and the importer's FX masks, twice, #405).
 - A check that compares first-person pictures proves nothing about what is in them once the eye itself moves: use a still camera that sees only the thing meant, and empty the feature once to see it turn red (#373).
 - A lazy value that becomes "only if known" needs every place that makes the object checked, the scenario player too; a test helper that measures by itself hides the missing call (#373).
+- nextest counts `threads-required` against a test group's `max-threads`: a group of 4 tests with 3 threads each needs `max-threads = 12`, else they run one at a time (#385).
+- Restoring a file with `mv` of a `cp` backup keeps the older time, so cargo doesn't rebuild: `touch` it (#409).
+- Tests that make a Vulkan device: follow the callers of `view::drive`, `play::run::play` and `run_watched`, not only the word `headless` (#385).

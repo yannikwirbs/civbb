@@ -113,3 +113,7 @@ Read by the coordinator of a sprint.
 - `civbb build` of a big avatar took 17 GB of the owner's RAM (#395): a brief that packs avatars says how many, one at a time, and with a guard on free memory (`scratch/s110/guard.ps1`).
 - A guard's start limit that the PC never reaches means no measurement: 20 GB free never came, 13 GB with a stop under 4 did. Report a run the guard stopped as "at least", never as a peak (#395, session 110).
 - A tool that writes and clears a folder the user names: the brief asks what happens to a user's own file under the same name; the reviewer found `play` deleting one (#381, session 110).
+- The owner playing at 100 % CPU beside three builds: gates went red four times on tests that pass alone (#385, #409, #410, #412). Look at the load first; then two builders at most, and no new one while a gate runs (session 112).
+- `merge.sh` stops with "nothing that main lacks" when a red gate left the commits on `main`: run `cargo xtask ci && git push` yourself (session 112).
+- A branch that waited: rebase it in its worktree with a loop that takes ours for CODEMAP.md and both sides for lists and lessons, and stops at every other file. The coordinator's lessons go into a file no worker touches, or they conflict (session 112).
+- A worker out of turns may be finished: look at `git log` and `git status` of its worktree before planning anew (session 112).
