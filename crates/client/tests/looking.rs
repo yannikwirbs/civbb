@@ -398,6 +398,24 @@ fn getting_up_leaves_the_eye_where_it_is() {
     }
 }
 
+/// As a seat that goes away or is another's makes one: [`Player::stand`] where one looks.
+#[test]
+fn made_to_stand_up_the_eye_stays_where_it_is() {
+    let package = sitter();
+    for aside in [1.5, -1.5] {
+        let mut runtime = world(&package, View::First);
+        held(&mut runtime, Held::Seat);
+        input(&mut runtime, |i| i.look = [aside, 0.0]);
+        let mut p = player(&runtime);
+        assert!(p.aside != 0.0 && length(p.lean) > 0.1);
+        let (eye, heading) = (p.eye(viewpoint(&package)), p.heading());
+        p.stand(p.pos, heading);
+        assert!(p.station.is_none() && p.aside == 0.0);
+        let by = length(sub(p.eye(viewpoint(&package)), eye));
+        assert!(by < 1e-3, "{by} m");
+    }
+}
+
 #[test]
 fn no_frame_measures_and_the_eye_waits_for_it() {
     let package = Package::new(sitter().avatar.clone(), Vec::new());

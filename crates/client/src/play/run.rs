@@ -332,7 +332,10 @@ fn generated(name: String, animated: bool) -> Task<Result<Handle, String>> {
             return Err(format!("`{name}` can't have the built-in animations"));
         }
         let id = package::generated_id(&avatar);
-        Ok(Package::named(avatar, Vec::new(), Some(id)))
+        let package = Package::named(avatar, Vec::new(), Some(id));
+        // As for every avatar of the player's own: no frame does it.
+        package.model.leans();
+        Ok(package)
     })
 }
 

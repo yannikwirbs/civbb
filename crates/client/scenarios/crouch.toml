@@ -12,6 +12,8 @@ steps = [
 expect = [
     { who = "player", key = "posture", at = "crouched", is = "crouching" },
     { who = "player", key = "posture", at = "prone", is = "prone" },
+    { who = "player", key = "lean", at = "crouched", is = [0, -0.35, -0.04], within = 0.1 },
+    { who = "player", key = "lean", at = "prone", is = [0, -1.3, 0.48], within = 0.1 },
     { who = "avatar 1", key = "state civbb/locomotion", at = "crouched", is = "Crouching" },
     { who = "avatar 1", key = "state civbb/locomotion", at = "prone", is = "Prone" },
     { pictures = ["standing-side", "still-side"], stays = 0.01 },

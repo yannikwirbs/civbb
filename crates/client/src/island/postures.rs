@@ -1,5 +1,7 @@
 //! Where each posture has an avatar's eyes: its animator run once, standing still (ADR 0333).
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use civbb_anim::constraint::Scratch;
 use civbb_anim::defaults::POSE;
 use civbb_anim::{Controller, Instance};
@@ -38,9 +40,12 @@ pub struct Leans {
 
 impl Model {
     /// Where the eyes rest in each posture. The first call runs the animator for that, for longer than a frame: whoever
-    /// loads the player's own avatar makes it there, off the main thread.
+    /// loads the player's own avatar makes it there, off the main thread. An animator that makes it panic has none.
     pub fn leans(&self) -> &Leans {
-        self.leans.get_or_init(|| self.measure().unwrap_or_default())
+        self.leans.get_or_init(|| {
+            let measured = catch_unwind(AssertUnwindSafe(|| self.measure()));
+            measured.ok().flatten().unwrap_or_default()
+        })
     }
 
     /// [`Model::leans`] if they were measured: never waits.
@@ -159,5 +164,19 @@ impl Run<'_> {
             head.pos = [matrix[12], matrix[13], matrix[14]];
         }
         head
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_avatar_that_panics_while_measured_has_no_leans() {
+        let mut model = Model::new(&civbb_corpus::generate(&civbb_corpus::lean()));
+        assert!(model.measure().is_some());
+        model.rest.clear();
+        assert_eq!(model.leans(), &Leans::default());
+        assert!(model.leans_known().is_some());
     }
 }

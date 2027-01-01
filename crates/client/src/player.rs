@@ -350,10 +350,11 @@ impl Player {
         (self.vertical, self.velocity, self.turn, self.grounded) = (0.0, [0.0; 3], 0.0, true);
     }
 
-    /// Stands still at `pos`, facing `yaw`, out of any station.
+    /// Stands still at `pos`, facing `yaw`, out of any station. The body first turns to where the view looks, under a
+    /// still eye.
     pub fn stand(&mut self, pos: Vec3, yaw: f32) {
+        self.face_view();
         (self.pos, self.yaw, self.station) = (pos, yaw, None);
-        self.aside = 0.0;
         (self.vertical, self.velocity, self.turn, self.grounded) = (0.0, [0.0; 3], 0.0, true);
     }
 
