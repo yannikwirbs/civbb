@@ -12,19 +12,23 @@ recheck (#174) only.
 write a scenario with `desk`, play it, `play query <run folder> mark` gives the times, then `pictures` around them and one contact sheet, no video; close #390 with what that showed, and look again
 at whether a local vision model is worth trying (ADR 0321).
 
-**Next for a worker: the poses, #370 with #387 and #374.** The brief is finished and checked: `scratch/370/brief.md`, draft of ADR 0329 beside it, the measuring program in `scratch/370/m`, packages of 12 avatars in
+**First: #402, then #403** (the owner's wishes from the second headset session; both measured, with the design in the issue). #402: a hand's ray means what it passes closely and keeps it
+for a moment. #403: tracked thumbs jump by 30 degrees, smooth the fingers. Both are judged by playing `scratch/174/bare.toml`; replays are exact now (ADR 0330) and take 10 s.
+
+**Then, for a worker: the poses, #370 with #387 and #374.** The brief is finished and checked: `scratch/370/brief.md`, draft of ADR 0329 beside it, the measuring program in `scratch/370/m`, packages of 12 avatars in
 today's format in `.claude/worktrees/slot-a/scratch/379/pkg` (keep that worktree's scratch until then). Later: #388 with #369 (one small brief, after it), #378 (needs its own planner and a comparison with Unity).
 
-**#174: built, the owner tries it.** Body, elbows and bare hands are fixed on the recording (ADR 0323): eyes at the headset, the body turns after a head that stays turned, elbows by the hand, a fist grabs, a pinch presses.
-The owner goes in again with `scratch/174/quests.cmd` (build the release client first; it records again); what to look at is under Blockers. Compare the new recording with `scratch/174/first-quests.jsonl` through the same replay.
-Left: the headset's own view in a replay (a camera at the recorded head pose that also draws menu, ray, dot and board), #399 (stands through the bench), #391 (arm lengths), #392 (open the menu with bare hands), #394 (an absurd viewpoint).
+**#174: second session looked at** (`scratch/174/recordings/1798761833.jsonl`). The owner: a lot seems fine, the mirror is crisp. Fixed: the red button never worked in the headset (no ray in the viewer, only in
+tests); the avatar sits on a bench though the player stands in the room (#399, ADR 0330). The remote did work, but the bar it stops is high above and behind the button; the quests say so now.
+After #402 and #403 the owner goes in again with `scratch/174/quests.cmd` (build the release client first). Left: the headset's own view in a replay (a camera at the recorded head pose that also draws menu, ray,
+dot and board), #391 (arm lengths), #392 (open the menu with bare hands), #394 (an absurd viewpoint), #404 (floor poses).
 
 **#381 goes on** (scripted runs of the client, the owner's wish). Built: `civbb-client play <scenario>` with fixed clock, steps, pictures and state log (ADR 0312), expectations and `cargo xtask play` (ADR 0316),
 shots of the same moment from several cameras with an object mask (ADR 0314), named cameras, differences of two moments, contact sheets, curves and videos (ADR 0317). Scenarios so far: `eyes`, `crouch`. Next:
 - #401 (a picture may overwrite a user's file; `play` clears before it checks): small.
 - Part 4, no brief yet: the other scenarios of the issue, the known bugs with `known = <issue>`, and what they cover leaves `docs/owner-checks.md`. Scenarios run without a node; network and voice are on the wall clock.
 
-**GitHub CI was red on `38fc76ae`:** `scripts::a_held_key_moves_a_node` passed and its process then died with SIGABRT, on Linux only. Seen once; look whether the next code push repeats it (#334 has other
+**GitHub CI:** was red on `f3882fc7` (an import that only Windows used; fixed). On `38fc76ae` `scripts::a_held_key_moves_a_node` passed and its process then died with SIGABRT, on Linux only, seen once (#334 has other
 crashes on lavapipe).
 
 ADR 0321's effect in the sprint of session 110: $38 for 7 closed issues and three parts of others ($54 for 8 the sprint before); planners peaked at 119 to 163 k tokens, one over the
@@ -105,8 +109,8 @@ No performance work in Phase 1 without a number from the gate scene that asks fo
 **What the owner checks by hand is in `docs/owner-checks.md`,** with commands and a box each. New checks go there, not here; what is ticked goes out, and
 notes under a box become issues. Begun on 2026-12-30; part 1 waits for #381.
 
-- **#174, the headset again:** `scratch/174/quests.cmd`. Look down and around: the body stays under you. Hold the head aside for some seconds: the body follows slowly. Elbows with arms ahead, hands at the face, arms
-  hanging. Put the controllers down: the hands don't close by themselves; fist on the remote, index finger uses it, open hand lets go; pinch at the button and in the menu. Body trackers: calibrate once again first (#197).
+- **#174, the headset again:** not before #402 and #403. Then `scratch/174/quests.cmd`: sit down on the bench with B, standing in the room; point at the red button until a ring shows, pinch, and look up at the yellow
+  bar. Body trackers: calibrate once again first (#197).
 - **#390:** one real desk session of a few minutes with F9 at something wrong; the command is at the top of part 1 of `docs/owner-checks.md`.
 - #202 (first meeting), #174 with #196, #197, #199 (headset) and #195 (PS5 pad) wait for those checks.
 - #97 is blocked until the owner has a project with Modular Avatar or VRCFury (ask from 2026-12-29); ADR 0155 rules out our own SDK project. #207 waits for worn avatars.
@@ -115,6 +119,6 @@ notes under a box become issues. Begun on 2026-12-30; part 1 waits for #381.
 
 The newest three; `SESSIONS.md` has them all.
 
-- 2026-12-31 (108): no issue; what filled the owner's usage limit, measured: not pictures (1.6 % since 12-28), but the sprints' planners (63 % of the last two sprints' cost), which read too much and lost their cache while they waited for their workers. ADR 0321: agents `sprint-reviewer` and `picture-reader`, smaller planners; `session-stats.py` had cache reads at twice their price. #390 filed (record a desk session).
 - 2026-12-31 (109): #390 but for the owner's own session: desk sessions are recorded and played again with the recorded frame lengths (ADR 0322; drift 0 against up to 37 m on a fixed clock), F9 sets marks, offscreen targets can change their size. Tried on a real window with posted keys: 12 s played again in 1.2 s, under 1 mm off.
 - 2026-12-31 (110): sprint. Closed: #375, #376, #379, #386, #389, #393, #395. #174's body, elbows and bare hands fixed on the owner's recording (ADR 0323); #381 parts 2b, 3b2 and 3c; Windows had kept background builds on the four efficiency cores, the gate went from 28 minutes to 3 (ADR 0326); packing an avatar took 17 GB, which the owner noticed (ADR 0328); a late script is no longer stopped for good (ADR 0327). Reviews by fresh agents found a real defect in five of eight branches, two of them serious (hands that close by themselves, `play` deleting a user's file). Planned: #370. Filed: #391 to #401.
+- 2027-01-01 (111): the owner's second headset recording. Replays of it are exact now (own frames, the window's menu; ADR 0330), which showed: no hand ever had a ray for buttons in the viewer, nothing lowered the play space on a bench (#399 closed), the thumb's jump is in Quest's tracking (#403), pinches miss the button by 3 to 20 degrees (#402). CI on Linux fixed. Filed: #402 to #404.

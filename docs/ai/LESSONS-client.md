@@ -102,3 +102,7 @@ Read before working in `civbb-client` or `civbb-xr`.
   also invalidates saved tracker offsets (#174).
 - ALVR's switch from controllers to bare hands is about 0.1 s of nothing, then curled joints: a flag like "seen open" must not survive a gap (#174).
 - A run played again and compared with the first needs the first one's length given to it: whatever keeps a run going (late pictures, diffs) may be dropped in the second (#381).
+- `Viewer::frame` makes a new `Camera` each frame, a test's `Runtime` keeps its own: what reads `Camera::stage` before `stage_system` worked in every test and never in the headset. Test what a headset's hand
+  points at in the viewer too (`tests/recording.rs`) (#174).
+- After a change to seats, turning or walking a headset recording goes elsewhere from that point on: judge what comes later with the change switched off (#174).
+- Quest's tracking through ALVR snaps the thumb's base joint by about 30 degrees between two directions in one frame (99 times in 100 s): the jump is in the data, not in our muscles (#174).

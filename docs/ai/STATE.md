@@ -543,7 +543,7 @@ What exists, by area. Read the section for the area you touch; update it when th
 - The window beside the headset (ADR 0320): `xr/desktop.rs` (`Desktop`, Windows only, on its own thread; closing it asks the session to exit) and
   `civbb_render::Monitor`, which `Headset::present` lets copy the left eye there without ever waiting.
 - Recorded sessions (ADR 0319, #174): `view --xr --record <dir>` (`recording.rs`, `Recorder` in `xr::frame_loop`) writes each frame's `Poses` as a line
-  of JSON; a scenario's `headset = "<file>"` plays it again (`Replay::at`, `Stage::wear` and `headset`). `--quests <toml>` (`quests.rs`, `Runtime::add_quests`)
+  of JSON; a scenario's `headset = "<file>"` plays it again frame by frame on its own times (`Replay::frame`, `Stage::wear` and `headset`, ADR 0330; quests are events `quest`, hands have the keys `left`/`right` + `presses`, `takes`, `holds`, `closed`, `pulls`). `--quests <toml>` (`quests.rs`, `Runtime::add_quests`)
   hangs things to do beside the player, `Overlay::quests`; the owner's are in `crates/client/quests/headset.toml`, started by `scratch/174/quests.cmd`.
 - Recorded desk sessions (ADR 0322, #390): `view --record <dir>` without `--xr`. `recording/desk.rs` has the format (`Start`, `Recorder`, `Recording`), `view/record.rs`
   what the viewer tells it (from `Viewer::happens` and `frame`), `recording/label.rs` the mark on the screen (F9). A scenario's `desk = "<file>"` plays it
@@ -798,6 +798,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   (`Xr::trackers`), one `tracker` pose action with a subaction path per role (`civbb_xr::TRACKERS`: waist, chest,
   feet, elbows, knees), located into `Poses::trackers` and mapped by `vr_system` to `Hips`..`RightKnee`;
   `Player::vr` follows the calibration from the frame after it. Bones are placed by walking parents up to an anchor (no pose cache).
+- On a seat (ADR 0330): `Vr::sit`, from `stage_system`, puts `Vr::play` where the headset has the head's bone as `Sitting::head` says, and keeps what it added in `Vr::seat` to give back.
 - VR player (#165, ADR 0125): `vr.rs`, `Runtime::add_headset(Vr)` (`HeadsetPoses`, `Trackers`, `Vr` resources;
   `vr_system` before the player's, then `trackers_system` and `stage_system` after it). `Vr::play` = tracking space
   from the play space (starts as the half turn about +Y; user metres); `vr::stage(player, play, ratio)` = the

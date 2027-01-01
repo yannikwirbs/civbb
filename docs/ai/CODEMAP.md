@@ -1061,6 +1061,7 @@ Internal deps: none
 - `docs/adr/0326-builds-run-at-full-speed-behind-the-owners-programs.md`: 0326: Builds run at full speed, behind the owner's programs
 - `docs/adr/0327-a-script-may-be-late-now-and-then.md`: 0327: A world's script may be late now and then
 - `docs/adr/0328-texture-encodes-share-a-texel-budget.md`: 0328: Texture encodes share a budget of texels, and a large one has all threads
+- `docs/adr/0330-headset-recordings-on-their-own-frames-and-seats-in-the-headset.md`: 0330: Headset recordings play on their own frames, and a seat brings the headset down to it
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
