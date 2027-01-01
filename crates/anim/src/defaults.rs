@@ -1,7 +1,9 @@
 //! Built-in locomotion (ADR 0108): substitutes for the SDK's empty proxy clips and default Base, Gesture and Action
-//! layers, generated in muscle space and merged into a loaded avatar before it compiles.
+//! layers, and a Sitting layer under an Action layer of the avatar's own (ADR 0329), generated in muscle space and
+//! merged into a loaded avatar before it compiles.
 
 mod emotes;
+mod ground;
 mod poses;
 
 pub use emotes::Emote;
@@ -124,8 +126,8 @@ pub fn sitting(doc: &Document) -> Option<Sitting> {
 }
 
 /// Merges the built-in defaults into a validated humanoid avatar with muscle frames: fills empty proxy clips it
-/// covers, adds a Base layer, a Gesture layer per hand and an Action layer to each of those groups that has none,
-/// with the platform entries they read. Returns whether it changed anything; other avatars stay as they are.
+/// covers, adds a Base layer, a Gesture layer per hand and an Action layer to each of those groups that has none
+/// (beside an Action layer of the avatar's own a Sitting layer under it), with the platform entries they read. Returns whether it changed anything; other avatars stay as they are.
 pub fn apply(doc: &mut Document) -> bool {
     let Some(poser) = Poser::new(doc) else {
         return false;
@@ -165,6 +167,12 @@ pub fn apply(doc: &mut Document) -> bool {
     if !m.has_layers("Action") {
         let layer = m.action();
         let at = m.after(&["Base", "Additive", "Gesture"]);
+        m.insert(at, layer);
+        changed = true;
+    } else if !m.animator.layers.iter().any(|l| l.name == "civbb/action") && !m.has_layers("Sitting") {
+        // Below Gesture and Action: their emotes play over it.
+        let layer = m.sitting();
+        let at = m.after(&["Base", "Additive"]);
         m.insert(at, layer);
         changed = true;
     }
@@ -447,11 +455,7 @@ impl Merge<'_> {
         let afk = self.entry(Platform::Afk);
         let seated = self.entry(Platform::Seated);
         let pose = self.pose_entry();
-        let weight = |goal| Action::GroupWeight {
-            group,
-            goal,
-            duration: 0.25,
-        };
+        let weight = |goal| weight(group, goal);
         let cond = |param, mode| Condition {
             param,
             mode,
@@ -489,16 +493,42 @@ impl Merge<'_> {
         let mut floor = state(
             "Sitting on the floor",
             floor_clip,
-            vec![to(0, vec![posed(1.0, ConditionMode::NotEqual)])],
+            vec![
+                to(2, vec![cond(seated, ConditionMode::If)]),
+                to(4, vec![posed(2.0, ConditionMode::Equals)]),
+                to(0, vec![posed(1.0, ConditionMode::NotEqual)]),
+            ],
         );
         floor.actions = vec![weight(1.0)];
         let mut lie = state(
             "Lying",
             lie_clip,
-            vec![to(0, vec![posed(2.0, ConditionMode::NotEqual)])],
+            vec![
+                to(2, vec![cond(seated, ConditionMode::If)]),
+                to(3, vec![posed(1.0, ConditionMode::Equals)]),
+                to(0, vec![posed(2.0, ConditionMode::NotEqual)]),
+            ],
         );
         lie.actions = vec![weight(1.0)];
         layer("civbb/action", group, vec![idle, away, sit, floor, lie])
+    }
+
+    /// Sitting, for an avatar whose own Action layer is at weight 0 while seated: raises the Sitting group.
+    fn sitting(&mut self) -> Layer {
+        let group = self.group("Sitting", 0.0);
+        let seated = self.entry(Platform::Seated);
+        let cond = |mode| Condition {
+            param: seated,
+            mode,
+            threshold: 0.0,
+        };
+        let clip = self.clip("civbb/sit", Kind::Sit);
+        let mut idle = state("Idle", clip.clone(), vec![to(1, vec![cond(ConditionMode::If)])]);
+        idle.motion = None;
+        idle.actions = vec![weight(group, 0.0)];
+        let mut sit = state("Sitting", clip, vec![to(0, vec![cond(ConditionMode::IfNot)])]);
+        sit.actions = vec![weight(group, 1.0)];
+        layer("civbb/sitting", group, vec![idle, sit])
     }
 
     /// The [`POSE`] entry, added if missing: an int 0 to 2 the owner syncs and the player writes.
@@ -513,6 +543,15 @@ impl Merge<'_> {
             });
             (state.entries.len() - 1) as EntryIndex
         })
+    }
+}
+
+/// Takes `group`'s weight to `goal` in 0.25 s.
+fn weight(group: u32, goal: f32) -> Action {
+    Action::GroupWeight {
+        group,
+        goal,
+        duration: 0.25,
     }
 }
 

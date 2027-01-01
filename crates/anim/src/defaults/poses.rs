@@ -1,15 +1,16 @@
 //! Generated built-in clips (ADR 0108): key poses and a procedural gait in muscle space, each key's body height
-//! solved on the avatar's skeleton so the lowest bone stays on the floor.
+//! solved on the avatar's skeleton so that what it rests on ([`Kind::rests_on`]) stays on the floor.
 
 use std::f32::consts::TAU;
 
-use civbb_core::math::{Pose, sub, world_poses};
+use civbb_core::math::{Pose, sub, world_matrices, world_poses};
 use civbb_format::Document;
 use civbb_format::animator::{Clip, Curve, HumanoidProperty, Key, Target};
-use civbb_format::hierarchy::NodeIndex;
+use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::math::{Quat, Transform, Vec3};
 
 use super::emotes::Emote;
+use super::ground::{Rest, Skin, arm, finger};
 use crate::body::BodyRig;
 use crate::muscle::{COUNT, MUSCLES, Rig, find, property};
 
@@ -378,16 +379,16 @@ impl Kind {
     }
 }
 
-/// Builds the clips for one avatar: its muscle rig and body rig, and the floor its rest pose stands on.
+/// Builds the clips for one avatar: its muscle rig and body rig, and what its poses rest on.
 pub struct Poser {
     rig: Rig,
     body: BodyRig,
     parents: Vec<Option<NodeIndex>>,
     rest: Vec<Transform>,
-    /// Every human bone's node.
-    bones: Vec<NodeIndex>,
-    /// The lowest human bone's height in the rest pose.
-    floor: f32,
+    /// The nodes of [`Rest::Legs`] and of [`Rest::Limbs`], each with its lowest height in the rest pose.
+    legs: (Vec<NodeIndex>, f32),
+    limbs: (Vec<NodeIndex>, f32),
+    skin: Skin,
 }
 
 impl Poser {
@@ -401,32 +402,50 @@ impl Poser {
         let mut rest: Vec<Transform> = nodes.iter().map(|n| n.rest).collect();
         // Body heights are in the avatar's space without its root's scale, as `BodyRig` has it.
         rest.first_mut()?.scale = [1.0; 3];
-        let bones: Vec<NodeIndex> = h.bones.iter().map(|b| b.node).collect();
         let world = world_poses(&parents, Pose::IDENTITY, &rest);
-        let floor = bones
-            .iter()
-            .map(|&n| world[n as usize].pos[1])
-            .fold(f32::INFINITY, f32::min);
+        let grounding = |out: fn(HumanBone) -> bool| {
+            let nodes: Vec<NodeIndex> = h.bones.iter().filter(|b| !out(b.bone)).map(|b| b.node).collect();
+            let floor = lowest(&world, &nodes);
+            (nodes, floor)
+        };
+        let (legs, limbs) = (grounding(arm), grounding(finger));
+        let skin = Skin::of(doc, h);
         Some(Self {
             rig,
             body,
             parents,
             rest,
-            bones,
-            floor,
+            legs,
+            limbs,
+            skin,
         })
     }
 
-    /// The body position height (over the human scale) that puts the lowest human bone of the pose with muscles
-    /// `m` and body rotation `q` at the rest pose's floor.
-    pub fn height(&self, m: &[f32; COUNT], q: Quat) -> f32 {
+    /// The body position height (over the human scale) that puts what the pose with muscles `m` and body rotation
+    /// `q` rests on at the floor: bones where the rest pose's lowest of them is, skin at the avatar's origin.
+    fn height(&self, rest: Rest, m: &[f32; COUNT], q: Quat) -> f32 {
         let mut locals = self.posed(m);
         self.body.place([0.0, 0.0, 0.0, q[0], q[1], q[2], q[3]], &mut locals);
-        let world = world_poses(&self.parents, Pose::IDENTITY, &locals);
-        let low = (self.bones.iter())
-            .map(|&n| world[n as usize].pos[1])
-            .fold(f32::INFINITY, f32::min);
-        (self.floor - low) / self.body.human_scale()
+        let bones = || {
+            let (nodes, floor) = match rest {
+                Rest::Legs | Rest::Skin => &self.legs,
+                Rest::Limbs | Rest::SkinAndLimbs => &self.limbs,
+            };
+            floor - lowest(&world_poses(&self.parents, Pose::IDENTITY, &locals), nodes)
+        };
+        let skin = match rest {
+            Rest::Skin | Rest::SkinAndLimbs => {
+                let world = world_matrices(&self.parents, Pose::IDENTITY, &locals);
+                self.skin.low(&world).map(|low| -low)
+            }
+            Rest::Legs | Rest::Limbs => None,
+        };
+        let up = match skin {
+            Some(up) if rest == Rest::Skin => up,
+            Some(up) => up.max(bones()),
+            None => bones(),
+        };
+        up / self.body.human_scale()
     }
 
     /// The rest pose with the muscles `m` applied.
@@ -439,10 +458,10 @@ impl Poser {
     }
 
     /// The body pose of `p`: over the rest pose's spot, turned by its pitch, grounded and lifted.
-    fn grounded(&self, p: &P) -> [f32; 7] {
+    fn grounded(&self, kind: Kind, p: &P) -> [f32; 7] {
         let (s, c) = (p.pitch * 0.5).sin_cos();
         let q = [s, 0.0, 0.0, c];
-        let y = self.height(&p.m, q) + p.lift;
+        let y = self.height(kind.rests_on(), &p.m, q) + p.lift;
         let rest = self.body.rest;
         [rest[0], y, rest[2], q[0], q[1], q[2], q[3]]
     }
@@ -463,7 +482,7 @@ impl Poser {
     fn seated(&self) -> Vec<Transform> {
         let sit = pose(Kind::Sit, 0.0);
         let mut locals = self.posed(&sit.m);
-        self.body.place(self.grounded(&sit), &mut locals);
+        self.body.place(self.grounded(Kind::Sit, &sit), &mut locals);
         locals
     }
 
@@ -517,7 +536,7 @@ impl Poser {
             let mut ends = [0.0; 7];
             for (i, p) in poses.iter().chain([&end]).enumerate() {
                 let held = (chair.as_ref()).and_then(|chair| self.body.held(chair, &mut self.posed(&p.m)));
-                let values = held.unwrap_or_else(|| self.grounded(p));
+                let values = held.unwrap_or_else(|| self.grounded(kind, p));
                 for (k, v) in values.into_iter().enumerate() {
                     if i < poses.len() {
                         body[k].push(v);
@@ -542,6 +561,13 @@ impl Poser {
             curves,
         }
     }
+}
+
+/// The lowest height of `nodes`.
+fn lowest(world: &[Pose], nodes: &[NodeIndex]) -> f32 {
+    (nodes.iter())
+        .map(|&n| world[n as usize].pos[1])
+        .fold(f32::INFINITY, f32::min)
 }
 
 /// A curve through `values` spaced evenly over `length` seconds, with Catmull-Rom tangents; a looping curve ends

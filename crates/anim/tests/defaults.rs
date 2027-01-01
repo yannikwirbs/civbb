@@ -5,11 +5,15 @@ use civbb_anim::defaults::{Hand, Kind, POSE, Style, apply, proxy, sitting};
 use civbb_anim::frames::derive;
 use civbb_anim::muscle::find;
 use civbb_anim::{Controller, Instance};
-use civbb_core::math::{Pose, world_poses};
-use civbb_format::animator::{Clip, HumanoidProperty, Target};
+use civbb_core::math::{Pose, transform_point, world_matrices, world_poses};
+use civbb_format::animator::{
+    Action, Animator, Clip, Condition, ConditionMode, HumanoidProperty, InterruptionSource, Layer, LayerBlending,
+    LayerGroup, Motion, State, StateMachine, Target, Transition, TransitionDest, Unwritten,
+};
 use civbb_format::hierarchy::{BoneNode, HumanBone, Node};
 use civbb_format::math::Transform;
-use civbb_format::state::Platform;
+use civbb_format::mesh::{Mesh, Skin, Submesh};
+use civbb_format::state::{Entry, EntryKind, Platform};
 use civbb_format::{Caps, Document, validate};
 
 const DT: f32 = 1.0 / 60.0;
@@ -128,6 +132,93 @@ impl Run {
         let h = self.doc.avatar().unwrap().humanoid.as_ref().unwrap();
         h.bones.iter().map(|b| self.at(b.bone)[1]).fold(f32::INFINITY, f32::min)
     }
+
+    /// The lowest vertex of the shown body skin: those whose strongest joint is a human bone outside the arms.
+    pub(crate) fn skin_low(&self) -> f32 {
+        let nodes = &self.doc.hierarchy.nodes;
+        let mut locals: Vec<_> = nodes.iter().map(|n| n.rest).collect();
+        let mut active: Vec<_> = nodes.iter().map(|n| n.active).collect();
+        self.i.write_nodes(&self.c, &mut locals, &mut active);
+        let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
+        let world = world_matrices(&parents, Pose::IDENTITY, &locals);
+        let h = self.doc.avatar().unwrap().humanoid.as_ref().unwrap();
+        let body: Vec<u32> = (h.bones.iter())
+            .filter(|b| {
+                let name = format!("{:?}", b.bone);
+                !["Shoulder", "Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Little"]
+                    .iter()
+                    .any(|part| name.contains(part))
+            })
+            .map(|b| b.node)
+            .collect();
+        let mut low = f32::INFINITY;
+        for mesh in self.doc.meshes.iter().filter(|m| !m.hidden && active[m.node as usize]) {
+            let skin = mesh.skin.as_ref().unwrap();
+            for ((p, joints), weights) in mesh.positions.iter().zip(&skin.vertex_joints).zip(&skin.vertex_weights) {
+                let strongest = (0..4).fold(0, |a, k| if weights[k] > weights[a] { k } else { a });
+                if !body.contains(&skin.joints[usize::from(joints[strongest])]) {
+                    continue;
+                }
+                let y: f32 = (0..4)
+                    .map(|k| {
+                        let j = usize::from(joints[k]);
+                        let at = transform_point(&skin.inverse_bind[j], *p);
+                        weights[k] * transform_point(&world[skin.joints[j] as usize], at)[1]
+                    })
+                    .sum();
+                low = low.min(y);
+            }
+        }
+        low
+    }
+}
+
+/// The node of `bone`, and where it rests.
+fn bone(doc: &Document, bone: HumanBone) -> (u32, [f32; 3]) {
+    let nodes = &doc.hierarchy.nodes;
+    let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
+    let rest: Vec<_> = nodes.iter().map(|n| n.rest).collect();
+    let world = world_poses(&parents, Pose::IDENTITY, &rest);
+    let node = doc.avatar().unwrap().humanoid.as_ref().unwrap().node(bone).unwrap();
+    (node, world[node as usize].pos)
+}
+
+/// Adds a mesh of `corners` around `at` that follows `node`, which rests at `at`.
+fn add_mesh(doc: &mut Document, node: u32, at: [f32; 3], corners: &[[f32; 3]]) {
+    let mut inverse = [0.0; 16];
+    for k in 0..4 {
+        inverse[k * 5] = 1.0;
+    }
+    inverse[12..15].copy_from_slice(&at.map(|v| -v));
+    let n = corners.len();
+    let indices: Vec<u32> = (2..n as u32).flat_map(|k| [0, k - 1, k]).collect();
+    let body = doc.meshes[0].node;
+    doc.meshes.push(Mesh {
+        name: format!("Added_{}", doc.meshes.len()),
+        node: body,
+        positions: corners.iter().map(|c| std::array::from_fn(|k| at[k] + c[k])).collect(),
+        normals: vec![[0.0, 1.0, 0.0]; n],
+        submeshes: vec![Submesh {
+            first_index: 0,
+            index_count: indices.len() as u32,
+            material: 0,
+        }],
+        indices,
+        skin: Some(Skin {
+            joints: vec![node],
+            inverse_bind: vec![inverse],
+            vertex_joints: vec![[0; 4]; n],
+            vertex_weights: vec![[1.0, 0.0, 0.0, 0.0]; n],
+        }),
+        ..Mesh::default()
+    });
+}
+
+/// The corners of a box reaching `half` from its middle on each axis.
+fn cube(half: f32) -> Vec<[f32; 3]> {
+    (0..8)
+        .map(|i| std::array::from_fn(|k| if i & (1 << k) == 0 { -half } else { half }))
+        .collect()
 }
 
 /// The rest pose's lowest human bone: the floor every grounded pose keeps.
@@ -356,14 +447,14 @@ fn floor_poses_play_on_the_pose_entry_and_stay_on_the_floor() {
     let (knee, hips) = (r.at(HumanBone::LeftLowerLeg), r.at(HumanBone::Hips));
     assert!(hips[1] < 0.4 * standing, "hips {hips:?} standing {standing}");
     assert!(knee[2] > hips[2] + 0.2, "knee {knee:?} hips {hips:?}");
-    assert!((r.low() - floor()).abs() < 0.01);
+    assert!(r.skin_low().abs() < 0.01, "{}", r.skin_low());
     // Lying on the back: head and hips low, the head behind the hips (avatars face +Z).
     r.i.params[pose] = 2.0;
     r.step(60);
     let (h, hips) = (r.at(HumanBone::Head), r.at(HumanBone::Hips));
     assert!(h[1] < 0.35 && hips[1] < 0.35, "head {h:?} hips {hips:?}");
     assert!(h[2] < hips[2] - 0.4, "head behind the hips: {h:?} {hips:?}");
-    assert!((r.low() - floor()).abs() < 0.01);
+    assert!(r.skin_low().abs() < 0.01, "{}", r.skin_low());
     r.i.params[pose] = 0.0;
     r.step(60);
     assert!((r.at(HumanBone::Head)[1] - head[1]).abs() < 0.01, "and stands again");
@@ -419,4 +510,267 @@ fn the_sit_height_is_the_hips_height_in_the_playing_sit_pose() {
         assert!(fitted.hips < fitted.rest_hips - 0.1 * scale, "{fitted:?}");
     }
     assert_eq!(sitting(&civbb_corpus::world()), None);
+}
+
+/// Where hips and feet are in idle, on a chair and sitting and lying on the floor.
+fn places(doc: Document) -> Vec<[f32; 3]> {
+    let mut r = Run::of(doc);
+    let pose = r.doc.state.find(POSE).expect("the pose entry") as usize;
+    let mut places = Vec::new();
+    for (seated, floor_pose) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.0, 2.0)] {
+        r.set(Platform::Seated, seated);
+        r.i.params[pose] = floor_pose;
+        r.step(60);
+        places.extend([HumanBone::Hips, HumanBone::Head, HumanBone::LeftFoot].map(|b| r.at(b)));
+    }
+    places
+}
+
+fn assert_same(a: &[[f32; 3]], b: &[[f32; 3]]) {
+    for (i, (a, b)) in a.iter().zip(b).enumerate() {
+        assert!((a[1] - b[1]).abs() < 0.01, "pose {} bone {}: {a:?} {b:?}", i / 3, i % 3);
+    }
+}
+
+#[test]
+fn fingers_that_hang_low_do_not_lift_a_pose() {
+    let mut doc = humanoid();
+    let (tip, _) = bone(&doc, HumanBone::LeftIndexDistal);
+    // Along the hand, so down where the arm hangs, as a wing's feather mapped as a finger is.
+    doc.hierarchy.nodes[tip as usize].rest.translation[0] += 1.2;
+    assert_same(&places(doc), &places(humanoid()));
+}
+
+#[test]
+fn floor_poses_rest_on_the_skin() {
+    let mut thick = humanoid();
+    let (chest, at) = bone(&thick, HumanBone::Chest);
+    add_mesh(&mut thick, chest, at, &cube(0.3));
+    for doc in [humanoid(), thick] {
+        let mut r = Run::of(doc);
+        let pose = r.doc.state.find(POSE).expect("the pose entry") as usize;
+        for floor_pose in [1.0, 2.0] {
+            r.i.params[pose] = floor_pose;
+            r.step(60);
+            assert!(r.skin_low().abs() < 0.01, "pose {floor_pose}: {}", r.skin_low());
+        }
+    }
+}
+
+#[test]
+fn skin_on_arms_hair_and_strays_does_not_lift_a_pose() {
+    let mut doc = humanoid();
+    let strip: Vec<[f32; 3]> = (0..40)
+        .map(|i| [(i % 2) as f32 * 0.02, -0.04 * i as f32, -0.04 * i as f32])
+        .collect();
+    let (head, at) = bone(&doc, HumanBone::Head);
+    doc.hierarchy.nodes.push(Node {
+        name: "Hair".into(),
+        parent: Some(head),
+        rest: Transform::default(),
+        active: true,
+    });
+    let hair = (doc.hierarchy.nodes.len() - 1) as u32;
+    add_mesh(&mut doc, hair, at, &strip);
+    let (hand, at) = bone(&doc, HumanBone::LeftHand);
+    add_mesh(&mut doc, hand, at, &strip);
+    // One vertex of the body mesh far behind the chest: below the back when lying.
+    let (chest, at) = bone(&doc, HumanBone::Chest);
+    let body = &mut doc.meshes[0];
+    let skin = body.skin.as_mut().unwrap();
+    let joint = skin.joints.iter().position(|&j| j == chest).expect("a chest joint");
+    skin.vertex_joints.push([joint as u16, 0, 0, 0]);
+    skin.vertex_weights.push([1.0, 0.0, 0.0, 0.0]);
+    body.positions.push([at[0], at[1], at[2] - 1.0]);
+    body.normals.push([0.0, 0.0, -1.0]);
+    body.uv0.push([0.0; 2]);
+    assert_same(&places(doc), &places(humanoid()));
+}
+
+fn transition(dest: u32, conditions: Vec<Condition>, exit: Option<f32>) -> Transition {
+    Transition {
+        dest: TransitionDest::State { state: dest },
+        conditions,
+        has_exit_time: exit.is_some(),
+        exit_time: exit.unwrap_or(0.0),
+        fixed_duration: true,
+        duration: 0.25,
+        offset: 0.0,
+        interruption: InterruptionSource::None,
+        ordered_interruption: true,
+        can_transition_to_self: false,
+    }
+}
+
+/// The humanoid with an Action layer as the platform's own is: at weight 0 on the seat, where its `Sit` only plays the
+/// sitting clip, and up for a seated emote.
+fn own_action_layer() -> Document {
+    let mut doc = humanoid();
+    let mut entry = |name: &str, kind| {
+        let i = doc.state.entries.len() as u32;
+        doc.state.entries.push(Entry::new(name, kind, 0.0));
+        i
+    };
+    let seated = entry(Platform::Seated.name(), Platform::Seated.kind());
+    let emote = entry("emote", EntryKind::Bool);
+    let when = |param, mode| Condition {
+        param,
+        mode,
+        threshold: 0.0,
+    };
+    let mut motion = |name: &str| {
+        doc.clips.push(Clip {
+            name: name.into(),
+            length: 0.0,
+            looping: false,
+            root: None,
+            reference_time: 0.0,
+            curves: Vec::new(),
+        });
+        Motion::Clip {
+            clip: (doc.clips.len() - 1) as u32,
+        }
+    };
+    let (sit, point) = (motion("proxy_sit"), motion("proxy_seated_point"));
+    let a = doc.animator.get_or_insert_with(Animator::default);
+    let group = a.groups.len() as u32;
+    a.groups.push(LayerGroup {
+        name: "Action".into(),
+        weight: 0.0,
+        blending: LayerBlending::Override,
+    });
+    let state = |name: &str, motion: Option<Motion>, weight: Option<f32>, transitions| State {
+        name: name.into(),
+        motion,
+        speed: 1.0,
+        speed_param: None,
+        cycle_offset: 0.0,
+        cycle_offset_param: None,
+        time_param: None,
+        unwritten: Unwritten::Hold,
+        mirror: false,
+        mirror_param: None,
+        transitions,
+        actions: (weight.into_iter())
+            .map(|goal| Action::GroupWeight {
+                group,
+                goal,
+                duration: 0.25,
+            })
+            .collect(),
+    };
+    let states = vec![
+        state(
+            "Wait",
+            None,
+            None,
+            vec![transition(1, vec![when(seated, ConditionMode::If)], None)],
+        ),
+        state(
+            "Sit",
+            Some(sit.clone()),
+            None,
+            vec![
+                transition(0, vec![when(seated, ConditionMode::IfNot)], None),
+                transition(2, vec![when(emote, ConditionMode::If)], None),
+            ],
+        ),
+        state(
+            "Prepare Sitting",
+            Some(sit.clone()),
+            Some(1.0),
+            vec![transition(3, Vec::new(), Some(0.5))],
+        ),
+        state("Point", Some(point), None, vec![transition(4, Vec::new(), Some(0.8))]),
+        state(
+            "BlendOut Sit",
+            Some(sit),
+            Some(0.0),
+            vec![transition(1, Vec::new(), Some(0.5))],
+        ),
+    ];
+    a.layers.push(Layer {
+        name: "own".into(),
+        group,
+        weight: 1.0,
+        blending: LayerBlending::Override,
+        mask: None,
+        state_machine: StateMachine {
+            states,
+            default_state: 0,
+            entry_transitions: Vec::new(),
+            any_state_transitions: Vec::new(),
+            junctions: Vec::new(),
+        },
+    });
+    doc
+}
+
+#[test]
+fn an_avatar_with_an_action_layer_of_its_own_sits() {
+    let mut r = Run::of(own_action_layer());
+    let names: Vec<_> = (r.doc.animator.as_ref().unwrap().layers.iter())
+        .map(|l| l.name.as_str())
+        .collect();
+    let at = |name| names.iter().position(|n| *n == name).expect(name);
+    assert!(at("civbb/locomotion") < at("civbb/sitting"));
+    assert!(at("civbb/sitting") < at("civbb/hand_left") && at("civbb/sitting") < at("own"));
+    assert!(!names.contains(&"civbb/action"));
+    let mut twice = r.doc.clone();
+    assert!(!apply(&mut twice));
+    assert_eq!(twice, r.doc);
+
+    let fitted = sitting(&own_action_layer()).expect("a humanoid");
+    r.step(30);
+    let standing = r.at(HumanBone::Hips)[1];
+    r.set(Platform::Seated, 1.0);
+    r.step(60);
+    let (hips, hand) = (r.at(HumanBone::Hips)[1], r.at(HumanBone::RightHand));
+    assert!((hips - fitted.hips).abs() < 0.01, "{hips} {fitted:?}");
+    let emote = r.doc.state.find("emote").unwrap() as usize;
+    r.i.params[emote] = 1.0;
+    r.step(1);
+    r.i.params[emote] = 0.0;
+    r.step(50);
+    let pointing = r.at(HumanBone::RightHand);
+    assert!(pointing[1] > hand[1] + 0.2, "the emote plays: {hand:?} {pointing:?}");
+    assert!((r.at(HumanBone::Hips)[1] - fitted.hips).abs() < 0.01, "on the seat");
+    r.step(400);
+    let after = r.at(HumanBone::RightHand);
+    assert!((after[2] - hand[2]).abs() < 0.01, "and sits again: {hand:?} {after:?}");
+    assert!((r.at(HumanBone::Hips)[1] - fitted.hips).abs() < 0.01);
+    r.set(Platform::Seated, 0.0);
+    r.step(60);
+    assert!((r.at(HumanBone::Hips)[1] - standing).abs() < 0.01, "stands up");
+}
+
+#[test]
+fn floor_poses_hand_over_without_standing_up() {
+    // Seated and the floor pose, from and to.
+    let floor_sit = (0.0, 1.0);
+    let lying = (0.0, 2.0);
+    for (from, to) in [
+        (floor_sit, lying),
+        (lying, floor_sit),
+        (floor_sit, (1.0, 1.0)),
+        (lying, (1.0, 2.0)),
+    ] {
+        let mut r = Run::new();
+        let pose = r.doc.state.find(POSE).expect("the pose entry") as usize;
+        r.i.params[pose] = from.1;
+        r.step(60);
+        let before = r.at(HumanBone::Head)[1];
+        r.set(Platform::Seated, to.0);
+        r.i.params[pose] = to.1;
+        let heads: Vec<f32> = (0..60)
+            .map(|_| {
+                r.step(1);
+                r.at(HumanBone::Head)[1]
+            })
+            .collect();
+        let most = before.max(heads[59]) + 0.01;
+        let high = heads.iter().copied().fold(0.0, f32::max);
+        assert!(high <= most, "{from:?} to {to:?}: {high} over {most}");
+        assert!((heads[59] - before).abs() > 0.1, "{from:?} to {to:?} changes the pose");
+    }
 }
