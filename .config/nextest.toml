@@ -5,7 +5,7 @@ slow-timeout = { period = "60s", terminate-after = 3 }
 
 # So many tests that make a Vulkan device, 4 at once, and that run ffmpeg, 2 (ADR 0336): the driver now and then crashes where many
 # devices go at once (#385). `threads-required` counts here too, hence three per test in every profile and three times as many here.
-# A new file of tests that make a device: add it to the filter.
+# A new file of tests that make a device: add it to the filter; also those that get there through `view::drive`, `play::run::play` or `run_watched`.
 [test-groups]
 gpu = { max-threads = 12 }
 ffmpeg = { max-threads = 6 }
@@ -14,7 +14,7 @@ ffmpeg = { max-threads = 6 }
 filter = '''
 package(civbb-render) and kind(test)
   or package(civbb-client) and kind(lib) and test(/^(gpu|mirror|render_thread|view|xr|parity|bench|start::screen|island::scripted)::/)
-  or package(civbb-client) and kind(test) and test(/^(scenarios|viewer|measure|parity)::/)
+  or package(civbb-client) and kind(test) and test(/^(scenarios|scenario_steps|viewer|measure|parity|drive|desk|recording|shots|start::avatars)::|^start::the_viewer_goes_in_and_out_and_in_again$/)
 '''
 test-group = "gpu"
 threads-required = 3
@@ -37,7 +37,8 @@ package(civbb-client) and (test(/^(reconnect|stall|hub|voice|voice_controls)::/)
 '''
 priority = 100
 
-# `cargo xtask ci` outside GitHub, with three slots per CPU thread (ADR 0238): tests that wait in real time take one, all others three.
+# `cargo xtask ci` outside GitHub, with three slots per CPU thread (ADR 0238): tests that wait in real time take one, all others three
+# (`viewer` too, from the group above).
 # A new file of such tests in the client: add it here and to `quick`.
 [[profile.pc.overrides]]
 filter = 'not (package(civbb-client) and test(/^(reconnect|shared_scripts|stall|hub|voice|voice_controls|viewer)::/) or package(civbb-node) or package(civbb-hub))'

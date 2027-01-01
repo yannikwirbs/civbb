@@ -21,7 +21,8 @@ Not chosen: retries, which would hide real crashes; higher limits, which make a 
 
 ## Consequences
 
-- Crashes in the driver should get rarer. Not shown: 0 of 664 runs crashed with 16 at once and 0 of 153 with 4; at 1 in 110 both can happen by chance.
-- The gate may take longer (#280): the 148 tests of the GPU filter took 21 s alone before and 26 s with the groups (one run each, other work on the PC).
+- Crashes in the driver should get rarer. Not shown: 0 of 664 runs crashed with 16 at once and 0 of 153 with 4; at 1 in 110 the first has a chance of 0.2 %,
+  so the stress run doesn't bring the old crash back and can't judge the groups.
+- The gate may take longer (#280): the 148 tests of the GPU filter took 21 s alone before and 26 s with the groups (one run each, other work on the PC; before `drive`, `desk`, `recording`, `shots`, `scenario_steps` and part of `start` were added).
 - A new test file that makes a device has to be added to the group's filter.
 - In profile `default` (GitHub), these tests now take 3 of the CPU's threads each.

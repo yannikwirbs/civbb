@@ -1078,6 +1078,7 @@ Internal deps: none
 - `docs/adr/0333-the-view-turns-apart-from-the-body-and-the-eye-rests-where-the-posture-has-it.md`: 0333: The view turns apart from a body that is held, and the eye rests where the posture has the head
 - `docs/adr/0334-clapping-hands-meet-and-the-idle-can-be-seen.md`: 0334: Clapping hands meet, disapproving raises a finger, the idle can be seen, and filled clips in FX move no muscle
 - `docs/adr/0335-the-worlds-still-triangles-have-a-tree.md`: 0335: The world's still triangles have a tree of boxes, for rays and for walking
+- `docs/adr/0336-gpu-and-ffmpeg-tests-take-turns.md`: 0336: GPU and ffmpeg tests take turns
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
