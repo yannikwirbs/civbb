@@ -216,13 +216,13 @@ fn mask_fx(doc: &mut Document, filled: &[u32]) {
     if layers.peek().and_then(|l| l.mask.as_ref()).is_some_and(authored) {
         return;
     }
-    for l in layers.filter(|l| l.mask.is_none()) {
+    for l in layers {
         let mut clips = Vec::new();
         for m in l.state_machine.states.iter().filter_map(|s| s.motion.as_ref()) {
             clips_of(m, &mut clips);
         }
         if clips.iter().any(|c| filled.contains(c)) {
-            l.mask = Some(Mask::default());
+            l.mask.get_or_insert_with(Mask::default).body_parts.clear();
         }
     }
 }

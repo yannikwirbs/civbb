@@ -942,9 +942,10 @@ fn a_filled_clip_in_fx_moves_no_muscle() {
     };
     let nothing = Mask::default();
     // What the first FX layer and the one with the filled clip have before, and the latter after: as in VRChat, a mask
-    // of the author's on the first layer leaves FX alone. One that passes nothing is the importer's.
+    // of the author's on the first layer leaves FX alone, and without one no later layer's mask lets muscles through.
+    // One that passes nothing is the importer's.
     for (first, before, after) in [
-        (None, Some(&mask), Some(&mask)),
+        (None, Some(&mask), Some(&nothing)),
         (Some(&mask), None, None),
         (Some(&nothing), None, Some(&nothing)),
     ] {

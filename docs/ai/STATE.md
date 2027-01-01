@@ -948,7 +948,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   pose at rest (ADR 0194, #264; `Controller::poses`, filled in `Mixer::layer`). Additive layers add only their clips' muscles. A
   motionless Write Defaults off state writes that pose too: what its layer wrote, else 0 (ADR 0262). FX layers with muscles or such a state
   get an empty body mask from the importer where FX has none, as in VRChat (`unity_clip::vrchat_layers`). The importer sees the SDK's clips
-  empty: `defaults::apply` gives the same mask to an FX layer without one that plays a clip it fills, unless the first has one of the
+  empty: `defaults::apply` takes the body parts from an FX layer that plays a clip it fills, with or without a mask of its own, unless the first has one of the
   author's (`mask_fx`, ADR 0334, #405).
 - Additive layer groups (ADR 0197, #265): `LayerGroup::blending`, set by the importer for a group named `Additive` that has layers. It
   evaluates like any group, then `mix::stack` adds its values as they are (no reference pose). Its body pose starts from zero

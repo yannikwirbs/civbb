@@ -203,4 +203,10 @@ fn a_swaying_head_does_not_interrupt_the_idle() {
     r.set(Platform::VelocityMagnitude, 1.0);
     r.step(30);
     assert_ne!(r.i.layer(0).expect("the Base layer").current, still, "walking");
+    r.set(Platform::VelocityMagnitude, 0.3);
+    r.step(60);
+    assert_ne!(r.i.layer(0).expect("the Base layer").current, still, "slowing down");
+    r.set(Platform::VelocityMagnitude, 0.1);
+    r.step(60);
+    assert_eq!(r.i.layer(0).expect("the Base layer").current, still, "stopped");
 }

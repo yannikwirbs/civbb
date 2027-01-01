@@ -28,7 +28,7 @@ get our Base layer have no idle at all: its standing tree rests on a walk withou
    is entered below 0.2 m/s and left above 0.4. A headset's head is never still: with 0.05 and 0.1 a standing player would have changed
    the state 24 and 53 times a minute in two recordings, each time with the idle from its start; now it is 5 and 8 times.
 5. **A filled clip in FX moves no muscle.** The importer masks FX layers with muscles (ADR 0262), but the SDK's clips are empty when
-   it looks, and filled only when the avatar is shown. So filling them gives an FX layer without a mask one that passes no body part,
+   it looks, and filled only when the avatar is shown. So an FX layer that plays a filled clip passes no body part, whatever its own mask says,
    unless the first FX layer has one of the author's, as VRChat has it. One that passes nothing at all counts as the importer's.
    HAOLAN's FX plays `proxy_hands_idle` in two layers, each of which wrote the whole human pose over everything below it.
 
@@ -36,5 +36,5 @@ get our Base layer have no idle at all: its standing tree rests on a walk withou
 
 - Packages need not be built again, and the parity views, which show packages as built, are the same.
 - The fit is for flat hands. Blackbird claps with its fingers down, as before.
-- Below 0.4 m/s our Base layer doesn't step: a slow stick or a small step in the room slides the feet a little.
+- From standing, our Base layer doesn't step below 0.4 m/s (slowing down, it steps until 0.2): a slow stick or a small step in the room slides the feet a little.
 - Every standing avatar moves now: what compares two pictures of one has to allow for it.
