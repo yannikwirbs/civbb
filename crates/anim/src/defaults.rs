@@ -254,8 +254,9 @@ fn pass_through(doc: &mut Document, poser: &Poser, stills: &[(u32, bool)]) {
     }
 }
 
-/// Below this speed, in avatar metres per second, our Base layer idles; above twice that it walks again.
-const STILL_BELOW: f32 = 0.05;
+/// Below this speed, in avatar metres per second, our Base layer idles; above twice that it walks again. A standing
+/// player's headset is often faster than 0.1 (ADR 0334).
+const STILL_BELOW: f32 = 0.2;
 /// The desktop player's speeds the blend trees place their gaits at, in m/s (ADR 0106): walk, run, strafe.
 const WALK: f32 = 2.0;
 const RUN: f32 = 4.0;

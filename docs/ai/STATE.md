@@ -640,7 +640,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   message and no video, same log and exit code; a change of the picture's size ends it. Each film has one `film`
   event when it has ended, with its `file` if that was written, else `unwritten`; a run fails at once where a film's file is
   still there after clearing (the user's); nothing measured on a picture is in the log. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
-  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`, `mirror`, `fade` with the generated `fades`, `lean` whose toggles cross-fade for 1 s; `first_person`; `orbit` watches #372 and #377 as `known`), all played by `cargo xtask play [name]`. Their generated
+  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`, `mirror`, `fade` with the generated `fades`, `lean` whose toggles cross-fade for 1 s; `first_person`; `orbit` watches #372 as `known`), all played by `cargo xtask play [name]`. Their generated
   avatars have the built-in animations (they crouch and lie down to the eye), but not in a `desk` replay. A run ends when the steps are done and every time in `pictures` has
   its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;
   closing the window fails the run with "closed". Of the folder, `diffs.jsonl`, the log and the files an earlier run's own log names
@@ -774,9 +774,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   (without thumbs) touches, ADR 0334; `P::lift` = height off the floor, `BodyRig::held` keeps
   seated ones' hips on the chair, standing one-shots are over by 0.72 to 0.8 of the clip; `pass_through`, ADR 0318: a state on a
   filled standing or sitting clip that it leaves by an exit time up to 1 without conditions gets a still one of 0.1 s) and adds `civbb/locomotion` (Base: standing/crouching/prone 2D freeform trees on
-  `VelocityX`/`VelocityZ`, falling on `Grounded`, postures at `Upright` 0.7/0.4; state 4 `Still` plays `civbb/idle` below 0.05
-  `VelocityMagnitude` (ADR 0334). The idle (also `proxy_stand_still`) is 8 s, two breaths to one sway with mean zero, hips held; its first
-  frame is standing still), `civbb/hand_left`/`_right`
+  `VelocityX`/`VelocityZ`, falling on `Grounded`, postures at `Upright` 0.7/0.4; state 4 `Still` plays `civbb/idle` from below 0.2
+  to above 0.4 `VelocityMagnitude` (a headset's head is never still, ADR 0334). The idle (also `proxy_stand_still`) is 8 s, two breaths to one sway with mean zero, hips held; in a blend
+  tree, whose clips share their cycle, 4 s with one breath; its first frame is standing still), `civbb/hand_left`/`_right`
   (Gesture: any-state per gesture value, fist blended by its weight, masked per hand) and `civbb/action` (AFK,
   sitting, floor sitting and lying on `civbb/pose` 1/2, an owner-synced int 0..=2 (ADR 0119); raises the Action
   group; floor poses and the seat hand over directly) to empty groups, plus the platform entries they read. An avatar
@@ -948,7 +948,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   pose at rest (ADR 0194, #264; `Controller::poses`, filled in `Mixer::layer`). Additive layers add only their clips' muscles. A
   motionless Write Defaults off state writes that pose too: what its layer wrote, else 0 (ADR 0262). FX layers with muscles or such a state
   get an empty body mask from the importer where FX has none, as in VRChat (`unity_clip::vrchat_layers`). The importer sees the SDK's clips
-  empty: `defaults::apply` gives the same mask to an FX layer without one that plays a clip it fills (`mask_fx`, ADR 0334, #405).
+  empty: `defaults::apply` gives the same mask to an FX layer without one that plays a clip it fills, unless the first has one of the
+  author's (`mask_fx`, ADR 0334, #405).
 - Additive layer groups (ADR 0197, #265): `LayerGroup::blending`, set by the importer for a group named `Additive` that has layers. It
   evaluates like any group, then `mix::stack` adds its values as they are (no reference pose). Its body pose starts from zero
   (`Controller::rest`). `Goldens.cs` cases take `groups` (`additive`, `weight`), node `position`, and rotation, scale and `~RootQ` keys.

@@ -188,3 +188,19 @@ fn walking_slowly_keeps_the_pace() {
     // Where the avatar's own tree has the idle as a child it does share it, and is half as long for that.
     assert_eq!([0.3, 1.0].map(|v| steps(own_standing_tree(), v, 32)), [19, 32]);
 }
+
+/// A headset's head is never still, and each return to the idle starts it anew.
+#[test]
+fn a_swaying_head_does_not_interrupt_the_idle() {
+    let mut r = Run::of(humanoid());
+    r.step(60);
+    let still = r.i.layer(0).expect("the Base layer").current;
+    for speed in [0.3, 0.02].repeat(30) {
+        r.set(Platform::VelocityMagnitude, speed);
+        r.step(5);
+        assert_eq!(r.i.layer(0).expect("the Base layer").current, still, "at {speed} m/s");
+    }
+    r.set(Platform::VelocityMagnitude, 1.0);
+    r.step(30);
+    assert_ne!(r.i.layer(0).expect("the Base layer").current, still, "walking");
+}
