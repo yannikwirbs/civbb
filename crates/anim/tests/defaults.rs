@@ -940,11 +940,21 @@ fn a_filled_clip_in_fx_moves_no_muscle() {
         body_parts: vec![BodyPart::LeftFingers],
         transforms: None,
     };
-    let (mut doc, _) = fx_layer(Some(mask.clone()), clip);
-    apply(&mut doc);
-    let layers = &doc.animator.as_ref().unwrap().layers;
-    assert_eq!(
-        layers.iter().find(|l| l.name == "hands").expect("the layer").mask,
-        Some(mask)
-    );
+    let nothing = Mask::default();
+    // What the first FX layer and the one with the filled clip have before, and the latter after: as in VRChat, a mask
+    // of the author's on the first layer leaves FX alone. One that passes nothing is the importer's.
+    for (first, before, after) in [
+        (None, Some(&mask), Some(&mask)),
+        (Some(&mask), None, None),
+        (Some(&nothing), None, Some(&nothing)),
+    ] {
+        let (mut doc, _) = fx_layer(before.cloned(), clip);
+        let a = doc.animator.as_mut().unwrap();
+        let fx = a.layers.iter().position(|l| a.groups[l.group as usize].name == "FX");
+        a.layers[fx.unwrap()].mask = first.cloned();
+        apply(&mut doc);
+        let layers = &doc.animator.as_ref().unwrap().layers;
+        let hands = layers.iter().find(|l| l.name == "hands").expect("the layer");
+        assert_eq!(hands.mask.as_ref(), after, "first {first:?}, before {before:?}");
+    }
 }

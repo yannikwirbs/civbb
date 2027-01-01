@@ -185,31 +185,31 @@ pub fn apply(doc: &mut Document) -> bool {
     changed
 }
 
-fn plays(m: &Motion, filled: &[u32]) -> bool {
+/// Adds the clips `m` plays to `clips`.
+fn clips_of(m: &Motion, clips: &mut Vec<ClipIndex>) {
     match m {
-        Motion::Clip { clip } => filled.contains(clip),
-        Motion::BlendTree(t) => t.children.iter().any(|c| plays(&c.motion, filled)),
+        Motion::Clip { clip } => clips.push(*clip),
+        Motion::BlendTree(t) => t.children.iter().for_each(|c| clips_of(&c.motion, clips)),
     }
 }
 
-/// A filled clip moves muscles, which FX without a mask must not (ADR 0262).
+/// A filled clip moves muscles, which FX must not if its first layer has no mask (ADR 0262). One that passes nothing
+/// is the importer's own.
 fn mask_fx(doc: &mut Document, filled: &[u32]) {
     let Some(a) = &mut doc.animator else { return };
-    let groups = &a.groups;
-    for l in a
-        .layers
-        .iter_mut()
-        .filter(|l| l.mask.is_none() && groups[l.group as usize].name == "FX")
-    {
-        if l.state_machine
-            .states
-            .iter()
-            .any(|s| s.motion.as_ref().is_some_and(|m| plays(m, filled)))
-        {
-            l.mask = Some(Mask {
-                body_parts: Vec::new(),
-                transforms: None,
-            });
+    let fx = a.groups.iter().position(|g| g.name == "FX");
+    let mut layers = a.layers.iter_mut().filter(|l| Some(l.group as usize) == fx).peekable();
+    let authored = |m: &Mask| *m != Mask::default();
+    if layers.peek().and_then(|l| l.mask.as_ref()).is_some_and(authored) {
+        return;
+    }
+    for l in layers.filter(|l| l.mask.is_none()) {
+        let mut clips = Vec::new();
+        for m in l.state_machine.states.iter().filter_map(|s| s.motion.as_ref()) {
+            clips_of(m, &mut clips);
+        }
+        if clips.iter().any(|c| filled.contains(c)) {
+            l.mask = Some(Mask::default());
         }
     }
 }
