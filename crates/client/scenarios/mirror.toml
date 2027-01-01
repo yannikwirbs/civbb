@@ -12,7 +12,8 @@ steps = [
 ]
 expect = [
     { pictures = ["off", "on"], changes = 0.15 },
-    { pictures = ["on", "still"], stays = 0.01 },
+    # Beside the player, who may move.
+    { pictures = ["on", "still"], area = [0, 0, 130, 180], stays = 0.01 },
     { name = "the mirror shows the player crouch", pictures = ["still", "crouched"], area = [135, 80, 50, 65], changes = 0.05 },
     { pictures = ["off", "again"], stays = 0.01 },
 ]
