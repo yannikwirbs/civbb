@@ -9,7 +9,7 @@ use super::run::{self, LOG, Played};
 use super::scenario::{GENERATED, Scenario};
 
 /// The folder, in the run's, of a run played again.
-const AROUND: &str = "around";
+pub(super) const AROUND: &str = "around";
 /// Seconds before and after a failure's time that get a picture too.
 const MARGIN: f64 = 0.2;
 /// The most pictures of a run played again.
@@ -54,7 +54,7 @@ fn read(folder: &Path) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The log without the lines that say a picture or a film was begun.
+/// The log without the lines that say a picture was saved or a film has ended.
 fn without_pictures(log: &str) -> impl Iterator<Item = &str> {
     let kept = |v: Value| v["event"] != "picture" && v["event"] != "film";
     log.lines()
@@ -85,8 +85,9 @@ fn around(failed: &[Failure], end: f64) -> Vec<f32> {
 /// failed is played again with pictures around the times of what failed, but not in a window (`show`).
 pub fn judged(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<Judged, String> {
     let again = out.join(AROUND);
-    forget(&again)?;
     let played = run::play(scenario, name, out, show)?;
+    // Not before: a run that is refused leaves the earlier one whole.
+    forget(&again)?;
     let mut judged = Judged {
         played,
         ..Judged::default()

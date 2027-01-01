@@ -71,12 +71,15 @@ pub fn command(args: &[String]) -> ExitCode {
         Err(e) => return usage(&format!("{}: {e}", file.display())),
     };
     let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let chosen = out.is_none();
     let out = out.unwrap_or_else(|| Path::new("target/play").join(&name));
     if let Some(path) = judge::missing(&scenario) {
         println!("{name}: skipped, {path} is missing");
         return ExitCode::from(3);
     }
-    match judge::judged(&scenario, &name, &out, show) {
+    // A killed run's leftovers in a folder the user named may be theirs.
+    let swept = if chosen { run::sweep(&scenario, &out) } else { Ok(()) };
+    match swept.and_then(|()| judge::judged(&scenario, &name, &out, show)) {
         Ok(judged) => {
             let verdict = &judged.verdict;
             for known in &verdict.known {

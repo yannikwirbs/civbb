@@ -838,3 +838,97 @@ fn a_users_file_under_a_films_name_stays() {
     }
     std::fs::remove_dir_all(base).expect("removed");
 }
+
+/// Runs `civbb-client play` in `base`, with `--out` if given: whether it passed and what it said.
+fn client(base: &Path, scenario: &Path, out: Option<&Path>) -> (bool, String) {
+    let mut client = std::process::Command::new(env!("CARGO_BIN_EXE_civbb-client"));
+    client.current_dir(base).arg("play").arg(scenario);
+    if let Some(out) = out {
+        client.arg("--out").arg(out);
+    }
+    let run = client.output().expect("the client");
+    (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+}
+
+/// A scenario file `<test>.toml` of `more` in a folder of its own, and the folder.
+fn in_a_folder(test: &str, more: &str) -> (PathBuf, PathBuf) {
+    let base = folder(test);
+    std::fs::create_dir_all(&base).expect("a directory");
+    let scenario = base.join(format!("{test}.toml"));
+    let text = "avatars = [\"lean\"]\nsize = [64, 64]\nrate = 30\nsteps = [{ wait = 0.6 }]\npictures = [0.5]\n";
+    std::fs::write(&scenario, format!("{text}{more}")).expect("written");
+    (base, scenario)
+}
+
+#[test]
+fn a_users_picture_of_the_same_name_stays() {
+    if !device() {
+        return;
+    }
+    let (base, scenario) = in_a_folder("picture", "");
+    let out = base.join("out");
+    std::fs::create_dir_all(&out).expect("a directory");
+    std::fs::write(out.join("15-at.png"), "theirs").expect("written");
+    for _ in 0..2 {
+        let (passed, said) = client(&base, &scenario, Some(&out));
+        assert!(
+            !passed && said.contains("15-at.png is there") && said.contains("--out"),
+            "{said}"
+        );
+        assert_eq!(std::fs::read(out.join("15-at.png")).expect("there"), b"theirs");
+    }
+    std::fs::remove_dir_all(base).expect("removed");
+}
+
+#[test]
+fn a_refused_run_leaves_the_last_one() {
+    if !device() {
+        return;
+    }
+    let (base, scenario) = in_a_folder("refused", "");
+    let out = base.join("out");
+    let (passed, said) = client(&base, &scenario, Some(&out));
+    assert!(passed, "{said}");
+    std::fs::create_dir_all(out.join("around")).expect("a directory");
+    let named = "{\"format\":1}\n{\"f\":1,\"who\":\"client\",\"event\":\"picture\",\"file\":\"15-at.png\"}\n";
+    std::fs::write(out.join("around").join(LOG), named).expect("written");
+    std::fs::write(out.join("around/15-at.png"), "earlier").expect("written");
+    let files = [LOG, "15-at.png", "around/log.jsonl", "around/15-at.png"];
+    let read = || files.map(|f| std::fs::read(out.join(f)).ok());
+    let before = read();
+    assert!(before.iter().all(Option::is_some), "a file is not there");
+    std::fs::write(out.join("walk.mp4"), "theirs").expect("written");
+    let (_, again) = in_a_folder("refused", "videos = [{ name = \"walk\" }]\n");
+    let (passed, said) = client(&base, &again, Some(&out));
+    assert!(!passed && said.contains("walk.mp4 is there"), "{said}");
+    assert_eq!(read(), before);
+    std::fs::remove_dir_all(base).expect("removed");
+}
+
+#[test]
+fn a_killed_run_is_cleared_from_the_default_folder() {
+    if !device() {
+        return;
+    }
+    let (base, scenario) = in_a_folder("killed", "videos = [{ name = \"walk\" }]\n");
+    let out = base.join("target/play/killed");
+    let left = ["walk.mp4", "15-at.png", "around/15-at.png"];
+    let leave = || {
+        std::fs::create_dir_all(out.join("around")).expect("a directory");
+        for file in left.iter().chain(&["2024-party.png"]) {
+            std::fs::write(out.join(file), "theirs").expect("written");
+        }
+    };
+    let kept = |file: &str| std::fs::read(out.join(file)).is_ok_and(|b| b == b"theirs");
+    leave();
+    let (passed, said) = client(&base, &scenario, None);
+    assert!(passed, "{said}");
+    assert!(kept("2024-party.png") && !left.iter().any(|f| kept(f)));
+    // The same folder, named by the user.
+    std::fs::remove_file(out.join(LOG)).expect("a log");
+    leave();
+    let (passed, said) = client(&base, &scenario, Some(&out));
+    assert!(!passed && said.contains("is there"), "{said}");
+    assert!(left.iter().all(|f| kept(f)));
+    std::fs::remove_dir_all(base).expect("removed");
+}

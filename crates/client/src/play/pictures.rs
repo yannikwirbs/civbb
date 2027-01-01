@@ -1,5 +1,6 @@
 //! The pictures of a run (ADR 0312): which frames are due, taking them and handing them on to what saves them.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -10,6 +11,7 @@ use super::cameras::Camera;
 use super::diff::{self, Seen, Waiting};
 use super::films::{Ended, Rolling};
 use super::log::Log;
+use super::run::theirs;
 use super::scenario::{Scenario, TIMED};
 use crate::frame::Runtime;
 use crate::view::{Shot, Stage};
@@ -28,6 +30,8 @@ pub(super) struct Pictures {
     diffs: Vec<Waiting>,
     films: Vec<Rolling>,
     saved: u32,
+    /// The names of the pictures saved: two of one name may be one frame's.
+    own: BTreeSet<String>,
     /// Said that a window has none.
     said: bool,
 }
@@ -52,6 +56,7 @@ impl Pictures {
                 .map(|f| Rolling::new(f, clock.clone()))
                 .collect(),
             saved: 0,
+            own: BTreeSet::new(),
             said: false,
         }
     }
@@ -221,8 +226,13 @@ impl Pictures {
     /// Writes `picture` as `file` into the folder and into the log.
     fn save<W: Write>(&mut self, log: &mut Log<W>, file: String, picture: &RgbaImage) -> Result<(), String> {
         let path = self.folder.join(&file);
+        // The next run deletes what the log names: a file that is not this run's is neither written over nor named.
+        if !self.own.contains(&file) && path.symlink_metadata().is_ok() {
+            return Err(theirs(&path));
+        }
         picture.save(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         self.saved += 1;
+        self.own.insert(file.clone());
         log.event("client", "picture", &[("file", file.into())]);
         Ok(())
     }

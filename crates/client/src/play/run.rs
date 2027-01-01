@@ -11,9 +11,10 @@ use serde_json::Value;
 use super::clock::Clock;
 use super::desk::Desk;
 use super::diff;
+use super::judge::AROUND;
 use super::log::{Header, Log};
 use super::pictures::Pictures;
-use super::scenario::{GENERATED, Scenario};
+use super::scenario::{GENERATED, Scenario, Step, TIMED};
 use super::steps::Steps;
 use super::watch::Watch;
 use crate::frame::Fixed;
@@ -48,15 +49,14 @@ pub fn play(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result<P
 pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, until: u32) -> Result<Played, String> {
     let started = Instant::now();
     let cfg = config(scenario)?;
-    clear(out)?;
-    // What is still there under a film's name is the user's: it is neither written over nor, later, deleted.
-    let mut films = scenario.films.iter().map(|f| out.join(f.file()));
+    // What is there under a film's name and no earlier run wrote is the user's: it is neither written over nor, later,
+    // deleted. A run that is refused for it leaves the earlier one whole.
+    let ours = written(out);
+    let mut films = (scenario.films.iter().map(|f| f.file()).filter(|f| !ours.contains(f))).map(|f| out.join(f));
     if let Some(there) = films.find(|p| p.symlink_metadata().is_ok()) {
-        return Err(format!(
-            "{} is there and no earlier run's log names it",
-            there.display()
-        ));
+        return Err(theirs(&there));
     }
+    clear(out)?;
     let path = out.join(LOG);
     let at = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut log = Log::new(BufWriter::new(File::create(&path).map_err(at)?));
@@ -322,6 +322,55 @@ fn generated(name: String, animated: bool) -> Task<Result<Handle, String>> {
         let id = package::generated_id(&avatar);
         Ok(Package::named(avatar, Vec::new(), Some(id)))
     })
+}
+
+/// Why a run doesn't write `path`.
+pub(super) fn theirs(path: &Path) -> String {
+    let path = path.display();
+    format!("{path} is there and no earlier run's log names it: delete it or use another --out")
+}
+
+/// Takes out of `folder`, which is the client's own choice, and of its pictures around what failed, what `scenario`
+/// would write there and no log names: what a killed run left (#401). What a log names is left to [`clear`].
+pub(super) fn sweep(scenario: &Scenario, folder: &Path) -> Result<(), String> {
+    let taken = scenario.steps.iter().filter_map(|s| match s {
+        Step::Picture(name) => Some(name.as_str()),
+        _ => None,
+    });
+    let mut ends = Vec::new();
+    for name in std::iter::once(TIMED).chain(taken) {
+        ends.push(name.to_owned());
+        ends.extend(scenario.cameras.iter().map(|c| format!("{name}-{}", c.name)));
+    }
+    ends.extend(scenario.diffs.iter().map(|d| format!("diff-{}", d.name)));
+    // `<frame>-<end>.png`.
+    let picture = |file: &str| {
+        let parts = file.strip_suffix(".png").and_then(|f| f.split_once('-'));
+        parts.is_some_and(|(frame, end)| {
+            !frame.is_empty() && frame.bytes().all(|b| b.is_ascii_digit()) && ends.iter().any(|e| e == end)
+        })
+    };
+    let films: Vec<String> = scenario.films.iter().map(|f| f.file()).collect();
+    for dir in [folder.to_path_buf(), folder.join(AROUND)] {
+        let at = |e: std::io::Error| format!("{}: {e}", dir.display());
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(at(e)),
+        };
+        let named = written(&dir);
+        for entry in entries {
+            let entry = entry.map_err(at)?;
+            let Ok(file) = entry.file_name().into_string() else {
+                continue;
+            };
+            let would = picture(&file) || films.contains(&file);
+            if would && !named.contains(&file) && !entry.file_type().map_err(at)?.is_dir() {
+                std::fs::remove_file(entry.path()).map_err(at)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The files the log of an earlier run in `out` names: its pictures and films. None without a log of ours.

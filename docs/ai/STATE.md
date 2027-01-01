@@ -641,7 +641,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   avatars have the built-in animations (they crouch and lie down to the eye), but not in a `desk` replay. A run ends when the steps are done and every time in `pictures` has
   its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;
   closing the window fails the run with "closed". Of the folder, `diffs.jsonl`, the log and the files an earlier run's own log names
-  (`picture`, `film`) are deleted first; every other file is the user's.
+  (`picture`, `film`) are deleted first; every other file is the user's: one under a picture's or film's name fails the run, and
+  a refused film deletes nothing. Without `--out` the scenario's own names that no log knows go first (`run::sweep`).
   Exit 0, 1 failed, 2 not readable, 3 a `corpus/local/` or `out/` file is missing. A failed expectation plays the run again
   (`judge`), pictures around the times into `around/`. A scenario gets into the gate by a test of its own in
   `tests/scenarios.rs` (generated avatars, at most 10 s).
