@@ -935,7 +935,6 @@ fn a_filled_clip_in_fx_moves_no_muscle() {
         assert!(!apply(&mut twice));
         assert_eq!(twice, r.doc);
     }
-    // A layer with a mask keeps it.
     let mask = Mask {
         body_parts: vec![BodyPart::LeftFingers],
         transforms: None,
