@@ -1,9 +1,11 @@
 //! The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 //! jumps, walkable slopes, steps and sliding along walls; Jolt's `CharacterVirtual` takes its place with Jolt.
 
+mod index;
 mod moving;
 pub use moving::Meets;
 
+use std::cell::Cell;
 use std::ops::Range;
 
 use bevy_ecs::prelude::*;
@@ -11,7 +13,8 @@ use civbb_core::math::{Pose, add, cross, dot, length, scale, sub, transform_poin
 use civbb_format::Document;
 use civbb_format::math::Vec3;
 
-use moving::{Moving, around};
+use index::Index;
+use moving::{Bounds, Moving, around};
 
 pub(crate) use moving::collision_system;
 
@@ -35,6 +38,14 @@ const SKIN: f32 = 0.01;
 const PASSES: usize = 4;
 /// Most substeps per move.
 const MAX_SUBSTEPS: f32 = 64.0;
+/// A ray meets a triangle this far over its edges, in the triangle's own coordinates, so that nothing falls through
+/// between two of them.
+const EDGE: f32 = 1e-4;
+
+thread_local! {
+    /// What [`WorldMesh::still_in`] found, kept so that walking allocates nothing.
+    static FOUND: Cell<Vec<u32>> = const { Cell::new(Vec::new()) };
+}
 
 /// The world's triangles: those that stand still, and the meshes that scripts move (ADR 0285).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -44,6 +55,8 @@ pub struct WorldMesh {
     /// The runs that stand still.
     still: Vec<Run>,
     moving: Vec<Moving>,
+    /// The tree over all of `triangles`, whether they stand still or not.
+    index: Index,
 }
 
 /// One run of [`WorldMesh`]'s triangles.
@@ -90,12 +103,14 @@ impl WorldMesh {
                 triangles.map(|t| t.map(|i| transform_point(place, m.positions[i as usize]))),
             );
         }
+        mesh.index = Index::of(&mesh.triangles);
         mesh
     }
 
-    /// Adds `triangles`, in world space, which stand still.
+    /// Adds `triangles`, in world space, which stand still. The tree over all triangles is made anew.
     pub fn add(&mut self, triangles: impl IntoIterator<Item = [Vec3; 3]>) {
         self.run(None, triangles);
+        self.index = Index::of(&self.triangles);
     }
 
     fn run(&mut self, mesh: Option<(usize, u32)>, triangles: impl IntoIterator<Item = [Vec3; 3]>) {
@@ -110,29 +125,53 @@ impl WorldMesh {
         &self.triangles
     }
 
+    /// The run that `id`'s triangle stands still in; none if a script moves it.
+    fn stands(&self, id: u32) -> Option<&Run> {
+        let id = id as usize;
+        // The runs stand in the order of their triangles.
+        let after = self.still.partition_point(|r| r.triangles.end <= id);
+        self.still.get(after).filter(|r| r.triangles.contains(&id))
+    }
+
+    /// The still triangles that reach into `query` or nearly, in the order they were added; to be handed back to
+    /// [`FOUND`].
+    fn still_in(&self, query: Bounds) -> Vec<u32> {
+        let mut found = FOUND.take();
+        found.clear();
+        self.index.within(query, &mut found);
+        found.retain(|&id| self.stands(id).is_some());
+        found.sort_unstable();
+        found
+    }
+
     /// How far from `from` along the unit vector `along` the first triangle is, seen from either side, up to `max` metres.
     pub fn ray(&self, from: Vec3, along: Vec3, max: f32) -> Option<f32> {
+        let still = self.index.first(from, along, max, |id, max| {
+            let t = meets(from, along, max, self.triangles[id as usize])?;
+            self.stands(id).map(|_| t)
+        });
         let end = add(from, scale(along, max));
         let near = self.near(widened(around([from, end]), SKIN));
-        let hits = self.solid(&near).filter_map(|t| meets(from, along, max, t));
-        hits.min_by(f32::total_cmp)
+        let moved = self.solid(&[], &near).filter_map(|t| meets(from, along, max, t));
+        still.map(|(t, _)| t).into_iter().chain(moved).min_by(f32::total_cmp)
     }
 
     /// The first triangle of a mesh of the world on the way [`WorldMesh::ray`] goes: how far it is, and its mesh's node.
     pub fn hit(&self, from: Vec3, along: Vec3, max: f32, skip: impl Fn(u32) -> bool) -> Option<(f32, u32)> {
+        let node = |id| Some(self.stands(id)?.mesh?.1);
+        let still = self.index.first(from, along, max, |id, max| {
+            let t = meets(from, along, max, self.triangles[id as usize])?;
+            node(id).filter(|&n| !skip(n)).map(|_| t)
+        });
+        let still = still.and_then(|(t, id)| Some((t, node(id)?)));
         let end = add(from, scale(along, max));
         let near = self.near(widened(around([from, end]), SKIN));
-        let still = self
-            .still
-            .iter()
-            .filter_map(|r| Some((r.mesh?.1, &self.triangles[r.triangles.clone()])));
-        let still =
-            still.flat_map(|(node, t)| t.iter().filter_map(move |t| Some((meets(from, along, max, *t)?, node))));
         let moved = near.iter().flat_map(|m| {
             let triangles = m.triangles();
             triangles.filter_map(move |t| Some((meets(from, along, max, t)?, m.node())))
         });
-        let met = still.chain(moved).filter(|&(_, node)| !skip(node));
+        // Of what is equally far the first: what stands still.
+        let met = still.into_iter().chain(moved.filter(|&(_, node)| !skip(node)));
         met.min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
@@ -151,12 +190,13 @@ impl WorldMesh {
             add(pos, [0.0, height, 0.0]),
             add(add(pos, delta), [0.0, height, 0.0]),
         ]);
-        let near = self.near(widened(over, 2.0 * radius + SKIN));
+        let query = widened(over, 2.0 * radius + SKIN);
+        let (still, near) = (self.still_in(query), self.near(query));
         for _ in 0..n as usize {
             pos = add(pos, step);
             for _ in 0..PASSES {
                 let mut pushed = false;
-                for t in self.solid(&near) {
+                for t in self.solid(&still, &near) {
                     let t = &t;
                     let (a, b) = (
                         [pos[0], pos[1] + radius, pos[2]],
@@ -209,6 +249,7 @@ impl WorldMesh {
                 }
             }
         }
+        FOUND.set(still);
         (pos, touch)
     }
 
@@ -239,11 +280,14 @@ impl WorldMesh {
             [pos[0], pos[1] + radius, pos[2]],
             [pos[0], pos[1] + height * size - radius, pos[2]],
         );
-        let near = self.near(widened(around([a, b]), radius));
-        self.solid(&near).all(|t| {
+        let query = widened(around([a, b]), radius);
+        let (still, near) = (self.still_in(query), self.near(query));
+        let fits = self.solid(&still, &near).all(|t| {
             let (on_axis, on_t) = closest_segment_triangle(a, b, &t);
             length(sub(on_axis, on_t)) >= radius - SKIN
-        })
+        });
+        FOUND.set(still);
+        fits
     }
 }
 
@@ -258,13 +302,11 @@ fn meets(from: Vec3, along: Vec3, max: f32, [a, b, c]: [Vec3; 3]) -> Option<f32>
     }
     let (u, q) = (dot(to, p) / det, cross(to, ab));
     let (v, t) = (dot(along, q) / det, dot(ac, q) / det);
-    // A little over the edges, so that nothing falls through between two triangles.
-    const EDGE: f32 = 1e-4;
     (u >= -EDGE && v >= -EDGE && u + v <= 1.0 + EDGE && t >= 0.0 && t <= max).then_some(t)
 }
 
 /// `bounds` grown by `by` on every side.
-fn widened([lo, hi]: moving::Bounds, by: f32) -> moving::Bounds {
+fn widened([lo, hi]: Bounds, by: f32) -> Bounds {
     [lo.map(|v| v - by), hi.map(|v| v + by)]
 }
 

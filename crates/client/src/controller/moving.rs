@@ -51,7 +51,7 @@ pub(super) struct Moving {
     /// The box around it in the world.
     bounds: Bounds,
     /// What it is in the way of; nothing while its place is not finite.
-    meets: Meets,
+    pub(super) meets: Meets,
 }
 
 impl Moving {
@@ -145,14 +145,18 @@ impl WorldMesh {
             .collect()
     }
 
-    /// The triangles that stand still, then those of `near` that block, in the world.
-    pub(super) fn solid<'a>(&'a self, near: &'a [&'a Moving]) -> impl Iterator<Item = [Vec3; 3]> + 'a {
-        let still = self.still.iter().flat_map(|r| &self.triangles[r.triangles.clone()]);
+    /// The triangles of `still`, ids of some that stand still, then those of `near` that block, in the world.
+    pub(super) fn solid<'a>(
+        &'a self,
+        still: &'a [u32],
+        near: &'a [&'a Moving],
+    ) -> impl Iterator<Item = [Vec3; 3]> + 'a {
+        let still = still.iter().map(|&id| self.triangles[id as usize]);
         let moved = near
             .iter()
             .filter(|m| m.meets == Meets::All)
             .flat_map(|m| m.triangles());
-        still.copied().chain(moved)
+        still.chain(moved)
     }
 }
 
@@ -198,7 +202,7 @@ mod tests {
             ..Pose::IDENTITY
         };
         world.follow(&document, &[0], |_| (away.matrix(), Meets::All));
-        let looked = |query| world.solid(&world.near(query)).count();
+        let looked = |query| world.solid(&world.still_in(query), &world.near(query)).count();
         // All of the test world moved 100 m along x: nothing stands still, and nothing is left where it was.
         assert_eq!(looked([[-1.0; 3], [1.0; 3]]), 0);
         assert_eq!(

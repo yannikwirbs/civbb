@@ -751,7 +751,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   world's document, ADR 0270; off inside a hub's instance; the server check #159); `Body::fly` slides along the view direction without gravity,
   never grounded. Radial menu page for both: ADR 0121 (see the expression menu).
 - Character controller (#144, ADR 0110; Jolt deferred to Phase 2 world content): `controller.rs`, `WorldMesh`
-  (world triangles, brute force; `plane()` is `add_player`'s default, `from_document` takes rigid meshes, `add` more;
+  (world triangles; those standing still are in a tree of boxes (`controller/index.rs`, ADR 0335) that rays and walking ask,
+  with the loop's answers: 68 rays 0.15 ms and a step under 0.15 ms at 250,000, about 1 s more start at 4,000,000;
+  meshes that move are still a loop (#408); `plane()` is `add_player`'s default, `from_document` takes rigid meshes, `add` more;
   `controller/moving.rs`, ADR 0285: meshes a script moves or hides collide where drawn, nobody is carried sideways)
   and `Body::step` (vertical capsule r 0.25, `Body::height` by `Posture::height` 1.6/1.0/0.5 (ADR 0118: getting up
   only where `WorldMesh::fits`); overlap resolution in substeps of r/2; walkable ≤ 45° pushes

@@ -105,6 +105,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/body.rs`: Where things are worn on an avatar (ADR 0225): for each part of its body a point, axes and a width, measured once on the avatar
 - `src/cache.rs`: Files kept on disk up to a size, such as the packages from the hub (ADR 0221): the least recently seen goes first, never one in
 - `src/comfort.rs`: The comfort vignette (design doc §18, ADR 0131): how far it closes, from the artificial motion of what carries the
+- `src/controller/index.rs`: A tree of boxes over the world's triangles, so that rays and walking look only at those near them (ADR 0335).
 - `src/controller/moving.rs`: The world's meshes that scripts move or hide: collision is where their nodes are drawn (ADR 0285).
 - `src/controller.rs`: The character controller (ADR 0110): a vertical capsule moved against static world triangles with gravity,
 - `src/controls.rs`: What the player presses, as a world's scripts ask for it: Unity's key numbers, button and axis names (ADR 0283).
@@ -1070,6 +1071,7 @@ Internal deps: none
 - `docs/adr/0330-headset-recordings-on-their-own-frames-and-seats-in-the-headset.md`: 0330: Headset recordings play on their own frames, and a seat brings the headset down to it
 - `docs/adr/0331-a-hand-means-what-its-ray-passes-closely.md`: 0331: A hand means what its ray passes closely, and keeps it for a moment
 - `docs/adr/0332-the-thumbs-base-turns-no-faster-than-a-thumb.md`: 0332: A tracked thumb's base turns no faster than a thumb does
+- `docs/adr/0335-the-worlds-still-triangles-have-a-tree.md`: 0335: The world's still triangles have a tree of boxes, for rays and for walking
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics
 - `docs/ai/LESSONS-client.md`: Lessons: the client: input, menu, VR session and headset checks
