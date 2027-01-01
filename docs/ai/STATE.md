@@ -765,8 +765,12 @@ What exists, by area. Read the section for the area you touch; update it when th
   `VelocityX`/`VelocityZ`, falling on `Grounded`, postures at `Upright` 0.7/0.4), `civbb/hand_left`/`_right`
   (Gesture: any-state per gesture value, fist blended by its weight, masked per hand) and `civbb/action` (AFK,
   sitting, floor sitting and lying on `civbb/pose` 1/2, an owner-synced int 0..=2 (ADR 0119); raises the Action
-  group) to empty groups, plus the platform entries they read. `defaults::Poser`
-  grounds each key: the pose's lowest human bone at the rest pose's lowest. Muscle signs on our rig: front-back
+  group; floor poses and the seat hand over directly) to empty groups, plus the platform entries they read. An avatar
+  with an Action layer of its own gets `civbb/sitting` (group `Sitting` above Base and Additive, weight up while `Seated`;
+  no floor poses, ADR 0329). `defaults::Poser`
+  grounds each key (`defaults/ground.rs`, ADR 0329): the lowest human bone without shoulders, arms, hands and fingers
+  (crawl and emotes: without fingers) at the rest pose's lowest of those; floor sitting and lying put the lowest skin
+  (strongest joint a human bone outside the arms) at y 0, dying and getting up the lower of both. Muscle signs on our rig: front-back
   of spine, chest, neck, head and arms positive backwards, nods positive up, upper leg in-out positive out, upper
   leg front-back 0.6 standing (more negative is forward), stretch 1 straight, finger stretch +1 open. Only the
   viewer's package load applies it (`main.rs`); parity, `measure` and bench show packages as built. All 13 corpus
