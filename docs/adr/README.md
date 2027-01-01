@@ -211,3 +211,4 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0330 supersedes "on the scenario's clock" in 0319 point 2: a headset recording plays on its own frames; a seat brings the headset down to where the sit pose has the head (adds to 0125, 0271).
 - 0331 supersedes, in the headset, "the first triangle on a ray" in 0293 and adds to 0306: a hand's ray means what it passes within 8 degrees and in sight, for 0.3 s after losing it.
 - 0332 adds to 0129: a tracked thumb's base follows the joints at 400 degrees per second at most; gestures, fist and pinch read the joints as told.
+- 0335 supersedes point 4 of 0110 and ends the limit on triangles in 0331's consequences: rays and walking find the world's still triangles through a tree of boxes, same answers; moving meshes (0285) still have none.

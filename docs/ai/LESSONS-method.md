@@ -181,3 +181,5 @@ run that takes minutes.
 - Before `known = <issue>` in a scenario, check that it plays the clip or code the issue names, not only the same symptom: `orbit` stood in `civbb/walk/still` while #377 blamed `Kind::Idle`, so that fix would not have turned it red (#381).
 - A picture check needs a counter-run without the feature, and again when the eye's place changes: `mirror` in first person passes with a blank mirror once crouching lowers the eye (#381, #373).
 - A limit that changes its unit (things to rays, #402) needs a test that hidden candidates can't starve a visible one; a bound computed from untrusted data can be inf itself, and `inf <= inf` holds (#370).
+- A loop-versus-index test must not build its reference through the code under test: the filter of what stands was shared, and a mutation passed (#407).
+- A rule copied from another place needs a test for every branch of the original, not only for its main case (`mask_fx` and the importer's FX masks, twice, #405).
