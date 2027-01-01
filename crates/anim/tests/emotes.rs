@@ -11,7 +11,7 @@ use civbb_format::hierarchy::HumanBone as H;
 use civbb_format::state::{Entry, EntryKind};
 use civbb_format::{Caps, Document, validate};
 
-use crate::defaults::{Run, floor, humanoid};
+use crate::defaults::{Run, add_mesh, bone, floor, humanoid};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -162,7 +162,11 @@ fn play(name: &str, lengths: f32) -> Vec<Frame> {
 
 /// The frames `dt` seconds apart of `name` over `lengths` times its length.
 fn play_at(name: &str, lengths: f32, dt: f32) -> Vec<Frame> {
-    let mut doc = humanoid();
+    play_on(humanoid(), name, lengths, dt)
+}
+
+/// [`play_at`] on the humanoid `doc`.
+fn play_on(mut doc: Document, name: &str, lengths: f32, dt: f32) -> Vec<Frame> {
     let s = state(&mut doc, name, Vec::new());
     let mut r = run(doc, vec![s]);
     let length = r.doc.clips.iter().find(|c| c.name == name).unwrap().length;
@@ -275,6 +279,112 @@ fn emote_claps_twice_a_cycle_before_the_chest() {
         // Two cycles, so that the turns at the loop's ends count.
         let n = turns(&play(name, 2.0), 0.15, apart);
         assert!(n >= 7, "{name}: {n} turns in two cycles");
+    }
+}
+
+/// The phalanges of the left hand and of the right one that [`humanoid`] has.
+const PHALANGES: [[H; 6]; 2] = [
+    [
+        H::LeftIndexProximal,
+        H::LeftIndexIntermediate,
+        H::LeftIndexDistal,
+        H::LeftMiddleProximal,
+        H::LeftMiddleIntermediate,
+        H::LeftMiddleDistal,
+    ],
+    [
+        H::RightIndexProximal,
+        H::RightIndexIntermediate,
+        H::RightIndexDistal,
+        H::RightMiddleProximal,
+        H::RightMiddleIntermediate,
+        H::RightMiddleDistal,
+    ],
+];
+
+/// Each hand's vertices, left and right, with the bone they follow, in its space.
+type Hands = [Vec<(H, [f32; 3])>; 2];
+
+/// [`humanoid`] with arms `arms` as long, and no skin but on hands and fingers `thick` metres thick, if any, which
+/// it returns.
+fn clapper(arms: f32, thick: Option<f32>) -> (Document, Hands) {
+    let mut doc = humanoid();
+    for b in [H::LeftLowerArm, H::LeftHand, H::RightLowerArm, H::RightHand] {
+        let node = bone(&doc, b).0 as usize;
+        let offset = &mut doc.hierarchy.nodes[node].rest.translation;
+        *offset = offset.map(|v| v * arms);
+    }
+    for mesh in &mut doc.meshes {
+        mesh.hidden = true;
+    }
+    let mut skin = Hands::default();
+    let Some(thick) = thick else {
+        return (doc, skin);
+    };
+    for (side, points) in skin.iter_mut().enumerate() {
+        let out = if side == 0 { 1.0 } else { -1.0 };
+        let hand = [H::LeftHand, H::RightHand][side];
+        for b in PHALANGES[side].into_iter().chain([hand]) {
+            let (long, wide) = if b == hand { (0.08, 0.05) } else { (0.03, 0.016) };
+            let grid: Vec<[f32; 3]> = (0..75)
+                .map(|i| {
+                    let (x, y, z) = (i % 5, i / 5 % 3, i / 15);
+                    [
+                        out * long * x as f32 / 4.0,
+                        thick * (y as f32 / 2.0 - 0.5),
+                        wide * (z as f32 / 4.0 - 0.5),
+                    ]
+                })
+                .collect();
+            let (node, at) = bone(&doc, b);
+            add_mesh(&mut doc, node, at, &grid);
+            points.extend(grid.into_iter().map(|p| (b, p)));
+        }
+    }
+    (doc, skin)
+}
+
+/// The room between the hands' skin: the avatar's left is at positive x. Without skin, between the wrists.
+fn gap(f: &Frame, skin: &Hands) -> f32 {
+    if skin[0].is_empty() {
+        return f.at(H::LeftHand)[0] - f.at(H::RightHand)[0];
+    }
+    let x = |&(b, p): &(H, [f32; 3])| f.at(b)[0] + rotate(f.pose(b).rot, p)[0];
+    let left = skin[0].iter().map(x).fold(f32::INFINITY, f32::min);
+    let right = skin[1].iter().map(x).fold(f32::NEG_INFINITY, f32::max);
+    left - right
+}
+
+#[test]
+fn emote_claps_until_the_hands_touch() {
+    let thin = Some(0.02);
+    for name in ["proxy_stand_clap", "proxy_seated_clap"] {
+        for (arms, thick) in [(1.0, thin), (1.0, Some(0.04)), (0.8, thin), (1.15, thin), (1.0, None)] {
+            let (doc, skin) = clapper(arms, thick);
+            let (elbow, wrist) = (bone(&doc, H::LeftLowerArm).1, bone(&doc, H::LeftHand).1);
+            let frames = play_on(doc, name, 1.0, DT);
+            let (closest, _) = range(&frames, |f| gap(f, &skin));
+            let case = format!("{name}, arms {arms}, hands {thick:?}");
+            if thick.is_none() {
+                let apart = 0.12 * distance(elbow, wrist);
+                assert!((closest - apart).abs() < 0.01, "{case}: wrists {closest}, not {apart}");
+                continue;
+            }
+            assert!((-0.003..0.01).contains(&closest), "{case}: {closest}");
+            // The hands are flat: no finger bends by more than 20 degrees at its middle joint.
+            for f in &frames {
+                for finger in PHALANGES.as_flattened().chunks(3) {
+                    let [a, b, c] = [0, 1, 2].map(|k| f.at(finger[k]));
+                    let near = std::array::from_fn::<f32, 3, _>(|k| b[k] - a[k]);
+                    let far = std::array::from_fn::<f32, 3, _>(|k| c[k] - b[k]);
+                    let cos = (0..3).map(|k| near[k] * far[k]).sum::<f32>() / distance(a, b) / distance(b, c);
+                    assert!(cos > 0.94, "{case}: {:?} bends, cos {cos}", finger[0]);
+                }
+            }
+            // A quarter of the loop in, the hands are apart.
+            let apart = gap(&frames[frames.len() / 4 - 1], &skin);
+            assert!(apart > 0.1, "{case}: only {apart} apart");
+        }
     }
 }
 

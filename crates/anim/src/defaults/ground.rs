@@ -1,6 +1,6 @@
 //! What a generated pose rests on, and the skin points of the poses that rest on skin (ADR 0329).
 
-use civbb_core::math::transform_point;
+use civbb_core::math::{dot, transform_point};
 use civbb_format::Document;
 use civbb_format::hierarchy::{HumanBone, Humanoid, NodeIndex};
 use civbb_format::math::{Mat4, Vec3};
@@ -56,6 +56,21 @@ pub(super) fn arm(bone: HumanBone) -> bool {
         )
 }
 
+/// A hand and its fingers but the thumb, which sticks out of a flat hand.
+fn palm(bone: HumanBone, hand: HumanBone, fingers: (HumanBone, HumanBone)) -> bool {
+    bone == hand || (fingers.0 as u8..=fingers.1 as u8).contains(&(bone as u8))
+}
+
+pub(super) fn left_palm(bone: HumanBone) -> bool {
+    use HumanBone::*;
+    palm(bone, LeftHand, (LeftIndexProximal, LeftLittleDistal))
+}
+
+pub(super) fn right_palm(bone: HumanBone) -> bool {
+    use HumanBone::*;
+    palm(bone, RightHand, (RightIndexProximal, RightLittleDistal))
+}
+
 /// At most this many vertices stand for the skin.
 const MOST: usize = 16_384;
 /// Fewer than this are no skin to rest on.
@@ -66,16 +81,17 @@ const FARTHEST: f32 = 100.0;
 /// A vertex: up to four joints' nodes and weights, and its place in each joint's space.
 type Point = [(NodeIndex, f32, Vec3); 4];
 
-/// The body's skin: vertices of shown meshes whose strongest joint is a human bone outside the arms. Blend shapes and
-/// constraints are not applied.
+/// Part of the avatar's skin: vertices of shown meshes whose strongest joint is one of the named human bones. Blend
+/// shapes and constraints are not applied.
 pub(super) struct Skin(Vec<Point>);
 
 impl Skin {
-    pub(super) fn of(doc: &Document, h: &Humanoid) -> Self {
+    /// The skin on the human bones that `on` names.
+    pub(super) fn of(doc: &Document, h: &Humanoid, on: fn(HumanBone) -> bool) -> Self {
         let nodes = &doc.hierarchy.nodes;
-        let mut body = vec![false; nodes.len()];
-        for b in h.bones.iter().filter(|b| !arm(b.bone)) {
-            if let Some(x) = body.get_mut(b.node as usize) {
+        let mut named = vec![false; nodes.len()];
+        for b in h.bones.iter().filter(|b| on(b.bone)) {
+            if let Some(x) = named.get_mut(b.node as usize) {
                 *x = true;
             }
         }
@@ -95,12 +111,12 @@ impl Skin {
             let Some(skin) = &mesh.skin else {
                 continue;
             };
-            let on_body: Vec<bool> = (skin.joints.iter())
-                .map(|&j| body.get(j as usize) == Some(&true))
+            let on_named: Vec<bool> = (skin.joints.iter())
+                .map(|&j| named.get(j as usize) == Some(&true))
                 .collect();
             for (v, (joints, weights)) in skin.vertex_joints.iter().zip(&skin.vertex_weights).enumerate() {
                 let strongest = (0..4).fold(0, |a, k| if weights[k] > weights[a] { k } else { a });
-                if on_body.get(usize::from(joints[strongest])) == Some(&true) {
+                if on_named.get(usize::from(joints[strongest])) == Some(&true) {
                     found.push((mesh, skin, v));
                 }
             }
@@ -127,9 +143,9 @@ impl Skin {
         Self(points)
     }
 
-    /// The lowest height in the pose of the nodes' `world` matrices, the lowest 0.1 % left out as strays; `None`
-    /// without enough skin, or when that height is not finite or absurd for an avatar of `human_scale`.
-    pub(super) fn low(&self, world: &[Mat4], human_scale: f32) -> Option<f32> {
+    /// The lowest height along `up` in the pose of the nodes' `world` matrices, the lowest 0.1 % left out as strays;
+    /// `None` without enough skin, or when that height is not finite or absurd for an avatar of `human_scale`.
+    pub(super) fn low(&self, world: &[Mat4], up: Vec3, human_scale: f32) -> Option<f32> {
         if self.0.len() < FEWEST {
             return None;
         }
@@ -137,7 +153,7 @@ impl Skin {
             .map(|point| {
                 (point.iter())
                     .filter(|&&(_, weight, _)| weight > 0.0)
-                    .filter_map(|&(n, weight, p)| Some(weight * transform_point(world.get(n as usize)?, p)[1]))
+                    .filter_map(|&(n, weight, p)| Some(weight * dot(transform_point(world.get(n as usize)?, p), up)))
                     .sum()
             })
             .collect();

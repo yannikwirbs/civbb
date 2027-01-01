@@ -154,12 +154,14 @@ impl Emote {
         match self {
             Emote::Point { .. } | Emote::Disapprove => Some((Hand::Point, false)),
             Emote::ShakeFist => Some((Hand::Fist, false)),
+            Emote::Clap { .. } => Some((Hand::Flat, true)),
             _ => None,
         }
     }
 
-    /// The pose at normalised time `t` (0 to 1).
-    pub(super) fn pose(self, t: f32) -> P {
+    /// The pose at normalised time `t` (0 to 1). [`Emote::Clap`]'s hands close by `closed` of the way from apart to
+    /// closed; no other emote reads it.
+    pub(super) fn pose(self, t: f32, closed: f32) -> P {
         use Emote::*;
         let mut p = if self.seated() { pose(Kind::Sit, 0.0) } else { stand() };
         // In and out again over a clip that ends as it began.
@@ -177,7 +179,7 @@ impl Emote {
             Clap { .. } => {
                 for side in ["Left", "Right"] {
                     reach(&mut p, side, APART, 1.0);
-                    reach(&mut p, side, CLOSED, beat(2.0));
+                    reach(&mut p, side, CLOSED, closed * beat(2.0));
                 }
             }
             Point { seated } => {

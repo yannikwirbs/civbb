@@ -175,7 +175,7 @@ impl Run {
 }
 
 /// The node of `bone`, and where it rests.
-fn bone(doc: &Document, bone: HumanBone) -> (u32, [f32; 3]) {
+pub(crate) fn bone(doc: &Document, bone: HumanBone) -> (u32, [f32; 3]) {
     let nodes = &doc.hierarchy.nodes;
     let parents: Vec<_> = nodes.iter().map(|n| n.parent).collect();
     let rest: Vec<_> = nodes.iter().map(|n| n.rest).collect();
@@ -185,7 +185,7 @@ fn bone(doc: &Document, bone: HumanBone) -> (u32, [f32; 3]) {
 }
 
 /// Adds a mesh of `corners` around `at` that follows `node`, which rests at `at`.
-fn add_mesh(doc: &mut Document, node: u32, at: [f32; 3], corners: &[[f32; 3]]) {
+pub(crate) fn add_mesh(doc: &mut Document, node: u32, at: [f32; 3], corners: &[[f32; 3]]) {
     let mut inverse = [0.0; 16];
     for k in 0..4 {
         inverse[k * 5] = 1.0;

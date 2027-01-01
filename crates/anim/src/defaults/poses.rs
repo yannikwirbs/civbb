@@ -3,14 +3,14 @@
 
 use std::f32::consts::TAU;
 
-use civbb_core::math::{Pose, sub, world_matrices, world_poses};
+use civbb_core::math::{Pose, dot, sub, world_matrices, world_poses};
 use civbb_format::Document;
 use civbb_format::animator::{Clip, Curve, HumanoidProperty, Key, Target};
 use civbb_format::hierarchy::{HumanBone, NodeIndex};
 use civbb_format::math::{Quat, Transform, Vec3};
 
 use super::emotes::Emote;
-use super::ground::{Rest, Skin, arm, finger};
+use super::ground::{Rest, Skin, arm, finger, left_palm, right_palm};
 use crate::body::BodyRig;
 use crate::muscle::{COUNT, MUSCLES, Rig, find, property};
 
@@ -78,6 +78,8 @@ pub enum Hand {
     Fist,
     /// Open, fingers spread.
     Open,
+    /// Fingers together and almost straight, for clapping; no gesture of its own.
+    Flat,
     /// Index finger pointing.
     Point,
     /// Index and middle fingers up.
@@ -277,7 +279,7 @@ pub(super) fn pose(kind: Kind, t: f32) -> P {
             p
         }
         Kind::Hands(h) => hands(h),
-        Kind::Emote(e) => e.pose(t),
+        Kind::Emote(e) => e.pose(t, 1.0),
     }
 }
 
@@ -334,6 +336,8 @@ pub(super) fn hands(h: Hand) -> P {
         Hand::Idle => ([0.2, 0.3, 0.2, 0.1, 0.0], 0.0),
         Hand::Fist => ([-0.8, -1.0, -1.0, -1.0, -1.0], 0.3),
         Hand::Open => ([1.0, 1.0, 1.0, 1.0, 1.0], 0.5),
+        // At 1 the fingers bend back and the two hands make a V.
+        Hand::Flat => ([0.5, 0.7, 0.7, 0.7, 0.7], 0.0),
         Hand::Point => ([-0.8, 1.0, -1.0, -1.0, -1.0], 0.3),
         Hand::Peace => ([-0.8, 1.0, 1.0, -1.0, -1.0], 0.3),
         Hand::Rock => ([-0.8, 1.0, -1.0, -1.0, 1.0], 0.3),
@@ -389,6 +393,10 @@ pub struct Poser {
     legs: (Vec<NodeIndex>, f32),
     limbs: (Vec<NodeIndex>, f32),
     skin: Skin,
+    /// The left hand's and the right hand's skin.
+    hands: [Skin; 2],
+    /// Left hand, right hand and left lower arm.
+    wrists: Option<[NodeIndex; 3]>,
 }
 
 impl Poser {
@@ -409,7 +417,12 @@ impl Poser {
             (nodes, floor)
         };
         let (legs, limbs) = (grounding(arm), grounding(finger));
-        let skin = Skin::of(doc, h);
+        let skin = Skin::of(doc, h, |b| !arm(b));
+        let hands = [Skin::of(doc, h, left_palm), Skin::of(doc, h, right_palm)];
+        let node = |b| h.node(b);
+        let wrists = (node(HumanBone::LeftHand).zip(node(HumanBone::RightHand)))
+            .zip(node(HumanBone::LeftLowerArm))
+            .map(|((left, right), elbow)| [left, right, elbow]);
         Some(Self {
             rig,
             body,
@@ -418,6 +431,8 @@ impl Poser {
             legs,
             limbs,
             skin,
+            hands,
+            wrists,
         })
     }
 
@@ -436,7 +451,9 @@ impl Poser {
         let skin = match rest {
             Rest::Skin | Rest::SkinAndLimbs => {
                 let world = world_matrices(&self.parents, Pose::IDENTITY, &locals);
-                self.skin.low(&world, self.body.human_scale()).map(|low| -low)
+                self.skin
+                    .low(&world, [0.0, 1.0, 0.0], self.body.human_scale())
+                    .map(|low| -low)
             }
             Rest::Legs | Rest::Limbs => None,
         };
@@ -446,6 +463,40 @@ impl Poser {
             None => bones(),
         };
         up / self.body.human_scale()
+    }
+
+    /// How far clapping hands go from apart (0) to closed (1) until they touch, up to twice the way: the left
+    /// hand's skin ends to the right where the right hand's ends to the left. Without skin on the hands the wrists
+    /// stay 0.12 of a forearm apart, about a hand's thickness.
+    fn meet(&self) -> f32 {
+        let gap = |closed| {
+            // At its start a clap is as closed as it gets. Seated, the arms are the same.
+            let p = Emote::Clap { seated: false }.pose(0.0, closed);
+            let mut locals = self.posed(&p.m);
+            self.body.place([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], &mut locals);
+            let world = world_matrices(&self.parents, Pose::IDENTITY, &locals);
+            let [left, right] = &self.hands;
+            // The avatar's left is at positive x.
+            let scale = self.body.human_scale();
+            let skin = (left.low(&world, [1.0, 0.0, 0.0], scale)).zip(right.low(&world, [-1.0, 0.0, 0.0], scale));
+            if let Some((left, right)) = skin {
+                return Some(left + right);
+            }
+            let at = |n: NodeIndex| world.get(n as usize).map(|m| [m[12], m[13], m[14]]);
+            let [left, right, elbow] = self.wrists?.map(at);
+            let forearm = sub(left?, elbow?);
+            Some(left?[0] - right?[0] - 0.12 * dot(forearm, forearm).sqrt())
+        };
+        let (mut apart, mut through) = (0.0, 2.0);
+        for _ in 0..12 {
+            let closed = (apart + through) / 2.0;
+            match gap(closed) {
+                Some(gap) if gap > 0.0 => apart = closed,
+                Some(_) => through = closed,
+                None => return 1.0,
+            }
+        }
+        apart
     }
 
     /// The rest pose with the muscles `m` applied.
@@ -500,10 +551,18 @@ impl Poser {
             _ if kind.moves() => 16,
             _ => 1,
         };
-        let poses: Vec<P> = (0..n).map(|i| pose(kind, i as f32 / n as f32)).collect();
+        let closed = match kind {
+            Kind::Emote(Emote::Clap { .. }) => self.meet(),
+            _ => 1.0,
+        };
+        let pose = |t| match kind {
+            Kind::Emote(e) => e.pose(t, closed),
+            _ => pose(kind, t),
+        };
+        let poses: Vec<P> = (0..n).map(|i| pose(i as f32 / n as f32)).collect();
         // The pose on the last key of a clip that does not loop: an emote's own end; landings end standing.
         let end = match kind {
-            Kind::Emote(_) => pose(kind, 1.0),
+            Kind::Emote(_) => pose(1.0),
             _ => poses[0],
         };
         let hands = matches!(kind, Kind::Hands(_));
