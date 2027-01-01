@@ -111,12 +111,20 @@ pub fn judged(scenario: &Scenario, name: &str, out: &Path, show: bool) -> Result
         ..scenario.clone()
     };
     // What the pictures or differences of the first run kept going is in its log.
-    run::play_to(&scenario, name, &again, false, frames)?;
-    if !without_pictures(&log).eq(without_pictures(&read(&again)?)) {
-        judged.verdict.failed.push(Failure {
-            text: "played again it went differently".into(),
-            times: Vec::new(),
-        });
+    let second = run::play_to(&scenario, name, &again, false, frames)?;
+    let failure = |text| Failure {
+        text,
+        times: Vec::new(),
+    };
+    // A second run that failed has a log of its own kind: why it did is what to say.
+    if !second.failed.is_empty() {
+        let why = second.failed.iter().map(|why| failure(format!("played again: {why}")));
+        judged.verdict.failed.extend(why);
+    } else if !without_pictures(&log).eq(without_pictures(&read(&again)?)) {
+        judged
+            .verdict
+            .failed
+            .push(failure("played again it went differently".into()));
     }
     judged.around = Some(again);
     Ok(judged)

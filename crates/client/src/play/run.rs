@@ -52,7 +52,12 @@ pub(super) fn play_to(scenario: &Scenario, name: &str, out: &Path, show: bool, u
     // What is there under a film's name and no earlier run wrote is the user's: it is neither written over nor, later,
     // deleted. A run that is refused for it leaves the earlier one whole.
     let ours = written(out);
-    let mut films = (scenario.films.iter().map(|f| f.file()).filter(|f| !ours.contains(f))).map(|f| out.join(f));
+    let mut films = (scenario
+        .films
+        .iter()
+        .map(|f| f.file())
+        .filter(|f| !ours.iter().any(|o| same(o, f))))
+    .map(|f| out.join(f));
     if let Some(there) = films.find(|p| p.symlink_metadata().is_ok()) {
         return Err(theirs(&there));
     }
@@ -324,6 +329,11 @@ fn generated(name: String, animated: bool) -> Task<Result<Handle, String>> {
     })
 }
 
+/// Whether two names are one file's.
+fn same(a: &str, b: &str) -> bool {
+    a == b || cfg!(windows) && a.eq_ignore_ascii_case(b)
+}
+
 /// Why a run doesn't write `path`.
 pub(super) fn theirs(path: &Path) -> String {
     let path = path.display();
@@ -347,7 +357,9 @@ pub(super) fn sweep(scenario: &Scenario, folder: &Path) -> Result<(), String> {
     let picture = |file: &str| {
         let parts = file.strip_suffix(".png").and_then(|f| f.split_once('-'));
         parts.is_some_and(|(frame, end)| {
-            !frame.is_empty() && frame.bytes().all(|b| b.is_ascii_digit()) && ends.iter().any(|e| e == end)
+            !frame.is_empty()
+                && frame.bytes().all(|b| b.is_ascii_digit())
+                && ends.iter().any(|e| e.eq_ignore_ascii_case(end))
         })
     };
     let films: Vec<String> = scenario.films.iter().map(|f| f.file()).collect();
@@ -364,8 +376,8 @@ pub(super) fn sweep(scenario: &Scenario, folder: &Path) -> Result<(), String> {
             let Ok(file) = entry.file_name().into_string() else {
                 continue;
             };
-            let would = picture(&file) || films.contains(&file);
-            if would && !named.contains(&file) && !entry.file_type().map_err(at)?.is_dir() {
+            let would = picture(&file) || films.iter().any(|f| f.eq_ignore_ascii_case(&file));
+            if would && !named.iter().any(|n| same(n, &file)) && !entry.file_type().map_err(at)?.is_dir() {
                 std::fs::remove_file(entry.path()).map_err(at)?;
             }
         }

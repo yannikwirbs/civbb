@@ -108,11 +108,14 @@ pub fn pull(muscles: &[f32; HAND]) -> f32 {
 }
 
 /// The muscles a hand shows `dt` seconds after it showed `was`: `now`, but the thumb's base (its first two muscles)
-/// no further from `was` than a thumb turns (ADR 0332). Without `was`, `now`.
+/// no further from `was` than a thumb turns (ADR 0332). Without `was`, `now`. What isn't finite there stays as it was,
+/// so that it doesn't last.
 pub(crate) fn steady(was: Option<[f32; HAND]>, now: [f32; HAND], dt: f32) -> [f32; HAND] {
     let mut out = now;
-    if let Some(was) = was {
-        for i in 0..2 {
+    for i in 0..2 {
+        if !now[i].is_finite() {
+            out[i] = was.map_or(0.0, |w| w[i]);
+        } else if let Some(was) = was {
             // The left hand's muscles have the right hand's ranges.
             let step = THUMB_SPEED * dt / unit(HANDS[0] + i);
             out[i] = was[i] + (now[i] - was[i]).clamp(-step, step);
@@ -295,5 +298,14 @@ mod tests {
         assert!(!pulls(true, 0.01));
         assert!(pulls(false, 0.01));
         assert!(!pulls(true, 0.01));
+    }
+
+    #[test]
+    fn a_thumb_value_that_is_not_finite_does_not_last() {
+        let bad = [f32::NAN; HAND];
+        for was in [None, Some([0.5; HAND])] {
+            let shown = steady(was, bad, 0.01);
+            assert_eq!(shown[..2], [was.map_or(0.0, |_| 0.5); 2]);
+        }
     }
 }

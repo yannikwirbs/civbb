@@ -230,6 +230,14 @@ fn a_failed_expectation_is_played_again() {
     let run = judged(&late, "test", &out, false).expect("set up");
     assert_eq!((run.verdict.failed.len(), run.around), (0, None));
     assert!(!around.exists());
+    // A file of the user's where the second run would write is said to be it, not a run that went differently.
+    std::fs::create_dir_all(&around).expect("a directory");
+    std::fs::write(around.join("9-at.png"), "theirs").expect("written");
+    let run = judged(&early, "test", &out, false).expect("set up");
+    let failed: Vec<&str> = run.verdict.failed.iter().map(|f| f.text.as_str()).collect();
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(failed[1].contains("9-at.png is there"), "{failed:?}");
+    assert_eq!(std::fs::read(around.join("9-at.png")).expect("there"), b"theirs");
 }
 
 /// A picture of the run.
@@ -836,6 +844,13 @@ fn a_users_file_under_a_films_name_stays() {
         assert!(!passed && said.contains("walk.mp4 is there"), "{said}");
         assert!(kept(&out, "walk.mp4"));
     }
+    // A film renamed in case alone is still the earlier run's where the file system says so.
+    if cfg!(windows) {
+        std::fs::remove_file(out.join("walk.mp4")).expect("theirs");
+        std::fs::write(&scenario, text.replace("\"data\"", "\"Data\"")).expect("written");
+        let (passed, said) = play(&out, false);
+        assert!(passed, "{said}");
+    }
     std::fs::remove_dir_all(base).expect("removed");
 }
 
@@ -912,7 +927,8 @@ fn a_killed_run_is_cleared_from_the_default_folder() {
     }
     let (base, scenario) = in_a_folder("killed", "videos = [{ name = \"walk\" }]\n");
     let out = base.join("target/play/killed");
-    let left = ["walk.mp4", "15-at.png", "around/15-at.png"];
+    // Windows takes `9-AT.png` and `9-at.png` for one file.
+    let left = ["walk.mp4", "15-at.png", "9-AT.png", "around/15-at.png"];
     let leave = || {
         std::fs::create_dir_all(out.join("around")).expect("a directory");
         for file in left.iter().chain(&["2024-party.png"]) {
