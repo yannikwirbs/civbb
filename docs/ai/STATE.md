@@ -774,7 +774,9 @@ What exists, by area. Read the section for the area you touch; update it when th
   (without thumbs) touches, ADR 0334; `P::lift` = height off the floor, `BodyRig::held` keeps
   seated ones' hips on the chair, standing one-shots are over by 0.72 to 0.8 of the clip; `pass_through`, ADR 0318: a state on a
   filled standing or sitting clip that it leaves by an exit time up to 1 without conditions gets a still one of 0.1 s) and adds `civbb/locomotion` (Base: standing/crouching/prone 2D freeform trees on
-  `VelocityX`/`VelocityZ`, falling on `Grounded`, postures at `Upright` 0.7/0.4), `civbb/hand_left`/`_right`
+  `VelocityX`/`VelocityZ`, falling on `Grounded`, postures at `Upright` 0.7/0.4; state 4 `Still` plays `civbb/idle` below 0.05
+  `VelocityMagnitude` (ADR 0334). The idle (also `proxy_stand_still`) is 8 s, two breaths to one sway with mean zero, hips held; its first
+  frame is standing still), `civbb/hand_left`/`_right`
   (Gesture: any-state per gesture value, fist blended by its weight, masked per hand) and `civbb/action` (AFK,
   sitting, floor sitting and lying on `civbb/pose` 1/2, an owner-synced int 0..=2 (ADR 0119); raises the Action
   group; floor poses and the seat hand over directly) to empty groups, plus the platform entries they read. An avatar

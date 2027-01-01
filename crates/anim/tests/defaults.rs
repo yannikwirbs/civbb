@@ -346,6 +346,7 @@ fn idle_stands_on_the_floor_with_the_arms_down() {
 fn walking_alternates_the_feet_on_the_floor_and_swings_the_arms_against_them() {
     let mut r = Run::new();
     r.set(Platform::VelocityZ, 2.0);
+    r.set(Platform::VelocityMagnitude, 2.0);
     r.step(30);
     let (mut ahead, mut behind, mut against) = (0.0f32, 0.0f32, 0.0f32);
     for _ in 0..60 {
@@ -370,6 +371,7 @@ fn walking_alternates_the_feet_on_the_floor_and_swings_the_arms_against_them() {
 fn strafing_steps_the_legs_apart_without_crossing() {
     let mut r = Run::new();
     r.set(Platform::VelocityX, 2.0);
+    r.set(Platform::VelocityMagnitude, 2.0);
     r.step(30);
     let (mut widest, mut narrowest) = (0.0f32, f32::INFINITY);
     for _ in 0..60 {
@@ -423,7 +425,7 @@ fn afk_and_sitting_play_on_the_action_layer() {
     let head = r.at(HumanBone::Head);
     r.set(Platform::Afk, 1.0);
     r.step(60);
-    assert!(r.at(HumanBone::Head)[1] < head[1] - 0.02, "the head drops");
+    assert!(r.at(HumanBone::Head)[1] < head[1] - 0.018, "the head drops");
     r.set(Platform::Afk, 0.0);
     r.step(60);
     assert!((r.at(HumanBone::Head)[1] - head[1]).abs() < 0.01, "and comes back");

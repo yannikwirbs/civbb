@@ -241,6 +241,8 @@ fn pass_through(doc: &mut Document, poser: &Poser, stills: &[(u32, bool)]) {
     }
 }
 
+/// Below this speed, in avatar metres per second, our Base layer idles; above twice that it walks again.
+const STILL_BELOW: f32 = 0.05;
 /// The desktop player's speeds the blend trees place their gaits at, in m/s (ADR 0106): walk, run, strafe.
 const WALK: f32 = 2.0;
 const RUN: f32 = 4.0;
@@ -375,11 +377,14 @@ impl Merge<'_> {
         let (x, y) = (self.entry(Platform::VelocityX), self.entry(Platform::VelocityZ));
         let up = self.entry(Platform::Upright);
         let grounded = self.entry(Platform::Grounded);
+        let speed = self.entry(Platform::VelocityMagnitude);
         let standing = self.moving(Style::Walk, WALK, true, x, y);
         let crouching = self.moving(Style::Crouch, WALK / 2.0, false, x, y);
         let prone = self.moving(Style::Crawl, WALK / 4.0, false, x, y);
         let falling = self.clip("civbb/fall", Kind::Fall);
-        let (stand, crouch, lie, fall) = (0, 1, 2, 3);
+        // Not a child of the standing tree: its children share their cycle, so the 8 s idle would slow the walk.
+        let idle = self.clip("civbb/idle", Kind::Idle);
+        let (stand, crouch, lie, fall, still) = (0, 1, 2, 3, 4);
         let cond = |param, mode, threshold| Condition { param, mode, threshold };
         let above = |t| cond(up, ConditionMode::Greater, t);
         let below = |t| cond(up, ConditionMode::Less, t);
@@ -393,6 +398,7 @@ impl Merge<'_> {
                     to(fall, vec![airborne]),
                     to(lie, vec![below(PRONE_BELOW)]),
                     to(crouch, vec![below(CROUCH_BELOW)]),
+                    to(still, vec![cond(speed, ConditionMode::Less, STILL_BELOW)]),
                 ],
             ),
             state(
@@ -413,6 +419,16 @@ impl Merge<'_> {
                 ],
             ),
             state("Falling", falling, vec![to(stand, vec![landed])]),
+            state(
+                "Still",
+                idle,
+                vec![
+                    to(fall, vec![airborne]),
+                    to(lie, vec![below(PRONE_BELOW)]),
+                    to(crouch, vec![below(CROUCH_BELOW)]),
+                    to(stand, vec![cond(speed, ConditionMode::Greater, 2.0 * STILL_BELOW)]),
+                ],
+            ),
         ];
         layer("civbb/locomotion", group, states)
     }

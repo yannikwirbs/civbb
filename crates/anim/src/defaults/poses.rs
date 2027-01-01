@@ -217,10 +217,19 @@ pub(super) fn pose(kind: Kind, t: f32) -> P {
     let s = (TAU * t).sin();
     match kind {
         Kind::Still { seated } => pose(if seated { Kind::Sit } else { Kind::Idle }, 0.0),
+        // Two breaths (chest, shoulders, arms) to one sway of the spine, the head turning a little; at its start
+        // it stands still. The sway's mean is zero and the loop 8 s: views average the head over it.
         Kind::Idle => {
+            let breath = (2.0 * TAU * t).sin();
             let mut p = stand();
-            p.set("Chest Front-Back", 0.03 * s);
-            p.both("Arm Down-Up", -0.5 + 0.015 * s);
+            p.set("Chest Front-Back", 0.06 * breath);
+            p.set("Spine Front-Back", -0.02 * breath);
+            p.set("Head Nod Down-Up", -0.05 * breath);
+            p.both("Shoulder Down-Up", 0.08 * (1.0 - (2.0 * TAU * t).cos()));
+            p.both("Arm Down-Up", -0.5 + 0.03 * breath);
+            p.set("Spine Left-Right", 0.05 * s);
+            p.set("Head Tilt Left-Right", -0.05 * s);
+            p.set("Head Turn Left-Right", 0.06 * s);
             p
         }
         Kind::Gait { style, forward, right } => gait(style, forward, right, t),
@@ -363,7 +372,7 @@ impl Kind {
     /// Seconds per cycle or for the whole clip, and whether it loops.
     fn timing(self) -> (f32, bool) {
         match self {
-            Kind::Idle => (4.0, true),
+            Kind::Idle => (8.0, true),
             Kind::Still { .. } => (0.1, true),
             Kind::Gait { style, .. } => (style.sizes().0, true),
             Kind::Fall => (1.0, true),
@@ -520,7 +529,7 @@ impl Poser {
     /// The hips' heights in the sit pose and at rest, and how far the bone `head` is in the sit pose from where it
     /// rests, without the root's scale.
     pub(super) fn sitting(&self, head: usize) -> (f32, f32, Vec3) {
-        let [sits, rests] = [&self.seated(), &self.rest].map(|l| world_poses(&self.parents, Pose::IDENTITY, l));
+        let [sits, rests] = [&self.still(Kind::Sit), &self.rest].map(|l| world_poses(&self.parents, Pose::IDENTITY, l));
         let hips = self.body.hips() as usize;
         (
             sits[hips].pos[1],
@@ -529,11 +538,11 @@ impl Poser {
         )
     }
 
-    /// The rest pose moved into the sit pose.
-    fn seated(&self) -> Vec<Transform> {
-        let sit = pose(Kind::Sit, 0.0);
-        let mut locals = self.posed(&sit.m);
-        self.body.place(self.grounded(Kind::Sit, &sit), &mut locals);
+    /// The rest pose moved into the pose `kind` starts with.
+    fn still(&self, kind: Kind) -> Vec<Transform> {
+        let p = pose(kind, 0.0);
+        let mut locals = self.posed(&p.m);
+        self.body.place(self.grounded(kind, &p), &mut locals);
         locals
     }
 
@@ -548,6 +557,8 @@ impl Poser {
         let n = match kind {
             // About 12 keys a second.
             Kind::Emote(_) => (length * 12.0).round() as usize,
+            // A quarter of a second apart.
+            Kind::Idle => 32,
             _ if kind.moves() => 16,
             _ => 1,
         };
@@ -587,15 +598,17 @@ impl Poser {
             ));
         }
         if !hands {
-            // A seated emote keeps the hips where the sitting clip has them; the rest of it is grounded.
-            let chair = match kind {
-                Kind::Emote(e) if e.seated() => Some(self.seated()),
+            // A seated emote keeps the hips where the sitting clip has them, and the idle where standing still has them:
+            // else legs and hips would move against the swaying chest. The rest is grounded.
+            let held_at = match kind {
+                Kind::Emote(e) if e.seated() => Some(self.still(Kind::Sit)),
+                Kind::Idle => Some(self.still(Kind::Idle)),
                 _ => None,
             };
             let mut body: [Vec<f32>; 7] = Default::default();
             let mut ends = [0.0; 7];
             for (i, p) in poses.iter().chain([&end]).enumerate() {
-                let held = (chair.as_ref()).and_then(|chair| self.body.held(chair, &mut self.posed(&p.m)));
+                let held = (held_at.as_ref()).and_then(|at| self.body.held(at, &mut self.posed(&p.m)));
                 let values = held.unwrap_or_else(|| self.grounded(kind, p));
                 for (k, v) in values.into_iter().enumerate() {
                     if i < poses.len() {

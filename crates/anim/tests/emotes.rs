@@ -724,7 +724,7 @@ fn a_standing_state_that_waits_keeps_breathing() {
         state(&mut doc, "proxy_stand_still", waits),
         state(&mut doc, "proxy_stand_wave", vec![transition(0, Vec::new(), Some(0.8))]),
     ];
-    assert_eq!(first_length(&run(doc, states)), 4.0);
+    assert_eq!(first_length(&run(doc, states)), 8.0);
 }
 
 /// The length of the clip the emote layer's first state plays.
@@ -749,7 +749,7 @@ fn a_state_left_after_more_than_a_cycle_keeps_the_long_clip() {
         ),
         state(&mut doc, "proxy_stand_wave", Vec::new()),
     ];
-    assert_eq!(first_length(&run(doc, states)), 4.0);
+    assert_eq!(first_length(&run(doc, states)), 8.0);
 }
 
 /// An avatar need not have skin on its legs: standing, its lowest skin is the hips, which must not go to the floor.

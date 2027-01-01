@@ -12,6 +12,7 @@ mod defaults;
 mod emotes;
 mod eyes;
 mod golden;
+mod idle;
 mod ik;
 mod machine;
 mod material;
