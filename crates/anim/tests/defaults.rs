@@ -243,9 +243,9 @@ pub(crate) fn floor() -> f32 {
 fn proxy_names_map_to_generated_clips() {
     let gait = |style, forward, right| Some(Kind::Gait { style, forward, right });
     let d = std::f32::consts::FRAC_1_SQRT_2;
-    assert_eq!(proxy("proxy_stand_still"), Some(Kind::Idle));
-    assert_eq!(proxy("proxy_stand_still3"), Some(Kind::Idle));
-    assert_eq!(proxy("proxy_idle 1"), Some(Kind::Idle));
+    assert_eq!(proxy("proxy_stand_still"), Some(Kind::Idle { breaths: 2 }));
+    assert_eq!(proxy("proxy_stand_still3"), Some(Kind::Idle { breaths: 2 }));
+    assert_eq!(proxy("proxy_idle 1"), Some(Kind::Idle { breaths: 2 }));
     assert_eq!(proxy("proxy_walk_forward"), gait(Style::Walk, 1.0, 0.0));
     assert_eq!(proxy("proxy_walk_backward"), gait(Style::Walk, -1.0, 0.0));
     assert_eq!(proxy("proxy_strafe_right_135"), gait(Style::Walk, -d, d));

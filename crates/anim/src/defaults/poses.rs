@@ -17,8 +17,11 @@ use crate::muscle::{COUNT, MUSCLES, Rig, find, property};
 /// A clip the generator makes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
-    /// Standing still, breathing.
-    Idle,
+    /// Standing still, breathing. Clips in a blend tree share their cycle, so a long idle there slows the walk.
+    Idle {
+        /// Breaths to one sway, 4 s each: 2 where it plays alone, 1 in a blend tree.
+        breaths: u8,
+    },
     /// Holding the standing or sitting pose for a moment, for a state that only passes through (#367).
     Still {
         /// Sitting.
@@ -216,16 +219,17 @@ impl Style {
 pub(super) fn pose(kind: Kind, t: f32) -> P {
     let s = (TAU * t).sin();
     match kind {
-        Kind::Still { seated } => pose(if seated { Kind::Sit } else { Kind::Idle }, 0.0),
-        // Two breaths (chest, shoulders, arms) to one sway of the spine, the head turning a little; at its start
-        // it stands still. The sway's mean is zero and the loop 8 s: views average the head over it.
-        Kind::Idle => {
-            let breath = (2.0 * TAU * t).sin();
+        Kind::Still { seated } => pose(if seated { Kind::Sit } else { Kind::Idle { breaths: 1 } }, 0.0),
+        // The breath moves chest, shoulders and arms, the sway the spine, the head turning a little; at its start
+        // it stands still. The sway's mean is zero and the loop 8 s at most: views average the head over it.
+        Kind::Idle { breaths } => {
+            let breathing = f32::from(breaths) * TAU * t;
+            let breath = breathing.sin();
             let mut p = stand();
             p.set("Chest Front-Back", 0.06 * breath);
             p.set("Spine Front-Back", -0.02 * breath);
             p.set("Head Nod Down-Up", -0.05 * breath);
-            p.both("Shoulder Down-Up", 0.08 * (1.0 - (2.0 * TAU * t).cos()));
+            p.both("Shoulder Down-Up", 0.08 * (1.0 - breathing.cos()));
             p.both("Arm Down-Up", -0.5 + 0.03 * breath);
             p.set("Spine Left-Right", 0.05 * s);
             p.set("Head Tilt Left-Right", -0.05 * s);
@@ -372,7 +376,7 @@ impl Kind {
     /// Seconds per cycle or for the whole clip, and whether it loops.
     fn timing(self) -> (f32, bool) {
         match self {
-            Kind::Idle => (8.0, true),
+            Kind::Idle { breaths } => (4.0 * f32::from(breaths), true),
             Kind::Still { .. } => (0.1, true),
             Kind::Gait { style, .. } => (style.sizes().0, true),
             Kind::Fall => (1.0, true),
@@ -386,7 +390,7 @@ impl Kind {
     fn moves(self) -> bool {
         match self {
             Kind::Gait { forward, right, .. } => forward != 0.0 || right != 0.0,
-            Kind::Idle | Kind::Fall | Kind::Land { .. } | Kind::Emote(_) => true,
+            Kind::Idle { .. } | Kind::Fall | Kind::Land { .. } | Kind::Emote(_) => true,
             Kind::Still { .. } | Kind::Afk | Kind::Sit | Kind::FloorSit | Kind::Lie | Kind::Hands(_) => false,
         }
     }
@@ -558,7 +562,7 @@ impl Poser {
             // About 12 keys a second.
             Kind::Emote(_) => (length * 12.0).round() as usize,
             // A quarter of a second apart.
-            Kind::Idle => 32,
+            Kind::Idle { breaths } => 16 * usize::from(breaths),
             _ if kind.moves() => 16,
             _ => 1,
         };
@@ -602,7 +606,7 @@ impl Poser {
             // else legs and hips would move against the swaying chest. The rest is grounded.
             let held_at = match kind {
                 Kind::Emote(e) if e.seated() => Some(self.still(Kind::Sit)),
-                Kind::Idle => Some(self.still(Kind::Idle)),
+                Kind::Idle { .. } => Some(self.still(kind)),
                 _ => None,
             };
             let mut body: [Vec<f32>; 7] = Default::default();

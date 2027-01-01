@@ -60,7 +60,7 @@ pub fn proxy(name: &str) -> Option<Kind> {
         _ => {}
     }
     Some(match name {
-        "stand_still" | "idle" => Kind::Idle,
+        "stand_still" | "idle" => Kind::Idle { breaths: 2 },
         "crouch_still" => Gait {
             style: Crouch,
             forward: 0.0,
@@ -137,12 +137,25 @@ pub fn apply(doc: &mut Document) -> bool {
     // The clips filled here with standing or sitting still, and whether seated.
     let mut stills = Vec::new();
     let mut filled = Vec::new();
+    let mut in_trees = Vec::new();
+    for l in doc.animator.iter().flat_map(|a| &a.layers) {
+        for m in l.state_machine.states.iter().filter_map(|s| s.motion.as_ref()) {
+            if let Motion::BlendTree(_) = m {
+                clips_of(m, &mut in_trees);
+            }
+        }
+    }
     for (i, clip) in doc.clips.iter_mut().enumerate() {
-        if let Some(kind) = proxy(&clip.name).filter(|_| clip.curves.is_empty()) {
+        if let Some(mut kind) = proxy(&clip.name).filter(|_| clip.curves.is_empty()) {
+            if let Kind::Idle { breaths } = &mut kind
+                && in_trees.contains(&(i as u32))
+            {
+                *breaths = 1;
+            }
             *clip = poser.clip(&clip.name, kind);
             changed = true;
             filled.push(i as u32);
-            if matches!(kind, Kind::Idle | Kind::Sit) {
+            if matches!(kind, Kind::Idle { .. } | Kind::Sit) {
                 stills.push((i as u32, kind == Kind::Sit));
             }
         }
@@ -383,7 +396,7 @@ impl Merge<'_> {
         let prone = self.moving(Style::Crawl, WALK / 4.0, false, x, y);
         let falling = self.clip("civbb/fall", Kind::Fall);
         // Not a child of the standing tree: its children share their cycle, so the 8 s idle would slow the walk.
-        let idle = self.clip("civbb/idle", Kind::Idle);
+        let idle = self.clip("civbb/idle", Kind::Idle { breaths: 2 });
         let (stand, crouch, lie, fall, still) = (0, 1, 2, 3, 4);
         let cond = |param, mode, threshold| Condition { param, mode, threshold };
         let above = |t| cond(up, ConditionMode::Greater, t);

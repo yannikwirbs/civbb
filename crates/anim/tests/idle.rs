@@ -1,26 +1,68 @@
 //! Standing still (ADR 0334): the generated idle, in a proxy clip and in our own Base layer, and the walk beside it.
 
 use civbb_format::Document;
-use civbb_format::animator::{Clip, Layer, LayerBlending, LayerGroup, Motion, State, StateMachine, Unwritten};
+use civbb_format::animator::{
+    BlendTree, BlendTreeKind, ChildMotion, Clip, Layer, LayerBlending, LayerGroup, Motion, State, StateMachine,
+    Unwritten,
+};
 use civbb_format::hierarchy::HumanBone as H;
-use civbb_format::state::Platform;
+use civbb_format::state::{Entry, Platform};
 
 use crate::defaults::{Run, humanoid};
 
-/// [`humanoid`] with a Base layer of its own that stands on an empty `proxy_stand_still`.
-fn own_base_layer() -> Document {
-    let mut doc = humanoid();
+/// An empty clip called `name`, added to `doc`.
+fn empty(doc: &mut Document, name: &str) -> Motion {
     doc.clips.push(Clip {
-        name: "proxy_stand_still".into(),
+        name: name.into(),
         length: 0.0,
         looping: false,
         root: None,
         reference_time: 0.0,
         curves: Vec::new(),
     });
-    let motion = Motion::Clip {
+    Motion::Clip {
         clip: (doc.clips.len() - 1) as u32,
-    };
+    }
+}
+
+/// [`humanoid`] with a Base layer of its own that stands on an empty `proxy_stand_still`.
+fn own_base_layer() -> Document {
+    let mut doc = humanoid();
+    let motion = empty(&mut doc, "proxy_stand_still");
+    with_base(doc, motion)
+}
+
+/// As [`own_base_layer`], standing and walking on one blend tree by speed, as the SDK's own Base layer and real
+/// avatars have it: `proxy_stand_still` at 0, walking at 1.56 and running at 3.4 m/s.
+fn own_standing_tree() -> Document {
+    let mut doc = humanoid();
+    let speed = Platform::VelocityMagnitude;
+    let param = doc.state.entries.len() as u32;
+    doc.state.entries.push(Entry::new(speed.name(), speed.kind(), 0.0));
+    let children = [
+        ("proxy_stand_still", 0.0),
+        ("proxy_walk_forward", 1.56),
+        ("proxy_run_forward", 3.4),
+    ];
+    let children = children.map(|(name, threshold)| ChildMotion {
+        motion: empty(&mut doc, name),
+        threshold,
+        position: [0.0; 2],
+        direct_param: None,
+        time_scale: 1.0,
+        cycle_offset: 0.0,
+        mirror: false,
+    });
+    let tree = Motion::BlendTree(Box::new(BlendTree {
+        kind: BlendTreeKind::Simple1D { param },
+        children: children.into(),
+        normalize: false,
+    }));
+    with_base(doc, tree)
+}
+
+/// `doc` with a Base layer that plays `motion`.
+fn with_base(mut doc: Document, motion: Motion) -> Document {
     let a = doc.animator.as_mut().expect("the FX layer");
     a.groups.push(LayerGroup {
         name: "Base".into(),
@@ -63,7 +105,11 @@ fn own_base_layer() -> Document {
 
 #[test]
 fn the_idle_moves_chest_and_head_and_leaves_the_feet() {
-    for (case, doc) in [("a proxy clip", own_base_layer()), ("our Base layer", humanoid())] {
+    for (case, doc) in [
+        ("a proxy clip", own_base_layer()),
+        ("a blend tree", own_standing_tree()),
+        ("our Base layer", humanoid()),
+    ] {
         let mut r = Run::of(doc);
         let bones: Vec<H> = (r.doc.avatar().and_then(|a| a.humanoid.as_ref()).expect("a humanoid"))
             .bones
@@ -121,14 +167,14 @@ fn the_idle_moves_chest_and_head_and_leaves_the_feet() {
     }
 }
 
-/// How often the feet pass each other in 8 s of a walk at 1 m/s.
-fn steps(doc: Document) -> usize {
+/// How often the feet pass each other in `seconds` of a walk at `speed` m/s.
+fn steps(doc: Document, speed: f32, seconds: usize) -> usize {
     let mut r = Run::of(doc);
-    r.set(Platform::VelocityZ, 1.0);
-    r.set(Platform::VelocityMagnitude, 1.0);
+    r.set(Platform::VelocityZ, speed);
+    r.set(Platform::VelocityMagnitude, speed);
     r.step(60);
     let mut left_ahead = Vec::new();
-    for _ in 0..480 {
+    for _ in 0..60 * seconds {
         r.step(1);
         left_ahead.push(r.at(H::LeftFoot)[2] > r.at(H::RightFoot)[2]);
     }
@@ -138,5 +184,7 @@ fn steps(doc: Document) -> usize {
 #[test]
 fn walking_slowly_keeps_the_pace() {
     // A clip in the standing tree would share the walk's cycle and slow it: 17 without an idle there.
-    assert_eq!(steps(humanoid()), 17);
+    assert_eq!(steps(humanoid(), 1.0, 8), 17);
+    // Where the avatar's own tree has the idle as a child it does share it, and is half as long for that.
+    assert_eq!([0.3, 1.0].map(|v| steps(own_standing_tree(), v, 32)), [19, 32]);
 }
