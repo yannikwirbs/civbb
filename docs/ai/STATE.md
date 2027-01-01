@@ -640,7 +640,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   message and no video, same log and exit code; a change of the picture's size ends it. Each film has one `film`
   event when it has ended, with its `file` if that was written, else `unwritten`; a run fails at once where a film's file is
   still there after clearing (the user's); nothing measured on a picture is in the log. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
-  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`, `mirror`, `fade` with the generated `fades`, `lean` whose toggles cross-fade for 1 s; `first_person` and `orbit` watch #371, #372, #373 and #377 as `known`), all played by `cargo xtask play [name]`. Their generated
+  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`, `mirror`, `fade` with the generated `fades`, `lean` whose toggles cross-fade for 1 s; `first_person`; `orbit` watches #372 and #377 as `known`), all played by `cargo xtask play [name]`. Their generated
   avatars have the built-in animations (they crouch and lie down to the eye), but not in a `desk` replay. A run ends when the steps are done and every time in `pictures` has
   its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;
   closing the window fails the run with "closed". Of the folder, `diffs.jsonl`, the log and the files an earlier run's own log names
@@ -695,7 +695,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   half/quarter speed), Shift+F1..F8 gestures; on a seat and in a floor pose the mouse turns the view apart from the body
   (`Player::aside`, ADR 0333, `player/look.rs`: 90 degrees to each side, all the way round in third person, none in VR; the
   head follows by `ik::Targets::aside`; getting up takes the view's yaw, `face_view`, under a still eye; where one looks is `Player::heading`). The eye rests where the posture has the head: `Model::leans` (`island/postures.rs`, the
-  animator run once, still; done by `load_avatar`, and for an avatar chosen on the start screen by `package::measure` once it is worn; frames only ask `leans_known`), `Player::lean` glides
+  animator run once, still; done by `load_avatar`, for a scenario's generated avatars by `run::generated`, and for an avatar chosen on the start screen by `package::measure` once it is worn; frames only ask `leans_known`), `Player::lean` glides
   there in 0.2 s and keeps off floor and walls, 0 standing and in VR; camera and aim start at it (`Player::eye`, `aims_from`).
   AFK while unfocused; it sets the island's platform values each frame
   (`Island::set_platform`). Gamepads (#148, ADR 0115): `gamepad.rs`, `Pad` (all pads merged; `button`, `axis`,
