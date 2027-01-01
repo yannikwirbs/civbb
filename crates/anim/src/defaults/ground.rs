@@ -143,6 +143,6 @@ impl Skin {
             .collect();
         let strays = (heights.len() / 1000).max(1);
         let low = *heights.select_nth_unstable_by(strays, f32::total_cmp).1;
-        (low.abs() <= FARTHEST * human_scale).then_some(low)
+        (low.is_finite() && low.abs() <= FARTHEST * human_scale).then_some(low)
     }
 }

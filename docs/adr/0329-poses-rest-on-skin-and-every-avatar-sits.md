@@ -38,5 +38,5 @@ one get (ADR 0108).
 - Skin on helper bones that aren't human bones (Blackbird's visible legs) isn't seen.
 - The strongest joint being a human bone also catches tails. Lying, Blackbird rests on its tail, not its body: on PC the
   tail's base is skinned to Chest (and its end, `tail_03`, goes 18 cm under the floor), on Quest a thin strip, probably
-  the tail, to Hips (39 of 3,130 vertices below 15 cm). The body stands about 15 cm up on that peg; before, it was sunk
-  by 33 cm (Quest 50 cm). Ostgaroa does rest on its body.
+  the tail, to Hips (39 of 3,130 vertices below 15 cm). The body stands about 15 cm up on that peg; before, the lowest
+  skin was 33 cm (Quest 50 cm) under the floor. Ostgaroa does rest on its body.
