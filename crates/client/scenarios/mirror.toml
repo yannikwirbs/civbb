@@ -1,0 +1,18 @@
+# The mirror (#206), turned on from the built-in menu in first person: it shows, it shows the player crouch, and the
+# key turns it off again.
+avatars = ["lean"]
+world = "test"
+size = [320, 180]
+rate = 30
+view = "first"
+steps = [
+    { wait = 0.5 }, { picture = "off" }, { menu = ["Locomotion", "Mirror"] }, { wait = 0.5 }, { picture = "on" },
+    { wait = 0.5 }, { picture = "still" }, "crouch", { wait = 1 }, { picture = "crouched" }, "crouch", { wait = 1 },
+    { key = { press = "KeyM" } }, { wait = 0.5 }, { picture = "again" },
+]
+expect = [
+    { pictures = ["off", "on"], changes = 0.15 },
+    { pictures = ["on", "still"], stays = 0.01 },
+    { name = "the mirror shows the player crouch", pictures = ["still", "crouched"], area = [135, 80, 50, 65], changes = 0.05 },
+    { pictures = ["off", "again"], stays = 0.01 },
+]

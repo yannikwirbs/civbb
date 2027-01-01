@@ -79,7 +79,7 @@ fn apart(place: &Place, player: &Player) -> (f32, f32) {
 }
 
 /// The event of the log for `happened`, as the steps write it.
-fn told(happened: &Happened) -> Option<(&'static str, Vec<(&'static str, Value)>)> {
+pub(super) fn told(happened: &Happened) -> Option<(&'static str, Vec<(&'static str, Value)>)> {
     Some(match *happened {
         Happened::Key(code, down) => ("key", vec![("key", format!("{code:?}").into()), ("down", down.into())]),
         Happened::Button(button, down) => {

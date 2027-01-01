@@ -7,6 +7,7 @@ use civbb_core::math::length;
 use civbb_format::state::EntryKind;
 
 use super::log::{Log, Seen};
+use crate::comfort::Comfort;
 use crate::frame::Runtime;
 use crate::hands::Felt;
 use crate::island::{Island, Model};
@@ -88,6 +89,9 @@ impl Watch {
     pub fn look<W: Write>(&mut self, runtime: &mut Runtime, log: &mut Log<W>) {
         if let Some(player) = runtime.world.get_resource::<Player>() {
             player_values(player, log);
+        }
+        if let Some(comfort) = runtime.world.get_resource::<Comfort>() {
+            log.value("player", "vignette", comfort.vignette, 0.01);
         }
         self.avatars(runtime, log);
         if let Some(scripts) = runtime.world.get_resource::<Scripts>() {

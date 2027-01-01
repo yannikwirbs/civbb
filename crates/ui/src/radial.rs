@@ -134,6 +134,16 @@ impl Radial {
         self.hover
     }
 
+    /// The open page of `menu`; the root while closed.
+    pub fn page<'m>(&self, menu: &'m Menu) -> Option<&'m Menu> {
+        page(menu, &self.path)
+    }
+
+    /// The puppet of `menu`'s open page that takes the pointer, a dial among them.
+    pub fn puppet<'m>(&self, menu: &'m Menu) -> Option<&'m Control> {
+        self.page(menu)?.controls.get(self.puppet?)
+    }
+
     /// Opens the root page.
     pub fn open(&mut self) {
         self.open = true;

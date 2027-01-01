@@ -10,6 +10,7 @@ mod films;
 pub mod judge;
 pub mod log;
 mod measure;
+mod menu;
 mod pictures;
 pub mod query;
 pub mod run;

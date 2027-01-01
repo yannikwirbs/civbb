@@ -33,6 +33,16 @@ const HEADSET: [&str; 3] = ["rate", "view", "steps"];
 const AVATARS: usize = 100;
 /// The most steps.
 const STEPS: usize = 1000;
+/// The most names of a `menu` step.
+const MENU: usize = 8;
+
+/// A window's size as a scenario may give it.
+fn window(size: [u32; 2], what: &str) -> Result<(), String> {
+    match size.iter().all(|s| (16..=4096).contains(s)) {
+        true => Ok(()),
+        false => Err(format!("`{what}` is 16 to 4096")),
+    }
+}
 
 /// What a run plays.
 #[derive(Clone, Debug)]
@@ -177,6 +187,12 @@ pub enum Step {
     Mouse(Mouse),
     /// The window gets or loses the focus.
     Focus(bool),
+    /// Opens the expression menu, goes through its pages by these names and presses the last.
+    Menu(Vec<String>),
+    /// Turns the open dial to this share of a full turn.
+    Dial(f32),
+    /// Gives the window this size, in pixels.
+    Resize([u32; 2]),
     /// Jumps.
     Jump,
     /// Crouches or stands up.
@@ -291,6 +307,9 @@ enum Raw {
     Key(RawKey),
     Mouse(RawMouse),
     Focus(bool),
+    Menu(Vec<String>),
+    Dial(f32),
+    Resize([u32; 2]),
     Jump,
     Crouch,
     Prone,
@@ -485,6 +504,22 @@ impl Raw {
                 Step::Mouse(mouse)
             }
             Raw::Focus(on) => Step::Focus(on),
+            Raw::Menu(names) => {
+                if !(1..=MENU).contains(&names.len()) {
+                    return Err(format!("`menu` takes 1 to {MENU} names"));
+                }
+                Step::Menu(names)
+            }
+            Raw::Dial(value) => {
+                if !(0.0..=0.99).contains(&value) {
+                    return Err("`dial` is 0 to 0.99".into());
+                }
+                Step::Dial(value)
+            }
+            Raw::Resize(size) => {
+                window(size, "resize")?;
+                Step::Resize(size)
+            }
             Raw::Jump => Step::Jump,
             Raw::Crouch => Step::Crouch,
             Raw::Prone => Step::Prone,
@@ -587,9 +622,7 @@ impl Scenario {
         if count > AVATARS {
             return Err(format!("`copies` makes {count} avatars, more than {AVATARS}"));
         }
-        if file.size.iter().any(|s| !(16..=4096).contains(s)) {
-            return Err("`size` is 16 to 4096".into());
-        }
+        window(file.size, "size")?;
         if !(1..=1000).contains(&file.rate) {
             return Err("`rate` is 1 to 1000".into());
         }
@@ -763,6 +796,9 @@ impl fmt::Display for Step {
                 Mouse::Button(a, b) => write!(f, "mouse {} {}", action(a), format!("{b:?}").to_lowercase()),
             },
             Step::Focus(on) => write!(f, "focus {on}"),
+            Step::Menu(names) => write!(f, "menu {}", names.join(" > ")),
+            Step::Dial(value) => write!(f, "dial {value}"),
+            Step::Resize([w, h]) => write!(f, "resize [{w}, {h}]"),
             Step::Jump => f.write_str("jump"),
             Step::Crouch => f.write_str("crouch"),
             Step::Prone => f.write_str("prone"),

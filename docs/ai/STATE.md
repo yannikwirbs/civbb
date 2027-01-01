@@ -625,7 +625,10 @@ What exists, by area. Read the section for the area you touch; update it when th
   has to fail. A new event's name goes into `log::EVENTS`.
   `civbb-client play <scenario.toml> [--out <dir>] [--show]` plays one (`run`; `steps` sets each frame's input, `pictures`
   saves `<frame>-<name>.png` and, from every one of the scenario's `cameras` (ADR 0317: still, third person, or
-  following a part of an avatar), `<frame>-<name>-<camera>.png`). `diffs` compare two moments (a time, or a `picture`
+  following a part of an avatar), `<frame>-<name>-<camera>.png`). The steps `menu` (1 to 8 names: Tab, cursor and left button,
+  page by page, never a parameter; a button is held 0.5 s; after a button or toggle the menu is closed again, a page or dial stays
+  open), `dial` (0 to 0.99 of the open dial, then closed) and `resize` work as the window does (`play/menu.rs`); `player`'s
+  `vignette` is in the log. `diffs` compare two moments (a time, or a `picture`
   step's name) in the own view or one camera's (`diff`): a line of `diffs.jsonl` with the share and box of the changed pixels
   and, for every island's mesh and material either picture shows, its pixels and changed ones; the heat image is
   `<second frame>-diff-<name>.png`.
@@ -637,7 +640,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   message and no video, same log and exit code; a change of the picture's size ends it. Each film has one `film`
   event when it has ended, with its `file` if that was written, else `unwritten`; a run fails at once where a film's file is
   still there after clearing (the user's); nothing measured on a picture is in the log. The run folder is `target/play/<name>`; `play query <run folder> [filters]` asks its log.
-  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`), all played by `cargo xtask play [name]`. Their generated
+  Scenarios are in `crates/client/scenarios/` (`eyes`, `crouch`, `mirror`; `first_person` and `orbit` watch #371, #372, #373 and #377 as `known`), all played by `cargo xtask play [name]`. Their generated
   avatars have the built-in animations (they crouch and lie down to the eye), but not in a `desk` replay. A run ends when the steps are done and every time in `pictures` has
   its picture; those are called `<frame>-at.png`. `--show` plays in a window at normal speed: the same log without pictures;
   closing the window fails the run with "closed". Of the folder, `diffs.jsonl`, the log and the files an earlier run's own log names
@@ -645,7 +648,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   a refused film deletes nothing. Without `--out` the scenario's own names that no log knows go first (`run::sweep`).
   Exit 0, 1 failed, 2 not readable, 3 a `corpus/local/` or `out/` file is missing. A failed expectation plays the run again
   (`judge`), pictures around the times into `around/`. A scenario gets into the gate by a test of its own in
-  `tests/scenarios.rs` (generated avatars, at most 10 s).
+  `tests/scenarios.rs` or `tests/scenario_steps.rs` (generated avatars, at most 10 s).
 
 ## Runtime (`core`, `anim`, `dynamics`, `client`)
 

@@ -73,7 +73,7 @@ rate = 30
 steps = [
   { view = "first" }, "jump", { turn = { by = 90 } },
   { key = { press = "Tab" } }, { wait = 0.2 }, { key = { press = "Tab" } }, { wait = 0.2 },
-  { walk = { by = [0, 1], for = 1 } },
+  { walk = { by = [0, 1], for = 1 } }, { menu = ["Page 0", "Prop_0"] },
 ]
 "#;
 
@@ -87,8 +87,8 @@ fn a_scenario_played_twice_gives_the_same_log() {
         .into_iter()
         .filter_map(|v| v.1.as_f64())
         .collect();
-    assert_eq!(open, [0.0, 1.0, 0.0]);
-    done(&first.2, 8);
+    assert_eq!(open, [0.0, 1.0, 0.0, 1.0, 0.0]);
+    done(&first.2, 9);
 }
 
 #[test]
@@ -160,7 +160,7 @@ pub(crate) fn file(name: &str) -> String {
 }
 
 /// Plays `scenarios/<name>.toml` and judges it: nothing fails, and nothing is a known bug.
-fn passes(name: &str) {
+pub(crate) fn passes(name: &str) {
     if !device() {
         return;
     }

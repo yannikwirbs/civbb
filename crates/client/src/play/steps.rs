@@ -8,7 +8,9 @@ use civbb_format::math::Vec3;
 use serde_json::Value;
 use winit::event::MouseButton;
 
+use super::desk::told;
 use super::log::Log;
+use super::menu::Pressing;
 use super::pictures::Pictures;
 use super::scenario::{Action, Button, Goal, Heading, Mouse, Step, Turn, Walk};
 use crate::frame::Runtime;
@@ -42,6 +44,7 @@ enum Running {
     /// Lets a key or button go after a frame.
     Up(Happened, u32),
     Picture(String),
+    Menu(Pressing),
 }
 
 struct WalkTo {
@@ -155,6 +158,18 @@ fn wrap(a: f32) -> f32 {
     a - TAU * (a / TAU).round()
 }
 
+/// Gives `happened` to the viewer and writes it to the log, as the window's input would be.
+pub(super) fn send<W: Write>(stage: &mut Stage, log: &mut Log<W>, happened: Happened) {
+    let event = match happened {
+        Happened::Cursor([x, y]) => Some(("cursor", vec![("to", vec![x as f32, y as f32].into())])),
+        other => told(&other),
+    };
+    if let Some((event, fields)) = event {
+        log.event("input", event, &fields);
+    }
+    stage.happens(happened);
+}
+
 /// Does what `step` does at once and says what is left.
 fn start<W: Write>(step: &Step, rate: u32, stage: &mut Stage, log: &mut Log<W>) -> Result<Running, String> {
     let frames = |seconds: f32| (f64::from(seconds) * f64::from(rate)).round() as u32;
@@ -238,6 +253,12 @@ fn start<W: Write>(step: &Step, rate: u32, stage: &mut Stage, log: &mut Log<W>) 
             log.event("input", "focus", &[("on", on.into())]);
             stage.happens(Happened::Focused(on));
             Running::Frames(0)
+        }
+        Step::Menu(ref names) => Running::Menu(Pressing::menu(names.clone())),
+        Step::Dial(value) => Running::Menu(Pressing::dial(value, stage)?),
+        Step::Resize(size) => {
+            send(stage, log, Happened::Resized(size));
+            Running::Frames(1)
         }
         Step::Jump => {
             stage.runtime().world.resource_mut::<Input>().jump = true;
@@ -355,6 +376,7 @@ fn advance<W: Write>(
             }
             done
         }
+        Running::Menu(pressing) => pressing.advance(rate, stage, log)?,
         Running::Picture(name) => {
             if stage.frame() == 0 {
                 false
