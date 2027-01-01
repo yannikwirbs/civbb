@@ -928,7 +928,8 @@ fn a_killed_run_is_cleared_from_the_default_folder() {
     let (base, scenario) = in_a_folder("killed", "videos = [{ name = \"walk\" }]\n");
     let out = base.join("target/play/killed");
     // Windows takes `9-AT.png` and `9-at.png` for one file.
-    let left = ["walk.mp4", "15-at.png", "9-AT.png", "around/15-at.png"];
+    let mut left = vec!["walk.mp4", "15-at.png", "around/15-at.png"];
+    left.extend(cfg!(windows).then_some("9-AT.png"));
     let leave = || {
         std::fs::create_dir_all(out.join("around")).expect("a directory");
         for file in left.iter().chain(&["2024-party.png"]) {

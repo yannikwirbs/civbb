@@ -359,7 +359,7 @@ pub(super) fn sweep(scenario: &Scenario, folder: &Path) -> Result<(), String> {
         parts.is_some_and(|(frame, end)| {
             !frame.is_empty()
                 && frame.bytes().all(|b| b.is_ascii_digit())
-                && ends.iter().any(|e| e.eq_ignore_ascii_case(end))
+                && ends.iter().any(|e| same(e, end))
         })
     };
     let films: Vec<String> = scenario.films.iter().map(|f| f.file()).collect();
@@ -376,7 +376,7 @@ pub(super) fn sweep(scenario: &Scenario, folder: &Path) -> Result<(), String> {
             let Ok(file) = entry.file_name().into_string() else {
                 continue;
             };
-            let would = picture(&file) || films.iter().any(|f| f.eq_ignore_ascii_case(&file));
+            let would = picture(&file) || films.iter().any(|f| same(f, &file));
             if would && !named.iter().any(|n| same(n, &file)) && !entry.file_type().map_err(at)?.is_dir() {
                 std::fs::remove_file(entry.path()).map_err(at)?;
             }
