@@ -20,6 +20,7 @@ use civbb_client::station::Station;
 use civbb_client::tracking::Trackers;
 use civbb_client::vr::{self, HeadsetPoses, Steer, Vr};
 use civbb_core::math::{Pose, length, mul, rotate, sub};
+use civbb_format::hierarchy::HumanBone;
 use civbb_format::state::{Entry, Platform};
 use civbb_xr::{Fingers, Poses, xr};
 
@@ -357,6 +358,82 @@ fn a_seat_holds_the_play_space_while_the_head_moves_freely() {
     let moved = sub(eye(&runtime, &poses), at);
     let ratio = at[1] / EYES;
     assert!(close(moved, [0.0, 0.0, 0.2 * ratio], 1e-4), "{moved:?}");
+}
+
+/// Somebody who stands in the room is on the seat all the same, looking ahead (#399).
+#[test]
+fn a_seat_brings_the_headset_down_to_it_and_getting_up_gives_the_height_back() {
+    let mut avatar = civbb_corpus::generate(&civbb_corpus::lean());
+    let hierarchy = avatar.hierarchy.clone();
+    let humanoid = avatar
+        .avatar_mut()
+        .and_then(|a| a.humanoid.as_mut())
+        .expect("a humanoid");
+    humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
+    assert!(civbb_anim::defaults::apply(&mut avatar));
+    let package = Package::new(avatar, Vec::new());
+    let mut runtime = Runtime::default();
+    runtime.world.insert_resource(WorldMesh::plane());
+    runtime.add_player();
+    runtime.add_headset(Vr::default());
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    let seat = Station {
+        seat: [0.5, 0.5, 0.5],
+        yaw: FRAC_PI_2,
+        exit: [0.5, 0.0, 1.5],
+        seated: true,
+    };
+    runtime.world.spawn(seat);
+    // Looking 30 degrees to the left as they sit down.
+    let poses = Poses {
+        head: Some(pose([0.0, EYES, 0.0], FRAC_PI_6)),
+        ..standing()
+    };
+    let press = Poses {
+        interact: true,
+        ..poses
+    };
+    frame(&mut runtime, poses);
+    let stood = eye(&runtime, &poses)[1];
+    frame(&mut runtime, press);
+    let (player, island) = (runtime.world.resource::<Player>(), runtime.islands()[0]);
+    let sitting = island.model().sitting().expect("fitted");
+    let [x, y, z] = sub(eye(&runtime, &poses), player.pos);
+    assert!(
+        (y - (stood + sitting.head[1])).abs() < 1e-3,
+        "{y} of {stood}, {sitting:?}"
+    );
+    assert!(sitting.head[1] < -0.2, "{sitting:?}");
+    // The seat looks along +X.
+    let viewpoint = package.avatar.avatar().expect("an avatar").viewpoint;
+    let ahead = [viewpoint[2] + sitting.head[2], -viewpoint[0] - sitting.head[0]];
+    assert!(
+        (x - ahead[0]).abs() < 1e-3 && (z - ahead[1]).abs() < 1e-3,
+        "{x} {z}, {ahead:?}"
+    );
+    // The body sits: nothing pulls its hips off the sit pose, and the height is still that of somebody standing.
+    for _ in 0..60 {
+        frame(&mut runtime, poses);
+    }
+    let humanoid = package.avatar.avatar().and_then(|a| a.humanoid.as_ref());
+    let hips = humanoid.and_then(|h| h.node(HumanBone::Hips)).expect("mapped");
+    let hips = runtime.islands()[0].world()[hips as usize];
+    assert!((hips.pos[1] - seat.seat[1]).abs() < 0.15, "{hips:?}");
+    assert_eq!(runtime.world.resource::<Player>().posture, Posture::Standing);
+    // Seated mode set on the seat: still on it.
+    runtime.world.resource_mut::<Vr>().seated = true;
+    for _ in 0..2 {
+        frame(&mut runtime, poses);
+    }
+    let on = eye(&runtime, &poses)[1] - runtime.world.resource::<Player>().pos[1];
+    assert!((on - (stood + sitting.head[1])).abs() < 1e-3, "{on}");
+    runtime.world.resource_mut::<Vr>().seated = false;
+    frame(&mut runtime, poses);
+    frame(&mut runtime, press);
+    assert!(runtime.world.resource::<Player>().station.is_none());
+    let up = eye(&runtime, &poses)[1];
+    assert!((up - stood).abs() < 1e-3, "{up} {stood}");
 }
 
 #[test]

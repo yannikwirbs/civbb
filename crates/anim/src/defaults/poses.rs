@@ -3,11 +3,11 @@
 
 use std::f32::consts::TAU;
 
-use civbb_core::math::{Pose, world_poses};
+use civbb_core::math::{Pose, sub, world_poses};
 use civbb_format::Document;
 use civbb_format::animator::{Clip, Curve, HumanoidProperty, Key, Target};
 use civbb_format::hierarchy::NodeIndex;
-use civbb_format::math::{Quat, Transform};
+use civbb_format::math::{Quat, Transform, Vec3};
 
 use super::emotes::Emote;
 use crate::body::BodyRig;
@@ -447,11 +447,16 @@ impl Poser {
         [rest[0], y, rest[2], q[0], q[1], q[2], q[3]]
     }
 
-    /// The hips' heights in the sit pose and at rest, without the root's scale.
-    pub(super) fn sitting(&self) -> (f32, f32) {
-        let height =
-            |locals: &[Transform]| world_poses(&self.parents, Pose::IDENTITY, locals)[self.body.hips() as usize].pos[1];
-        (height(&self.seated()), height(&self.rest))
+    /// The hips' heights in the sit pose and at rest, and how far the bone `head` is in the sit pose from where it
+    /// rests, without the root's scale.
+    pub(super) fn sitting(&self, head: usize) -> (f32, f32, Vec3) {
+        let [sits, rests] = [&self.seated(), &self.rest].map(|l| world_poses(&self.parents, Pose::IDENTITY, l));
+        let hips = self.body.hips() as usize;
+        (
+            sits[hips].pos[1],
+            rests[hips].pos[1],
+            sub(sits[head].pos, rests[head].pos),
+        )
     }
 
     /// The rest pose moved into the sit pose.

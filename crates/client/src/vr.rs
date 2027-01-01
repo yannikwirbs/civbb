@@ -11,7 +11,7 @@ use civbb_anim::ik::Goal;
 use civbb_anim::tracking::{Calibration, ROLES, Role};
 use civbb_core::math::{Pose, mul, qnormalize, rotate, scale, sub};
 use civbb_core::schedule::Dt;
-use civbb_format::math::Quat;
+use civbb_format::math::{Quat, Vec3};
 use civbb_xr::{Fingers, Pulse};
 use gilrs::{Axis, Button};
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,7 @@ use crate::extract::Camera;
 use crate::frame::Shows;
 use crate::gamepad::{Pad, Turning};
 use crate::hands::{self, Felt};
+use crate::island::Island;
 use crate::player::{Input, Player, View};
 use crate::tracking::Trackers;
 
@@ -90,7 +91,12 @@ pub struct Vr {
     /// The seated lift added to `play`, in the user's metres, and the `height` it was measured with; `None` while not
     /// seated or before the head is tracked.
     lift: Option<(f32, Option<f32>)>,
+    /// On a seat: what it added to `play`'s height, in the user's metres, and the `lift` and `height` then.
+    seat: Option<(f32, Fit)>,
 }
+
+/// The seated lift, if any, and the height set in the menu.
+type Fit = (Option<f32>, Option<f32>);
 
 impl Vr {
     /// The play space at the avatar, its forward the avatar's.
@@ -107,6 +113,31 @@ impl Vr {
             height: None,
             estimate: None,
             lift: None,
+            seat: None,
+        }
+    }
+
+    /// Puts the play space of who sits down where the headset at `head` has the head's bone as the sit pose has it,
+    /// looking ahead (ADR 0330); gives the height back to who gets up. `astray` says how far that bone is from there
+    /// with a headset there, in avatar metres, `ratio` of them per user metre.
+    fn sit(&mut self, head: Option<&civbb_xr::xr::Posef>, ratio: f32, astray: impl Fn(&Goal) -> Option<Vec3>) {
+        let sized = (self.lift.map(|l| l.0), self.height);
+        if let Some((added, _)) = self.seat.filter(|(_, then)| head.is_none() || *then != sized) {
+            (self.play.pos[1], self.seat) = (self.play.pos[1] - added, None);
+        }
+        let Some(head) = head.filter(|_| self.seat.is_none()) else {
+            return;
+        };
+        let back = about_y(-facing(from_play_space(&self.play, head).rot));
+        let turned = Pose {
+            pos: rotate(back, self.play.pos),
+            rot: mul(back, self.play.rot),
+            ..self.play
+        };
+        if let Some(off) = astray(&from_play_space(&turned, head)) {
+            let pos = sub(turned.pos, scale(off, 1.0 / ratio));
+            self.seat = Some((pos[1] - self.play.pos[1], sized));
+            self.play = Pose { pos, ..turned };
         }
     }
 }
@@ -287,13 +318,15 @@ pub(crate) fn vr_system(
         let bone = shows
             .zip(calibration)
             .and_then(|(s, c)| c.astray(&s.0.avatar, &device, ratio));
-        let across = bone.unwrap_or_else(|| scale([device.pos[0], 0.0, device.pos[2]], ratio));
+        let [x, _, z] = bone.unwrap_or_else(|| scale(device.pos, ratio));
+        let across = [x, 0.0, z];
         vr.play.pos = sub(vr.play.pos, scale(across, 1.0 / ratio));
         input.step = rotate(about_y(player.yaw + follow), scale(across, player.scale));
     }
     input.height = match (eyes, poses.head) {
         (Some(eyes), Some(head)) => {
-            let y = from_play_space(&vr.play, &head).pos[1];
+            // As tall as in the room: a seat doesn't make who sits on it crouch.
+            let y = from_play_space(&vr.play, &head).pos[1] - vr.seat.map_or(0.0, |s| s.0);
             Some((y * ratio / eyes).clamp(0.0, 1.0))
         }
         _ => None,
@@ -353,16 +386,28 @@ pub(crate) fn vr_system(
     trackers.calibrate |= poses.calibrate && poses.trackers.iter().any(Option::is_some);
 }
 
-/// The stage system of `PosesIn`, after the trackers': places the headset's play space at the player for the
-/// render thread's eyes ([`Camera::stage`]).
+/// The stage system of `PosesIn`, after the trackers': places the headset's play space on a seat just taken or left,
+/// and at the player for the render thread's eyes ([`Camera::stage`]).
 pub(crate) fn stage_system(
-    vr: Res<Vr>,
+    poses: Res<HeadsetPoses>,
+    mut vr: ResMut<Vr>,
     trackers: Res<Trackers>,
     player: Res<Player>,
-    shows: Query<&Shows>,
+    islands: Query<(&Island, &Shows)>,
     mut camera: ResMut<Camera>,
 ) {
-    let shows = player.island.and_then(|e| shows.get(e).ok());
+    let (island, shows) = player.island.and_then(|e| islands.get(e).ok()).unzip();
+    let sits = player.station.is_some_and(|s| s.seated);
+    let sitting = island.and_then(|i| i.model().sitting());
+    // A head lost for a moment leaves the seat as it is.
+    if !sits || poses.0.head.is_some() {
+        let ratio = shows.map_or(1.0, |s| trackers.ratio(&s.0.avatar));
+        vr.sit(poses.0.head.as_ref().filter(|_| sits), ratio, |device| {
+            let s = shows?;
+            let off = trackers.calibrations.get(&s.0.id)?.astray(&s.0.avatar, device, ratio)?;
+            Some(sub(off, sitting?.head))
+        });
+    }
     set_stage(&mut camera, &player, &vr, &trackers, shows);
 }
 

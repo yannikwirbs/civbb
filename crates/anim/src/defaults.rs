@@ -13,6 +13,8 @@ use civbb_format::animator::{
     InterruptionSource, Layer, LayerBlending, LayerGroup, Mask, Motion, State, StateMachine, Transition,
     TransitionDest, Unwritten,
 };
+use civbb_format::hierarchy::HumanBone;
+use civbb_format::math::Vec3;
 use civbb_format::state::{Entry, EntryIndex, EntryKind, Platform, Range, SyncMode};
 
 use crate::action::at_rest;
@@ -103,17 +105,21 @@ pub struct Sitting {
     pub hips: f32,
     /// At rest.
     pub rest_hips: f32,
+    /// How far the head's bone is in the built-in sit pose from where it rests.
+    pub head: Vec3,
 }
 
 /// Of a validated humanoid with muscle frames; `None` otherwise.
 pub fn sitting(doc: &Document) -> Option<Sitting> {
-    let (hips, rest_hips) = Poser::new(doc)?.sitting();
+    let head = doc.avatar()?.humanoid.as_ref()?.node(HumanBone::Head)? as usize;
+    let (hips, rest_hips, head) = Poser::new(doc)?.sitting(head);
     // The poser leaves out the root's scale, which is about the root's own place.
     let root = doc.hierarchy.nodes.first()?.rest;
     let scaled = |y: f32| root.translation[1] + root.scale[0] * (y - root.translation[1]);
     Some(Sitting {
         hips: scaled(hips),
         rest_hips: scaled(rest_hips),
+        head: head.map(|v| root.scale[0] * v),
     })
 }
 

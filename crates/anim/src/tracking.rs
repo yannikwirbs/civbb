@@ -154,15 +154,14 @@ impl Calibration {
         Self { offsets }
     }
 
-    /// How far the head's bone by the headset `head`, scaled by `ratio`, is over ground from where it rests over the
-    /// avatar's origin, in avatar metres: what room scale moves the body by (ADR 0323), so that turning the head about
-    /// the neck moves none. `None` without a head offset.
+    /// How far the head's bone by the headset `head`, scaled by `ratio`, is from where it rests over the avatar's
+    /// origin, in avatar metres; over ground it is what room scale moves the body by (ADR 0323), so that turning the
+    /// head about the neck moves none. `None` without a head offset.
     pub fn astray(&self, avatar: &Document, head: &Goal, ratio: f32) -> Option<Vec3> {
         let (offset, a) = (self.offsets[Role::Head as usize]?, avatar.avatar()?);
         let bone = add(scale(head.pos, ratio), rotate(head.rot, offset.pos));
         let rest = add(a.viewpoint, rotate(AHEAD, offset.pos));
-        let [x, _, z] = sub(bone, rest);
-        Some([x, 0.0, z])
+        Some(sub(bone, rest))
     }
 
     /// The body trackers' calibration step (ADR 0128): `devices` are worn by a user standing in the avatar's [`rest`]
