@@ -121,14 +121,8 @@ impl Viewer {
         let mut screen = self.runtime.world.resource_mut::<Screen>();
         let package = match found {
             Some(package) => {
-                // The library doesn't measure it, and doing it here would stop the frame.
-                if !package.model.leans_known() && wear.since.elapsed() < BARE {
-                    if !wear.measured {
-                        screen.wear = Some(Wear { measured: true, ..wear });
-                        package::measure(&package);
-                    }
-                    return;
-                }
+                // The library doesn't, and until it is done the eye stays where it is.
+                package::measure(&package);
                 screen.wear = None;
                 package
             }
@@ -261,5 +255,69 @@ fn typed(screen: &mut Screen, event: &KeyEvent) {
                 start.write(text);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::net::remote::Library;
+    use crate::package::Package;
+
+    fn nothing() -> Config {
+        Config {
+            packages: Vec::new(),
+            copies: 1,
+            frames: None,
+            warmup: 0,
+            world: None,
+            mirror: None,
+            trackers: None,
+            walk: None,
+            turning: Default::default(),
+            steer: Default::default(),
+            vignette: 0.0,
+            seated: false,
+            one_handed: None,
+            msaa: 1,
+            keys: false,
+            connect: None,
+            talk: Default::default(),
+            sounds: None,
+            find: None,
+            people: None,
+            items: None,
+            kept: None,
+        }
+    }
+
+    #[test]
+    fn an_avatar_that_comes_late_is_worn_at_once_and_measured_meanwhile() {
+        let avatar = civbb_corpus::generate(&civbb_corpus::lean());
+        let id = package::generated_id(&avatar);
+        let package = Package::named(avatar, Vec::new(), Some(id));
+        let mut viewer = Viewer::new(nothing());
+        (viewer.slots, viewer.copies) = (1, 1);
+        let folder = std::env::temp_dir().join(format!("civbb-dress-{}", std::process::id()));
+        let mut screen = Screen::new(&folder, |_| nothing()).expect("a start screen");
+        // Chosen longer ago than anybody waits without a body.
+        screen.wear = Some(Wear {
+            since: Instant::now().checked_sub(BARE).expect("the clock is older"),
+            ..Wear::new(Some(id))
+        });
+        viewer.runtime.add_start(screen);
+        let mut library = Library::new(Handle::clone(&package), None);
+        library.add(&package);
+        viewer.runtime.add_remotes(library);
+        viewer.dress();
+        assert!(viewer.runtime.world.resource::<Player>().island.is_some());
+        let start = Instant::now();
+        while package.model.leans_known().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(60), "measured in time");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

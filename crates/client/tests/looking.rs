@@ -38,7 +38,10 @@ pub(crate) fn sitter() -> Handle {
         .expect("a humanoid");
     humanoid.muscle_frames = civbb_anim::frames::derive(&hierarchy, humanoid);
     assert!(civbb_anim::defaults::apply(&mut avatar));
-    Package::new(avatar, Vec::new())
+    let package = Package::new(avatar, Vec::new());
+    // As whoever loads the player's own.
+    package.model.leans();
+    package
 }
 
 fn node(package: &Handle, bone: HumanBone) -> usize {
@@ -367,4 +370,46 @@ fn first_person_takes_a_view_from_behind_to_the_side() {
         assert_eq!(player(&runtime).aside, side * FRAC_PI_2);
         assert!(close(&seen(&runtime), &[side, 0.0, 0.0], 1e-4), "{:?}", seen(&runtime));
     }
+}
+
+#[test]
+fn getting_up_leaves_the_eye_where_it_is() {
+    let package = sitter();
+    for (view, aside) in [(View::First, 1.5), (View::First, -1.5), (View::Third, 3.0)] {
+        for pose in [FloorPose::Sitting, FloorPose::Lying] {
+            let mut runtime = world(&package, view);
+            held(&mut runtime, Held::Floor(pose));
+            input(&mut runtime, |i| i.look = [aside, 0.0]);
+            run(&mut runtime, 0.5);
+            let eye = |r: &Runtime| player(r).eye(viewpoint(&package));
+            let camera = |r: &Runtime| r.world.resource::<Camera>().eye;
+            let (was, filmed) = (eye(&runtime), camera(&runtime));
+            input(&mut runtime, |i| i.forward = 1.0);
+            let p = player(&runtime);
+            assert!(p.floor_pose.is_none() && p.aside == 0.0);
+            // No further than the glide to the standing eye takes it in a frame.
+            let standing = Player { lean: [0.0; 3], ..p }.eye(viewpoint(&package));
+            let most = length(sub(standing, was)) * (1.0 - (-DT / 0.07).exp()) + 1e-3;
+            for (now, was) in [(eye(&runtime), was), (camera(&runtime), filmed)] {
+                let by = length(sub(now, was));
+                assert!(by <= most, "{view:?}, {pose:?}: {by} m, not {most}");
+            }
+        }
+    }
+}
+
+#[test]
+fn no_frame_measures_and_the_eye_waits_for_it() {
+    let package = Package::new(sitter().avatar.clone(), Vec::new());
+    let mut runtime = world(&package, View::First);
+    input(&mut runtime, |i| i.crouch = true);
+    run(&mut runtime, 0.5);
+    assert!(package.model.leans_known().is_none());
+    assert_eq!(player(&runtime).lean, [0.0; 3]);
+    let goal = package.model.leans().crouching;
+    runtime.step(DT);
+    let first = length(player(&runtime).lean);
+    assert!(first > 0.0 && first < 0.5 * length(goal), "it glides: {first}");
+    run(&mut runtime, 1.0);
+    assert!(close(&player(&runtime).lean, &goal, 1e-3));
 }

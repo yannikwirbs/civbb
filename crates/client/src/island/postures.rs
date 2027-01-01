@@ -3,7 +3,7 @@
 use civbb_anim::constraint::Scratch;
 use civbb_anim::defaults::POSE;
 use civbb_anim::{Controller, Instance};
-use civbb_core::math::{Pose, add, conj, evenly_scaled, rotate, scale, sub, world_matrices, world_poses_into};
+use civbb_core::math::{Pose, add, conj, evenly_scaled, length, rotate, scale, sub, world_matrices, world_poses_into};
 use civbb_format::math::{Transform, Vec3};
 
 use super::Model;
@@ -37,15 +37,15 @@ pub struct Leans {
 }
 
 impl Model {
-    /// Where the eyes rest in each posture. The first call runs the animator for that: whoever loads the player's own
-    /// avatar makes it there, off the main thread.
+    /// Where the eyes rest in each posture. The first call runs the animator for that, for longer than a frame: whoever
+    /// loads the player's own avatar makes it there, off the main thread.
     pub fn leans(&self) -> &Leans {
         self.leans.get_or_init(|| self.measure().unwrap_or_default())
     }
 
-    /// Whether [`Model::leans`] is quick.
-    pub fn leans_known(&self) -> bool {
-        self.leans.get().is_some()
+    /// [`Model::leans`] if they were measured: never waits.
+    pub fn leans_known(&self) -> Option<&Leans> {
+        self.leans.get()
     }
 
     /// `None` without an animator, a humanoid head or a viewpoint.
@@ -75,7 +75,8 @@ impl Model {
             run.skip(&mut animator, SETTLES);
             let eye = run.mean(&mut animator, |head| add(head.pos, rotate(head.rot, held)));
             let lean = sub(eye, viewpoint);
-            match lean.iter().all(|v| v.is_finite()) {
+            // Also not for an animator that throws the head away.
+            match length(lean) <= 2.0 * viewpoint[1] {
                 true => lean,
                 false => [0.0; 3],
             }

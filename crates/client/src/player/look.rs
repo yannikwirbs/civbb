@@ -7,7 +7,7 @@ use civbb_format::math::Vec3;
 
 use super::{FloorPose, Player, Posture, THIRD_PERSON, View};
 use crate::controller::WorldMesh;
-use crate::island::Model;
+use crate::island::{Leans, Model};
 
 /// The eye's glide to another posture's place has 1/e of the way left after so many seconds: 5 % after 0.2 s.
 const GLIDE: f32 = 0.07;
@@ -40,8 +40,13 @@ impl Player {
         };
     }
 
-    /// The body turns to where the view looks.
+    /// The body turns to where the view looks, under an eye that stays where it is.
     pub(super) fn face_view(&mut self) {
+        if self.aside != 0.0 {
+            let (s, c) = (-self.aside / 2.0).sin_cos();
+            let eye = rotate([0.0, s, 0.0, c], add(self.viewpoint, self.lean));
+            self.lean = sub(eye, self.viewpoint);
+        }
         self.yaw = self.heading().rem_euclid(TAU);
         self.aside = 0.0;
     }
@@ -53,14 +58,14 @@ impl Player {
             self.lean = [0.0; 3];
             return;
         }
-        // Also while standing: measured at the first crouch, it would be felt.
-        let leans = model.leans();
+        // While they are still being measured, which takes longer than a frame, the eye stays where it is.
+        let of = |posture: fn(&Leans) -> Vec3| model.leans_known().map_or(self.lean, posture);
         let goal = match (self.station, self.floor_pose, self.posture) {
-            (Some(s), ..) if s.seated => leans.seated,
-            (_, Some(FloorPose::Sitting), _) => leans.sitting,
-            (_, Some(FloorPose::Lying), _) => leans.lying,
-            (.., Posture::Crouching) => leans.crouching,
-            (.., Posture::Prone) => leans.prone,
+            (Some(s), ..) if s.seated => of(|l| l.seated),
+            (_, Some(FloorPose::Sitting), _) => of(|l| l.sitting),
+            (_, Some(FloorPose::Lying), _) => of(|l| l.lying),
+            (.., Posture::Crouching) => of(|l| l.crouching),
+            (.., Posture::Prone) => of(|l| l.prone),
             (.., Posture::Standing) => [0.0; 3],
         };
         let left = sub(goal, self.lean);
@@ -99,10 +104,15 @@ impl Player {
         origin.point(add(viewpoint, self.lean))
     }
 
-    /// From where the desktop's player points at things, for eyes `height` metres above the ground when standing.
+    /// From where the desktop's player points at things, for eyes `height` metres above the ground when standing: the
+    /// camera's eye.
     pub(crate) fn aims_from(&self, height: f32) -> Vec3 {
-        let lean = scale(rotate(self.rotation(), self.lean), self.scale);
-        add(add(self.pos, [0.0, height, 0.0]), lean)
+        let [x, _, z] = self.viewpoint;
+        let off = add([x, 0.0, z], self.lean);
+        add(
+            add(self.pos, [0.0, height, 0.0]),
+            scale(rotate(self.rotation(), off), self.scale),
+        )
     }
 
     /// The yaw of where the desktop's player looks: the body's with the view's turn from it.

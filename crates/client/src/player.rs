@@ -243,6 +243,8 @@ pub struct Player {
     /// How far the eye is from the avatar's viewpoint, in avatar space: on its way to where the posture has the head, 0
     /// standing and in VR (ADR 0333).
     pub lean: Vec3,
+    /// The viewpoint of the avatar worn, in avatar space; 0 without one.
+    pub viewpoint: Vec3,
     /// Upward speed in m/s.
     pub vertical: f32,
     /// Velocity over the last step in m/s, in the world.
@@ -287,6 +289,7 @@ impl Default for Player {
             pitch: 0.0,
             aside: 0.0,
             lean: [0.0; 3],
+            viewpoint: [0.0; 3],
             vertical: 0.0,
             velocity: [0.0; 3],
             turn: 0.0,
@@ -500,6 +503,7 @@ pub(crate) fn player_system(
     let viewpoint = (player.island.and_then(|e| islands.get(e).ok()))
         .and_then(|(_, shows, _)| shows.0.avatar.avatar().map(|a| a.viewpoint))
         .unwrap_or([0.0; 3]);
+    player.viewpoint = viewpoint;
     let before = (player.eye_height, player.scale);
     player.rescale(input.resize, viewpoint[1], rules.eye_heights);
     if player.scale > before.1 {

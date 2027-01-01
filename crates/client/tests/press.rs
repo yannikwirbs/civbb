@@ -11,6 +11,7 @@ use civbb_client::package::{Module, Package};
 use civbb_client::player::{FloorPose, Input, Player, View};
 use civbb_client::scripts::Scripts;
 use civbb_client::vr::{Haptics, HeadsetPoses, Vr};
+use civbb_core::math::Pose;
 use civbb_format::hierarchy::{Hierarchy, Node};
 use civbb_format::math::{Transform, Vec3};
 use civbb_format::world::{Station, World};
@@ -207,6 +208,30 @@ fn who_looks_aside_presses_what_is_looked_at() {
     assert_eq!(rings(&runtime).len(), 1);
     use_key(&mut runtime);
     assert_eq!(got(&runtime), [1.0, 3.0]);
+}
+
+#[test]
+fn looking_aside_the_ray_starts_at_the_cameras_eye() {
+    let package = crate::looking::sitter();
+    let ahead = package.avatar.avatar().expect("an avatar").viewpoint[2];
+    assert!(ahead > 0.02, "{ahead}");
+    let mut runtime = button("");
+    let e = runtime.spawn_package(&package, 0, true, Pose::IDENTITY);
+    runtime.world.resource_mut::<Player>().island = Some(e);
+    put(&mut runtime, [0.0; 3], PI / 2.0);
+    runtime.world.resource_mut::<Input>().pose = true;
+    settle(&mut runtime);
+    runtime.world.resource_mut::<Input>().look = [-PI / 2.0, 0.0];
+    for _ in 0..5 {
+        settle(&mut runtime);
+    }
+    // The button's edge is at -1: the camera looks at it from just inside, then from just outside.
+    for (inside, want) in [(ahead / 2.0, 1), (-ahead / 2.0, 0)] {
+        let eye = runtime.world.resource::<Camera>().eye[0];
+        runtime.world.resource_mut::<Player>().pos[0] += -1.0 + inside - eye;
+        settle(&mut runtime);
+        assert_eq!(rings(&runtime).len(), want, "{inside}");
+    }
 }
 
 #[test]

@@ -14,7 +14,7 @@ point 5 (a fixed eye, so that walking doesn't bob), ADR 0114 point 5 and ADR 011
    body as before. In first person and orbit it stays within 90 degrees to each side; in third person the camera goes all the way round.
 2. **The head goes along,** shared with chest and neck as the pitch is. Past 90 degrees it turns back towards straight ahead, so it never flips from one side to the other behind the back, and it faces a
    camera that stands in front.
-3. **Getting up starts from the view's yaw:** the body turns to where one looks, the view doesn't jump.
+3. **Getting up starts from the view's yaw:** the body turns to where one looks, and it turns under the eye: neither the view's direction nor the eye's place jumps.
 4. **Others see it:** the pose on the wire has `aside`, protocol 11.
 5. **The eye rests where the posture has the head.** For crouching, lying prone, a seat, sitting on the floor and lying, the avatar's own animator is run once, standing still, and its viewpoint is carried
    along with the head bone. The view glides there in about 0.2 s. Standing has no offset.
@@ -31,5 +31,7 @@ Supersedes ADR 0106 point 5 where it has one eye for all postures, and "only the
 - An avatar whose animator doesn't crouch keeps its standing eye.
 - What the desktop's player points at (buttons, things, bones) starts at the same eye, so it stays what is in the middle of the picture.
 - Everybody needs a build with protocol 11, and nodes the image `wire-11`.
-- Measuring the postures takes 7 to 70 ms per avatar (release), while the player's own avatar loads; others' avatars are not measured.
-- The aim starts above the feet at the eye's height, plus that offset: an avatar's viewpoint ahead of its feet is left out of it as before.
+- Measuring the postures takes 7 to 70 ms per avatar (release), on the I/O pool while the player's own avatar loads; others' avatars are not measured. No frame measures or waits for it: an avatar chosen on
+  the start screen is worn as soon as it is here, and until it is measured the eye stays where it is, then glides.
+- An offset of more than twice the viewpoint's height counts as none.
+- The aim starts at the camera's eye, with the avatar's viewpoint ahead of its feet, which was left out before: looking aside, the ray would run beside the picture's middle.
