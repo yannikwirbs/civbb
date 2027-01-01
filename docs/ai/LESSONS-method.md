@@ -178,3 +178,6 @@ run that takes minutes.
 - A wasmtime epoch deadline is seen only at function entry, loop back-edges and before bulk operations: a test of a time limit needs a check after the slow part, and has to be late by a wide factor on a fast, idle PC.
   Run it about 30 times and look at the spread, not at one pass (#386).
 - A test of a waiting primitive covers "the next one that fits starts at once" too, not only order and limit (#395).
+- Before `known = <issue>` in a scenario, check that it plays the clip or code the issue names, not only the same symptom: `orbit` stood in `civbb/walk/still` while #377 blamed `Kind::Idle`, so that fix would not have turned it red (#381).
+- A picture check needs a counter-run without the feature, and again when the eye's place changes: `mirror` in first person passes with a blank mirror once crouching lowers the eye (#381, #373).
+- A limit that changes its unit (things to rays, #402) needs a test that hidden candidates can't starve a visible one; a bound computed from untrusted data can be inf itself, and `inf <= inf` holds (#370).
