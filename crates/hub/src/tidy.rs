@@ -38,8 +38,14 @@ impl Hub {
     /// Has nodes remove whom they have to. What a node does not confirm is tried again the next time.
     async fn remove_accounts(&self) -> Result<(), Error> {
         let _one = self.removing.lock().await;
+        let removals = self.db(|db| db.removals()).await?;
+        // An account that was deleted since the instances were closed has its own among what is to close, and whoever is in one hears
+        // that only if it closes first. What deletes an account commits both at once, so reading them again now has every one.
+        if !removals.is_empty() {
+            self.close_forgotten().await?;
+        }
         let mut away = None;
-        for removal in self.db(|db| db.removals()).await? {
+        for removal in removals {
             // One that is no longer in the settings may come back.
             let Some(node) = (self.node(&removal.node)).filter(|_| away.as_ref() != Some(&removal.node)) else {
                 continue;

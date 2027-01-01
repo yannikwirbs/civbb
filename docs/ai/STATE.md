@@ -1377,7 +1377,7 @@ What exists, by area. Read the section for the area you touch; update it when th
   `DELETE /players/{account}`): `removed.rs` keeps for 60 s that tokens from before count no more (checked in `instance::run` at
   `Event::Join`), `Event::Remove` ends player, seat and connection with `Refused(Token)`. A node knows no devices, so the account's others are out
   too, until they have a new token. Hub: table `removals`, written with a removed device, `recover` and a deleted account
-  (`remove_from_nodes`), worked off by `tidy.rs`; `api::instances::token` checks the device again after the node's clock. A row of `removals` with an instance is for that
+  (`remove_from_nodes`), worked off by `tidy.rs`, which closes what is in `closing` before it removes; `api::instances::token` checks the device again after the node's clock. A row of `removals` with an instance is for that
   one only. A block by an instance's owner writes such rows too. Tests: `node/tests/tokens.rs`, `hub/tests/removal.rs` (a real node, by the dev-dependency `civbb-node`).
 - Who may join (#191, ADR 0226): `instances.type` (`db::Kind`, `invite_only` by default) and `locked`, table `bans` (`until` NULL: for good; a
   kick: `KICK` 5 min). `db/instances.rs`: `SEEN` (own, guest, type), `Db::instance` adds `kept_out`, `Db::admitted` the lock; tokens go by

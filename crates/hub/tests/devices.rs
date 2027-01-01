@@ -258,3 +258,40 @@ fn a_node_that_is_away_closes_a_deleted_accounts_instances_when_it_is_back() {
     assert_eq!(node.state().open.len(), 1, "Ben's stays");
     drop(second);
 }
+
+#[test]
+fn who_deletes_an_account_while_the_hub_closes_another_instance_has_its_own_closed_first() {
+    let node = Node::start();
+    let hub = Server::start(|c| c.nodes.push(node.config.clone()));
+    let (id, anna) = hub.signed_in("Anna");
+    let (_, ben) = hub.signed_in("Ben");
+    let [hers, _] = [&anna, &ben].map(|token| {
+        let open = Request::new("POST", "/v1/instances").token(token);
+        let (status, body) = hub.send(open.body(json!({})));
+        assert_eq!(status, 201);
+        text(&body["id"])
+    });
+    // The hub has read what is to close when it asks the node, and reads whom to remove after the answer.
+    let delete =
+        format!("DELETE /v1/account HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: Bearer {anna}\r\n\r\n");
+    let address = hub.address;
+    let mut state = node.state();
+    state.before_of = Some("DELETE /instances/");
+    state.before = Some(Box::new(move || {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream.write_all(delete.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
+    }));
+    drop(state);
+    // Ben's goes with his account, which leaves its closing to the hub.
+    assert_eq!(delete_account(&hub, &ben).0, 204);
+    until("Anna is removed", || node.state().removed.contains(&id));
+    let asked = node.state().asked.clone();
+    let place = |start: &str, end: &str| asked.iter().position(|a| a.starts_with(start) && a.ends_with(end));
+    let hers = u64::from_str_radix(&hers, 16).unwrap();
+    let closed = place("DELETE /instances/", &format!("/instances/{hers}"));
+    let removed = place("DELETE /players/", &id);
+    assert!(closed.is_some() && closed < removed, "{asked:?}");
+}

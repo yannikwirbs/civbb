@@ -29,8 +29,12 @@ pub struct State {
     pub away: bool,
     /// It takes requests and answers none until this ends.
     pub holds: bool,
-    /// What happens before it opens the next instance.
+    /// What happens before it answers the next request that starts with [`State::before_of`].
     pub before: Option<Box<dyn FnOnce() + Send>>,
+    /// `None`: a request to open an instance.
+    pub before_of: Option<&'static str>,
+    /// Each request as `METHOD path`, in the order they came in.
+    pub asked: Vec<String>,
 }
 
 /// Runs until the test's process ends.
@@ -103,11 +107,13 @@ fn answer(stream: &mut TcpStream, state: &Mutex<State>) {
     }
     let mut asked = vec![0; length];
     reader.read_exact(&mut asked).unwrap();
-    let before = state
-        .lock()
-        .unwrap()
-        .before
-        .take_if(|_| first.starts_with("PUT /instances/"));
+    let before = {
+        let mut state = state.lock().unwrap();
+        let request = first.rsplit_once(' ').map_or(&*first, |(request, _)| request);
+        state.asked.push(request.into());
+        let of = state.before_of.unwrap_or("PUT /instances/");
+        state.before.take_if(|_| first.starts_with(of))
+    };
     if let Some(before) = before {
         before();
     }
