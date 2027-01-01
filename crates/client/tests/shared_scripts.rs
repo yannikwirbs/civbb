@@ -315,6 +315,27 @@ fn seconds(all: &mut [Runtime]) {
     }
 }
 
+/// Runs the players until `done`, for as long as a busy PC may take to bring the node's word.
+fn until(all: &mut [Runtime], what: &str, done: impl Fn(&[Runtime]) -> bool) {
+    let start = Instant::now();
+    while !done(all) {
+        let said: Vec<_> = all.iter().map(lines).collect();
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{what}: not in time, {said:?}"
+        );
+        for runtime in all.iter_mut() {
+            runtime.step(0.01);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Whether each of `all` has `player` as the pickup's owner.
+fn owned_by(all: &[Runtime], player: PlayerId) -> bool {
+    all.iter().all(|r| net(r).shared.owner(THING) == Some(player))
+}
+
 /// The right hand's key.
 fn take(runtime: &mut Runtime) {
     runtime.world.resource_mut::<Input>().take[1] = true;
@@ -349,8 +370,10 @@ fn pair(on_event: &str) -> (Node, tokio::runtime::Runtime, Vec<Runtime>) {
 fn taking_a_thing_makes_the_player_its_owner_everywhere() {
     let (_node, _rt, mut all) = pair("");
     take(&mut all[1]);
-    seconds(&mut all);
     let b = me(&all[1]);
+    until(&mut all, "taken", |all| {
+        holding(&all[1]) && owned_by(all, b) && said(&all[0], &format!("o{}", b.0 + 1))
+    });
     assert_eq!(owners(&all), [b, b]);
     assert!(holding(&all[1]));
     assert!(said(&all[1], &format!("1{}", b.0 + 1)), "{:?}", lines(&all[1]));
@@ -361,11 +384,12 @@ fn taking_a_thing_makes_the_player_its_owner_everywhere() {
 fn who_takes_it_from_another_gets_it() {
     let (_node, _rt, mut all) = pair("");
     take(&mut all[1]);
-    seconds(&mut all);
-    assert!(holding(&all[1]));
+    let (a, b) = (me(&all[0]), me(&all[1]));
+    until(&mut all, "taken", |all| holding(&all[1]) && owned_by(all, b));
     take(&mut all[0]);
-    seconds(&mut all);
-    let a = me(&all[0]);
+    until(&mut all, "taken over", |all| {
+        holding(&all[0]) && !holding(&all[1]) && owned_by(all, a) && lines(&all[1]).iter().any(|l| l.starts_with('2'))
+    });
     assert!(holding(&all[0]) && !holding(&all[1]));
     assert_eq!(owners(&all), [a, a]);
     assert!(
@@ -383,7 +407,10 @@ fn two_who_take_at_once_end_with_one_holder() {
     let mut all = holders(&owning(""), &node, &[node.addr; 3]);
     take(&mut all[1]);
     take(&mut all[2]);
-    seconds(&mut all);
+    until(&mut all, "one holds", |all| {
+        let held = [holding(&all[1]), holding(&all[2])];
+        held[0] != held[1] && owned_by(all, me(&all[1 + usize::from(held[1])]))
+    });
     let held = [holding(&all[1]), holding(&all[2])];
     assert_ne!(held[0], held[1], "{:?} {:?}", lines(&all[1]), lines(&all[2]));
     let owner = me(&all[1 + usize::from(held[1])]);
@@ -441,6 +468,11 @@ fn what_the_node_said_before_it_had_our_word_does_not_end_a_hold() {
         }
         std::thread::sleep(Duration::from_millis(2));
     }
+    let third = me(&all[2]);
+    until(&mut all, "the third holds", |all| {
+        !holding(&all[1]) && holding(&all[2]) && owned_by(all, third)
+    });
+    // And keeps it.
     seconds(&mut all);
     assert!(!holding(&all[1]) && holding(&all[2]), "{:?}", lines(&all[2]));
     assert_eq!(owners(&all), [me(&all[2]); 3]);
@@ -457,11 +489,14 @@ fn who_gives_it_away_can_put_it_somewhere() {
         );
         let (_node, _rt, mut all) = pair(&give);
         take(&mut all[1]);
+        // The scripts' x is mirrored.
+        let put = [-0.5, 1.0, 1.0];
+        until(&mut all, "put", |all| {
+            !holding(&all[1]) && all[1].islands()[0].matrix(2)[12..15] == put
+        });
         seconds(&mut all);
         assert!(!holding(&all[1]));
-        let at = all[1].islands()[0].matrix(2);
-        // The scripts' x is mirrored.
-        assert_eq!(at[12..15], [-0.5, 1.0, 1.0], "drop: {drop:?}");
+        assert_eq!(all[1].islands()[0].matrix(2)[12..15], put, "drop: {drop:?}");
     }
 }
 
@@ -484,8 +519,10 @@ fn giving_it_away_lets_go() {
         }
     }
     assert!(at_once, "{:?}", lines(&all[1]));
-    seconds(&mut all);
     let a = me(&all[0]);
+    until(&mut all, "given", |all| {
+        owned_by(all, a) && lines(&all[1]).iter().any(|l| l.starts_with('2'))
+    });
     assert_eq!(a.0, 0);
     assert!(!holding(&all[1]));
     assert_eq!(owners(&all), [a, a]);
@@ -506,7 +543,8 @@ fn a_lost_line_keeps_what_is_held() {
         let mut all = holders(&owning(""), &node, &addrs);
         if !while_lost {
             take(&mut all[1]);
-            seconds(&mut all);
+            let b = me(&all[1]);
+            until(&mut all, "taken", |all| holding(&all[1]) && owned_by(all, b));
         }
         cut.store(true, Relaxed);
         together(&mut all.iter_mut().collect::<Vec<_>>(), |all| {
@@ -521,7 +559,11 @@ fn a_lost_line_keeps_what_is_held() {
         together(&mut all.iter_mut().collect::<Vec<_>>(), |all| {
             matches!(net(all[1]).status, Status::Joined(_)) && net(all[1]).shared.answer().is_some()
         });
-        seconds(&mut all);
+        let b = me(&all[1]);
+        until(&mut all, "agreed", |all| {
+            let owner = net(&all[0]).shared.owner(THING);
+            owner == net(&all[1]).shared.owner(THING) && (owner == Some(b)) == holding(&all[1])
+        });
         seconds(&mut all);
         let (b, held) = (me(&all[1]), holding(&all[1]));
         let both = owners(&all);
