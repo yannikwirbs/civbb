@@ -2,6 +2,7 @@
 //! shows them in a desktop viewer (ADR 0024) and scores parity renders (ADR 0033).
 
 pub mod affinity;
+mod aim;
 pub mod bench;
 mod body;
 mod cache;

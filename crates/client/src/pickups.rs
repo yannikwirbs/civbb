@@ -5,20 +5,24 @@ use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use civbb_core::math::{add, conj, length, mul, rotate, scale, sub, transform_point};
+use civbb_core::math::{add, conj, length, mul, rotate, sub, transform_point};
+use civbb_core::schedule::Dt;
 use civbb_format::Document;
 use civbb_format::math::{Quat, Vec3};
 
+use crate::aim::{Aim, Boxes, Kept, Kind};
 use crate::controller::WorldMesh;
 use crate::controls::Controls;
 use crate::extract::Camera;
 use crate::frame::Shows;
-use crate::grabs::{Grabs, size_of};
+use crate::grabs::{Among, Grabs, Islands, size_of};
 use crate::hands::Headset;
 use crate::island::{Island, within};
 use crate::menu::ExpressionMenu;
+use crate::net::Network;
 use crate::player::{Input, Player};
 use crate::press::{PULL, Ringed, rays};
+use crate::safety::Safety;
 use crate::scripts::Scripts;
 use crate::toys::Toys;
 use crate::toys::reach::GOT;
@@ -38,6 +42,7 @@ pub struct Pickups {
     targets: [Option<u32>; 2],
     closed: [bool; 2],
     pulled: [bool; 2],
+    kept: [Kept; 2],
     /// The boxes of the pickups that have been near a hand.
     boxes: HashMap<u32, Ringed>,
 }
@@ -102,13 +107,13 @@ impl Pickups {
 /// The system of `PosesIn` after [`crate::toys::reach::reach_system`] and before the bones': what the own hands do with
 /// pickups.
 pub(crate) fn pickups_system(
-    (mut pickups, mut scripts, world): (ResMut<Pickups>, ResMut<Scripts>, Res<WorldMesh>),
-    mut input: Option<ResMut<Input>>,
+    (mut pickups, mut scripts): (ResMut<Pickups>, ResMut<Scripts>),
+    (world, boxes, dt): (Res<WorldMesh>, Res<Boxes>, Res<Dt>),
+    (mut input, controls): (Option<ResMut<Input>>, Option<Res<Controls>>),
     (player, camera): (Option<Res<Player>>, Option<Res<Camera>>),
-    (headset, mut haptics): (Headset, Option<ResMut<Haptics>>),
-    (menu, controls): (Option<Res<ExpressionMenu>>, Option<Res<Controls>>),
+    (headset, mut haptics, menu): (Headset, Option<ResMut<Haptics>>, Option<Res<ExpressionMenu>>),
     (toys, grabs): (Option<Res<Toys>>, Option<Res<Grabs>>),
-    islands: Query<(&Island, &Shows)>,
+    (net, safety, islands): (Option<Res<Network>>, Option<Res<Safety>>, Islands),
 ) {
     let shut = menu.is_some_and(|m| m.radial.is_open() || m.covered);
     let poses = headset.felt();
@@ -127,12 +132,14 @@ pub(crate) fn pickups_system(
         (is, !was)
     });
     pickups.targets = [None; 2];
+    // Kept only by the hands that look for something in this frame.
+    let mut kept = std::mem::take(&mut pickups.kept);
     // At a desk the one mouse button is the right hand's if that holds something, else the left's.
     let mouse_hand = usize::from(scripts.holds(1).is_some());
     let (Some(input), Some(player)) = (input.as_deref_mut(), player) else {
         return;
     };
-    let Ok((island, shows)) = islands.get(scripts.island()) else {
+    let Ok((_, island, shows)) = islands.get(scripts.island()) else {
         return;
     };
     if island.world().is_empty() {
@@ -140,8 +147,8 @@ pub(crate) fn pickups_system(
     }
     let document: &Document = &shows.0.avatar;
     let own = player.island.and_then(|e| islands.get(e).ok());
-    let own = own.filter(|(own, _)| !own.world().is_empty());
-    let (reach, rays) = rays(&player, camera.as_deref(), poses.as_ref(), own.map(|o| o.1));
+    let own = own.filter(|(_, own, _)| !own.world().is_empty());
+    let (reach, rays) = rays(&player, camera.as_deref(), poses.as_ref(), own.map(|o| o.2));
     for h in 0..2 {
         let (takes, opens) = match input.grips {
             Some(closed) => {
@@ -167,7 +174,7 @@ pub(crate) fn pickups_system(
             }
             continue;
         }
-        let Some((own, own_shows)) = own else { continue };
+        let Some((_, own, own_shows)) = own else { continue };
         // A hand with a toy or a bone takes nothing.
         if shut || toys.as_ref().is_some_and(|t| t.busy(h)) || grabs.as_ref().is_some_and(|g| g.holds(h)) {
             continue;
@@ -178,10 +185,33 @@ pub(crate) fn pickups_system(
             .grips
             .and_then(|_| pickups.touched(&scripts, (island, document), palm, TOUCH * size));
         let meant = touched.map(|node| (node, palm)).or_else(|| {
-            let (from, along) = rays[h]?;
-            // What a hand holds is not in the way.
-            let (far, node) = world.hit(from, along, reach, |n| scripts.in_hand(n))?;
-            Some((scripts.meant(node)?, add(from, scale(along, far))))
+            let ray = rays[h]?;
+            let aim = Aim {
+                world: &world,
+                island,
+                scripts: &scripts,
+                document,
+                boxes: &boxes,
+                reach,
+                dt: dt.0,
+            };
+            // At a desk only what the eyes meet.
+            if poses.is_none() {
+                return aim.met(ray, Kind::Take);
+            }
+            let meant = aim.meant(ray, Kind::Take, &mut kept[h]);
+            pickups.kept[h] = kept[h];
+            // A hand at hair or a tail takes no pickup that is only near its ray: closing, it grabs that.
+            let grasps = || {
+                let among = Among {
+                    net: net.as_deref(),
+                    safety: safety.as_deref(),
+                    player: &player,
+                    islands: &islands,
+                };
+                input.grips.is_some() && grabs.as_ref().is_some_and(|g| g.within_grasp(h, &among, palm, size))
+            };
+            meant.filter(|_| aim.met(ray, Kind::Take).is_some() || !grasps())
         });
         let Some((node, point)) = meant else { continue };
         pickups.targets[h] = Some(node);

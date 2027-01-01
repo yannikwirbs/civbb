@@ -31,7 +31,7 @@ const THING: usize = 2;
 
 /// Logs, for each event, its number, then holder, hand and owner of its object; shows on the marker where it reads the
 /// first pickup before `update` does anything else.
-fn watching(update: &str) -> Vec<u8> {
+pub(crate) fn watching(update: &str) -> Vec<u8> {
     let imports = [
         "get_number",
         "owner",
@@ -62,7 +62,7 @@ fn watching(update: &str) -> Vec<u8> {
 }
 
 /// An upright rectangle from `lo` to `hi` in `node`'s space.
-fn board(document: &mut Document, node: u32, lo: [f32; 2], hi: [f32; 2]) {
+pub(crate) fn board(document: &mut Document, node: u32, lo: [f32; 2], hi: [f32; 2]) {
     let mut mesh = document.meshes[0].clone();
     mesh.node = node;
     mesh.positions = vec![
@@ -74,7 +74,7 @@ fn board(document: &mut Document, node: u32, lo: [f32; 2], hi: [f32; 2]) {
     document.meshes.push(mesh);
 }
 
-fn scripted(document: &mut Document, pickups: &[u32], values: Vec<(u32, StartValue)>) {
+pub(crate) fn scripted(document: &mut Document, pickups: &[u32], values: Vec<(u32, StartValue)>) {
     let Role::World(world) = &mut document.role else {
         unreachable!("a world")
     };
@@ -100,7 +100,7 @@ pub(crate) fn lone() -> Document {
 }
 
 /// [`runtime`] of a player with an avatar, whose arms and hands show.
-fn player(document: Document, wasm: Vec<u8>, limits: Limits) -> Runtime {
+pub(crate) fn player(document: Document, wasm: Vec<u8>, limits: Limits) -> Runtime {
     player_with(document, wasm, limits, None)
 }
 
@@ -118,12 +118,12 @@ fn desk(update: &str) -> Runtime {
     player(lone(), watching(update), Limits::default())
 }
 
-fn at(runtime: &Runtime, node: usize) -> Vec3 {
+pub(crate) fn at(runtime: &Runtime, node: usize) -> Vec3 {
     let m = runtime.islands()[0].matrix(node as u32);
     [m[12], m[13], m[14]]
 }
 
-fn holds(runtime: &Runtime, hand: usize) -> Option<u32> {
+pub(crate) fn holds(runtime: &Runtime, hand: usize) -> Option<u32> {
     runtime.world.resource::<Scripts>().holds(hand)
 }
 
@@ -360,7 +360,7 @@ fn many_quick_takes_lose_no_drop() {
 }
 
 /// The headset at the origin, both hands at `grips` in the play space, closed where `closed`.
-fn vr(runtime: &mut Runtime, grips: [Vec3; 2], closed: [bool; 2], trigger: f32) {
+pub(crate) fn vr(runtime: &mut Runtime, grips: [Vec3; 2], closed: [bool; 2], trigger: f32) {
     let fingers = |closed| {
         Some(Fingers {
             squeeze: if closed { 1.0 } else { 0.0 },

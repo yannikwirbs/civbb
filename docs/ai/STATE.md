@@ -1129,7 +1129,8 @@ What exists, by area. Read the section for the area you touch; update it when th
   do not run is said once before the player's eyes (`nameplates::note_system`, #344). Pressing (ADR 0293, `press.rs`): the
   scripts' thread asks `wants` once at load; E (desktop) or a hand's trigger or pinch on what `WorldMesh::hit` meets (3 m) rings it
   (`Overlay::presses`) and sends `Interact`; the test world's button (`Button.cs`) stops the turntable, and so does its remote (`Remote.cs`, a pickup on node 6, its
-  stand node 7) from the hand. Not there:
+  stand node 7) from the hand. In the headset a trigger and a closing hand also mean what their ray passes
+  within 8 degrees and in sight, and keep it 0.3 s (ADR 0331, `aim.rs`); a hand at hair takes no pickup meant so. Not there:
   input events. Pickups are held (ADRs 0303, 0306; `pickups.rs` what each hand means, takes, uses and carries,
   `scripts/holding.rs` what is held and what the scripts hear, `Island::carry` in `island/scripted.rs` the placing; a bare
   closed hand uses by bending its index finger after it was straight): at or

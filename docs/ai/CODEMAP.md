@@ -100,6 +100,7 @@ Client: wires the avatar systems into per-avatar islands and frames; a headless 
 Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics, civbb-format, civbb-hub-client, civbb-protocol, civbb-render, civbb-script-host, civbb-texture, civbb-ui, civbb-xr
 
 - `src/affinity.rs`: Pins the calling thread to a performance core, so one-worker timings on hybrid CPUs do not depend on where the
+- `src/aim.rs`: What a hand's ray means in a headset (ADR 0331): what it meets, else what it passes closely and sees, kept for a
 - `src/bench.rs`: Headless CPU benchmark: N avatar islands stepped for a number of frames at each worker count (design doc §21).
 - `src/body.rs`: Where things are worn on an avatar (ADR 0225): for each part of its body a point, axes and a width, measured once on the avatar
 - `src/cache.rs`: Files kept on disk up to a size, such as the packages from the hub (ADR 0221): the least recently seen goes first, never one in
@@ -237,6 +238,7 @@ Internal deps: civbb-anim, civbb-audio, civbb-core, civbb-corpus, civbb-dynamics
 - `src/xr/desktop.rs`: The window on the desktop while the viewer is in the headset (ADR 0320): shows what the left eye sees, and closing it ends
 - `src/xr/runtime.rs`: The Vulkan instance and device as an OpenXR runtime creates them (ADR 0122).
 - `src/xr.rs`: The headset (ADRs 0122 to 0124): the OpenXR runtime creates the Vulkan instance and device through
+- `tests/aim.rs`: What a hand's ray means in a headset: also what it passes closely, for a moment (ADR 0331).
 - `tests/all.rs`: Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 - `tests/alloc.rs`: Island steps and whole frames allocate nothing on the heap after warm-up (design doc §5 "Scheduling rules", #135,
 - `tests/bench.rs`: `civbb-client bench` end to end: a tiny run prints a JSON report with one run per worker count, of a corpus
@@ -1066,6 +1068,7 @@ Internal deps: none
 - `docs/adr/0328-texture-encodes-share-a-texel-budget.md`: 0328: Texture encodes share a budget of texels, and a large one has all threads
 - `docs/adr/0329-poses-rest-on-skin-and-every-avatar-sits.md`: 0329: Floor poses rest on the skin, fingers hold nothing up, and avatars with an Action layer of their own sit too
 - `docs/adr/0330-headset-recordings-on-their-own-frames-and-seats-in-the-headset.md`: 0330: Headset recordings play on their own frames, and a seat brings the headset down to it
+- `docs/adr/0331-a-hand-means-what-its-ray-passes-closely.md`: 0331: A hand means what its ray passes closely, and keeps it for a moment
 - `docs/adr/0332-the-thumbs-base-turns-no-faster-than-a-thumb.md`: 0332: A tracked thumb's base turns no faster than a thumb does
 - `docs/adr/README.md`: Architecture decision records
 - `docs/ai/LESSONS-anim.md`: Lessons: animation and dynamics

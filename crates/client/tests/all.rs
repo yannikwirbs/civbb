@@ -1,6 +1,7 @@
 //! Every integration test of this crate as one program: linking one per file was most of the gate's build (ADR 0208).
 //! `alloc` and `decode` have their own global allocator and are programs of their own.
 
+mod aim;
 mod bench;
 mod controller;
 mod crowd;

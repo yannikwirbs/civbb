@@ -3,9 +3,11 @@
 
 use bevy_ecs::prelude::*;
 use civbb_core::math::{add, length, rotate, scale, sub, transform_point};
+use civbb_core::schedule::Dt;
 use civbb_format::Document;
 use civbb_format::math::Vec3;
 
+use crate::aim::{Aim, Boxes, Kept, Kind};
 use crate::controller::WorldMesh;
 use crate::extract::Camera;
 use crate::frame::Shows;
@@ -32,6 +34,7 @@ pub struct Press {
     /// The node each hand means; on the desktop the first is what the eyes mean.
     targets: [Option<u32>; 2],
     pulled: [bool; 2],
+    kept: [Kept; 2],
 }
 
 impl Press {
@@ -42,7 +45,7 @@ impl Press {
 }
 
 /// The object meant by a ray that meets `node` first: it, or the nearest above it that can be pressed.
-fn object(scripts: &Scripts, world: &Document, node: u32) -> Option<u32> {
+pub(crate) fn object(scripts: &Scripts, world: &Document, node: u32) -> Option<u32> {
     let mut at = Some(node);
     while let Some(n) = at {
         if scripts.pressable(n) {
@@ -83,10 +86,10 @@ pub(crate) fn press_system(
     mut press: ResMut<Press>,
     mut input: Option<ResMut<Input>>,
     mut scripts: ResMut<Scripts>,
-    world: Res<WorldMesh>,
+    (world, boxes, dt): (Res<WorldMesh>, Res<Boxes>, Res<Dt>),
     (player, camera): (Option<Res<Player>>, Option<Res<Camera>>),
     (headset, mut haptics): (Headset, Option<ResMut<Haptics>>),
-    (menu, islands): (Option<Res<ExpressionMenu>>, Query<&Shows>),
+    (menu, islands): (Option<Res<ExpressionMenu>>, Query<(&Island, &Shows)>),
 ) {
     let shut = menu.is_some_and(|m| m.radial.is_open() || m.covered);
     let poses = headset.felt();
@@ -99,27 +102,41 @@ pub(crate) fn press_system(
         is && !was
     });
     press.targets = [None; 2];
+    // Kept only by the hands that look for something in this frame.
+    let mut kept = std::mem::take(&mut press.kept);
     let Some(player) = player else { return };
-    let Ok(shows) = islands.get(scripts.island()) else {
+    let Ok((island, shows)) = islands.get(scripts.island()) else {
         return;
     };
-    if shut {
+    // An island stands nowhere before its first step.
+    if shut || island.world().is_empty() {
         return;
     }
-    let own = player.island.and_then(|e| islands.get(e).ok());
+    let own = player.island.and_then(|e| islands.get(e).ok().map(|o| o.1));
     let (reach, rays) = rays(&player, camera.as_deref(), poses.as_ref(), own);
-    let meant = |(from, along): (Vec3, Vec3)| {
-        // What a hand holds is not in the way.
-        let (_, node) = world.hit(from, along, reach, |n| scripts.in_hand(n))?;
-        object(&scripts, &shows.0.avatar, node)
+    let aim = Aim {
+        world: &world,
+        island,
+        scripts: &scripts,
+        document: &shows.0.avatar,
+        boxes: &boxes,
+        reach,
+        dt: dt.0,
     };
     match &poses {
         // A hand that holds something presses nothing.
         Some(_) => {
-            press.targets = std::array::from_fn(|h| rays[h].filter(|_| scripts.holds(h).is_none()).and_then(meant));
+            for h in 0..2 {
+                if let Some(ray) = rays[h].filter(|_| scripts.holds(h).is_none()) {
+                    press.targets[h] = aim.meant(ray, Kind::Press, &mut kept[h]).map(|m| m.0);
+                    press.kept[h] = kept[h];
+                }
+            }
         }
         // In a seat E gets up.
-        None if player.station.is_none() => press.targets[0] = rays[0].and_then(meant),
+        None if player.station.is_none() => {
+            press.targets[0] = rays[0].and_then(|r| aim.met(r, Kind::Press)).map(|m| m.0)
+        }
         None => {}
     }
     let Some(poses) = poses else {
@@ -184,7 +201,7 @@ impl Ringed {
 }
 
 /// The box around `points`; inside out without any.
-fn around(points: impl Iterator<Item = Vec3>) -> [Vec3; 2] {
+pub(crate) fn around(points: impl Iterator<Item = Vec3>) -> [Vec3; 2] {
     let none = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
     points.fold(none, |[lo, hi], p| {
         [

@@ -209,4 +209,5 @@ them in whole or in part. Read an ADR together with the ones that supersede part
 - 0328 adds to 0029 and 0035: encodes share a budget of 4096 x 4096 texels, a large texture has all threads; same bytes.
 - 0329 supersedes point 2 of 0108 for generated poses (skin for floor poses, no fingers as ground); adds to 0042 and 0119 (a Sitting layer beside an Action layer of the avatar's own).
 - 0330 supersedes "on the scenario's clock" in 0319 point 2: a headset recording plays on its own frames; a seat brings the headset down to where the sit pose has the head (adds to 0125, 0271).
+- 0331 supersedes, in the headset, "the first triangle on a ray" in 0293 and adds to 0306: a hand's ray means what it passes within 8 degrees and in sight, for 0.3 s after losing it.
 - 0332 adds to 0129: a tracked thumb's base follows the joints at 400 degrees per second at most; gestures, fist and pinch read the joints as told.

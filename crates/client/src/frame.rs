@@ -13,6 +13,7 @@ use civbb_core::{Counters, System, jobs, profile};
 use civbb_dynamics::contact::{self, Participant};
 
 use crate::affinity;
+use crate::aim::Boxes;
 use crate::comfort::{Comfort, comfort_system};
 use crate::controller::{WorldMesh, collision_system};
 use crate::controls::Controls;
@@ -505,6 +506,7 @@ impl Runtime {
             let system = collision_system.before(return_system);
             self.schedule.add_systems(system.in_set(Step::PosesIn));
             self.world.init_resource::<Press>();
+            self.world.insert_resource(Boxes::of(&world.avatar));
             let press = press_system
                 .after(collision_system)
                 .after(menu_system)

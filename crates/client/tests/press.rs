@@ -42,7 +42,7 @@ pub(crate) fn module(imports: &[&str], body: &str) -> Vec<u8> {
 
 /// A module whose objects `wanted` (handles) have an `Interact`. It shows on the object of handle 2 what it got: one to
 /// the side for each event, and up to the handle of the object of the last one. `update` is what else a frame does.
-fn counting(wanted: &[u32], update: &str) -> Vec<u8> {
+pub(crate) fn counting(wanted: &[u32], update: &str) -> Vec<u8> {
     let wants = (wanted.iter()).fold("(i32.const 0)".to_owned(), |all, h| {
         format!("(i32.or {all} (i32.eq (local.get $o) (i32.const {h})))")
     });
@@ -111,7 +111,7 @@ pub(crate) fn runtime(document: Document, wasm: Vec<u8>, limits: Limits) -> Runt
 }
 
 /// The button: node 2, a wall 1.5 m ahead.
-fn button(update: &str) -> Runtime {
+pub(crate) fn button(update: &str) -> Runtime {
     let document = document(&[([0.0, 0.0, 1.5], 0)], &[2]);
     runtime(document, counting(&[3], update), Limits::default())
 }
@@ -136,13 +136,13 @@ pub(crate) fn settle(runtime: &mut Runtime) {
 }
 
 /// How many events the module got, and the handle of the last one's object.
-fn got(runtime: &Runtime) -> [f32; 2] {
+pub(crate) fn got(runtime: &Runtime) -> [f32; 2] {
     let at = runtime.islands()[0].matrix(1);
     [-at[12], at[13]]
 }
 
 /// The rings shown.
-fn rings(runtime: &Runtime) -> Vec<Vec3> {
+pub(crate) fn rings(runtime: &Runtime) -> Vec<Vec3> {
     let overlay = runtime.world.resource::<Overlay>();
     overlay.presses.iter().map(|m| m.at).collect()
 }

@@ -125,6 +125,8 @@ Start your headset's software and SteamVR first. Easiest: `scratch\174\quests.cm
   ring; R or Q (the grip) takes it, the left mouse button (the trigger) stops the bar, R or Q again (opening the hand) leaves it
   hanging there. Does it sit well in the hand? It never pushes you. With two viewers: when one takes it from the other, the
   other's hand is empty.
+- [ ] **Pointing (#402):** in the headset, with controllers and with bare hands: pinch at the red post and close a hand towards the remote without aiming
+  carefully. Does it take and press what has the ring, and nothing when you point well past it?
 - [ ] **Start screen (#307):** `target/release/civbb-client --xr` with setup B: the panel, the trigger, "Paste", and the pages for friends, avatars and moderators. Do "Yes, block NAME" and the rows of buttons fit?
 
 With a second player (setup A or the zip, `--xr` for you):

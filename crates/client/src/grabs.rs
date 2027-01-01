@@ -101,6 +101,16 @@ impl Grabs {
         });
         found == Some(true)
     }
+
+    /// Whether the own hand `h`, closing with its palm at `palm`, would grab a bone.
+    pub(crate) fn within_grasp(&self, h: usize, among: &Among, palm: Vec3, size: f32) -> bool {
+        let joined = among.net.is_none_or(|n| matches!(n.status, Status::Joined(_)));
+        let look = (palm, palm, TOUCH * size, false);
+        joined
+            && among
+                .me()
+                .is_some_and(|me| among.nearest(h, me, &self.own, look).is_some())
+    }
 }
 
 /// From where to where a hand looks for a bone, how near to that it has to be, and whether others' bones come before one's own.
