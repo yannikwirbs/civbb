@@ -15,7 +15,7 @@ use crate::scripts::Scripts;
 const BESIDE: f32 = 8.0 * std::f32::consts::PI / 180.0;
 /// Seconds a thing stays meant after the ray has lost it.
 const KEPT: f32 = 0.3;
-/// How many of the nearest are looked at until one is in sight: each look goes over the world's triangles.
+/// Sight rays one search casts at most, for the nearest first: each goes over all the world's still triangles.
 const SIGHTS: usize = 4;
 /// What hides may be this near to what it hides, in metres: things lie on tables.
 const BEFORE: f32 = 0.02;
@@ -75,13 +75,14 @@ impl Aim<'_> {
         Some((self.object(node, kind)?, add(ray.0, scale(ray.1, far))))
     }
 
-    /// The object a hand with this ray means, and the point of it; `kept` is the hand's own.
-    pub(crate) fn meant(&self, ray: (Vec3, Vec3), kind: Kind, kept: &mut Kept) -> Option<(u32, Vec3)> {
+    /// The object a hand with this ray means, the point of it, and whether the ray itself meets it; `kept` is the
+    /// hand's own.
+    pub(crate) fn meant(&self, ray: (Vec3, Vec3), kind: Kind, kept: &mut Kept) -> Option<(u32, Vec3, bool)> {
         let last = std::mem::take(kept).0.map(|(o, age)| (o, age + self.dt));
         if let Some((far, node)) = self.first(ray) {
             if let Some(object) = self.object(node, kind) {
                 kept.0 = Some((object, 0.0));
-                return Some((object, add(ray.0, scale(ray.1, far))));
+                return Some((object, add(ray.0, scale(ray.1, far)), true));
             }
             let other = match kind {
                 Kind::Press => Kind::Take,
@@ -92,21 +93,22 @@ impl Aim<'_> {
             }
         }
         let found = self.beside(ray, kind, None);
+        let passed = |(object, point)| (object, point, false);
         if let Some((last, age)) = last
             && age <= KEPT
             && found.is_none_or(|(object, _)| object != last)
             && let Some(still) = self.beside(ray, kind, Some(last))
         {
             kept.0 = Some((last, age));
-            return Some(still);
+            return Some(passed(still));
         }
         kept.0 = found.map(|(object, _)| (object, 0.0));
-        found
+        found.map(passed)
     }
 
     /// The object nearest the ray by angle that is in sight, [`BESIDE`] at most; or `only` that one, at any angle.
     fn beside(&self, (from, along): (Vec3, Vec3), kind: Kind, only: Option<u32>) -> Option<(u32, Vec3)> {
-        let mut near: Vec<(f32, u32, Vec3)> = Vec::new();
+        let mut near = Vec::new();
         for &(node, bounds) in &self.boxes.0 {
             let scripts = self.scripts;
             let met = match scripts.loose(node) {
@@ -125,21 +127,55 @@ impl Aim<'_> {
             }
             let found = nearest(&place, bounds, (from, along), self.reach);
             if let Some((angle, point)) = found.filter(|f| only.is_some() || f.0 <= BESIDE) {
-                near.push((angle, object, point));
+                near.push((angle, object, point, place, bounds));
             }
         }
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut sights = near.into_iter().take(SIGHTS);
-        let seen = sights.find(|&(_, object, point)| {
-            let to = sub(point, from);
-            let far = length(to);
-            let hidden = self.world.hit(from, scale(to, 1.0 / far), far - BEFORE, |n| {
-                self.scripts.in_hand(n) || self.object(n, kind) == Some(object)
+        let mut rays = SIGHTS;
+        for (_, object, point, place, bounds) in near {
+            // The nearest point of a thing sunk into a wall may be the one inside it: then the side towards the hand.
+            let front = facing(&place, bounds, from, point).filter(|&f| {
+                let to = sub(f, from);
+                length(sub(f, point)) > 1e-3
+                    && length(to) <= self.reach
+                    && (only.is_some() || angle(to, along) <= BESIDE)
             });
-            hidden.is_none()
-        });
-        seen.map(|(_, object, point)| (object, point))
+            for point in [Some(point), front].into_iter().flatten() {
+                rays = rays.checked_sub(1)?;
+                if self.sees(from, point, object, kind) {
+                    return Some((object, point));
+                }
+            }
+        }
+        None
     }
+
+    /// Whether nothing but the object itself is on the way to `point` of it.
+    fn sees(&self, from: Vec3, point: Vec3, object: u32, kind: Kind) -> bool {
+        let to = sub(point, from);
+        let far = length(to);
+        let hidden = self.world.hit(from, scale(to, 1.0 / far), far - BEFORE, |n| {
+            self.scripts.in_hand(n) || self.object(n, kind) == Some(object)
+        });
+        hidden.is_none()
+    }
+}
+
+/// `point` of the box, moved to its side towards `from` along each of the node's axes on which `from` is outside it.
+fn facing(place: &Mat4, [lo, hi]: [Vec3; 2], from: Vec3, point: Vec3) -> Option<Vec3> {
+    let (from, point) = (within(place, from)?, within(place, point)?);
+    let side = std::array::from_fn(|k| match from[k] {
+        x if x < lo[k] => lo[k],
+        x if x > hi[k] => hi[k],
+        _ => point[k],
+    });
+    Some(transform_point(place, side))
+}
+
+/// The angle between the unit vector `along` and `to`.
+fn angle(to: Vec3, along: Vec3) -> f32 {
+    let ahead = dot(to, along);
+    length(sub(to, scale(along, ahead))).atan2(ahead)
 }
 
 /// The lengths of the matrix' three columns.
@@ -193,9 +229,7 @@ fn nearest(place: &Mat4, [lo, hi]: [Vec3; 2], (from, along): (Vec3, Vec3), reach
     let q = clamped(add(start, scale(way, far)));
     let point = transform_point(place, std::array::from_fn(|k| q[k] / stretch[k]));
     let to = sub(point, from);
-    let (ahead, away) = (dot(to, along), length(to));
-    let aside = length(sub(to, scale(along, ahead)));
-    let angle = aside.atan2(ahead);
+    let (away, angle) = (length(to), angle(to, along));
     (angle.is_finite() && away > 0.0 && away <= reach).then_some((angle, point))
 }
 

@@ -211,7 +211,9 @@ pub(crate) fn pickups_system(
                 };
                 input.grips.is_some() && grabs.as_ref().is_some_and(|g| g.within_grasp(h, &among, palm, size))
             };
-            meant.filter(|_| aim.met(ray, Kind::Take).is_some() || !grasps())
+            meant
+                .filter(|&(_, _, direct)| direct || !grasps())
+                .map(|(node, point, _)| (node, point))
         });
         let Some((node, point)) = meant else { continue };
         pickups.targets[h] = Some(node);

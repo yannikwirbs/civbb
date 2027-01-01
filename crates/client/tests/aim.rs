@@ -8,6 +8,7 @@ use civbb_client::scripts::Scripts;
 use civbb_client::toys::shape::TALL;
 use civbb_client::vr::{HeadsetPoses, Vr};
 use civbb_core::math::{Pose, conj, length, rotate, sub};
+use civbb_format::Document;
 use civbb_format::math::Vec3;
 use civbb_script_host::Limits;
 use civbb_xr::{Fingers, Poses, xr};
@@ -175,6 +176,16 @@ fn at_a_desk_only_what_the_eyes_meet_is_meant() {
     }
 }
 
+/// Another's hanging chain, beside the right palm.
+fn chain_at_the_right_palm(runtime: &mut Runtime) {
+    let wrist = runtime.islands()[1].wrist(1).pos;
+    let mut other = hanging(Vec::new());
+    other.avatar_mut().expect("an avatar").viewpoint = [0.0, TALL, 0.0];
+    let pos = [wrist[0], wrist[1] - 0.8, wrist[2] + 0.06];
+    let at = Pose { pos, ..Pose::IDENTITY };
+    runtime.spawn_package(&Package::new(other, Vec::new()), (1 << 32) | 5, false, at);
+}
+
 #[test]
 fn a_hand_at_hair_grabs_it_and_no_pickup_beside_its_ray() {
     let mut runtime = player(lone(), watching(""), Limits::default());
@@ -183,16 +194,95 @@ fn a_hand_at_hair_grabs_it_and_no_pickup_beside_its_ray() {
     vr(&mut runtime, grips, [false; 2], 0.0);
     // The right hand's alone: the left one's ray passes the board too.
     let both = rings(&runtime).len();
-    // Another's hanging chain, beside the right palm.
-    let wrist = runtime.islands()[1].wrist(1).pos;
-    let mut other = hanging(Vec::new());
-    other.avatar_mut().expect("an avatar").viewpoint = [0.0, TALL, 0.0];
-    let pos = [wrist[0], wrist[1] - 0.8, wrist[2] + 0.06];
-    let at = Pose { pos, ..Pose::IDENTITY };
-    runtime.spawn_package(&Package::new(other, Vec::new()), (1 << 32) | 5, false, at);
+    chain_at_the_right_palm(&mut runtime);
     vr(&mut runtime, grips, [false; 2], 0.0);
     assert_eq!((both, rings(&runtime).len()), (1, 1), "the left hand's");
     vr(&mut runtime, grips, [false, true], 0.0);
     assert!(runtime.world.resource::<Grabs>().holds(1));
     assert_eq!(holds(&runtime, 1), None);
+}
+
+#[test]
+fn a_button_sunk_into_a_wall_is_meant_from_the_side_and_one_behind_it_is_not() {
+    // A button of 10 cm, half in a wall at z 1.5 or wholly behind it.
+    for (z, seen) in [(1.5, true), (1.6, false)] {
+        let mut document = document(&[([0.0, 1.2, z], 0), ([0.0, 0.0, 1.5], 0)], &[3]);
+        cube(&mut document, 2, 0.05);
+        let mut runtime = runtime(document, counting(&[3], ""), Limits::default());
+        runtime.add_headset(Vr::default());
+        let mut presses = 0.0;
+        for side in [-1.0, 1.0] {
+            // A metre to the side of it, the ray 4 degrees further out than its front edge.
+            let (x, ahead): (f32, f32) = (side, 1.45 - 0.3);
+            let yaw = x.signum() * (((x.abs() - 0.05) / ahead).atan().to_degrees() - 4.0);
+            pose(&mut runtime, 1, x, yaw, 0.0);
+            settle(&mut runtime);
+            assert_eq!(rings(&runtime).len(), usize::from(seen), "{z} {side}");
+            pose(&mut runtime, 1, x, yaw, 1.0);
+            settle(&mut runtime);
+            presses += f32::from(u8::from(seen));
+            assert_eq!(got(&runtime)[0], presses, "{z} {side}");
+        }
+    }
+}
+
+/// A cube with sides of twice `half` around `node`.
+fn cube(document: &mut Document, node: u32, half: f32) {
+    let mut mesh = document.meshes[0].clone();
+    mesh.node = node;
+    let corner = |c: usize| std::array::from_fn(|k| if c >> k & 1 == 0 { -half } else { half });
+    mesh.positions = (0..8).map(corner).collect();
+    let sides = [
+        [0, 1, 3, 2],
+        [4, 6, 7, 5],
+        [0, 4, 5, 1],
+        [2, 3, 7, 6],
+        [0, 2, 6, 4],
+        [1, 5, 7, 3],
+    ];
+    mesh.indices = sides.iter().flat_map(|&[a, b, c, d]| [a, b, c, a, c, d]).collect();
+    document.meshes.push(mesh);
+}
+
+#[test]
+fn a_fist_takes_a_pickup_just_lost_and_not_one_long_lost() {
+    for (steps, taken) in [(1, Some(2)), (5, None)] {
+        let mut runtime = player(lone(), watching(""), Limits::default());
+        runtime.add_headset(Vr::default());
+        let grips = [[-0.25, 1.4, -0.35], [0.0, 1.4, -0.35]];
+        vr(&mut runtime, grips, [false; 2], 0.0);
+        // The right ray turned 40 degrees to the side, off the board.
+        let mut poses = runtime.world.resource::<HeadsetPoses>().0;
+        let (y, w) = (-20.0_f32).to_radians().sin_cos();
+        let orientation = xr::Quaternionf { x: 0.0, y, z: 0.0, w };
+        poses.aims[1] = Some(xr::Posef {
+            orientation,
+            ..posef(grips[1])
+        });
+        runtime.world.insert_resource(HeadsetPoses(poses));
+        for _ in 1..steps {
+            runtime.step(DT);
+        }
+        poses.fingers[1] = Some(Fingers {
+            squeeze: 1.0,
+            ..Fingers::default()
+        });
+        runtime.world.insert_resource(HeadsetPoses(poses));
+        runtime.step(DT);
+        settle(&mut runtime);
+        assert_eq!(holds(&runtime, 1), taken, "{steps}");
+    }
+}
+
+#[test]
+fn a_hand_at_hair_takes_the_pickup_its_ray_meets() {
+    let mut runtime = player(lone(), watching(""), Limits::default());
+    runtime.add_headset(Vr::default());
+    let grips = [[-0.25, 1.4, -0.35], [0.0, 1.4, -0.35]];
+    vr(&mut runtime, grips, [false; 2], 0.0);
+    chain_at_the_right_palm(&mut runtime);
+    vr(&mut runtime, grips, [false; 2], 0.0);
+    vr(&mut runtime, grips, [false, true], 0.0);
+    assert_eq!(holds(&runtime, 1), Some(2));
+    assert!(!runtime.world.resource::<Grabs>().holds(1));
 }
